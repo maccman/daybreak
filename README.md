@@ -12,7 +12,7 @@ A native Mac inbox for Gmail, Slack, GitHub, Linear, Claude and Codex. Triage re
 
 ## Install
 
-Daybreak targets **macOS 26 or later on Apple Silicon**. Open the [latest release](https://github.com/maccman/daybreak/releases/latest), download the DMG, drag Daybreak into Applications and launch it from there. The release notes indicate whether the build has Apple notarization. Gatekeeper may block ad hoc signed downloads. You can also build from source.
+Daybreak targets **macOS 26 or later on Apple Silicon**. Open the [latest release](https://github.com/maccman/daybreak/releases/latest), download the DMG, drag Daybreak into Applications and launch it from there. Official downloads starting with 0.2.1 are signed with Apple Developer ID and notarized by Apple. You can also build from source.
 
 Official releases include **Sparkle**. They check for updates every 12 hours while running and can install verified updates on quit. Use **Daybreak → Check for Updates…** to check immediately. Open Settings to control checks and automatic installation. The first local prototype (0.1.0) requires a one-time manual upgrade.
 

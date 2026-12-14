@@ -33,7 +33,26 @@ jobs:
           ./scripts/version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - name: Test
         run: swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
-      - name: Package Mac app, ZIP and DMG
+      - name: Download staged packages from the owner's release draft
+        if: github.repository == 'maccman/daybreak'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft,targetCommitish,author --jq '[.isDraft, .targetCommitish, .author.login] | @tsv') || {
+            echo "::error::Use ./scripts/publish.sh $GITHUB_REF_NAME to prepare notarized packages."
+            exit 1
+          }
+          test "$draft" = "$(printf 'true\t%s\tmaccman' "$GITHUB_SHA")"
+          gh release download "$GITHUB_REF_NAME" --dir build \
+            --pattern "Daybreak-$VERSION-macOS.dmg" --pattern "Daybreak-$VERSION-macOS.zip"
+      - name: Require Developer ID, notarization, update key and exact source revision
+        if: github.repository == 'maccman/daybreak'
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: ./scripts/verify-apple.sh
+      - name: Package locally for an independent fork
+        if: github.repository != 'maccman/daybreak'
         env:
           APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -50,7 +69,20 @@ jobs:
           test -n "$SPARKLE_PRIVATE_KEY"
           ./scripts/appcast.sh "$VERSION"
           (cd build && shasum -a 256 -c SHA256SUMS.txt)
-      - name: Publish all release assets together
+      - name: Verify the draft contents and publish the notarized release
+        if: github.repository == 'maccman/daybreak'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "$GITHUB_REF_NAME" build/SHA256SUMS.txt build/appcast.xml --clobber
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[] | [.digest, .name] | @tsv' | LC_ALL=C sort > "$RUNNER_TEMP/remote"
+          (cd build && shasum -a 256 "Daybreak-$VERSION-macOS.zip" "Daybreak-$VERSION-macOS.dmg" appcast.xml SHA256SUMS.txt) \
+            | awk '{print "sha256:" $1 "\t" $2}' | LC_ALL=C sort > "$RUNNER_TEMP/local"
+          diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
+          gh release edit "$GITHUB_REF_NAME" --verify-tag --draft=false --latest
+      - name: Publish an independent fork's release
+        if: github.repository != 'maccman/daybreak'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

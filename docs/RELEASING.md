@@ -4,16 +4,20 @@
 
 The [build workflow](https://github.com/maccman/daybreak/actions/workflows/ci.yml) tests and packages every push to main and every pull request on Apple Silicon. The **Daybreak-macOS** artifact contains a zipped test app and checksums for 14 days. Test builds do not subscribe to the production update feed.
 
-After CI is green, tag the tested commit on main. Use a higher version than the last release. For example, to publish 0.2.1 from a clean checkout:
+After CI passes, the owner can publish from a clean checkout of main with GitHub CLI 2.87 or newer. Choose a higher version than the last release.
 
 ```sh
 git switch main
 git pull --ff-only
-git tag v0.2.1
-git push origin v0.2.1
+./scripts/publish.sh v0.2.2
 ```
 
-[Release](https://github.com/maccman/daybreak/actions/workflows/release.yml) runs automatically. To retry a failed release, rerun the job, or manually dispatch the workflow with the **tag** as the ref. The workflow rejects commits outside the history of main. It runs the tests, builds the app, packages a ZIP and DMG, signs the update feed and ZIP, checks the public key and publishes all assets together. GitHub supplies source archives. Do not move or reuse published tags.
+1. The command requests a build from [Sign Daybreak in Cue](https://github.com/maccman/cue/actions/workflows/sign-daybreak.yml). Only the owner can run it on Cue's main branch. It requires the current commit from Daybreak main and passing CI. The build job has no Apple credentials.
+2. A separate Mac validates the app, writes the source revision into the app bundle, then signs, notarizes and staples the app and DMG. Only Cue's signing script receives the Apple secrets. The output is a GitHub Actions artifact containing a ZIP and DMG.
+3. Keep the command running while it waits for signing, downloads those packages and uploads them to a Daybreak draft using your existing GitHub CLI session. Each repository's workflow token stays in its own repository.
+4. The command creates a protected version tag. [Release](https://github.com/maccman/daybreak/actions/workflows/release.yml) tests the tagged commit, checks both packages, signs the Sparkle feed and ZIP and compares all four asset digests with GitHub before publishing. GitHub supplies source archives. A bare tag without a prepared draft cannot publish an unsigned release.
+
+If interrupted before staging, run `./scripts/publish.sh v0.2.2 RUN_ID` with the successful Cue signing run ID printed by the command. Artifacts expire after 14 days. For a failure after staging, inspect the draft and the release log. If the draft and tag are correct, rerun the failed release job or dispatch Release with that tag as the ref. If tag creation was interrupted, push the matching tag at the exact commit in the draft. Never move a published tag.
 
 Versions have three numeric components from 0 to 999. `scripts/version.sh` maps them to an increasing Sparkle build number using `major × 1,000,000 + minor × 1,000 + patch + 1`.
 
@@ -36,7 +40,11 @@ Use Keychain Access to securely back up the generated private key and set its va
 
 ## Apple signing and notarization
 
-Sparkle signing is independent of Apple Developer ID. With no Apple credentials, builds use ad hoc code signing and the release notes warn about Gatekeeper. To distribute notarized builds, add the following secrets to [the release environment](https://github.com/maccman/daybreak/settings/environments). These names match Cue.
+The official release uses the existing Apple credentials in Cue. Daybreak stores the expected public `APPLE_TEAM_ID` as a variable in its protected release environment. It verifies the Developer ID certificate, team, bundle identifier, source revision, versions, update settings, embedded public key and notarization tickets. Apple signing and Sparkle signing use separate keys.
+
+### Independent forks
+
+Forks run `scripts/release.sh` on version tags and use their own signing configuration. Replace the original bundle ID and update settings before distributing a fork. Without Apple credentials the fork builds with ad hoc signatures and warns about Gatekeeper. For notarized builds, add these secrets to the fork's release environment.
 
 | Secret | Value |
 | --- | --- |
@@ -49,22 +57,22 @@ Sparkle signing is independent of Apple Developer ID. With no Apple credentials,
 
 Set the environment variable `REQUIRE_NOTARIZATION` to `true` when enabling Apple signing. This prevents publication if all credentials are later removed. Partial configuration always stops publication. Keep the bundle ID and Apple team stable.
 
-The workflow creates an ephemeral keychain on a GitHub-hosted Mac, signs nested framework components and the app with the hardened runtime, then notarizes and staples the app before archiving. It also signs, notarizes and staples the DMG. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+The fork workflow creates an ephemeral keychain on a GitHub-hosted Mac, signs nested framework components and the app with the hardened runtime, then notarizes and staples the app before archiving. It also signs, notarizes and staples the DMG. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
 ## Local packaging and verification
 
 ```sh
 swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
-./scripts/build-app.sh release --version 0.2.0 --build-number 2001 --zip --dmg --checksums
+./scripts/build-app.sh release --version 0.2.1 --build-number 2002 --zip --dmg --checksums
 (cd build && shasum -a 256 -c SHA256SUMS.txt)
 codesign --verify --deep --strict --verbose=2 build/Daybreak.app
-hdiutil verify build/Daybreak-0.2.0-macOS.dmg
+hdiutil verify build/Daybreak-0.2.1-macOS.dmg
 ```
 
-For local Developer ID signing, provide `SIGN_IDENTITY` and a `NOTARY_PROFILE` previously saved with `xcrun notarytool store-credentials`. For a release rehearsal only, set `UPDATE_REPOSITORY` to the chosen GitHub owner/repository when packaging, then run `scripts/appcast.sh 0.2.0` with that variable and `SPARKLE_ACCOUNT` set to the appropriate Keychain account. The script signs both artifacts and verifies them without publishing.
+For local Developer ID signing, provide `SIGN_IDENTITY` and a `NOTARY_PROFILE` previously saved with `xcrun notarytool store-credentials`. For a release rehearsal only, set `UPDATE_REPOSITORY` to the chosen GitHub owner/repository when packaging, then run `scripts/appcast.sh 0.2.1` with that variable and `SPARKLE_ACCOUNT` set to the appropriate Keychain account. The script signs both artifacts and verifies them without publishing.
 
 To independently verify a downloaded update ZIP against the public key, put it next to the downloaded appcast and run the following from the matching checkout. This validates the ZIP signature and expected enclosure metadata. Sparkle separately checks the feed signature during the in-app update.
 
 ```sh
-swift scripts/verify-update.swift /path/to/downloads maccman/daybreak 0.2.0
+swift scripts/verify-update.swift /path/to/downloads maccman/daybreak 0.2.1
 ```
