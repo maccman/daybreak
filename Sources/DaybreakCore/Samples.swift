@@ -1,0 +1,114 @@
+import Foundation
+
+package enum Samples {
+    package static func make(now: Date = .now) -> [Item] {
+        var items = [Item]()
+        func add(
+            _ source: Source, _ from: String, _ title: String, _ message: String,
+            _ minutes: Int, _ score: Int, _ context: String = "", _ draft: String = "",
+            bucket: Bucket = .needs, read: Bool = false, previous: String? = nil
+        ) {
+            let date = now.addingTimeInterval(-60 * Double(minutes))
+            var posts = [Post(from, message, at: date)]
+            if let previous { posts.insert(Post(from, previous, at: date.addingTimeInterval(-3600)), at: 0) }
+            var item = Item(
+                id: "sample-\(items.count)", source: source, sender: from, title: title,
+                context: context, posts: posts, destination: .sample)
+            item.bucket = bucket
+            item.priority = score
+            item.reason =
+                switch bucket {
+                case .needs: source.agent ? "Needs your approval" : (source == .linear ? "Assigned to you" : "Asks you")
+                case .active: "Waiting for a response"
+                case .closed: "Completed"
+                case .hidden: "Automated update"
+                default: "For your information"
+                }
+            item.draft = draft
+            item.draftedBy = draft.isEmpty ? nil : "Daybreak"
+            item.unread = !read
+            items.append(item)
+        }
+        add(
+            .gmail, "Priya Shah", "Charged twice this month",
+            "Hi, I was charged twice this month. Can I get a refund for the second charge?", 2, 4, "",
+            "Hi Priya, I’m sorry about the duplicate charge. Could you send me the dates and amounts of both payments? I’ll check our records and follow up about the refund."
+        )
+        add(
+            .claude, "Claude", "Crash on launch", "Fixed the crash and added a regression test. Ready for a review?", 6,
+            4,
+            previous:
+                "Opening two windows at startup triggered the crash. The patch makes startup wait for the first window before restoring the second. All 48 tests passed."
+        )
+        add(
+            .slack, "Sam Ortiz", "Launch email for Thursday",
+            "Can you read it before 3? It goes out to 4,000 people tomorrow.", 14, 4, "#launch",
+            "Yes, I’ll take a look and leave notes in the doc before 3.")
+        add(
+            .gmail, "Dana Ruiz", "Larkspur’s annual plan",
+            "We can sign this week if you can do 20% off. Is there room on price?", 25, 3, "",
+            "Hi Dana, happy to talk through the annual plan. How many seats are you planning for this year?")
+        add(
+            .codex, "Codex", "Pricing page, two layouts", "I put together both options. Which one should we ship?", 40,
+            3, "", read: true,
+            previous:
+                "Option A puts the free trial first. Option B opens with a comparison table and keeps the trial link beside each plan."
+        )
+        add(
+            .github, "maya-chen", "Review the onboarding copy", "Two versions are in the PR. Which one reads better?",
+            61, 3, "Web #318",
+            "I’d go with the shorter version. It’ll be easier to scan on mobile.", read: true)
+        add(
+            .linear, "Leo Park", "Search is slow on big inboxes",
+            "It takes four seconds to get results. Can you investigate?", 125, 2, "APP-322",
+            "I’ll start by profiling the search on a large mailbox and post the timings here.", read: true)
+        add(
+            .github, "jo-wilson", "Update the dependencies", "All nine packages are up to date. Ready to merge?", 182,
+            2, "Web #326", read: true)
+        add(
+            .slack, "Maya Chen", "Offsite dates", "Does the week of the 14th work for you?", 302, 2, "#team",
+            "The week of the 14th works for me. Let’s hold those dates.", read: true)
+        add(
+            .linear, "Maya Chen", "Write the launch brief", "We’re collecting a few more customer quotes.", 18, 2,
+            "MKT-42", bucket: .active, read: true)
+        add(
+            .claude, "Claude", "Compare customer interviews",
+            "Here are the recurring themes so far. Speed, setup time, and control over notifications came up in all three interviews.",
+            42, 2, bucket: .active, read: true)
+        add(
+            .gmail, "Vera Kim", "Partner introduction", "I’ll follow up on Friday with a couple of times.", 85, 2,
+            bucket: .active, read: true)
+        add(
+            .slack, "Ben Liu", "Office moves next week", "Our new address is in the team handbook.", 68, 2, "#general",
+            bucket: .seeing)
+        add(
+            .github, "ci-bot", "Deploy finished", "Successfully deployed the web app.", 100, 1, "Web #312",
+            bucket: .hidden, read: true)
+        add(
+            .gmail, "Figma", "Receipt for your subscription", "Your monthly invoice is ready.", 200, 1, bucket: .hidden,
+            read: true)
+        add(
+            .slack, "Alex Lee", "Design review", "Thanks for the detailed notes. We shipped the change!", 1440, 1,
+            "#design", bucket: .closed, read: true)
+        if let i = items.firstIndex(where: { $0.context == "MKT-42" }) {
+            items[i].document = """
+                # Launch brief
+
+                ## Audience
+                People who manage support, product work and code reviews across several apps.
+
+                ## Email subject
+                Meet the inbox that brings your team and agents together
+
+                ## Opening
+                Tomorrow morning, open one list. Find the customer who needs help with a charge, the teammate waiting for feedback and the fix that’s ready for review. Your draft replies are there too.
+
+                ## Before Thursday
+                - Confirm permission to quote two customers.
+                - Check the download link on a clean Mac.
+                - Ask Sam to approve the send time.
+                """
+        }
+        return items
+    }
+}

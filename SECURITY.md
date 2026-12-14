@@ -1,0 +1,24 @@
+# Privacy and security
+
+Daybreak is a native, unsandboxed app that can run local command-line programs. There is no Daybreak cloud service or telemetry. The services you connect and the models used by your CLI have their own data policies.
+
+## Local data
+
+- Daybreak stores service credentials in macOS Keychain. It maintains a local JSON file at `~/Library/Application Support/Daybreak/inbox.json`. The directory uses owner-only permissions and the file is written atomically with mode 0600. Message text, drafts, agent history, documents, rules and settings are **plain text on disk**. Account for backups and other software running as the same user.
+- Daybreak retains previously imported conversations, even if archived or removed upstream. Disconnecting removes the provider’s local items and credential. Exports, clipboard copies, backups and separate chats remain. Revoke the original token with its provider when appropriate.
+- To remove all local data, disconnect accounts, quit Daybreak, then remove the Daybreak folder from Application Support. The location is available in Settings → Reveal Data. If you want to retain documents or unsent replies, export them first.
+- The local report directory is a text inbox. Other processes running as your user can add reports. An agent label is descriptive and does not authenticate the writer. The importer skips symbolic links, never executes requests and removes a valid report only after saving it.
+
+## Network and model boundaries
+
+Provider calls use a fixed set of HTTPS origins and refuse redirects. Reply destinations are structured connector data. Live sends require an explicit review of the recipient or destination and body. If a send times out, inspect the provider before retrying. Daybreak does not automatically retry an uncertain delivery.
+
+When you request a draft, document or agent response, the configured executable receives thread context through stdin. It may send that context to its model service. No provider credential is added to the prompt. Automatic drafting and style matching are off by default. Check [Connections](docs/CONNECTIONS.md) for details. The separated private agent conversation is excluded from thread exports but is part of model context.
+
+Use trusted, up-to-date CLIs. Daybreak uses a private temporary working directory and removes the request and response files after normal completion. It requests restricted execution, disables Claude tools, and starts Codex in read-only mode with shell and web search disabled. CLI behavior and local account settings matter. This is not an OS isolation boundary. Treat all generated output and links as untrusted. Review suggested facts, recipients and commitments.
+
+Release checks use GitHub only for builds with a configured repository. See [release verification](docs/RELEASING.md).
+
+## Reporting a vulnerability
+
+Use the repository’s private security advisory feature if enabled, or contact the maintainer privately before public disclosure. Include the version, macOS build and reproduction steps using synthetic messages. Remove actual messages, keys, OAuth links and tokens from logs and screenshots.

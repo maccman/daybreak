@@ -1,0 +1,81 @@
+<p align="center"><img alt="" src="docs/icon.png" width="96"></p>
+
+# Daybreak
+
+A native Mac inbox for Gmail, Slack, GitHub, Linear, Claude and Codex. Triage requests, edit a reply and prepare the work behind it in the same thread.
+
+[Install](#install) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
+
+![Daybreak showing nine requests ranked by priority](docs/inbox.png)
+
+## Install
+
+Daybreak targets **macOS 26 or later on Apple Silicon**. Open a release DMG, drag Daybreak into Applications, then launch it from there. You can also decompress the release ZIP. Check the release signatures before distributing builds to others.
+
+### Build from source
+
+Use Xcode 26 with Swift 6.2 or newer. In the repository directory, run
+
+```sh
+./scripts/build-app.sh release
+open build/Daybreak.app
+```
+
+This produces an ad hoc signed app. There are no third-party Swift package dependencies, hosted Daybreak backend or subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
+
+## Take a two-minute tour
+
+1. Open the first sample email, press **R**, change the suggested response and use **⌘Return**. A sample reply stays on this Mac. On a connected account the same shortcut opens a review sheet showing the destination and message.
+2. Return to the list and press **L** to snooze a thread until 9 AM tomorrow. Press **Z** to undo. **E** closes or reopens a thread. These actions affect Daybreak’s local view.
+3. In **In progress**, open **Write the launch brief**. Edit the Markdown document and share or export it independently of the reply.
+4. Choose **Connections** to add your own accounts. The first successful connection hides the sample inbox. Restore it in Connections or reset it in Settings.
+
+![A sample Gmail message with an editable draft and a separate agent composer](docs/thread.png)
+
+## How it works
+
+- **Triage.** Daybreak ranks direct questions, deadlines, assignments and review requests with local rules. Open a thread to see the reason. Automated updates go to Hidden. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in Settings.
+- **Draft.** Select a signed-in Claude Code or Codex CLI in Settings. Use the writing menu to draft, shorten or revise. Automatic drafting and style matching are separate opt-ins. Review live replies before sending.
+- **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately. A private chat response can also become a document.
+- **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Private side conversations and separate workspace documents stay out of this export.
+- **Chat.** Use **⌘N** to start a conversation. Follow-ups use saved context. Agents return text for review. They can’t merge pull requests, issue refunds, edit a remote slide deck or send replies through Daybreak.
+- **Sync.** By default, the running app checks connected accounts every ten minutes. Use **⌘R** to refresh immediately. A sync error pauses polling for that provider until a manual retry or restart. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
+
+### Bring in work from existing agents
+
+Pipe a local job’s final Markdown report to the bundled helper. Daybreak imports it at launch, on manual sync or within 30 seconds while running. You can review the report and continue in a new CLI context. No agent session directories are scanned.
+
+```sh
+printf '%s\n' 'All checks passed. Ready for review.' | \
+  /Applications/Daybreak.app/Contents/Resources/daybreak-report codex "Release checks"
+```
+
+The helper accepts `claude` or `codex` and a single-line subject. It reads UTF-8 text under 1 MB on stdin. From a source checkout, run `./scripts/daybreak-report` instead.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| ⌘K / ⌘R | Search all local threads / sync |
+| ↑ ↓ or K J | Move through the current list |
+| Return / Esc | Open / leave a thread or field |
+| R / ⌘Return | Focus reply / review a live reply or save a sample |
+| E / L / Z | Close or reopen / snooze / undo last move |
+| S | Toggle saved status |
+| ⌘1 – ⌘4 | Inbox, Drafts & saved, Chats, Connections |
+| ⌘N / ⌘, / ⌘/ | New chat / Settings / keyboard shortcuts |
+
+## Scope of this release
+
+One account per service. Sync imports bounded recent results and keeps a local history. It does not mirror every change in a remote mailbox. See [the exact import and reply behavior](docs/CONNECTIONS.md). There is no shared team server or hosted co-editing. This initial release uses explicit sorting rules and optional examples from previous replies. It does not train a personal model.
+
+## Development
+
+```sh
+swift test -Xswiftc -warnings-as-errors
+./scripts/build-app.sh debug
+```
+
+`Sources/DaybreakCore` contains the model, rules, storage, connectors, report import, CLI runner and release verifier. `Sources/Daybreak` contains SwiftUI views, AppKit integration, Keychain and Google sign-in. The Swift Testing suite uses local API fixtures and temporary CLI executables. It needs no service credentials.
+
+Daybreak is an independent implementation inspired by [Dream Inbox](https://getdreaminbox.com/) and the native stack and release process of [Cue](https://github.com/maccman/cue). See [third-party credits](THIRD_PARTY.md) and [contributing](CONTRIBUTING.md).

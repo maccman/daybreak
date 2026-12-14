@@ -1,0 +1,290 @@
+import Foundation
+
+package enum Source: String, Codable, Sendable, CaseIterable, Identifiable {
+    case gmail = "Gmail"
+    case slack = "Slack"
+    case github = "GitHub"
+    case linear = "Linear"
+    case claude = "Claude"
+    case codex = "Codex"
+
+    package var id: String { rawValue }
+    package var agent: Bool { self == .claude || self == .codex }
+    package static var services: [Self] { allCases.filter { !$0.agent } }
+    package static let agents: [Self] = [.claude, .codex]
+}
+
+package enum Bucket: String, Codable, CaseIterable, Sendable {
+    case needs = "Needs you"
+    case active = "In progress"
+    case closed = "Closed"
+    case seeing = "Worth seeing"
+    case hidden = "Hidden"
+    case later = "Later"
+}
+
+package struct Post: Identifiable, Codable, Sendable, Equatable {
+    package var id: String
+    package var author: String
+    package var text: String
+    package var date: Date
+    package var mine: Bool
+    package init(
+        _ author: String, _ text: String, at date: Date = .now, mine: Bool = false, id: String = UUID().uuidString
+    ) {
+        self.id = id
+        self.author = author
+        self.text = text
+        self.date = date
+        self.mine = mine
+    }
+}
+
+/// Destination metadata is supplied by the connector, never parsed from a model response.
+package enum Destination: Codable, Equatable, Sendable {
+    case gmail(thread: String, to: String, messageID: String, subject: String)
+    case slack(channel: String, timestamp: String)
+    case github(repo: String, number: Int)
+    case linear(issue: String)
+    case sample, agent
+}
+
+package struct Item: Identifiable, Codable, Sendable, Equatable {
+    package var id: String
+    package var source: Source
+    package var sender: String
+    package var title: String
+    package var context: String
+    package var posts: [Post]
+    package var destination: Destination
+    package var link: URL?
+    package var revision: String
+    package var bucket: Bucket = .needs
+    package var reason: String = ""
+    package var priority: Int = 3
+    package var unread = true
+    package var wake: Date?
+    package var draft: String = ""
+    package var draftedBy: String?
+    package var document: String?
+    package var notes: [Post] = []
+    package var saved = false
+    package var sample: Bool { destination == .sample }
+    package var preview: String {
+        (posts.last?.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+    package var date: Date { posts.last?.date ?? .distantPast }
+    package var correspondent: String {
+        if case .gmail(_, let email, _, _) = destination { return email }
+        return sender
+    }
+    package var destinationName: String {
+        switch destination {
+        case .gmail(_, let email, _, _): return email
+        case .slack: return context
+        case .github(let repo, let number): return "\(repo) #\(number)"
+        case .linear: return context
+        case .agent, .sample: return sender
+        }
+    }
+    package func canSend(reviewed: Item) -> Bool {
+        !source.agent && !draft.trimmed.isEmpty && id == reviewed.id && source == reviewed.source
+            && revision == reviewed.revision && destination == reviewed.destination && draft == reviewed.draft
+    }
+    package var markdown: String {
+        var lines = [
+            "# \(title)",
+            [source.rawValue, context, link?.absoluteString].compactMap { $0 }.filter { !$0.isEmpty }.joined(
+                separator: " · "),
+        ]
+        for post in posts { lines.append("**\(post.author)** · \(post.date.formatted())\n\n\(post.text)") }
+        if !draft.isEmpty { lines.append("## Draft\n\n\(draft)") }
+        return lines.joined(separator: "\n\n")
+    }
+
+    package init(
+        id: String, source: Source, sender: String, title: String, context: String = "",
+        posts: [Post], destination: Destination, link: URL? = nil, revision: String = ""
+    ) {
+        self.id = id
+        self.source = source
+        self.sender = sender
+        self.title = title
+        self.context = context
+        self.posts = posts
+        self.destination = destination
+        self.link = link
+        self.revision = revision
+    }
+}
+
+package struct Rule: Codable, Sendable, Identifiable, Equatable {
+    package var id: UUID = UUID()
+    package var source: Source
+    package var sender: String
+    package var phrase: String
+    package var bucket: Bucket
+    package init(_ source: Source, sender: String = "", phrase: String = "", bucket: Bucket) {
+        self.source = source
+        self.sender = sender
+        self.phrase = phrase
+        self.bucket = bucket
+    }
+    package func matches(_ item: Item) -> Bool {
+        source == item.source && (!phrase.isEmpty || !sender.isEmpty)
+            && (sender.isEmpty || item.correspondent.caseInsensitiveCompare(sender) == .orderedSame)
+            && (phrase.isEmpty || (item.title + " " + item.preview).localizedCaseInsensitiveContains(phrase))
+    }
+    package var subject: String { phrase.isEmpty ? sender : "“\(phrase)”" }
+}
+
+package enum Triage {
+    package static func sort(_ item: inout Item, rules: [Rule]) {
+        let text = (item.title + " " + item.preview).lowercased()
+        if let rule = rules.last(where: { $0.matches(item) }) {
+            item.bucket = rule.bucket
+            item.reason = "Your rule for \(rule.subject)"
+            item.priority = rule.bucket == .needs ? 4 : 1
+        } else if item.posts.last?.mine == true {
+            item.bucket = .active
+            item.priority = 2
+            item.reason = "You replied last"
+        } else if ["urgent", "asap", "by today", "blocked", "deadline", "today?", "before ", "review requested"]
+            .contains(where: text.contains)
+        {
+            item.bucket = .needs
+            item.priority = 4
+            item.reason = "Time-sensitive request"
+        } else if [
+            "receipt for", "unsubscribe", "newsletter", "weekly digest", "build passed", "successfully deployed",
+        ].contains(where: text.contains) {
+            item.bucket = .hidden
+            item.priority = 1
+            item.reason = "Looks like an automated update"
+        } else if text.contains("?") || text.contains("please ") || item.source.agent || item.source == .linear
+            || item.source == .slack || item.priority == 4
+        {
+            item.bucket = .needs
+            item.priority = max(3, item.priority)
+            item.reason =
+                item.source == .linear ? "Assigned to you" : (item.source.agent ? "Waiting for you" : "Asks you")
+        } else {
+            item.bucket = .seeing
+            item.reason = "No direct request detected"
+            item.priority = 2
+        }
+    }
+}
+
+package struct Preferences: Codable, Sendable {
+    package var agent: Source = .claude
+    package var paths: [String: String] = [:]
+    package var voice = ""
+    package var autoDraft = false
+    package var learnVoice = false
+    package var refreshMinutes = 10
+    package var showSample = true
+    package var slackSearch = "to:me"
+    package var appearance = "System"
+}
+
+package struct Inbox: Codable, Sendable {
+    package var items: [Item] = []
+    package var rules: [Rule] = []
+    package var preferences = Preferences()
+    package var accounts: [Source] = []
+    package var synced: [String: Date] = [:]
+    package init() {}
+
+    /// Local triage survives polling. Only a new provider revision can reopen an item.
+    @discardableResult
+    package mutating func merge(_ incoming: [Item]) -> [String] {
+        var changed: [String] = []
+        for var item in incoming {
+            Triage.sort(&item, rules: rules)
+            if let i = items.firstIndex(where: { $0.id == item.id }) {
+                let old = items[i]
+                guard old.revision != item.revision, item.date >= old.date || old.posts.last?.mine == true else {
+                    continue
+                }
+                item.document = old.document
+                item.draft = old.draft
+                item.draftedBy = old.draftedBy
+                item.notes = old.notes
+                item.saved = old.saved
+                if let last = old.posts.last, last.mine, item.posts.last?.text == last.text {
+                    item.posts[item.posts.count - 1].mine = true
+                    item.posts[item.posts.count - 1].author = "You"
+                    item.bucket = old.bucket
+                    item.unread = false
+                    item.reason = old.reason
+                }
+                if old.bucket == .later {
+                    item.bucket = .later
+                    item.wake = old.wake
+                }
+                items[i] = item
+            } else {
+                items.append(item)
+            }
+            changed.append(item.id)
+        }
+        return changed
+    }
+
+    package mutating func wakeDue(_ now: Date) {
+        for i in items.indices where items[i].bucket == .later && (items[i].wake ?? .distantFuture) <= now {
+            items[i].wake = nil
+            items[i].bucket = .needs
+            items[i].reason = "Snooze ended"
+            items[i].unread = true
+        }
+    }
+
+    package mutating func remove(_ source: Source) {
+        accounts.removeAll { $0 == source }
+        items.removeAll { $0.source == source && !$0.sample }
+        rules.removeAll { $0.source == source }
+        synced.removeValue(forKey: source.rawValue)
+    }
+
+    package func filtered(bucket: Bucket? = nil, source: Source? = nil, search: String = "", newest: Bool = false)
+        -> [Item]
+    {
+        let words = search.split(whereSeparator: \.isWhitespace)
+        return items.filter { item in
+            guard preferences.showSample || !item.sample, bucket == nil || bucket == item.bucket,
+                source == nil || source == item.source
+            else { return false }
+            if words.isEmpty { return true }
+            let text =
+                ([item.sender, item.source.rawValue, item.title, item.context, item.draft, item.document ?? ""]
+                + item.posts.map(\.text)
+                + item.notes.map(\.text)).joined(separator: " ")
+            return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }
+        }.sorted {
+            if !newest && $0.priority != $1.priority { return $0.priority > $1.priority }
+            return $0.date > $1.date
+        }
+    }
+}
+
+package struct Persistence {
+    package let url: URL
+    package init(url: URL) { self.url = url }
+    package func load() throws -> Inbox {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            var state = Inbox()
+            state.items = Samples.make()
+            return state
+        }
+        return try JSONDecoder().decode(Inbox.self, from: Data(contentsOf: url))
+    }
+    package func save(_ inbox: Inbox) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        try JSONEncoder().encode(inbox).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+}

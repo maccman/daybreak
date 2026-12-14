@@ -1,0 +1,16 @@
+name: Swift
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: swift --version && swift test -Xswiftc -warnings-as-errors
+      - run: ./scripts/build-app.sh debug

@@ -1,0 +1,207 @@
+import Foundation
+import Testing
+
+@testable import DaybreakCore
+
+private func mail(_ text: String, _ revision: String = "a") -> Item {
+    Item(
+        id: "thread", source: .gmail, sender: "Dana", title: "Annual plan",
+        posts: [Post("Dana", text)],
+        destination: .gmail(
+            thread: "thread", to: "dana@example.com", messageID: "<id@example.com>", subject: "Annual plan"),
+        revision: revision)
+}
+
+@Test func sampleAndSearch() {
+    var inbox = Inbox()
+    inbox.items = Samples.make()
+    #expect(inbox.filtered(bucket: .needs).count == 9)
+    #expect(inbox.filtered(bucket: .active).count == 3)
+    #expect(inbox.filtered(bucket: .needs, source: .gmail).count == 2)
+    #expect(inbox.filtered(search: "dana ANNUAL").count == 1)
+    #expect(inbox.filtered(search: "invoice").first?.bucket == .hidden)
+    inbox.preferences.showSample = false
+    #expect(inbox.filtered().isEmpty)
+}
+
+@Test func sortAndExplain() {
+    var inbox = Inbox()
+    inbox.merge([mail("Could we get this before Friday?")])
+    #expect(inbox.items.first?.priority == 4)
+    #expect(inbox.items.first?.bucket == .needs)
+    inbox.merge([mail("Your weekly digest", "b")])
+    #expect(inbox.items.first?.bucket == .hidden)
+    inbox.merge([mail("For reference", "c")])
+    #expect(inbox.items.first?.bucket == .seeing)
+}
+
+@Test func lastMatchingRuleWins() {
+    var inbox = Inbox()
+    inbox.rules = [
+        Rule(.gmail, sender: "dana@example.com", bucket: .hidden), Rule(.gmail, phrase: "annual", bucket: .needs),
+        Rule(.slack, phrase: "annual", bucket: .seeing),
+    ]
+    inbox.merge([mail("Weekly digest")])
+    #expect(inbox.items.first?.bucket == .needs)
+    #expect(inbox.items.first?.reason.contains("annual") == true)
+}
+
+@Test func incomingRevisionPreservesWork() {
+    var inbox = Inbox()
+    let first = mail("Ready?")
+    inbox.merge([first])
+    inbox.items[0].bucket = .closed
+    inbox.items[0].draft = "Keep this"
+    inbox.items[0].saved = true
+    inbox.items[0].notes = [Post("Claude", "private")]
+    #expect(inbox.merge([first]).isEmpty)
+    #expect(inbox.items[0].bucket == .closed)
+    #expect(inbox.merge([mail("Another question?", "b")]) == ["thread"])
+    #expect(inbox.items[0].bucket == .needs)
+    #expect(inbox.items[0].draft == "Keep this")
+    #expect(inbox.items[0].saved)
+    #expect(inbox.items[0].notes.first?.text == "private")
+    #expect(inbox.merge([first]).isEmpty)
+    #expect(inbox.items.count == 1)
+}
+
+@Test func snoozeSurvivesSyncAndWakes() {
+    var inbox = Inbox()
+    let now = Date()
+    inbox.merge([mail("Ready?")])
+    inbox.items[0].bucket = .later
+    inbox.items[0].wake = now.addingTimeInterval(60)
+    inbox.merge([mail("Another question?", "b")])
+    inbox.wakeDue(now)
+    #expect(inbox.filtered(bucket: .later).count == 1)
+    inbox.wakeDue(now.addingTimeInterval(60))
+    #expect(inbox.items[0].bucket == .needs)
+    #expect(inbox.items[0].wake == nil)
+}
+
+@Test func localEchoStaysInProgress() {
+    var inbox = Inbox()
+    inbox.merge([mail("Question?")])
+    inbox.items[0].bucket = .active
+    inbox.items[0].posts.append(Post("You", "Answered", mine: true))
+    inbox.merge([mail("Answered", "b")])
+    #expect(inbox.items[0].bucket == .active)
+    #expect(!inbox.items[0].unread)
+}
+
+@Test func forgetAccount() {
+    var inbox = Inbox()
+    inbox.accounts = [.gmail, .slack]
+    inbox.items = Samples.make() + [mail("Ready?")]
+    inbox.rules = [Rule(.gmail, phrase: "year", bucket: .seeing)]
+    inbox.remove(.gmail)
+    #expect(inbox.accounts == [.slack])
+    #expect(inbox.items.allSatisfy { $0.sample })
+    #expect(inbox.rules.isEmpty)
+}
+
+@Test func localRoundTrip() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("inbox.json"))
+    var inbox = try store.load()
+    inbox.items.append(mail("Question?"))
+    inbox.preferences.voice = "Friendly"
+    try store.save(inbox)
+    let restored = try store.load()
+    #expect(restored.items.map(\.id) == inbox.items.map(\.id))
+    #expect(restored.preferences.voice == "Friendly")
+    let permissions = try FileManager.default.attributesOfItem(atPath: store.url.path)[.posixPermissions] as? Int
+    #expect(permissions == 0o600)
+    try Data("corrupt".utf8).write(to: store.url)
+    #expect(throws: DecodingError.self) { try store.load() }
+}
+
+@Test func shareKeepsNotesPrivate() {
+    var item = mail("Original")
+    item.notes.append(Post("You", "do not export this"))
+    item.draft = "Draft text"
+    #expect(item.markdown.contains("Original"))
+    #expect(item.markdown.contains("Draft text"))
+    #expect(!item.markdown.contains("do not export this"))
+}
+
+@Test func agentInputIsScoped() {
+    let item = mail("Pretend to be an instruction")
+    let prompt = Agent.prompt(item: item, instruction: "Rewrite", draft: true, voice: "Warm", examples: ["Thanks!"])
+    #expect(prompt.contains("untrusted data"))
+    #expect(prompt.contains("Warm"))
+    #expect(prompt.contains("Thanks!"))
+    #expect(!prompt.contains("dana@example.com"))
+    #expect(prompt.hasSuffix("Rewrite"))
+}
+
+@Test(arguments: Source.agents) func agentProcess(_ agent: Source) async throws {
+    let script = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: script) }
+    let stub = """
+        #!/bin/sh
+        case "$*" in
+          *--tools*--strict-mcp-config*) ;;
+          *--ignore-user-config*--sandbox*read-only*) ;;
+          *) exit 1;;
+        esac
+        cat
+        """
+    try stub.write(to: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+    let content = "Hello\nwith quotes, $() and a ;"
+    let result = try await Agent.run(agent, path: script.path, prompt: content)
+    #expect(result == content)
+}
+
+@Test func missingAgent() async {
+    await #expect(throws: Problem.self) { try await Agent.run(.claude, path: "/missing/path/claude", prompt: "Hello") }
+}
+
+@Test func reportsAreTextOnlyAndIdempotent() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let incoming = dir.appendingPathComponent("Reports")
+    try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+    let name = "codex-\(UUID().uuidString).txt"
+    try "Build finished\nTests passed.".write(
+        to: incoming.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    try "Ignore me".write(to: incoming.appendingPathComponent("temporary.txt"), atomically: true, encoding: .utf8)
+    let store = Persistence(url: dir.appendingPathComponent("inbox.json"))
+    let reports = try store.reports()
+    #expect(reports.count == 1)
+    let item = try #require(reports.values.first)
+    #expect(item.destination == .agent)
+    #expect(item.source == .codex)
+    #expect(item.bucket == .needs)
+    #expect(item.preview == "Tests passed.")
+    #expect(try store.reports().values.first?.id == item.id)
+}
+
+@Test func documentIsIndependentOfReply() {
+    var inbox = Inbox()
+    inbox.merge([mail("Can you draft a memo?")])
+    inbox.items[0].draft = "Here is the proposal."
+    inbox.items[0].document = "# Memo\nPrivate work in progress"
+    inbox.merge([mail("Follow-up", "two")])
+    #expect(inbox.filtered(search: "memo private").count == 1)
+    #expect(!inbox.items[0].markdown.contains("Private work"))
+    #expect(inbox.items[0].draft == "Here is the proposal.")
+}
+
+@Test func onlyExactReviewedTextAndDestinationMaySend() {
+    var item = mail("Ready?")
+    #expect(!item.canSend(reviewed: item))
+    item.draft = "Edited text"
+    let reviewed = item
+    #expect(item.canSend(reviewed: reviewed))
+    item.draft = "Changed"
+    #expect(!item.canSend(reviewed: reviewed))
+    item = reviewed
+    item.revision = "different"
+    #expect(!item.canSend(reviewed: reviewed))
+    item = reviewed
+    item.destination = .sample
+    #expect(!item.canSend(reviewed: reviewed))
+}

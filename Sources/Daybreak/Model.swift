@@ -1,0 +1,451 @@
+import AppKit
+import DaybreakCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum Page: String, Hashable {
+    case inbox = "Inbox"
+    case workspace = "Workspace"
+    case chats = "Chats"
+    case connections = "Connections"
+    case settings = "Settings"
+    case later = "Later"
+    case hidden = "Hidden"
+    case seeing = "Worth seeing"
+    case search = "Search"
+    var bucket: Bucket? {
+        switch self {
+        case .later: .later
+        case .hidden: .hidden
+        case .seeing: .seeing
+        default: nil
+        }
+    }
+}
+struct Route: Equatable {
+    var page: Page = .inbox
+    var bucket: Bucket = .needs
+    var source: Source?
+    var thread: String?
+    var query = ""
+}
+
+struct Reversal {
+    var item: Item
+    var route: Route
+    var rule: UUID?
+}
+
+@MainActor @Observable final class Model {
+    var db: Inbox { didSet { scheduleSave() } }
+    var route = Route()
+    var backStack: [Route] = []
+    var forwardStack: [Route] = []
+    var selection: String?
+    var newest = false
+    var release: Release?
+    var checkingRelease = false
+    var repository: String { Bundle.main.object(forInfoDictionaryKey: "DaybreakRepository") as? String ?? "" }
+    func checkForUpdate(manual: Bool) {
+        guard !repository.isEmpty, !checkingRelease,
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        else { return }
+        checkingRelease = true
+        Task {
+            defer { checkingRelease = false }
+            do {
+                release = try await Release.find(repository: repository, current: version)
+                if let release {
+                    notify("Daybreak \(release.version) available in Settings")
+                } else if manual {
+                    notify("You’re up to date")
+                }
+            } catch { if manual { self.error = error.localizedDescription } }
+        }
+    }
+    func showUpdate(_ release: Release) {
+        checkingRelease = true
+        Task {
+            defer { checkingRelease = false }
+            do {
+                let image = try await release.download()
+                if !NSWorkspace.shared.open(image) { NSWorkspace.shared.activateFileViewerSelecting([image]) }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+    var message: String?
+    var error: String?
+    var reversal: Reversal?
+    var showKeys = false
+    var showNew = false
+    var focusCompose = 0
+    var focusSearch = 0
+    func startSearch() {
+        navigate(Route(page: .search))
+        focusSearch += 1
+    }
+    var syncing: Set<Source> = []
+    var issues: [Source: String] = [:]
+    var sending: Set<String> = []
+    var jobs: [String: Task<Void, Never>] = [:]
+    var clock = Date()
+    private let store: Persistence
+    private var writable = true
+    @ObservationIgnored private var saveJob: Task<Void, Never>?
+    @ObservationIgnored private var noticeJob: Task<Void, Never>?
+
+    init() {
+        let folder = URL.applicationSupportDirectory.appendingPathComponent("Daybreak")
+        store = Persistence(url: folder.appendingPathComponent("inbox.json"))
+        do { db = try store.load() } catch {
+            db = Inbox()
+            writable = false
+            self.error =
+                "Couldn’t load the inbox. Your data has been preserved and saving is paused.\n\(error.localizedDescription)"
+        }
+        db.wakeDue(.now)
+    }
+
+    func scheduleSave() {
+        saveJob?.cancel()
+        saveJob = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(220))
+                self?.save()
+            } catch {}
+        }
+    }
+    func save() {
+        guard writable else { return }
+        do { try store.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
+    }
+    func stop() {
+        for job in jobs.values { job.cancel() }
+        save()
+    }
+    var item: Item? { db.items.first { $0.id == route.thread } }
+    var activeID: String? {
+        if let thread = route.thread { return thread }
+        let list = rows
+        return list.first(where: { $0.id == selection })?.id ?? list.first?.id
+    }
+    var active: Item? {
+        let id = activeID
+        return db.items.first { $0.id == id }
+    }
+
+    var allRows: [Item] {
+        let items = db.filtered(
+            bucket: route.page == .inbox ? route.bucket : route.page.bucket,
+            search: route.page == .search ? route.query : "", newest: newest || route.page != .inbox)
+        switch route.page {
+        case .workspace: return items.filter { $0.saved || !$0.draft.isEmpty || $0.document != nil }
+        case .chats: return items.filter { $0.source.agent || !$0.notes.isEmpty }
+        case .connections, .settings: return []
+        default: return items
+        }
+    }
+    var rows: [Item] { allRows.filter { route.source == nil || route.source == $0.source } }
+    func count(_ bucket: Bucket) -> Int {
+        db.items.filter { (db.preferences.showSample || !$0.sample) && $0.bucket == bucket }.count
+    }
+    func navigate(_ next: Route) {
+        guard route != next else { return }
+        backStack.append(route)
+        if backStack.count > 60 { backStack.removeFirst() }
+        forwardStack = []
+        route = next
+        selection = nil
+    }
+    func back() {
+        if let last = backStack.popLast() {
+            forwardStack.append(route)
+            selection = route.thread
+            route = last
+            if let selection, !rows.contains(where: { $0.id == selection }) { self.selection = nil }
+        } else {
+            route = Route()
+            selection = nil
+        }
+    }
+    func forward() {
+        if let next = forwardStack.popLast() {
+            backStack.append(route)
+            route = next
+            selection = nil
+        }
+    }
+    func edit(_ id: String, _ change: (inout Item) -> Void) {
+        guard let i = db.items.firstIndex(where: { $0.id == id }) else { return }
+        change(&db.items[i])
+    }
+    func open(_ id: String) {
+        edit(id) { $0.unread = false }
+        if route.thread != nil {
+            route.thread = id
+        } else {
+            var next = route
+            next.thread = id
+            navigate(next)
+        }
+    }
+    func step(_ delta: Int) {
+        let list = rows
+        guard !list.isEmpty else { return }
+        let index = list.firstIndex { $0.id == (route.thread ?? selection) } ?? (delta > 0 ? -1 : list.count)
+        let id = list[min(max(index + delta, 0), list.count - 1)].id
+        if route.thread != nil { open(id) } else { selection = id }
+    }
+    func notify(_ text: String, undo: Reversal? = nil) {
+        noticeJob?.cancel()
+        reversal = undo
+        message = text
+        noticeJob = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(5))
+                self?.message = nil
+            } catch {}
+        }
+    }
+    func move(_ item: Item, to bucket: Bucket, until: Date? = nil, rule: Rule? = nil) {
+        let undo = Reversal(item: item, route: route, rule: rule?.id)
+        let list = rows
+        let pos = list.firstIndex { $0.id == item.id } ?? 0
+        if let rule { db.rules.append(rule) }
+        edit(item.id) {
+            $0.bucket = bucket
+            $0.wake = until
+            $0.unread = false
+            $0.reason = until.map { "Snoozed until " + $0.formatted() } ?? "Moved by you"
+        }
+        if route.thread == item.id { back() }
+        let remaining = rows
+        selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id
+        notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(bucket.rawValue)", undo: undo)
+    }
+    func undo() {
+        guard let previous = reversal else { return }
+        if let id = previous.rule { db.rules.removeAll { $0.id == id } }
+        edit(previous.item.id) {
+            $0.bucket = previous.item.bucket
+            $0.reason = previous.item.reason
+            $0.wake = previous.item.wake
+            $0.unread = previous.item.unread
+        }
+        route = previous.route
+        selection = previous.item.id
+        reversal = nil
+        message = nil
+    }
+    func tomorrow() -> Date {
+        let date = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+        return Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: date)!
+    }
+    func write(_ text: String, for id: String) {
+        edit(id) {
+            $0.draft = text
+            $0.draftedBy = nil
+        }
+    }
+    func export(_ item: Item, content: String? = nil) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = String(item.title.replacingOccurrences(of: "/", with: "-").prefix(80)) + ".md"
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try (content ?? item.markdown).write(to: url, atomically: true, encoding: .utf8)
+                notify("Markdown saved")
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+    private func importReports() -> Bool {
+        guard writable else { return false }
+        do {
+            let files = try store.reports()
+            guard !files.isEmpty else { return false }
+            for item in files.values where !db.items.contains(where: { $0.id == item.id }) { db.items.append(item) }
+            // Keep files in place on failure. Stable IDs make the next import idempotent.
+            try store.save(db)
+            for file in files.keys { try FileManager.default.removeItem(at: file) }
+            notify(files.count == 1 ? "New agent report" : "\(files.count) new agent reports")
+            return true
+        } catch {
+            self.error = "Unable to import local reports. \(error.localizedDescription)"
+            return false
+        }
+    }
+    func tick() {
+        clock = .now
+        if db.items.contains(where: { ($0.wake ?? .distantFuture) <= clock }) { db.wakeDue(clock) }
+    }
+
+    func connect(_ source: Source, credential: Credential) async throws {
+        guard !syncing.contains(source) else { throw Problem("Already syncing.") }
+        syncing.insert(source)
+        defer { syncing.remove(source) }
+        let incoming = try await Service(token: credential.token).sync(source, slackQuery: db.preferences.slackSearch)
+        try Task.checkCancellation()
+        try Vault.set(source, credential)
+        if !db.accounts.contains(source) { db.accounts.append(source) }
+        db.preferences.showSample = false
+        selection = nil
+        db.synced[source.rawValue] = .now
+        issues[source] = nil
+        merge(incoming)
+        save()
+        notify("Connected \(source.rawValue) · \(incoming.count) threads")
+    }
+    func disconnect(_ source: Source) {
+        do {
+            try Vault.remove(source)
+            for item in db.items where item.source == source { jobs[item.id]?.cancel() }
+            db.remove(source)
+            issues[source] = nil
+            backStack.removeAll()
+            forwardStack.removeAll()
+            reversal = nil
+            selection = nil
+            save()
+            notify("Disconnected \(source.rawValue)")
+        } catch { self.error = error.localizedDescription }
+    }
+    func refresh(manual: Bool) {
+        let imported = importReports()
+        if db.accounts.isEmpty {
+            if manual && !imported { navigate(Route(page: .connections)) }
+            return
+        }
+        for source in db.accounts where !syncing.contains(source) {
+            if !manual {
+                guard db.preferences.refreshMinutes > 0,
+                    clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast)
+                        > Double(db.preferences.refreshMinutes * 60),
+                    issues[source] == nil
+                else { continue }
+            }
+            syncing.insert(source)
+            Task {
+                defer { syncing.remove(source) }
+                do {
+                    let token = try await Vault.get(source).access()
+                    let incoming = try await Service(token: token).sync(source, slackQuery: db.preferences.slackSearch)
+                    merge(incoming)
+                    db.synced[source.rawValue] = .now
+                    issues[source] = nil
+                    if manual { notify("\(source.rawValue) is up to date") }
+                } catch {
+                    issues[source] = error.localizedDescription
+                    if manual { self.error = "\(source.rawValue) · \(error.localizedDescription)" }
+                }
+            }
+        }
+    }
+    func merge(_ items: [Item]) {
+        let changed = db.merge(items)
+        guard db.preferences.autoDraft else { return }
+        for item in db.items.filter({ changed.contains($0.id) && $0.bucket == .needs && $0.draft.isEmpty }).prefix(3) {
+            ask(item, instruction: "Draft a concise reply.", draft: true)
+        }
+    }
+    func send(_ item: Item) {
+        guard !item.source.agent, !sending.contains(item.id), !item.draft.trimmed.isEmpty else { return }
+        guard let current = db.items.first(where: { $0.id == item.id }),
+            current.canSend(reviewed: item)
+        else {
+            error = "This thread changed. Review the current draft before sending."
+            return
+        }
+        sending.insert(item.id)
+        Task {
+            defer { sending.remove(item.id) }
+            do {
+                if !item.sample {
+                    guard db.accounts.contains(item.source) else { throw Problem("Account disconnected.") }
+                    let token = try await Vault.get(item.source).access()
+                    try await Service(token: token).reply(to: item, text: item.draft)
+                }
+                edit(item.id) {
+                    $0.posts.append(Post("You", item.draft, mine: true))
+                    $0.draft = ""
+                    $0.draftedBy = nil
+                    $0.bucket = .active
+                    $0.reason = "You replied last"
+                    $0.wake = nil
+                }
+                save()
+                notify(item.sample ? "Sample reply saved locally" : "Sent via \(item.source.rawValue)")
+            } catch {
+                self.error =
+                    "Delivery unconfirmed. Check \(item.source.rawValue) before retrying.\n\(error.localizedDescription)"
+            }
+        }
+    }
+    func chat(_ source: Source, text: String) {
+        let item = Item(
+            id: UUID().uuidString, source: source, sender: source.rawValue, title: String(text.prefix(65)),
+            posts: [], destination: .agent)
+        db.items.append(item)
+        navigate(Route(page: .chats, thread: item.id))
+        ask(item, instruction: text, draft: false)
+    }
+    func ask(_ item: Item, instruction: String, draft: Bool, document: Bool = false) {
+        guard jobs[item.id] == nil else { return }
+        let prefs = db.preferences
+        let source = item.source.agent ? item.source : prefs.agent
+        let path = prefs.paths[source.rawValue] ?? ""
+        var examples: [String] = []
+        if prefs.learnVoice && !item.sample && !item.source.agent {
+            examples = db.items.filter {
+                $0.source == item.source && !$0.sample && $0.correspondent == item.correspondent
+            }
+            .flatMap(\.posts).filter(\.mine).sorted { $0.date > $1.date }.prefix(3).map { String($0.text.prefix(500)) }
+        }
+        let prompt = Agent.prompt(
+            item: item, instruction: instruction, draft: draft, voice: prefs.voice, examples: examples)
+        if !draft && !document {
+            edit(item.id) {
+                let post = Post("You", instruction, mine: true)
+                if $0.source.agent {
+                    $0.posts.append(post)
+                    $0.bucket = .active
+                    $0.reason = "Agent working"
+                } else {
+                    $0.notes.append(post)
+                }
+            }
+        }
+        jobs[item.id] = Task {
+            defer { jobs[item.id] = nil }
+            do {
+                let result = try await Agent.run(source, path: path, prompt: prompt)
+                try Task.checkCancellation()
+                let reading = route.thread == item.id
+                edit(item.id) {
+                    let response = Post(source.rawValue, result)
+                    if document && $0.document == nil && $0.revision == item.revision {
+                        $0.document = result
+                    } else if draft && $0.draft == item.draft && $0.revision == item.revision {
+                        $0.draft = result
+                        $0.draftedBy = source.rawValue
+                    } else if $0.source.agent {
+                        $0.posts.append(response)
+                        $0.bucket = .needs
+                        $0.reason = "Agent replied"
+                        $0.unread = !reading
+                    } else {
+                        $0.notes.append(response)
+                    }
+                }
+                if !reading { notify("\(source.rawValue) finished · \(item.title)") }
+            } catch {
+                if item.source.agent {
+                    edit(item.id) {
+                        $0.bucket = .needs
+                        $0.reason = "No answer yet"
+                    }
+                }
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+    }
+}
