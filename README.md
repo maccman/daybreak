@@ -2,9 +2,11 @@
 
 # Daybreak
 
+[![Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml/badge.svg)](https://github.com/maccman/daybreak/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/maccman/daybreak)](https://github.com/maccman/daybreak/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A native Mac inbox for Gmail, Slack, GitHub, Linear, Claude and Codex. Triage requests, edit a reply and prepare the work behind it in the same thread.
 
-[Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Build status](https://github.com/maccman/daybreak/actions/workflows/ci.yml) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
+[Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
 ![Daybreak showing nine requests ranked by priority](docs/inbox.png)
 
