@@ -4,13 +4,15 @@
 
 A native Mac inbox for Gmail, Slack, GitHub, Linear, Claude and Codex. Triage requests, edit a reply and prepare the work behind it in the same thread.
 
-[Install](#install) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
+[Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Build status](https://github.com/maccman/daybreak/actions/workflows/ci.yml) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
 ![Daybreak showing nine requests ranked by priority](docs/inbox.png)
 
 ## Install
 
-Daybreak targets **macOS 26 or later on Apple Silicon**. Open a release DMG, drag Daybreak into Applications, then launch it from there. You can also decompress the release ZIP. Check the release signatures before distributing builds to others.
+Daybreak targets **macOS 26 or later on Apple Silicon**. Open the [latest release](https://github.com/maccman/daybreak/releases/latest), download the DMG, drag Daybreak into Applications and launch it from there. The release notes indicate whether the build has Apple notarization. Gatekeeper may block ad hoc signed downloads. You can also build from source.
+
+Official releases include **Sparkle**. They check for updates every 12 hours while running and can install verified updates on quit. Use **Daybreak → Check for Updates…** to check immediately. Open Settings to control checks and automatic installation. The first local prototype (0.1.0) requires a one-time manual upgrade.
 
 ### Build from source
 
@@ -21,7 +23,7 @@ Use Xcode 26 with Swift 6.2 or newer. In the repository directory, run
 open build/Daybreak.app
 ```
 
-This produces an ad hoc signed app. There are no third-party Swift package dependencies, hosted Daybreak backend or subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
+This produces an ad hoc signed app. Swift Package Manager resolves a pinned version of Sparkle. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
 
 ## Take a two-minute tour
 
@@ -72,10 +74,10 @@ One account per service. Sync imports bounded recent results and keeps a local h
 ## Development
 
 ```sh
-swift test -Xswiftc -warnings-as-errors
+swift test --disable-keychain -Xswiftc -warnings-as-errors
 ./scripts/build-app.sh debug
 ```
 
-`Sources/DaybreakCore` contains the model, rules, storage, connectors, report import, CLI runner and release verifier. `Sources/Daybreak` contains SwiftUI views, AppKit integration, Keychain and Google sign-in. The Swift Testing suite uses local API fixtures and temporary CLI executables. It needs no service credentials.
+`Sources/DaybreakCore` contains the model, rules, storage, connectors, report import and CLI runner. `Sources/Daybreak` contains SwiftUI views, AppKit integration, Sparkle updates, Keychain and Google sign-in. The Swift Testing suite uses local API fixtures and temporary CLI executables. It needs no service credentials.
 
 Daybreak is an independent implementation inspired by [Dream Inbox](https://getdreaminbox.com/) and the native stack and release process of [Cue](https://github.com/maccman/cue). See [third-party credits](THIRD_PARTY.md) and [contributing](CONTRIBUTING.md).

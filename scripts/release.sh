@@ -1,25 +1,44 @@
 #!/bin/bash
-# This script changes the default keychain on a disposable GitHub-hosted macOS runner.
+# GitHub-hosted runner only. Local builds use build-app.sh.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || { echo "Use build-app.sh for local releases" >&2; exit 2; }
-[[ "${GITHUB_REF_NAME:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected vX.Y.Z" >&2; exit 2; }
-# Fail closed if release credentials are incomplete.
-: "${CERTIFICATE_BASE64:?}" "${CERTIFICATE_PASSWORD:?}" "${SIGN_IDENTITY:?}" "${APPLE_ID:?}" "${APPLE_PASSWORD:?}" "${APPLE_TEAM_ID:?}" "${BUNDLE_ID:?}"
-[[ "$SIGN_IDENTITY" != "-" ]]
-cert="$RUNNER_TEMP/certificate.p12"
-keychain="$RUNNER_TEMP/signing.keychain-db"
-pass="$(openssl rand -hex 32)"
-trap 'security delete-keychain "$keychain" || true; rm -f "$cert"' EXIT
-printf '%s' "$CERTIFICATE_BASE64" | base64 -D > "$cert"
-security create-keychain -p "$pass" "$keychain"
-security set-keychain-settings -lut 7200 "$keychain"
-security unlock-keychain -p "$pass" "$keychain"
-security import "$cert" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$keychain" > /dev/null
-security list-keychains -d user -s "$keychain"
-security default-keychain -d user -s "$keychain"
-export NOTARY_PROFILE=daybreak-release
-xcrun notarytool store-credentials "$NOTARY_PROFILE" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
-unset CERTIFICATE_BASE64 CERTIFICATE_PASSWORD APPLE_PASSWORD
-./scripts/build-app.sh release --version "${GITHUB_REF_NAME#v}" --build-number "$GITHUB_RUN_NUMBER" --zip --dmg --checksums
-(cd build && shasum -a 256 -c SHA256SUMS.txt && xcrun stapler validate Daybreak.app && xcrun stapler validate Daybreak-*-macOS.dmg)
+cd "$(dirname "$0")/.."
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 2
+: "${VERSION:?}" "${BUILD_NUMBER:?}" "${UPDATE_REPOSITORY:?}"
+apple="${APPLE_CERTIFICATE_P12_BASE64:-}${APPLE_SIGNING_IDENTITY:-}${APPLE_CERTIFICATE_PASSWORD:-}${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}${ASC_PRIVATE_KEY_BASE64:-}"
+if [[ -n "$apple" || "${REQUIRE_NOTARIZATION:-}" == true ]]; then
+  # Never silently downgrade a missing or partially configured signing identity.
+  : "${APPLE_CERTIFICATE_P12_BASE64:?}" "${APPLE_CERTIFICATE_PASSWORD:?}" "${APPLE_SIGNING_IDENTITY:?}"
+  : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY_BASE64:?}"
+  [[ "$APPLE_SIGNING_IDENTITY" == "Developer ID Application:"* ]] || exit 2
+  umask 077
+  cert="$RUNNER_TEMP/certificate.p12"
+  asc="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+  keychain="$RUNNER_TEMP/signing.keychain-db"
+  pass="$(openssl rand -hex 32)"
+  trap 'security delete-keychain "$keychain" || true; rm -f "$cert" "$asc"' EXIT
+  printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 -D > "$cert"
+  printf '%s' "$ASC_PRIVATE_KEY_BASE64" | base64 -D > "$asc"
+  security create-keychain -p "$pass" "$keychain"
+  security set-keychain-settings -lut 7200 "$keychain"
+  security unlock-keychain -p "$pass" "$keychain"
+  security import "$cert" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$keychain" >/dev/null
+  security list-keychains -d user -s "$keychain"
+  security default-keychain -d user -s "$keychain"
+  export SIGN_IDENTITY="$APPLE_SIGNING_IDENTITY" NOTARY_PROFILE=daybreak-release
+  xcrun notarytool store-credentials "$NOTARY_PROFILE" --key "$asc" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID"
+  unset APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD ASC_PRIVATE_KEY_BASE64 apple
+  umask 022
+else
+  echo '::notice::Building an ad hoc signed app. Updates still require the Daybreak Ed25519 key.'
+fi
+./scripts/build-app.sh release --version "$VERSION" --build-number "$BUILD_NUMBER" --zip --dmg
+if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+  xcrun stapler validate build/Daybreak.app
+  xcrun stapler validate "build/Daybreak-$VERSION-macOS.dmg"
+  echo 'Developer ID signed and notarized by Apple.' >build/installation.md
+else
+  echo '**Ad hoc signed build.** This release has no Apple notarization. Gatekeeper may block the download. You can build the tagged source with Xcode 26 and ./scripts/build-app.sh release.' >build/installation.md
+fi
+echo >>build/installation.md
+echo 'For Apple Silicon running macOS 26+. Drag Daybreak into Applications. The app verifies future updates using a dedicated Ed25519 key.' >>build/installation.md

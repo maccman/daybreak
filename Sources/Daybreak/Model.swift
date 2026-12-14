@@ -43,36 +43,7 @@ struct Reversal {
     var forwardStack: [Route] = []
     var selection: String?
     var newest = false
-    var release: Release?
-    var checkingRelease = false
-    var repository: String { Bundle.main.object(forInfoDictionaryKey: "DaybreakRepository") as? String ?? "" }
-    func checkForUpdate(manual: Bool) {
-        guard !repository.isEmpty, !checkingRelease,
-            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        else { return }
-        checkingRelease = true
-        Task {
-            defer { checkingRelease = false }
-            do {
-                release = try await Release.find(repository: repository, current: version)
-                if let release {
-                    notify("Daybreak \(release.version) available in Settings")
-                } else if manual {
-                    notify("You’re up to date")
-                }
-            } catch { if manual { self.error = error.localizedDescription } }
-        }
-    }
-    func showUpdate(_ release: Release) {
-        checkingRelease = true
-        Task {
-            defer { checkingRelease = false }
-            do {
-                let image = try await release.download()
-                if !NSWorkspace.shared.open(image) { NSWorkspace.shared.activateFileViewerSelecting([image]) }
-            } catch { self.error = error.localizedDescription }
-        }
-    }
+    let updates = Updates()
     var message: String?
     var error: String?
     var reversal: Reversal?

@@ -6,7 +6,7 @@ Before submitting a change, run
 
 ```sh
 xcrun swift-format format --in-place --recursive Sources Tests
-swift test -Xswiftc -warnings-as-errors
+swift test --disable-keychain -Xswiftc -warnings-as-errors
 ./scripts/build-app.sh debug
 open build/Daybreak.app
 ```

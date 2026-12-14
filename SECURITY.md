@@ -17,8 +17,8 @@ When you request a draft, document or agent response, the configured executable 
 
 Use trusted, up-to-date CLIs. Daybreak uses a private temporary working directory and removes the request and response files after normal completion. It requests restricted execution, disables Claude tools, and starts Codex in read-only mode with shell and web search disabled. CLI behavior and local account settings matter. This is not an OS isolation boundary. Treat all generated output and links as untrusted. Review suggested facts, recipients and commitments.
 
-Release checks use GitHub only for builds with a configured repository. See [release verification](docs/RELEASING.md).
+Official builds fetch the signed feed and updates from GitHub Releases using Sparkle. Both automatic checks and automatic installation can be turned off in Settings. The update signing key is separate from Apple Developer ID signing. See [release verification](docs/RELEASING.md).
 
 ## Reporting a vulnerability
 
-Use the repository’s private security advisory feature if enabled, or contact the maintainer privately before public disclosure. Include the version, macOS build and reproduction steps using synthetic messages. Remove actual messages, keys, OAuth links and tokens from logs and screenshots.
+Use [private vulnerability reporting](https://github.com/maccman/daybreak/security/advisories/new) to notify the maintainer. Include the version, macOS build and reproduction steps using synthetic messages. Remove actual messages, keys, OAuth links and tokens from logs and screenshots.

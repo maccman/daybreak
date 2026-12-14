@@ -6,3 +6,4 @@ The Daybreak source code and sunrise icon are distributed under the MIT license.
 * The [Google Gmail](https://github.com/gilbarbara/logos/blob/main/logos/google-gmail.svg) and [Slack](https://github.com/gilbarbara/logos/blob/main/logos/slack-icon.svg) SVG marks come from [SVG Logos](https://github.com/gilbarbara/logos). All rights in the marks remain with their respective owners.
 
 The workflow and sample scenarios take inspiration from [Dream Inbox](https://getdreaminbox.com/). The package and distribution approach follows [Cue](https://github.com/maccman/cue). Daybreak is an independent Swift implementation.
+\n## Software\n\n[SPUStandardUpdaterController and Sparkle](https://github.com/sparkle-project/Sparkle/tree/2.11.0) provide updates. The distribution includes [the framework’s license and third-party notices](https://github.com/sparkle-project/Sparkle/blob/2.11.0/LICENSE) in Contents/Resources/Sparkle-LICENSE.\n

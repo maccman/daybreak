@@ -1,16 +1,41 @@
-name: Swift
+name: Build and test
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  mac:
+    name: Swift tests and Mac build
     runs-on: macos-26
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: swift --version && swift test -Xswiftc -warnings-as-errors
-      - run: ./scripts/build-app.sh debug
+      - name: Test on Apple Silicon
+        run: |
+          test "$(uname -m)" = arm64
+          swift --version
+          swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
+      - name: Package and verify the app
+        run: |
+          ./scripts/build-app.sh release --build-number "$GITHUB_RUN_NUMBER" --zip --checksums
+          (cd build && shasum -a 256 -c SHA256SUMS.txt)
+          test -f build/Daybreak.app/Contents/Frameworks/Sparkle.framework/Sparkle
+      - name: Save test build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Daybreak-macOS-${{ github.sha }}
+          path: |
+            build/*-macOS.zip
+            build/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

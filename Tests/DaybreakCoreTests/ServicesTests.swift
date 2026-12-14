@@ -157,19 +157,3 @@ private func payload(_ request: URLRequest) throws -> JSON {
     await #expect(throws: Problem.self) { try await service.reply(to: item, text: "Hi") }
     await #expect(throws: Problem.self) { try await service.reply(to: item, text: "  ") }
 }
-
-@Test func releaseVersionAndHashVerification() async throws {
-    let transport = Transport { _ in
-        Data(#"{"tag_name":"v1.10.0","assets":[{"name":"Daybreak-1.10.0-macOS.dmg"},{"name":"SHA256SUMS.txt"}]}"#.utf8)
-    }
-    let release = try await Release.find(repository: "test/daybreak", current: "1.9.0", transport: transport)
-    let found = try #require(release)
-    #expect(found.version == "1.10.0")
-    let same = try await Release.find(repository: "test/daybreak", current: "1.10.0", transport: transport)
-    #expect(same == nil)
-    let file = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  Daybreak-1.10.0-macOS.dmg"
-    try found.verify(Data("abc".utf8), manifest: file)
-    #expect(throws: Problem.self) { try found.verify(Data("other".utf8), manifest: file) }
-    #expect(throws: Problem.self) { try found.verify(Data("abc".utf8), manifest: file + ".zip") }
-    #expect(Release.parse("1.0.0/other") == nil)
-}

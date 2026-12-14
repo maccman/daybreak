@@ -2,29 +2,59 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
+concurrency:
+  group: daybreak-production
+  cancel-in-progress: false
+
 jobs:
-  package:
+  release:
+    name: Publish signed update
+    if: github.ref_type == 'tag'
     runs-on: macos-26
+    timeout-minutes: 45
     environment: release
+    permissions:
+      contents: write
+    env:
+      UPDATE_REPOSITORY: ${{ github.repository }}
+      BUNDLE_ID: org.daybreak.inbox
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Validate release tag and history
+        run: |
+          test "$(uname -m)" = arm64
+          git merge-base --is-ancestor HEAD origin/main
+          ./scripts/version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - name: Test
-        run: swift test -Xswiftc -warnings-as-errors
-      - name: Sign, notarize and package
+        run: swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
+      - name: Package Mac app, ZIP and DMG
         env:
-          CERTIFICATE_BASE64: ${{ secrets.CERTIFICATE_BASE64 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
-          SIGN_IDENTITY: ${{ secrets.SIGN_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          BUNDLE_ID: ${{ vars.BUNDLE_ID }}
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          REQUIRE_NOTARIZATION: ${{ vars.REQUIRE_NOTARIZATION }}
         run: ./scripts/release.sh
-      - name: Publish GitHub release
+      - name: Sign and verify Sparkle archive and feed
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          test -n "$SPARKLE_PRIVATE_KEY"
+          ./scripts/appcast.sh "$VERSION"
+          (cd build && shasum -a 256 -c SHA256SUMS.txt)
+      - name: Publish all release assets together
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/Daybreak-*-macOS.{dmg,zip} build/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Daybreak $VERSION" --generate-notes --notes-file build/installation.md \
+            "build/Daybreak-$VERSION-macOS.zip" "build/Daybreak-$VERSION-macOS.dmg" \
+            build/SHA256SUMS.txt build/appcast.xml

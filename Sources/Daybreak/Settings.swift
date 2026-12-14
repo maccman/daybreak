@@ -187,7 +187,6 @@ struct AccountSheet: View {
 struct PreferencesView: View {
     @Bindable var m: Model
     @State private var reset = false
-    @AppStorage("checkUpdates") private var checkUpdates = true
     var body: some View {
         VStack(spacing: 0) {
             Header(m: m) { Button("Shortcuts") { m.showKeys = true } }
@@ -251,23 +250,7 @@ struct PreferencesView: View {
                         }
                     }
                 }
-                if !m.repository.isEmpty {
-                    Section("GitHub Releases") {
-                        Toggle("Check for updates on launch", isOn: $checkUpdates)
-                        HStack {
-                            Button("Check Now") { m.checkForUpdate(manual: true) }.disabled(m.checkingRelease)
-                            if m.checkingRelease { ProgressView().controlSize(.small) }
-                            Spacer()
-                            if let release = m.release {
-                                Text("Version \(release.version) available")
-                                if Release.canVerify {
-                                    Button("Verify & Open Installer") { m.showUpdate(release) }.disabled(
-                                        m.checkingRelease)
-                                }
-                            }
-                        }
-                    }
-                }
+                if m.updates.configured { UpdateSettings(updates: m.updates) }
                 Section("Local data") {
                     LabeledContent("Sample threads") { Button("Reset Samples…") { reset = true } }
                     LabeledContent(

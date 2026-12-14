@@ -21,6 +21,11 @@ import SwiftUI
         .defaultSize(width: 1150, height: 720)
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if model.updates.configured {
+                    Button("Check for Updates…") { model.updates.check() }.disabled(!model.updates.canCheck)
+                }
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { model.navigate(Route(page: .settings)) }.keyboardShortcut(",")
             }
@@ -48,7 +53,6 @@ import SwiftUI
 struct RootView: View {
     @Bindable var model: Model
     @State private var monitor: Any?
-    @AppStorage("checkUpdates") private var checkUpdates = true
     var body: some View {
         HStack(spacing: 0) {
             Sidebar(m: model).frame(width: 214)
@@ -114,7 +118,7 @@ struct RootView: View {
             model.stop()
         }
         .task {
-            if checkUpdates { model.checkForUpdate(manual: false) }
+            model.updates.start()
             while !Task.isCancelled {
                 model.tick()
                 model.refresh(manual: false)
@@ -314,7 +318,7 @@ struct Sidebar: View {
             nav(.chats, "bubble.left.and.bubble.right")
             Spacer()
             nav(.connections, "square.grid.2x2", count: m.issues.count)
-            nav(.settings, "gearshape", count: m.release == nil ? 0 : 1)
+            nav(.settings, "gearshape")
             Divider().opacity(0.6).padding(.vertical, 9)
             Button {
                 m.navigate(Route(page: .connections))

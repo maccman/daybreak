@@ -6,3 +6,8 @@ build/
 .env*
 *.p12
 *.pem
+*.p8
+*.key
+*.pfx
+*.keychain-db
+*.private

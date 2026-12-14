@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 config=release
 if [[ $# -gt 0 && ( "$1" == debug || "$1" == release ) ]]; then config=$1; shift; fi
-version=0.1.0
+version=0.2.0
 build=1
 zip=0
 dmg=0
@@ -23,13 +23,17 @@ done
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $build =~ ^[0-9]+$ ]] || { echo "Expected x.y.z version and integer build number" >&2; exit 2; }
 identity="${SIGN_IDENTITY:--}"
 if [[ -n "${NOTARY_PROFILE:-}" && "$identity" == '-' ]]; then echo "Signing identity is required for notarization" >&2; exit 2; fi
-swift build -c "$config" -Xswiftc -warnings-as-errors
-bin="$(swift build -c "$config" --show-bin-path)"
+swift build --disable-keychain -c "$config" -Xswiftc -warnings-as-errors
+bin="$(swift build --disable-keychain -c "$config" --show-bin-path)"
 app=build/Daybreak.app
 stem="Daybreak-$version-macOS"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Daybreak" "$app/Contents/MacOS/"
+mkdir -p "$app/Contents/Frameworks"
+framework="$app/Contents/Frameworks/Sparkle.framework"
+ditto "$bin/Sparkle.framework" "$framework"
+cp .build/artifacts/sparkle/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
 cp -R Resources/Marks "$app/Contents/Resources/"
 cp scripts/daybreak-report "$app/Contents/Resources/"
 cp LICENSE THIRD_PARTY.md "$app/Contents/Resources/"
@@ -40,11 +44,28 @@ plutil -replace CFBundleVersion -string "$build" "$plist"
 plutil -replace DaybreakRepository -string "${GITHUB_REPOSITORY:-}" "$plist"
 plutil -replace CFBundleIdentifier -string "${BUNDLE_ID:-org.daybreak.inbox}" "$plist"
 bundle="$(plutil -extract CFBundleIdentifier raw "$plist")"
+if [[ -n "${UPDATE_REPOSITORY:-}" ]]; then
+  [[ "$UPDATE_REPOSITORY" =~ ^[a-zA-Z0-9_-]+/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || exit 2
+  public_key=$(tr -d '[:space:]' < Resources/UpdatePublicKey.txt)
+  [[ $(printf '%s' "$public_key" | base64 -D | wc -c) -eq 32 ]] || exit 2
+  plutil -replace DaybreakRepository -string "$UPDATE_REPOSITORY" "$plist"
+  plutil -insert SUPublicEDKey -string "$public_key" "$plist"
+  plutil -insert SUFeedURL -string "https://github.com/$UPDATE_REPOSITORY/releases/latest/download/appcast.xml" "$plist"
+  plutil -insert SUScheduledCheckInterval -integer 43200 "$plist"
+  for option in SUEnableAutomaticChecks SUAutomaticallyUpdate SURequireSignedFeed SURequireFeedBundleIdentifier SUVerifyUpdateBeforeExtraction; do
+    plutil -insert "$option" -bool YES "$plist"
+  done
+fi
 swift scripts/icon.swift
 iconutil --convert icns build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 if [[ "$identity" == "-" ]]; then
   codesign --force --sign - "$app"
 else
+  # Sign from the innermost Sparkle services out. Preserve the entitlements set by Sparkle.
+  nested="$framework/Versions/B"
+  for component in "$nested"/XPCServices/*.xpc "$nested/Autoupdate" "$nested/Updater.app" "$framework"; do
+    codesign --force --timestamp --options runtime --preserve-metadata=entitlements --sign "$identity" "$component"
+  done
   codesign --force --timestamp --options runtime --sign "$identity" "$app"
 fi
 codesign --verify --strict --deep --verbose=2 "$app"
