@@ -30,6 +30,12 @@ fi
 [[ "$run" =~ ^[0-9]+$ ]] || { echo 'Expected a signing workflow run ID.' >&2; exit 1; }
 echo "Signing https://github.com/$signer/actions/runs/$run"
 echo "Resume before staging with ./scripts/publish.sh $tag $run"
+# GitHub can return the dispatch ID before the watch endpoint sees the run.
+# Retry only the lookup. A second dispatch would start another signing job.
+for delay in 1 2 4 8 16; do
+  if gh api "repos/$signer/actions/runs/$run?exclude_pull_requests=true" --silent 2>/dev/null; then break; fi
+  sleep "$delay"
+done
 gh run watch "$run" -R "$signer" --interval 12 --exit-status
 valid=$(gh api "repos/$signer/actions/runs/$run" --jq '
   .path == ".github/workflows/sign-daybreak.yml" and .head_branch == "main" and
