@@ -29,8 +29,8 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 ## Take a two-minute tour
 
-1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team**, click **Review**, then **Simulate send**. The message appears alongside the replies from Maya and Finance.
-2. Choose **Reply All** in the composer. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply, click **Review** and choose **Simulate send**. Both sample actions stay on this Mac.
+1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team** and click **Simulate send**. You have five seconds to click **Undo** before it appears alongside the replies from Maya and Finance.
+2. Choose **Reply All** in the composer. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
 4. Gmail opens in **Priority** with up to 12 recent conversations, requests and alerts. Choose **Show more** to expand the list, **All** for the full inbox or **Needs you** for requests. Daybreak remembers your choice of Priority or All. Open **View → Filter** or the toolbar’s **View options** menu to filter by source, category, unread status or agent reports. Active filters appear under the window title. Press **Esc** in the list to clear them without changing the selected view. Press **L** to snooze a thread until tomorrow, **E** to archive and **Z** to undo.
 5. Use **View → Sidebar** to choose **Icons Only**, **Icons and Text** or **Automatic**. Automatic switches to a narrow rail below 1,000 points. Hover over an icon to see its name and any count. Click the gear or press **⌘,** for Settings. You can also change the sidebar in General. The account button at the bottom of the sidebar and **⌘4** open Connections directly. Connecting an account hides the samples. Show or reset them in **Settings → General**.
@@ -50,7 +50,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 Connect Gmail in **Settings → Connections**. Sign-in requests read-only Google Contacts access for names, photos and address suggestions. Apple Contacts photos are off by default. Enable **Use photos from Apple Contacts** in the same pane to match photos on this Mac. Set a custom photo in **People**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
-Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Choose **Review** to check the resolved recipients, Cc, text and attachments before sending. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
+Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Check the recipients and attachments in the editor, then click **Send** or press **⌘Return**. Daybreak holds the message on this Mac for five seconds. Click **Undo** to resume editing. Closing the main window or quitting during the countdown leaves an unsent draft. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 
 Select text and choose **More → Add request** to give each recipient a separate question and due date. Track replies in **Follow-ups**, then **Resolve** to share the outcome with the original recipients. Search published outcomes in **Follow-ups → History**. Anyone can answer with ordinary email. [Try a two-owner request](docs/REQUESTS.md)
 
@@ -98,8 +98,8 @@ Open **Inbox** with **⌘1**. Reports from agents appear among your other conver
 | ↑ ↓ or K J | Move through the current list |
 | Return / Esc | Open / leave a thread or field, or clear list filters |
 | R / T | Reply to the latest incoming email / focus team chat when available |
-| ⌘Return | Review the focused conversation draft |
-| E / L / Z | Close or reopen / snooze / undo last move |
+| ⌘Return | Send email or simulate a sample reply |
+| E / L / Z | Close or reopen / snooze / undo pending send or last move |
 | S | Toggle saved status |
 | ⌘1 / ⌘2 / ⌘4 / ⌘6 | Inbox / Drafts & saved / Connections / Follow-ups |
 | ⌘N / ⇧⌘N | New message / New agent conversation |
