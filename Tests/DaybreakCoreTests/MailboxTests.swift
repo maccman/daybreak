@@ -236,3 +236,54 @@ private actor DelayedSent {
     #expect(found?.id == "gmail:out" && stored.attempted != nil)
     #expect(await delayed.attempts == 1)
 }
+
+@Test func incrementalSavesKeepMetadataSearchAndRemovalsInSync() throws {
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("inbox.sqlite")
+    var inbox = Inbox()
+    inbox.items = Array(Samples.make().prefix(3))
+    inbox.items[0].draft = "persistedtoken"
+    inbox.items[1].draft = "outdatedtoken"
+    inbox.items[2].draft = "removedtoken"
+    try Persistence(url: file).save(inbox)
+
+    // A new writer has to establish its baseline even if save precedes load.
+    let writer = Persistence(url: file)
+    inbox.items[0].unread.toggle()
+    inbox.items[0].saved.toggle()
+    inbox.items[1].draft = "replacementtoken"
+    inbox.items[2].id = "new-id"
+    inbox.items[2].draft = "insertedtoken"
+    try writer.save(inbox)
+    #expect(try writer.search("persistedtoken") == [inbox.items[0].id])
+    #expect(try writer.search("replacementtoken") == [inbox.items[1].id])
+    #expect(try writer.search("insertedtoken") == ["new-id"])
+    #expect(try writer.search("removedtoken").isEmpty)
+    #expect(try writer.search("outdatedtoken").isEmpty)
+    #expect(try Persistence(url: file).load().items == inbox.items)
+    inbox.items = []
+    try writer.save(inbox)
+    #expect(try writer.search("persistedtoken").isEmpty)
+    #expect(try writer.load().items.isEmpty)
+}
+
+@Test func failedEncodingRollsBackTheBatchAndItsBaseline() throws {
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
+    var inbox = Inbox()
+    inbox.items = Array(Samples.make().prefix(3))
+    try store.save(inbox)
+    var changed = inbox
+    changed.items.removeLast()
+    changed.items[0].draft = "rollbacktoken"
+    changed.items[1].wake = Date(timeIntervalSince1970: .infinity)
+    #expect(throws: EncodingError.self) { try store.save(changed) }
+    #expect(try Persistence(url: store.url).load().items == inbox.items)
+    #expect(try store.search("rollbacktoken").isEmpty)
+    changed.items[1].wake = nil
+    try store.save(changed)
+    #expect(try store.search("rollbacktoken") == [changed.items[0].id])
+    #expect(try store.load().items == changed.items)
+}

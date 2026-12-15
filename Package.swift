@@ -16,5 +16,6 @@ let package = Package(
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "DaybreakCoreTests", dependencies: ["DaybreakCore"]),
+        .testTarget(name: "DaybreakTests", dependencies: ["Daybreak", "DaybreakCore"]),
     ]
 )

@@ -14,7 +14,7 @@ struct ComposeView: View {
     private func addRequest() {
         var title = ""
         if let selection, case .selection(let range) = selection.indices {
-            title = String(draft.text[range]).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            title = String(draft.text[range]).singleLine
         }
         let owner =
             recipients.first(where: { candidate in !draft.record.asks.contains { $0.owner == candidate } })
@@ -84,7 +84,7 @@ struct ComposeView: View {
                     }.padding(.bottom, 10)
                 }
             }
-            if let thread = draft.thread, let current = m.db.items.first(where: { $0.id == "gmail:" + thread }),
+            if let thread = draft.thread, let current = m.lookup("gmail:" + thread),
                 current.revision != draft.revision
             {
                 HStack {

@@ -1,5 +1,5 @@
 // Synthetic threads only. See docs/PILOT.md for the optimized build command.
-// Times cover actor search and sorting, excluding SwiftUI rendering and debounce.
+// Times cover inbox operations only. SwiftUI rendering, debounce and network calls are excluded.
 import Foundation
 
 @main struct Fixture {
@@ -9,6 +9,10 @@ import Foundation
         else {
             print("Supply a thread count from 5000 to 100000.")
             return
+        }
+        func measure(_ label: String, _ run: () throws -> Void) rethrows {
+            let elapsed = try ContinuousClock().measure(run)
+            print(label, (elapsed / .milliseconds(1)).formatted(.number.precision(.fractionLength(1))), "ms")
         }
         let dir = FileManager.default.temporaryDirectory
         let file = dir.appendingPathComponent("scale-\(UUID().uuidString)/inbox.sqlite")
@@ -59,18 +63,53 @@ import Foundation
         let a = try FileManager.default.attributesOfItem(atPath: file.path)
         precondition((a[.posixPermissions] as? NSNumber)?.intValue == 0o600)
 
+        measure("Replay unchanged sync") {
+            let changes = restored.merge(batch)
+            precondition(changes.isEmpty)
+        }
+        try measure("Save 100 read flags") {
+            for n in 0..<100 { restored.items[n].unread.toggle() }
+            try second.save(restored)
+        }
+        try measure("Save 100 changed drafts") {
+            for n in 0..<100 { restored.items[n].draft = "Draft number " + String(n) }
+            try second.save(restored)
+        }
+        let editedIDs = try second.search("draft")
+        precondition(editedIDs.count == 100)
         let search = InboxSearch()
         let idx = ConversationIndex(items: restored.items, team: [])
-        for term in ["test4999", "nomatch99"] {
-            var durations = [Int]()
+        for (term, expected) in [("test4999", 1), ("nomatch99", 0), ("sample", 100)] {
+            var durations = [Double]()
             for _ in 0..<21 {
-                let start = Date()
-                let found = try await search.find(term, in: restored, generation: 0, database: file, index: idx)
-                precondition(found.count == (term == "test4999" ? 1 : 0))
-                durations.append(Int(Date().timeIntervalSince(start) * 1000))
+                let start = ContinuousClock.now
+                let found = try await search.find(term, in: restored, generation: 0, index: idx)
+                precondition(found.count == expected)
+                durations.append(start.duration(to: .now) / .milliseconds(1))
             }
+            let p95 = durations.dropFirst().sorted()[18]
             print(
-                "Search actor + FTS + fallback, ms", term, durations, "warm p95", durations.dropFirst().sorted()[18])
+                "Search", term, "first", durations[0].formatted(.number.precision(.fractionLength(2))),
+                "ms, warm p95", p95.formatted(.number.precision(.fractionLength(2))), "ms")
+        }
+
+        // Mixed priorities and timestamps exercise sorting even with providers arriving out of order.
+        for i in restored.items.indices {
+            restored.items[i].priority = i % 4 + 1
+            restored.items[i].posts[0].date = Date(timeIntervalSince1970: Double((i * 7919) % count))
+        }
+        measure("Order inbox") {
+            let ordered = restored.filtered(index: idx, including: \.inInbox)
+            precondition(ordered.count == count && ordered.first?.priority == 4)
+        }
+        let reports = try (0..<500).map { i in
+            try AgentNotice(
+                source: .local, agent: "Checks", thread: "check\(i)", event: "run",
+                title: "Check complete", body: "Example", date: .now
+            ).item()
+        }
+        measure("Import 500 notifications") {
+            precondition(restored.receive(reports) == reports.count)
         }
     }
 }

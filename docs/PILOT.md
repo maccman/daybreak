@@ -22,9 +22,11 @@ Use fictional messages, accounts approved for the exercise and a separate data d
 
 During a two-week pilot, track missed requests, unnecessary interruptions, wrong audiences, unintended duplicates and outage recovery. Review missed requests against the original thread. Require zero wrong-audience sends and zero unintended duplicates in the exercises before expanding. Record any remaining Google review requirements separately.
 
-## Search benchmark
+## Inbox benchmark
 
-The fixture uses a disposable database with one local synthetic email per thread. It checks that edits reach the index and that reopened data is private. It reports one initial query and the warm 95th percentile across 20 subsequent queries per term. It excludes rendering, debounce, networking and linked team discussions.
+The fixture uses a disposable SQLite database with one synthetic email per thread. It measures the initial import, first save, reopen, one edit, a replay with unchanged revisions, batches of 100 read changes and 100 draft edits, inbox sorting and a batch of 500 local notifications. It checks file permissions and verifies that edits reach the search index.
+
+Search timings include one first query per term and the 95th percentile across 20 subsequent queries. Only the first term builds the in-memory snapshot. The three terms exercise a rare match, no matches and a full page of 100 matches. These timings exclude rendering, debounce, networking and linked team discussions. Compare optimized builds on the same Mac with the same thread count.
 
 ```sh
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"

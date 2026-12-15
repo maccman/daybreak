@@ -183,7 +183,7 @@ struct ConversationView: View {
         let mode = channel
         let team = mode == .team
         let value = Binding<String>(
-            get: { m.db.items.first(where: { $0.id == item.id })?.text(for: mode) ?? "" },
+            get: { m.lookup(item.id)?.text(for: mode) ?? "" },
             set: { newValue in m.edit(item.id) { $0.write(newValue, for: mode) } }
         )
         let pending = m.db.drafts.contains {

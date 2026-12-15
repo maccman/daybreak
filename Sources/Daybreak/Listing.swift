@@ -95,7 +95,7 @@ struct Listing: View {
             if m.route.page == .inbox {
                 HStack {
                     Spacer()
-                    let unread = list.filter(\.unread).count
+                    let unread = list.count(where: \.unread)
                     Text("\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread")
                         .font(.callout).foregroundStyle(.secondary)
                     Spacer()
@@ -214,7 +214,7 @@ struct Row: View {
     private var date: Date { last?.date ?? item.date }
     private var excerpt: String {
         guard item.usesTimeline, let last else { return item.preview }
-        let body = last.messageText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let body = last.messageText.singleLine
         if last.mine { return "You: " + body }
         return last.author == item.sender ? body : last.author + ": " + body
     }

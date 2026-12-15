@@ -195,12 +195,12 @@ private func fixture() -> URL {
     let index = ConversationIndex(items: db.items, team: [])
     db.items[0].draft = "VisibleText"
     db.items[1].draft = "VisibleText"
-    let obsolete = try await search.find("obsoleteword", in: db, generation: 0, database: store.url, index: index)
+    let obsolete = try await search.find("obsoleteword", in: db, generation: 0, index: index)
     #expect(obsolete.isEmpty)
-    let newest = try await search.find("IBLEtex", in: db, generation: 0, database: store.url, index: index, limit: 1)
+    let newest = try await search.find("IBLEtex", in: db, generation: 0, index: index, limit: 1)
     #expect(newest.count == 1)
     db.items[0].draft = ""
-    let changed = try await search.find("IBLEtex", in: db, generation: 1, database: store.url, index: index)
+    let changed = try await search.find("IBLEtex", in: db, generation: 1, index: index)
     #expect(changed.map(\.id) == [db.items[1].id])
 }
 
@@ -247,4 +247,20 @@ private func fixture() -> URL {
         let item = try #require(Service.parseThread(thread, id: "abc"))
         #expect(item.unread == unread)
     }
+}
+
+@Test func searchPagesAreDeterministicWhenTimestampsMatch() async throws {
+    let search = InboxSearch()
+    var inbox = Inbox()
+    inbox.items = ["c", "a", "b"].map { id in
+        let post = Post("Example", "Common term", at: .distantPast)
+        return Item(id: id, source: .local, sender: "Example", title: "Tie", posts: [post], destination: .agent)
+    }
+    let index = ConversationIndex(items: inbox.items, team: [])
+    let page = try await search.find("common", in: inbox, generation: 0, index: index, limit: 2)
+    #expect(page.map(\.id) == ["a", "b"])
+    let all = try await search.find("common", in: inbox, generation: 0, index: index, limit: 3)
+    #expect(all.map(\.id) == ["a", "b", "c"])
+    let empty = try await search.find("common", in: inbox, generation: 0, index: index, limit: 0)
+    #expect(empty.isEmpty)
 }

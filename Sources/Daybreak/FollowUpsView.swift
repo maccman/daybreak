@@ -6,13 +6,14 @@ struct FollowUpsView: View {
     @State private var query = ""
 
     var body: some View {
-        let items = m.visibleItems
-        let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
-        let entries = items.flatMap(\.followUps).filter { entry in
-            let text = [entry.title, entry.detail, entry.person, byID[entry.itemID]?.title ?? ""].joined(separator: " ")
-            return (entry.section == .history) == m.route.history
-                && (query.isEmpty || text.localizedCaseInsensitiveContains(query))
-        }.sorted { $0.date > $1.date }
+        let entries = m.overview.followUps.filter { entry in
+            guard (entry.section == .history) == m.route.history else { return false }
+            guard !query.isEmpty else { return true }
+            let text = [entry.title, entry.detail, entry.person, m.lookup(entry.itemID)?.title ?? ""].joined(
+                separator: " ")
+            return text.localizedCaseInsensitiveContains(query)
+        }
+        let groups = Dictionary(grouping: entries, by: \.section)
         VStack(spacing: 0) {
             if entries.isEmpty {
                 ContentUnavailableView(
@@ -26,14 +27,13 @@ struct FollowUpsView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach([FollowUp.Section.yourTurn, .waiting, .suggested, .history], id: \.self) { section in
-                            let group = entries.filter { $0.section == section }
-                            if !group.isEmpty {
+                            if let group = groups[section] {
                                 HStack(spacing: 7) {
                                     Text(section.rawValue).font(.system(size: 15, weight: .semibold))
                                     Text(String(group.count)).font(.callout).foregroundStyle(Color.faint)
                                 }.padding(.leading, 12).padding(.top, 25).padding(.bottom, 8)
                                 ForEach(group) { entry in
-                                    if let item = byID[entry.itemID] {
+                                    if let item = m.lookup(entry.itemID) {
                                         followUp(entry, item: item)
                                     }
                                 }

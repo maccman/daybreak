@@ -114,3 +114,20 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     #expect(throws: Problem.self) { try AgentNotice.parse(args) { Data([0xff]) } }
     #expect(throws: Problem.self) { try AgentNotice.parse(args) { Data(repeating: 65, count: 1_000_001) } }
 }
+
+@Test func noticeBatchesHandleLateAndDuplicateEventsWithoutReopeningOldWork() throws {
+    var inbox = Inbox()
+    let first = try event("1", time: 1)
+    let second = try event("2", time: 2)
+    let third = try event("3", time: 3)
+    let other = try event("4", agent: "Other", time: 4)
+    #expect(inbox.receive([third, first, third]) == 2)
+    inbox.items[0].bucket = .closed
+    inbox.items[0].unread = false
+    var changed = Set<String>()
+    #expect(inbox.receive([other, second, second, first], changed: &changed) == 2)
+    #expect(changed == [other.id])
+    #expect(inbox.items[0].posts.map(\.text) == ["Review 1", "Review 2", "Review 3"])
+    #expect(inbox.items[0].revision == third.revision)
+    #expect(inbox.items[0].bucket == .closed && !inbox.items[0].unread)
+}

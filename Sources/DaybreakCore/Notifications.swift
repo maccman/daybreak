@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 package enum RunStatus: String, Codable, Sendable {
@@ -118,7 +117,7 @@ package struct AgentNotice: Codable, Sendable {
         try validate()
         func key(_ parts: [String]) -> String {
             // The fields cannot contain NUL, so a separator cannot change their boundaries.
-            SHA256.hash(data: Data(parts.joined(separator: "\0").utf8)).map { String(format: "%02x", $0) }.joined()
+            Data(parts.joined(separator: "\0").utf8).sha256Hex
         }
         let scope = [source.rawValue, agent.lowercased()]
         let topic = key(scope + (thread.map { ["thread", $0] } ?? ["single", event]))
@@ -159,50 +158,58 @@ extension Inbox {
     }
 
     package mutating func receive(_ incoming: [Item], changed: inout Set<String>) -> Int {
+        guard !incoming.isEmpty else { return 0 }
+        // A one-off notice only needs a single lookup. Index the inbox once for a batch.
+        var positions = incoming.count > 1 ? itemPositions : [:]
         var count = 0
         for next in incoming.sorted(by: { $0.date < $1.date }) {
             guard next.isNotification, let post = next.posts.first else { continue }
-            if let i = items.firstIndex(where: { $0.id == next.id }) {
-                guard !next.id.hasPrefix("report:"), !items[i].posts.contains(where: { $0.id == post.id }) else {
-                    continue
-                }
-                let newer = post.date >= (items[i].posts.last(where: { $0.subject != nil })?.date ?? .distantPast)
-                items[i].posts.append(post)
-                items[i].posts.sort { $0.date < $1.date }
-                guard newer else {
-                    count += 1
-                    continue
-                }
-                let previous = items[i].reportStatus
-                let quiet = next.reportStatus != nil && previous == next.reportStatus && items[i].changesOnly != false
-                items[i].reportStatus = next.reportStatus
-                if next.reportStatus != nil && items[i].changesOnly == nil { items[i].changesOnly = true }
-                items[i].revision = next.revision
-                items[i].title = next.title
-                if quiet {
-                    count += 1
-                    continue
-                }
-                changed.insert(next.id)
-                items[i].decision = nil
-                items[i].priority = next.priority
-                if items[i].bucket != .later && items[i].bucket != .hidden {
-                    items[i].bucket = next.bucket
-                    items[i].reason =
-                        previous == .failure && next.reportStatus == .success ? "Check recovered" : next.reason
-                }
-                items[i].unread = true
-            } else {
-                items.append(next)
-                changed.insert(next.id)
-            }
-            if !rules.isEmpty, let i = items.firstIndex(where: { $0.id == next.id }),
-                items[i].inInbox, rules.contains(where: { $0.matches(items[i]) })
-            {
-                Triage.sort(&items[i], rules: rules)
+            let existing = incoming.count == 1 ? items.firstIndex(where: { $0.id == next.id }) : positions[next.id]
+            if let existing {
+                guard !next.id.hasPrefix("report:"), !items[existing].posts.contains(where: { $0.id == post.id })
+                else { continue }
             }
             count += 1
+            let i = existing ?? items.count
+            if existing == nil {
+                positions[next.id] = i
+                items.append(next)
+            } else if !items[i].recordNotice(next, post: post) {
+                continue
+            }
+            changed.insert(next.id)
+            if !rules.isEmpty, items[i].inInbox, rules.contains(where: { $0.matches(items[i]) }) {
+                Triage.sort(&items[i], rules: rules)
+            }
         }
         return count
+    }
+}
+
+extension Item {
+    /// Store late and repeated checks in history, without treating them as new alerts.
+    fileprivate mutating func recordNotice(_ next: Item, post: Post) -> Bool {
+        let newestCheck = posts.last(where: { $0.subject != nil })?.date ?? .distantPast
+        let outOfOrder = post.date < date
+        posts.append(post)
+        if outOfOrder { posts.sort { $0.date < $1.date } }
+        guard post.date >= newestCheck else { return false }
+
+        let previous = reportStatus
+        reportStatus = next.reportStatus
+        revision = next.revision
+        title = next.title
+        if reportStatus != nil {
+            if changesOnly == nil { changesOnly = true }
+            if changesOnly == true && previous == reportStatus { return false }
+        }
+        decision = nil
+        priority = next.priority
+        if bucket != .later && bucket != .hidden {
+            bucket = next.bucket
+            reason = previous == .failure && reportStatus == .success ? "Check recovered" : next.reason
+        }
+        unread = true
+        return true
     }
 }

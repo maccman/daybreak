@@ -23,44 +23,40 @@ extension Model {
             } catch { self.error = error.localizedDescription }
         }
     }
-    func collect(_ source: Source, token: String, slackQuery: String? = nil) async throws -> ([Item], MailBatch?) {
-        let service = Service(token: token)
-        guard source == .gmail else {
-            return (try await service.sync(source, slackQuery: slackQuery ?? db.preferences.slackSearch), nil)
+    func send(_ item: Item) {
+        guard !item.source.agent, !sending.contains(item.id), !item.draft.trimmed.isEmpty else { return }
+        guard let current = lookup(item.id),
+            current.canSend(reviewed: item)
+        else {
+            error = "This thread changed. Review the current draft before sending."
+            return
         }
-        let ids = Set(
-            db.items.compactMap { item -> String? in
-                if case .gmail(let thread, _, _, _) = item.destination { return thread }
-                return nil
-            })
-        let batch = try await service.syncMail(previous: db.mailbox, known: ids)
-        return (batch.items, batch)
-    }
-
-    func integrate(_ incoming: [Item], batch: MailBatch?) {
-        if let batch {
-            db.mailbox = batch.mailbox
-            reconcile(incoming)
+        if item.source == .gmail && !item.sample {
+            compose(reply: item)
+            return
         }
-        merge(incoming, automate: batch?.initial != true)
-    }
-
-    private func reconcile(_ items: [Item]) {
-        for draft in db.drafts where draft.attempted != nil {
-            if let matched = items.first(where: { $0.posts.contains(where: draft.matches) }) {
-                db.outbox?.removeAll { $0.id == draft.id }
-                if let intent = draft.intent {
-                    edit(intent.root) { root in
-                        if root.text(for: intent.audience) == draft.text { root.write("", for: intent.audience) }
-                    }
-                    continue
+        sending.insert(item.id)
+        Task {
+            defer { sending.remove(item.id) }
+            do {
+                if !item.sample {
+                    guard db.accounts.contains(item.source) else { throw Problem("Account disconnected.") }
+                    let token = try await Vault.get(item.source).access()
+                    try await Service(token: token).reply(to: item, text: item.draft)
                 }
-                edit(matched.id) {
-                    if draft.record.update == nil && $0.draft == draft.text {
-                        $0.draft = ""
-                        $0.draftedBy = nil
-                    }
+                edit(item.id) {
+                    $0.posts.append(Post("You", item.draft, mine: true))
+                    $0.draft = ""
+                    $0.draftedBy = nil
+                    $0.bucket = .active
+                    $0.reason = "You replied last"
+                    $0.wake = nil
                 }
+                save()
+                notify(item.sample ? "Sample reply saved locally" : "Sent via \(item.source.rawValue)")
+            } catch {
+                self.error =
+                    "Delivery unconfirmed. Check \(item.source.rawValue) before retrying.\n\(error.localizedDescription)"
             }
         }
     }
@@ -96,7 +92,7 @@ extension Model {
         }
         if draft.intent != nil { return try db.verifiedConversationDraft(draft) }
         if let thread = draft.thread {
-            guard let item = db.items.first(where: { $0.id == "gmail:" + thread }), item.revision == draft.revision
+            guard let item = lookup("gmail:" + thread), item.revision == draft.revision
             else {
                 throw Problem("This conversation changed. Review the latest messages before composing a new reply.")
             }

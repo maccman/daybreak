@@ -261,7 +261,7 @@ struct ThreadView: View {
             TextField(
                 "Write a reply…",
                 text: Binding(
-                    get: { m.db.items.first(where: { $0.id == item.id })?.draft ?? "" },
+                    get: { m.lookup(item.id)?.draft ?? "" },
                     set: { m.write($0, for: item.id) }), axis: .vertical
             )
             .textFieldStyle(.plain).lineLimit(2...7).font(.system(size: 15)).lineSpacing(2)

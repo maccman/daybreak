@@ -34,12 +34,10 @@ struct Sidebar: View {
     }
 
     var body: some View {
-        let items = m.visibleItems
-        let unread = items.filter { $0.inInbox && $0.unread }.count
-        let turn = items.flatMap(\.followUps).filter { $0.section == .yourTurn }.count
+        let overview = m.overview
         List(selection: selection) {
-            row(.inbox, .inbox, count: unread)
-            row(.followUps, .followUps, count: turn)
+            row(.inbox, .inbox, count: overview.unread)
+            row(.followUps, .followUps, count: overview.yourTurn)
             row(.people, .people)
             row(.workspace, .bookmark)
             row(.later, .later)

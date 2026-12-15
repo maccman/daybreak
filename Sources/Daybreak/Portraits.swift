@@ -1,6 +1,5 @@
 import AppKit
 import Contacts
-import CryptoKit
 import DaybreakCore
 import ImageIO
 import SwiftUI
@@ -72,7 +71,10 @@ private enum Thumbnails {
     private(set) var loading = false
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var cache = NSCache<NSString, NSImage>()
-    private let base = LocalPaths.support.appendingPathComponent("Photos")
+    private let base: URL
+    init(folder: URL) {
+        base = folder.appendingPathComponent("Photos")
+    }
     private var remote: URL { base.appendingPathComponent("Google") }
     private var personal: URL { base.appendingPathComponent("Custom") }
 
@@ -152,7 +154,7 @@ private enum Thumbnails {
     }
 
     private func file(_ key: String, in directory: URL) -> URL {
-        let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        let hash = Data(key.utf8).sha256Hex
         return directory.appendingPathComponent(hash + ".png")
     }
     private func write(_ data: Data, to file: URL) throws {

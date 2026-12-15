@@ -1,64 +1,65 @@
-import Darwin
 import Foundation
 
-/// Keep the immutable thread snapshot and substring fallback off the UI actor.
-/// The database index can lag behind unsaved edits. Check those against current text.
+/// One ordered snapshot per inbox generation. A query stops at the end of its page.
+/// SQLite's prefix index cannot rule out mid-word matches or changes still awaiting a save.
 package actor InboxSearch {
+    private struct Row {
+        let position: Int
+        let date: Date
+        let text: FoldedText
+        let discussions: [FoldedText]
+
+        func matches(_ terms: [FoldedText]) -> Bool {
+            // All terms must occur in the same thread, even when several threads share a row.
+            terms.allSatisfy(text.contains) || discussions.contains { terms.allSatisfy($0.contains) }
+        }
+    }
+
     private var generation: Int?
-    private var text: [String: Data] = [:]
-    private var positions: [String: Int] = [:]
+    private var rows: [Row] = []
     package init() {}
 
-    package func find(
-        _ query: String, in inbox: Inbox, generation: Int, database: URL?,
-        filters: InboxFilters = .init(), index: ConversationIndex, limit: Int = 100
-    ) throws -> [Item] {
-        let words = query.lowercased().precomposedStringWithCanonicalMapping.split(whereSeparator: \.isWhitespace).map {
-            Data($0.utf8)
+    private func rebuild(inbox: Inbox, index: ConversationIndex) throws -> [Row] {
+        let links = index.parent.isEmpty ? nil : index
+        var snapshot: [Row] = []
+        snapshot.reserveCapacity(inbox.items.count)
+        for (position, item) in inbox.items.enumerated() {
+            try Task.checkCancellation()
+            guard inbox.isVisible(item, index: links) else { continue }
+            let linked = links?.discussions[item.id] ?? []
+            snapshot.append(
+                Row(
+                    position: position, date: links?.latestDate(in: item) ?? item.date,
+                    text: FoldedText(item.searchText), discussions: linked.map { FoldedText($0.searchText) }))
         }
-        guard !words.isEmpty else { return [] }
-        if self.generation != generation {
-            var values: [String: Data] = [:]
-            var ids: [String: Int] = [:]
-            for (n, item) in inbox.items.enumerated() {
-                try Task.checkCancellation()
-                ids[item.id] = n
-                values[item.id] = Data(item.searchText.lowercased().precomposedStringWithCanonicalMapping.utf8)
-            }
-            self.generation = generation
-            text = values
-            positions = ids
+        snapshot.sort { lhs, rhs in
+            if lhs.date != rhs.date { return lhs.date > rhs.date }
+            return inbox.items[lhs.position].id < inbox.items[rhs.position].id
         }
         try Task.checkCancellation()
-        let hits = database.flatMap { try? Persistence(url: $0).search(query) } ?? []
-        var found = Set<String>()
-        // Validate FTS matches against live text, then cover partial tokens and unsaved edits.
-        // Compare normalized UTF-8 bytes, including any embedded NULs in message content.
-        func check(_ id: String) throws {
+        return snapshot
+    }
+
+    package func find(
+        _ query: String, in inbox: Inbox, generation: Int,
+        filters: InboxFilters = .init(), index: ConversationIndex, limit: Int = 100
+    ) throws -> [Item] {
+        try Task.checkCancellation()
+        let terms = query.split(whereSeparator: \.isWhitespace).map { FoldedText(String($0)) }
+        guard !terms.isEmpty, limit > 0 else { return [] }
+        if self.generation != generation {
+            rows = try rebuild(inbox: inbox, index: index)
+            self.generation = generation
+        }
+
+        var result: [Item] = []
+        result.reserveCapacity(min(limit, rows.count))
+        for row in rows {
             try Task.checkCancellation()
-            guard let value = text[id], !value.isEmpty else { return }
-            let matches = value.withUnsafeBytes { buffer in
-                words.allSatisfy { word in
-                    word.withUnsafeBytes { part in
-                        memmem(buffer.baseAddress!, buffer.count, part.baseAddress!, part.count) != nil
-                    }
-                }
-            }
-            if matches { found.insert(index.parent[id] ?? id) }
+            guard row.matches(terms), filters.matches(inbox.items[row.position]) else { continue }
+            result.append(inbox.items[row.position])
+            if result.count == limit { break }
         }
-        for id in hits { try check(id) }
-        for id in text.keys where !hits.contains(id) { try check(id) }
-        let matches = found.compactMap { id -> Item? in
-            guard let n = positions[id] else { return nil }
-            let item = inbox.items[n]
-            guard (inbox.preferences.showSample || !item.sample) && filters.matches(item) else { return nil }
-            return item
-        }
-        return Array(
-            matches.sorted { a, b in
-                let x = index.latest(in: a)?.date ?? a.date
-                let y = index.latest(in: b)?.date ?? b.date
-                return x == y ? a.id < b.id : x > y
-            }.prefix(limit))
+        return result
     }
 }
