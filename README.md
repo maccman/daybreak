@@ -45,6 +45,12 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 - **Chat.** Use **⌘N** to start a conversation. Follow-ups use saved context. Agents return text for review. They can’t merge pull requests, issue refunds, edit a remote slide deck or send replies through Daybreak.
 - **Sync.** By default, the running app checks connected accounts every ten minutes. Use **⌘R** to refresh immediately. A sync error pauses polling for that provider until a manual retry or restart. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
 
+### OpenAI triage
+
+In **Settings → Triage**, test a project API key and enable individual sources. Daybreak shows incoming items immediately, then asks OpenAI’s Decisions API for priority and category in one request. Filter for blockers, decisions, reviews and other categories. Local agent notifications retain their unread badge even when ranked as routine.
+
+Cloud triage starts off. Enabling it sends the source type, subject and an excerpt of the newest message to OpenAI. The native client works without an additional CLI. [Setup, privacy, timing and a CLI example](docs/TRIAGE.md)
+
 ### Notifications from local agents
 
 In **Settings → Skills**, select Claude Code, Codex or a custom directory. Use **Sync All** and **Install CLI**. Ask your agent to use `daybreak-notify`, `daybreak-scheduled-report` or `daybreak-decision`. You can also post directly from a shell.

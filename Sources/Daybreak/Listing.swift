@@ -14,7 +14,24 @@ struct Listing: View {
                         Label("Unread", systemImage: "line.3.horizontal.decrease.circle")
                     }
                     .toggleStyle(.button).help("Show only unread notifications")
-                    Button("Set Up Agents") { m.navigate(Route(page: .settings, skills: true)) }
+                    Button("Set Up Agents") { m.navigate(Route(page: .settings, section: .skills)) }
+                }
+                if m.route.category != nil || m.allRows.contains(where: { $0.decision != nil }) {
+                    Menu {
+                        Picker("Category", selection: $m.route.category) {
+                            Text("All categories").tag(nil as InboxCategory?)
+                            ForEach(InboxCategory.allCases, id: \.self) { category in
+                                Text(category.rawValue).tag(Optional(category))
+                            }
+                        }
+                    } label: {
+                        Label(m.route.category?.rawValue ?? "Category", systemImage: "tag")
+                    }.fixedSize().onChange(of: m.route.category) { m.selection = nil }
+                }
+                if m.decisions.issue != nil {
+                    Tool("exclamationmark.triangle", "OpenAI triage unavailable. Using local sorting.") {
+                        m.navigate(Route(page: .settings, section: .triage))
+                    }
                 }
                 if m.syncing.isEmpty {
                     Tool("arrow.clockwise", "Sync now  ⌘R") { m.refresh(manual: true) }
@@ -27,6 +44,7 @@ struct Listing: View {
                         Text("Most recent").tag(true)
                     }.pickerStyle(.inline)
                     Divider()
+                    Button("Triage Settings…") { m.navigate(Route(page: .settings, section: .triage)) }
                     Button("Keyboard shortcuts") { m.showKeys = true }
                 } label: {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 14)).frame(width: 28, height: 28)
@@ -57,8 +75,11 @@ struct Listing: View {
                 } description: {
                     Text(emptyHint)
                 } actions: {
-                    if m.route.source != nil {
-                        Button("Show All") { m.route.source = nil }
+                    if m.route.source != nil || m.route.category != nil {
+                        Button("Show All") {
+                            m.route.source = nil
+                            m.route.category = nil
+                        }
                     } else if m.route.page == .chats {
                         Button("New Chat") { m.showNew = true }
                     } else if m.db.accounts.isEmpty && m.route.page == .inbox {
@@ -153,7 +174,10 @@ struct Listing: View {
                 ForEach([Bucket.needs, .active, .closed], id: \.self) { bucket in
                     let selected = bucket == m.route.bucket
                     Button {
-                        m.navigate(Route(page: m.route.page, bucket: bucket, unreadOnly: m.route.unreadOnly))
+                        m.navigate(
+                            Route(
+                                page: m.route.page, bucket: bucket, unreadOnly: m.route.unreadOnly,
+                                category: m.route.category))
                     } label: {
                         HStack(spacing: 6) {
                             Text(bucket.rawValue).font(.system(size: 13.5, weight: selected ? .medium : .regular))
@@ -231,6 +255,14 @@ struct Row: View {
                 Text(item.preview).font(.system(size: 13)).foregroundStyle(Color.faint).frame(
                     maxWidth: .infinity, alignment: .leading)
             }.padding(.leading, 10).clipped()
+            if let decision = item.decision {
+                Text(decision.category.rawValue).font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.dim).fixedSize().padding(.horizontal, 7).frame(height: 21)
+                    .background(Color.shell, in: .rect(cornerRadius: 5)).padding(.leading, 8)
+                    .help(
+                        "OpenAI category · \(decision.categoryConfidence.formatted(.percent.precision(.fractionLength(0)))) confidence"
+                    )
+            }
             if item.saved {
                 Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(Color.sun).padding(.leading, 5)
             }

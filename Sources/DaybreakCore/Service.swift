@@ -28,6 +28,13 @@ package struct Transport: Sendable {
         default: throw Problem("The service returned HTTP \(response.statusCode). Check your connection settings.")
         }
     }
+
+    static let decisions = Transport { request in
+        let (data, response) = try await session.data(for: request)
+        guard let response = response as? HTTPURLResponse else { throw DecisionError.invalid }
+        guard (200..<300).contains(response.statusCode) else { throw DecisionError.http(response.statusCode) }
+        return data
+    }
 }
 
 struct JSON {

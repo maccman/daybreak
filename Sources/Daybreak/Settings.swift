@@ -191,15 +191,18 @@ struct PreferencesView: View {
     var body: some View {
         VStack(spacing: 0) {
             Header(m: m) {
-                Picker("Settings section", selection: $m.route.skills) {
-                    Text("General").tag(false)
-                    Text("Skills").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 188)
+                Picker("Settings section", selection: $m.route.section) {
+                    Text("General").tag(SettingsSection.general)
+                    Text("Triage").tag(SettingsSection.triage)
+                    Text("Skills").tag(SettingsSection.skills)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 246)
                 Button("Shortcuts") { m.showKeys = true }.padding(.leading, 8)
             }
             Color.rule.frame(height: 1)
-            if m.route.skills {
+            if m.route.section == .skills {
                 SkillsView(m: m)
+            } else if m.route.section == .triage {
+                TriageSettings(m: m)
             } else {
                 Form {
                     Section("General") {
@@ -208,6 +211,7 @@ struct PreferencesView: View {
                         }
                         Picker("Check for messages", selection: $m.db.preferences.refreshMinutes) {
                             Text("Manually").tag(0)
+                            Text("Every minute").tag(1)
                             ForEach([5, 10, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
                         }
                         TextField("Slack search", text: $m.db.preferences.slackSearch).textFieldStyle(.roundedBorder)

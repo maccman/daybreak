@@ -1,0 +1,280 @@
+import Foundation
+import Testing
+
+@testable import DaybreakCore
+
+private let success = """
+    {"answers":[
+      {"name":"category","type":"choice","choice":"Blocker","confidence":0.98,
+       "probabilities":[{"value":"Blocker","probability":0.98}]},
+      {"name":"attention","type":"choice","choice":"urgent","confidence":0.91}
+    ]}
+    """
+
+private func mail(_ id: String = "thread") -> Item {
+    Item(
+        id: id, source: .gmail, sender: "excluded-sender", title: "Status report",
+        posts: [Post("author", "excluded-history"), Post("sender", "The website is down")],
+        destination: .gmail(thread: "excluded-metadata", to: "excluded-recipient", messageID: "123", subject: ""),
+        revision: "r1")
+}
+
+private func testInbox() -> Inbox {
+    var db = Inbox()
+    db.preferences.decisionSources = [.gmail, .local]
+    db.merge([mail()])
+    return db
+}
+
+private let routine = InboxDecision(attention: .routine, category: .update, confidence: 0.98, categoryConfidence: 0.94)
+
+@Test func decisionsRequestAndPrivacy() async throws {
+    var db = testInbox()
+    db.items[0].draft = "excluded-draft"
+    db.items[0].notes = [Post("agent", "excluded-notes")]
+    db.items[0].document = "excluded-document"
+    db.items[0].posts[1].text += String(repeating: "!", count: 2000)
+    let input = try #require(db.candidate(db.items[0]))
+    let api = Decisions(
+        transport: Transport { request in
+            #expect(request.url?.absoluteString == "https://api.openai.com/v1/decisions")
+            #expect(request.httpMethod == "POST")
+            #expect(request.timeoutInterval == 5)
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic-key")
+            let data = try #require(request.httpBody)
+            let body = try JSON(data: data)
+            let text = String(decoding: data, as: UTF8.self)
+            #expect(!text.contains("synthetic-key"))
+            #expect(!text.contains("excluded-"))
+            #expect(body["model"].text == "gpt-6-luna")
+            let parts = body["input"].items[0]["content"].items
+            #expect(parts.count == 1)
+            #expect(parts[0]["type"].text == "input_json")
+            #expect(parts[0]["data"]["message"].text.utf8.count == 1600)
+            #expect(parts[0]["data"]["subject"].text == "Status report")
+            #expect(parts[0]["data"]["source"].text == "Gmail")
+            #expect(body["questions"].items.map { $0["name"].text } == ["attention", "category"])
+            #expect(body["questions"].items.allSatisfy { $0["type"].text == "choice" })
+            let choices = body["questions"].items[1]["choices"].items.map { $0["value"].text }
+            #expect(choices == InboxCategory.allCases.map(\.rawValue))
+            return Data(success.utf8)
+        })
+    let result = try await api.classify(input, key: "synthetic-key")
+    #expect(result.category == .blocker)
+    #expect(result.attention == .urgent)
+    #expect(db.apply(result, for: input) == true)
+    #expect(db.items[0].priority == 4 && db.items[0].bucket == .needs)
+    #expect(db.filtered(search: "Blocker").count == 1)
+    let saved = try JSONEncoder().encode(db)
+    #expect(try JSONDecoder().decode(Inbox.self, from: saved).items[0].decision == result)
+}
+
+@Test func failClosedOnInvalidAnswers() throws {
+    for (original, replacement) in [
+        ("urgent", "delete"), ("Blocker", "invalid"), ("0.91", "1.1"), ("0.98", "-1"),
+        ("category", "attention"), ("choice", "predicate"), ("answers", "other"),
+    ] {
+        let data = Data(success.replacingOccurrences(of: original, with: replacement).utf8)
+        #expect(throws: DecisionError.invalid) { try Decisions.decode(data) }
+    }
+}
+
+@Test func oldInboxesAndSourceOptIn() throws {
+    var old = Inbox()
+    old.merge([mail()])
+    let data = try JSONEncoder().encode(old)
+    #expect(!String(decoding: data, as: UTF8.self).contains("decisionSources"))
+    var db = try JSONDecoder().decode(Inbox.self, from: data)
+    #expect(db.candidate(db.items[0]) == nil)
+    db.preferences.decisionSources = [.local]
+    #expect(db.candidate(db.items[0]) == nil)
+    db.preferences.decisionSources = Set(Source.allCases)
+    var chat = mail()
+    chat.source = .codex
+    chat.destination = .agent
+    #expect(db.candidate(chat) == nil)
+    #expect(Samples.make().allSatisfy { db.candidate($0) == nil })
+    var own = mail()
+    own.posts[1].mine = true
+    #expect(db.candidate(own) == nil)
+    db.rules.append(Rule(.gmail, phrase: "Status", bucket: .needs))
+    #expect(db.candidate(db.items[0]) == nil)
+}
+
+@Test func decisionsRespectInboxChanges() throws {
+    let db = testInbox()
+    let input = try #require(db.candidate(db.items[0]))
+    for change: (inout Inbox) -> Void in [
+        { $0.items[0].bucket = .later }, { $0.items[0].bucket = .closed },
+        { $0.items[0].reason = Triage.moved }, { $0.items[0].revision = "r2" },
+        { $0.items[0].posts.append(Post("You", "Done", mine: true)) },
+        { $0.rules.append(Rule(.gmail, phrase: "Status", bucket: .hidden)) },
+        { $0.preferences.decisionSources = nil }, { $0.remove(.gmail) },
+    ] {
+        var changed = db
+        change(&changed)
+        let before = changed.items
+        #expect(!changed.isCurrent(input))
+        #expect(changed.apply(routine, for: input) == false)
+        #expect(before == changed.items)
+    }
+}
+
+@Test func confidenceThresholdsAreIndependent() throws {
+    var db = testInbox()
+    db.items[0].bucket = .needs
+    let input = try #require(db.candidate(db.items[0]))
+    let uncertain = InboxDecision(attention: .routine, category: .review, confidence: 0.61, categoryConfidence: 0.85)
+    #expect(db.apply(uncertain, for: input) == true)
+    #expect(db.items[0].bucket == .needs && db.items[0].decision?.category == .review)
+    var other = testInbox()
+    other.items[0].bucket = .needs
+    let original = try #require(other.candidate(other.items[0]))
+    let result = InboxDecision(attention: .information, category: .other, confidence: 0.93, categoryConfidence: 0.52)
+    #expect(other.apply(result, for: original) == true)
+    #expect(other.items[0].bucket == .seeing && other.items[0].priority == 2)
+    #expect(other.items[0].decision == nil)
+}
+
+@Test func latestAlertKeepsBadgeAndDoesNotClassifyRetries() throws {
+    func report(_ id: String, _ date: TimeInterval) throws -> Item {
+        try AgentNotice(
+            source: .claude, agent: "CI", thread: "checks", event: id, title: "Tests", body: "Results are ready",
+            date: Date(timeIntervalSince1970: date)
+        ).item()
+    }
+    var db = Inbox()
+    db.preferences.decisionSources = [.local]
+    var ids = Set<String>()
+    let early = try report("1", 1)
+    let latest = try report("2", 2)
+    #expect(db.receive([latest, early], changed: &ids) == 2)
+    #expect(ids == [latest.id])
+    let first = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(routine, for: first) == true)
+    #expect(db.items[0].priority == 1 && db.unreadNotifications == 1)
+    ids.removeAll()
+    #expect(db.receive([early, latest], changed: &ids) == 0 && ids.isEmpty)
+    db.receive([try report("3", 3)])
+    #expect(db.items[0].priority == 4 && db.items[0].decision == nil)
+    #expect(db.apply(routine, for: first) == false)
+    db.items[0].bucket = .hidden
+    db.receive([try report("4", 4)])
+    #expect(db.candidate(db.items[0]) == nil)
+}
+
+private actor Traffic {
+    var calls = 0
+    var running = 0
+    var peak = 0
+    func complete() async throws -> Data {
+        calls += 1
+        running += 1
+        peak = max(peak, running)
+        defer { running -= 1 }
+        try await Task.sleep(for: .milliseconds(25))
+        return Data(success.utf8)
+    }
+}
+
+@MainActor private func drain(_ queue: DecisionQueue) async throws {
+    for _ in 0..<300 {
+        if queue.count == 0 { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    Issue.record("Triage queue failed to drain")
+}
+
+@Test @MainActor func burstLimitsConcurrencyAndCoalesces() async throws {
+    let traffic = Traffic()
+    let client = Decisions(transport: Transport { _ in try await traffic.complete() })
+    let queue = DecisionQueue(client: client) { "test-key" }
+    let db = testInbox()
+    var delivered = 0
+    for i in 0..<12 {
+        let input = try #require(db.candidate(mail("\(i)")))
+        for _ in 0..<2 {
+            queue.submit(input, current: { true }) { _ in delivered += 1 }
+        }
+    }
+    queue.cancel(id: "11")
+    try await drain(queue)
+    #expect(delivered == 11)
+    #expect(await traffic.peak == 4)
+    #expect(await traffic.calls == 11)
+    #expect(queue.lastMilliseconds != nil && queue.issue == nil)
+}
+
+@Test @MainActor func cancelAndBackOffOnAPIError() async throws {
+    let client = Decisions(transport: Transport { _ in throw DecisionError.http(429) })
+    let queue = DecisionQueue(client: client) { "test-key" }
+    let db = testInbox()
+    let input = try #require(db.candidate(mail()))
+    for i in 0..<12 {
+        let request = try #require(db.candidate(mail("\(i)")))
+        queue.submit(request, current: { true }) { _ in Issue.record("Unexpected decision") }
+    }
+    try await drain(queue)
+    #expect(queue.issue == DecisionError.http(429).localizedDescription)
+    queue.submit(input, current: { true }) { _ in Issue.record("Retried before cooldown") }
+    #expect(queue.count == 0)
+    queue.reset()
+    queue.submit(input, current: { true }) { _ in Issue.record("Disabled source was classified") }
+    queue.cancel(source: .gmail)
+    #expect(queue.count == 0 && queue.issue == nil)
+}
+
+@Test func cliExampleMatchesSettingsProbe() async throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let reference = try Data(contentsOf: root.appendingPathComponent("docs/decisions-example.json"))
+    let client = Decisions(
+        transport: Transport { request in
+            let actual = try #require(request.httpBody)
+            let json = try #require(JSONSerialization.jsonObject(with: actual) as? NSDictionary)
+            #expect(try json.isEqual(JSONSerialization.jsonObject(with: reference)))
+            return Data(success.utf8)
+        })
+    let probe = try await client.test(key: "synthetic")
+    #expect(probe.category == .blocker)
+}
+
+@Test func noLeakedNetworkDetailsOrBlankKeys() async throws {
+    let client = Decisions(transport: Transport { _ in throw Problem("sensitive input") })
+    await #expect(throws: DecisionError.noKey) { try await client.test(key: "") }
+    await #expect(throws: DecisionError.offline) { try await client.test(key: "synthetic") }
+}
+
+@Test @MainActor func localAlertGoesAheadOfPendingServiceMessages() async throws {
+    let db = testInbox()
+    let local = try AgentNotice(
+        source: .claude, agent: "Alerts", thread: nil, event: "one", title: "Alert", body: "Review", date: .now
+    ).item()
+    let api = Decisions(
+        transport: Transport { _ in
+            try await Task.sleep(for: .milliseconds(10))
+            return Data(success.utf8)
+        })
+    let queue = DecisionQueue(client: api) { "test" }
+    var started = [String]()
+    func schedule(_ item: Item) throws {
+        let input = try #require(db.candidate(item))
+        var recorded = false
+        queue.submit(
+            input,
+            current: {
+                if !recorded {
+                    started.append(input.id)
+                    recorded = true
+                }
+                return true
+            }
+        ) { _ in }
+    }
+    for i in 0..<10 { try schedule(mail("service-\(i)")) }
+    try schedule(local)
+    #expect(started.count == 4)
+    try await drain(queue)
+    #expect(started.count == 11)
+    #expect(started.dropFirst(4).first == local.id)
+}

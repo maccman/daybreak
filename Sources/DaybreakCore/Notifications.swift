@@ -129,6 +129,11 @@ extension Inbox {
     /// Accept each event once, even when the same files are retried after a failed save.
     @discardableResult
     package mutating func receive(_ incoming: [Item]) -> Int {
+        var changed = Set<String>()
+        return receive(incoming, changed: &changed)
+    }
+
+    package mutating func receive(_ incoming: [Item], changed: inout Set<String>) -> Int {
         var count = 0
         for next in incoming.sorted(by: { $0.date < $1.date }) {
             guard next.isNotification, let post = next.posts.first else { continue }
@@ -140,16 +145,25 @@ extension Inbox {
                 items[i].posts.append(post)
                 items[i].posts.sort { $0.date < $1.date }
                 if newer {
+                    changed.insert(next.id)
                     items[i].title = next.title
                     items[i].revision = next.revision
+                    items[i].decision = nil
+                    items[i].priority = next.priority
                 }
-                if items[i].bucket != .later && items[i].bucket != .hidden {
+                if newer && items[i].bucket != .later && items[i].bucket != .hidden {
                     items[i].bucket = .needs
                     items[i].reason = next.reason
                 }
                 items[i].unread = true
             } else {
                 items.append(next)
+                changed.insert(next.id)
+            }
+            if !rules.isEmpty, let i = items.firstIndex(where: { $0.id == next.id }),
+                items[i].bucket == .needs, rules.contains(where: { $0.matches(items[i]) })
+            {
+                Triage.sort(&items[i], rules: rules)
             }
             count += 1
         }

@@ -37,24 +37,31 @@ struct Credential: Codable, Sendable {
 }
 
 enum Vault {
-    static func query(_ source: Source) -> [String: Any] {
+    static let decisions = "OpenAI Decisions"
+    static func query(_ account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Bundle.main.bundleIdentifier ?? "org.daybreak.inbox",
-            kSecAttrAccount as String: source.rawValue,
+            kSecAttrAccount as String: account,
         ]
     }
     static func get(_ source: Source) throws -> Credential {
-        var query = query(source)
+        try get(source.rawValue)
+    }
+    static func get(_ account: String) throws -> Credential {
+        var query = query(account)
         query[kSecReturnData as String] = true
         var data: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &data) == errSecSuccess, let bytes = data as? Data else {
-            throw Problem("Can’t read \(source.rawValue) in Keychain. Reconnect the account.")
+            throw Problem("Can’t read \(account) in Keychain. Reconnect the account.")
         }
         return try JSONDecoder().decode(Credential.self, from: bytes)
     }
     static func set(_ source: Source, _ credential: Credential) throws {
-        var query = query(source)
+        try set(source.rawValue, credential)
+    }
+    static func set(_ account: String, _ credential: Credential) throws {
+        var query = query(account)
         let data = try JSONEncoder().encode(credential)
         let change = [kSecValueData as String: data]
         var result = SecItemUpdate(query as CFDictionary, change as CFDictionary)
@@ -66,7 +73,10 @@ enum Vault {
         guard result == errSecSuccess else { throw Problem("Can’t save credentials to Keychain (\(result)).") }
     }
     static func remove(_ source: Source) throws {
-        let result = SecItemDelete(query(source) as CFDictionary)
+        try remove(source.rawValue)
+    }
+    static func remove(_ account: String) throws {
+        let result = SecItemDelete(query(account) as CFDictionary)
         guard result == errSecSuccess || result == errSecItemNotFound else {
             throw Problem("Unable to remove Keychain entry.")
         }

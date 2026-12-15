@@ -23,6 +23,8 @@ enum Page: String, Hashable {
         }
     }
 }
+enum SettingsSection { case general, skills, triage }
+
 struct Route: Equatable {
     var page: Page = .inbox
     var bucket: Bucket = .needs
@@ -30,7 +32,8 @@ struct Route: Equatable {
     var thread: String?
     var query = ""
     var unreadOnly = false
-    var skills = false
+    var section: SettingsSection = .general
+    var category: InboxCategory?
 }
 
 struct Reversal {
@@ -47,6 +50,7 @@ struct Reversal {
     var selection: String?
     var newest = false
     let updates = Updates()
+    let decisions = DecisionQueue { try Vault.get(Vault.decisions).token }
     var message: String?
     var error: String?
     var reversal: Reversal?
@@ -94,6 +98,7 @@ struct Reversal {
         do { try store.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        decisions.cancel()
         for job in jobs.values { job.cancel() }
         save()
     }
@@ -111,7 +116,9 @@ struct Reversal {
     var allRows: [Item] {
         let items = db.filtered(
             bucket: [.inbox, .notifications].contains(route.page) ? route.bucket : route.page.bucket,
-            search: route.page == .search ? route.query : "", newest: newest || route.page != .inbox)
+            search: route.page == .search ? route.query : "",
+            newest: newest || ![.inbox, .notifications].contains(route.page)
+        )
         switch route.page {
         case .workspace: return items.filter { $0.saved || !$0.draft.isEmpty || $0.document != nil }
         case .notifications: return items.filter { $0.isNotification && (!route.unreadOnly || $0.unread) }
@@ -120,7 +127,12 @@ struct Reversal {
         default: return items
         }
     }
-    var rows: [Item] { allRows.filter { route.source == nil || route.source == $0.source } }
+    var rows: [Item] {
+        allRows.filter {
+            (route.source == nil || route.source == $0.source)
+                && (route.category == nil || route.category == $0.decision?.category)
+        }
+    }
     func count(_ bucket: Bucket) -> Int {
         db.items.filter { (db.preferences.showSample || !$0.sample) && $0.bucket == bucket }.count
     }
@@ -187,6 +199,7 @@ struct Reversal {
         }
     }
     func move(_ item: Item, to bucket: Bucket, until: Date? = nil, rule: Rule? = nil) {
+        decisions.cancel(id: item.id)
         let undo = Reversal(item: item, route: route, rule: rule?.id)
         let list = rows
         let pos = list.firstIndex { $0.id == item.id } ?? 0
@@ -195,7 +208,7 @@ struct Reversal {
             $0.bucket = bucket
             $0.wake = until
             $0.unread = false
-            $0.reason = until.map { "Snoozed until " + $0.formatted() } ?? "Moved by you"
+            $0.reason = until.map { "Snoozed until " + $0.formatted() } ?? Triage.moved
         }
         if route.thread == item.id { back() }
         let remaining = rows
@@ -243,10 +256,12 @@ struct Reversal {
             let files = try store.reports()
             guard !files.isEmpty else { return false }
             var updated = db
-            let received = updated.receive(Array(files.values))
+            var changed = Set<String>()
+            let received = updated.receive(Array(files.values), changed: &changed)
             // Keep files in place on failure. Stable IDs make the next import idempotent.
             try store.save(updated)
             db = updated
+            if received > 0 { classify(changed) }
             for file in files.keys { try FileManager.default.removeItem(at: file) }
             if received > 0 {
                 notify(received == 1 ? "New agent notification" : "\(received) new agent notifications")
@@ -281,6 +296,8 @@ struct Reversal {
     func disconnect(_ source: Source) {
         do {
             try Vault.remove(source)
+            decisions.cancel(source: source)
+            db.preferences.decisionSources?.remove(source)
             for item in db.items where item.source == source { jobs[item.id]?.cancel() }
             db.remove(source)
             issues[source] = nil
@@ -331,11 +348,23 @@ struct Reversal {
     }
     func merge(_ items: [Item]) {
         let changed = db.merge(items)
+        classify(Set(changed))
         guard db.preferences.autoDraft else { return }
         for item in db.items.filter({ changed.contains($0.id) && $0.bucket == .needs && $0.draft.isEmpty }).prefix(3) {
             ask(item, instruction: "Draft a concise reply.", draft: true)
         }
     }
+    func classify(_ ids: Set<String>) {
+        guard !ids.isEmpty, db.preferences.decisionSources?.isEmpty == false else { return }
+        for item in db.items where ids.contains(item.id) {
+            guard let input = db.candidate(item) else { continue }
+            decisions.submit(input, current: { [weak self] in self?.db.isCurrent(input) == true }) {
+                [weak self] result in
+                self?.db.apply(result, for: input)
+            }
+        }
+    }
+
     func send(_ item: Item) {
         guard !item.source.agent, !sending.contains(item.id), !item.draft.trimmed.isEmpty else { return }
         guard let current = db.items.first(where: { $0.id == item.id }),

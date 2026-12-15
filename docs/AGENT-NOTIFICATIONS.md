@@ -41,6 +41,10 @@ printf '%s\n' 'The checkout test timed out. Please review the log.' | \
 
 The sidebar and Dock show the number of unread notification threads in Needs you while Daybreak runs. Reading clears the unread indicator. A thread stays in the inbox until you take action. Use **Done** to close it or **Later** to snooze it. Daybreak stores messages locally and never executes them. Asking an assistant about a notification starts a separate CLI interaction.
 
+## Optional priority and categories
+
+Enable **Agent notifications** in **Settings → Triage** to send new notification subjects and excerpts to OpenAI for classification. The app can rank and categorize messages without changing your agents or their schedules. Read [OpenAI triage](TRIAGE.md) for the data sent, setup and fallback behavior.
+
 ## Keep skills current
 
 Settings compares each bundled file to the selected local copy when you open Skills, return to the app or click refresh. **Update available** means the last installed file is intact and the bundled content changed. **Locally edited** means the installed file changed. **Different copy** indicates an existing file with no matching installation record.

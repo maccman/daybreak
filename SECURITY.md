@@ -13,6 +13,8 @@ Daybreak is a native, unsandboxed app that can run local command-line programs. 
 
 ## Network and model boundaries
 
+Optional [OpenAI triage](docs/TRIAGE.md) is off by default. The API key stays in macOS Keychain and authenticates requests to `https://api.openai.com/v1/decisions`. Testing uses synthetic data. For enabled sources the app sends the source type and bounded excerpts of each newly imported or revised subject and latest incoming message. Excerpts can contain sensitive text. Other local programs can post notifications, which can trigger API charges when that source is enabled. Classifications are stored with the local inbox. Remove the key in Settings → Triage before deleting local data.
+
 Provider calls use a fixed set of HTTPS origins and refuse redirects. Reply destinations are structured connector data. Live sends require an explicit review of the recipient or destination and body. If a send times out, inspect the provider before retrying. Daybreak does not automatically retry an uncertain delivery.
 
 When you request a draft, document or agent response, the configured executable receives thread context through stdin. It may send that context to its model service. No provider credential is added to the prompt. Automatic drafting and style matching are off by default. Check [Connections](docs/CONNECTIONS.md) for details. The separated private agent conversation is excluded from thread exports but is part of model context.

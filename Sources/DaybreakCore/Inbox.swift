@@ -64,6 +64,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var bucket: Bucket = .needs
     package var reason: String = ""
     package var priority: Int = 3
+    package var decision: InboxDecision?
     package var unread = true
     package var wake: Date?
     package var draft: String = ""
@@ -145,6 +146,8 @@ package struct Rule: Codable, Sendable, Identifiable, Equatable {
 }
 
 package enum Triage {
+    package static let moved = "Moved by you"
+    static let automated = "Looks like an automated update"
     package static func sort(_ item: inout Item, rules: [Rule]) {
         let text = (item.title + " " + item.preview).lowercased()
         if let rule = rules.last(where: { $0.matches(item) }) {
@@ -166,7 +169,7 @@ package enum Triage {
         ].contains(where: text.contains) {
             item.bucket = .hidden
             item.priority = 1
-            item.reason = "Looks like an automated update"
+            item.reason = automated
         } else if text.contains("?") || text.contains("please ") || item.source.agent || item.source == .linear
             || item.source == .slack || item.priority == 4
         {
@@ -192,6 +195,8 @@ package struct Preferences: Codable, Sendable {
     package var showSample = true
     package var slackSearch = "to:me"
     package var appearance = "System"
+    // Optional for inboxes written before 0.4. Local represents all notification producers.
+    package var decisionSources: Set<Source>?
 }
 
 package struct Inbox: Codable, Sendable {
@@ -264,7 +269,10 @@ package struct Inbox: Codable, Sendable {
             else { return false }
             if words.isEmpty { return true }
             let text =
-                ([item.sender, item.source.rawValue, item.title, item.context, item.draft, item.document ?? ""]
+                ([
+                    item.sender, item.source.rawValue, item.title, item.context, item.draft, item.document ?? "",
+                    item.decision?.category.rawValue ?? "",
+                ]
                 + item.posts.flatMap { [$0.subject ?? "", $0.text] }
                 + item.notes.map(\.text)).joined(separator: " ")
             return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }

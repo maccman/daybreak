@@ -129,6 +129,9 @@ struct ThreadView: View {
             Mark(source: item.source, size: 15)
             Text(item.source.rawValue)
             if !item.context.isEmpty { Text(item.context).lineLimit(1) }
+            if let category = item.decision?.category {
+                Label(category.rawValue, systemImage: "tag").help("Category assigned by OpenAI")
+            }
             Text(item.reason).padding(.horizontal, 9).frame(height: 23).overlay { Capsule().strokeBorder(Color.edge) }
             if item.sample { Text("Sample").foregroundStyle(Color.faint) }
             if let link = item.link, link.scheme == "https" {
