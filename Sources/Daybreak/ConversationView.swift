@@ -108,7 +108,7 @@ struct ConversationView: View {
                             )
                             .padding(.top, first ? 16 : 3)
                             if let mail = post.mail, !mail.attachments.isEmpty {
-                                MailDetails(m: m, mail: mail, post: post.id).padding(.leading, 40)
+                                MailAttachments(m: m, mail: mail, post: post.id).padding(.leading, 40)
                             }
                         } else {
                             LetterCard(
@@ -292,7 +292,7 @@ struct ConversationView: View {
                 let latest = item.posts.last(where: { c.customer(for: .customer(postID: $0.id)) != nil }),
                 id != latest.id
             {
-                Text("Replying to an earlier email · " + target.messageText)
+                Text("Replying to an earlier email · " + target.readableText)
                     .font(.callout).foregroundStyle(Color.dim).lineLimit(1)
             }
         }.padding(.leading, 5)

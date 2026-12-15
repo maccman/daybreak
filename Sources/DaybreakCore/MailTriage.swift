@@ -31,7 +31,7 @@ enum MailRoute: String, Codable, Sendable {
         guard let post = item.posts.last else { return .uncertain }
         let hints = post.mail?.hints
         let subject = String(item.title.prefix(512))
-        let body = String(decoding: post.text.utf8.prefix(24_000), as: UTF8.self)
+        let body = String(decoding: post.readableText.utf8.prefix(24_000), as: UTF8.self)
         let text = cleaned(subject + "\n" + body).singleLine
         let headline = String(text.prefix(900))
         let direct = ask.matches(text)
@@ -138,7 +138,7 @@ extension Item {
             return true
         }
         guard let post = posts.last, let mail = post.mail else { return posts.contains(where: \.mine) }
-        return posts.count > 1 || !mail.attachments.isEmpty
+        return posts.count > 1 || mail.attachments.contains(where: { $0.decoration != true })
             || mail.record != nil || mail.teamReference != nil
     }
 }

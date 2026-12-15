@@ -58,6 +58,12 @@ Use **More → Suggest requests** to extract questions from a draft with Claude 
 
 For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its runner needs a separate mailbox. [Agent mailbox setup and pilot checklist](docs/AGENT-MAIL.md)
 
+### Reading email
+
+Daybreak folds recognized signatures and quoted replies. Use the small **•••** below the message to read the full text. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
+
+Click an attachment or focus it and press **Space** for Quick Look. Drag it to Finder or choose **Save As…**. Photos and PDF pages load as you scroll. [How attachments are downloaded](docs/CONNECTIONS.md#reading-attachments)
+
 ### Automatic triage
 
 Daybreak sorts Gmail locally first. Routine updates and promotions go to **View options → Hidden**. Search includes hidden messages. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.

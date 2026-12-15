@@ -63,11 +63,10 @@ struct LetterCard: View {
                     }
                 }
             }
-            Text(post.messageText).font(.system(size: 15)).lineSpacing(2).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            MessageBody(post: post).frame(maxWidth: .infinity, alignment: .leading)
             if let mail = post.mail, !item.sample {
                 if details || !mail.attachments.isEmpty {
-                    MailDetails(m: m, mail: mail, post: post.id)
+                    MailAttachments(m: m, mail: mail, post: post.id, details: details)
                 }
                 if mail.record == nil
                     && (details

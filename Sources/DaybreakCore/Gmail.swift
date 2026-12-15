@@ -220,30 +220,55 @@ extension Service {
             let refs = (header("references") + " " + header("in-reply-to")).split(whereSeparator: \.isWhitespace).map(
                 String.init)
             var files = [MailPart]()
+            var inlineIDs = [Int: String]()
             var plain = [String]()
             var html = [String]()
             func read(_ p: JSON) {
                 let body = p["body"]
-                let data = Data(urlEncoded: body["data"].text)
-                if !p["filename"].text.isEmpty {
-                    let remote = body["attachmentId"].text
-                    let filename = (p["filename"].text as NSString).lastPathComponent
+                let type = p["mimeType"].text.lowercased()
+                let remote = body["attachmentId"].text
+                if !p["filename"].text.isEmpty || (!remote.isEmpty && type.hasPrefix("image/")) {
+                    let filename = (p["filename"].text as NSString).lastPathComponent.fallback("Image")
+                    if type.hasPrefix("image/"),
+                        let header = p["headers"].items.first(where: { $0["name"].text.lowercased() == "content-id" })
+                    {
+                        let cid = header["value"].text.trimmed.trimmingCharacters(in: .init(charactersIn: "<>"))
+                        if !cid.isEmpty { inlineIDs[files.count] = "cid:" + cid }
+                    }
+                    let inline = p["headers"].items.contains { header in
+                        header["name"].text.lowercased() == "content-id"
+                            || (header["name"].text.lowercased() == "content-disposition"
+                                && header["value"].text.lowercased().hasPrefix("inline"))
+                    }
+                    let decoration =
+                        type.hasPrefix("image/") && inline
+                        && (filename.lowercased().matches(
+                            #"(^|[-_. ])(?:logo|pixel|spacer|tracking|signature|beacon)[\d._ -]"#)
+                            || (body["size"].int > 0 && body["size"].int <= 160))
                     files.append(
                         MailPart(
                             id: remote.fallback("part-\(files.count)"), name: filename, size: body["size"].int,
-                            bytes: remote.isEmpty ? data : nil))
+                            bytes: remote.isEmpty ? Data(urlEncoded: body["data"].text) : nil,
+                            contentType: type, decoration: decoration))
                     return
                 }
-                if let data, !data.isEmpty {
+                if type == "text/plain" || type == "text/html", let data = Data(urlEncoded: body["data"].text),
+                    !data.isEmpty
+                {
                     let text = String(decoding: data, as: UTF8.self).trimmed
-                    if p["mimeType"].text == "text/plain" { plain.append(text) }
-                    if p["mimeType"].text == "text/html" { html.append(text) }
+                    if type == "text/plain" { plain.append(text) } else { html.append(text) }
                 }
                 for part in p["parts"].items { read(part) }
             }
             read(payload)
             let body = plain.joined(separator: "\n").fallback(Self.htmlText(html.first ?? "")).fallback(
                 message["snippet"].text)
+            let unquoted = (plain.isEmpty || !inlineIDs.isEmpty) ? html.first.flatMap(MailBody.withoutContainers) : nil
+            if let unquoted, let markup = html.first {
+                for (index, reference) in inlineIDs where markup.contains(reference) && !unquoted.contains(reference) {
+                    files[index].decoration = true
+                }
+            }
             let mid = message["id"].text
             guard !mid.isEmpty else { continue }
             var post = Post(
@@ -253,6 +278,10 @@ extension Service {
             post.mail = Envelope(
                 from: email, to: to, cc: Address.parse(header("cc")), replyTo: reply, messageID: header("message-id"),
                 references: refs, attachments: files, deliveryID: UUID(uuidString: header("x-daybreak-delivery")))
+            if plain.isEmpty, let unquoted {
+                let cleaned = Self.htmlText(unquoted)
+                if !cleaned.isEmpty && cleaned != body { post.mail?.unquotedHTMLText = cleaned }
+            }
             let automatic = header("auto-submitted").lowercased()
             post.mail?.hints = MailHints(
                 promoted: labels.contains("CATEGORY_PROMOTIONS"),

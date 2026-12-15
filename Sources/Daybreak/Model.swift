@@ -78,6 +78,7 @@ import SwiftUI
     var sending: Set<String> = []
     var jobs: [String: Task<Void, Never>] = [:]
     var clock = Date()
+    let attachments = AttachmentStore()
     let photos: Portraits
     let writer: InboxWriter
     let store: Persistence
@@ -129,6 +130,7 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        attachments.clear()
         decisions.cancel()
         for job in jobs.values { job.cancel() }
         save()

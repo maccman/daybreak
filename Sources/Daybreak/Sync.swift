@@ -101,7 +101,10 @@ extension Model {
             db.preferences.triageSources?.remove(source)
             for item in db.items where item.source == source { jobs[item.id]?.cancel() }
             db.remove(source)
-            if source == .gmail { photos.forgetGoogle() }
+            if source == .gmail {
+                attachments.clear()
+                photos.forgetGoogle()
+            }
             db.preferences.pausedSources?.remove(source)
             if route.thread != nil && item == nil { route.thread = nil }
             if route.filters.source == source { route.filters.source = nil }

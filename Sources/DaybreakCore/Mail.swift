@@ -111,6 +111,8 @@ package struct MailPart: Codable, Identifiable, Equatable, Sendable {
     package var name: String
     package var size: Int
     package var bytes: Data?
+    package var contentType: String?
+    package var decoration: Bool?
 }
 
 package struct Envelope: Codable, Equatable, Sendable {
@@ -125,6 +127,7 @@ package struct Envelope: Codable, Equatable, Sendable {
     package var record: RequestRecord?
     package var authenticated: Bool?
     var hints: MailHints?
+    var unquotedHTMLText: String?
     package var teamReference: String?
     package var uncertainAudience: Bool?
 }

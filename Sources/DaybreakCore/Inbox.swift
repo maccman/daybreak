@@ -117,7 +117,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         return text
     }
     package var preview: String {
-        (posts.last?.text ?? "").singleLine
+        (posts.last?.readableText ?? "").singleLine
     }
     package var date: Date { posts.last?.date ?? .distantPast }
     package var avatarEmail: String? {

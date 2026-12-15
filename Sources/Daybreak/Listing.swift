@@ -214,7 +214,7 @@ struct Row: View {
     private var date: Date { last?.date ?? item.date }
     private var excerpt: String {
         guard item.usesTimeline, let last else { return item.preview }
-        let body = last.messageText.singleLine
+        let body = last.readableText.singleLine
         if last.mine { return "You: " + body }
         return last.author == item.sender ? body : last.author + ": " + body
     }

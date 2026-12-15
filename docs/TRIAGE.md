@@ -45,7 +45,7 @@ The app imports new items immediately using its local rules. A running Daybreak 
 Each eligible new or changed thread gets a priority and category. With Gmail, the classifier also estimates whether a message asks for work or provides a substantive answer. Daybreak shows a hint at 85% or higher. These hints never assign an owner, link a reply or resolve a request. Explicit [email requests](REQUESTS.md), matching replies and authenticated observer updates keep their local routing.
 
 - The CLI queue runs one classification at a time. [Codex exec](https://learn.chatgpt.com/docs/non-interactive-mode) and [Claude print mode](https://code.claude.com/docs/en/headless) return structured JSON. Confidence values are model estimates. Starting a fresh process per message can take several seconds.
-- The optional [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions) uses `gpt-6-luna` with up to four concurrent requests. It asks the multiple-choice questions and Gmail predicates in one request.
+- The optional [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions) uses `gpt-6-luna` with up to four concurrent requests. A single arrival is sent immediately. When several eligible Gmail messages arrive in the same import, Daybreak groups up to ten in a synchronous request. Each gets six named questions. Each question contains only its own message excerpt alongside instructions. The common input contains no email text. This reduces request count and repeats some text, so token use and cost can increase. It does not use the asynchronous Batch API.
 - In either queue, new local notifications go ahead of waiting account imports.
 
 | Attention | Priority | Account messages | Agent notifications |
@@ -68,10 +68,10 @@ Matching rules, snoozes, sample threads, private agent conversations and your ow
 
 ## Data and failures
 
-- Each request includes the source type, up to the first 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Daybreak strips web links from the Gmail body excerpt. It does not send list headers, contact lists, agent names or account identifiers as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
+- Each classified message contributes the source type, up to 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Daybreak folds recognizable signatures and quotes first. Daybreak strips web links from the Gmail body excerpt. It does not send list headers, contact lists, agent names or account identifiers as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
 - Turning on a source does not scan previously stored items. Gmail history is sorted locally during the first import. New inbox arrivals confirmed by message ID during that import can still receive AI triage. Subsequent new imports, including pending agent reports, are eligible. Existing classifications stay visible after switching off a source.
 - Turn a source off to cancel pending work. Changing providers or editing the active CLI path turns off all sources. Switching away from Decisions leaves its saved key in Keychain. Choose Decisions and click **Remove** to delete it. Replacing a key also resets the source selection. Revoke a key at OpenAI if you need to invalidate it.
-- API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. If a request fails, Daybreak keeps local sorting, cancels queued requests and pauses new requests for a minute. Daybreak remembers up to 50 skipped inputs in memory. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
+- API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. Daybreak retries missing or malformed grouped results once individually. A refusal keeps local sorting. Transport, quota and authentication failures pause the queue for a minute without automatically retrying each message. Daybreak remembers up to 50 skipped inputs in memory. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
 
 ## Test the optional Decisions API in Terminal
 
@@ -83,3 +83,18 @@ openai decisions create < docs/decisions-example.json
 ```
 
 The app’s API test and the example use the same input and questions. A test checks they stay in sync.
+
+## Compare grouped and individual requests
+
+The benchmark uses 40 synthetic messages and a simulated 50 ms transport delay. It checks routing parity and reports wall time, peak requests in flight and encoded request bytes. Simulated timings measure scheduling overhead and request count. They cannot predict model accuracy, latency or billing.
+
+```sh
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+work="$(mktemp -d)"
+swiftc -parse-as-library -O -swift-version 6 -package-name daybreak \
+  -module-name DaybreakCore Sources/DaybreakCore/*.swift \
+  scripts/benchmark-triage.swift -o "$work/triage"
+"$work/triage"
+```
+
+For a billed comparison using the same synthetic inputs, set `OPENAI_API_KEY` in your shell and run `"$work/triage" --live`. This makes 40 individual and four grouped requests, plus possible fallback requests. Neither mode reads your inbox or Keychain. Review the results on representative messages before interpreting any speedup.

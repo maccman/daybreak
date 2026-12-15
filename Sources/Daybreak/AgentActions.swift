@@ -4,12 +4,10 @@ import Foundation
 extension Model {
     func classify(_ ids: Set<String>) {
         guard !ids.isEmpty, db.preferences.triageSources?.isEmpty == false else { return }
-        for item in db.items where ids.contains(item.id) {
-            guard let input = db.candidate(item) else { continue }
-            decisions.submit(
-                input, current: { [weak self] in self?.db.isCurrent(input) == true },
-                deliver: { [weak self] result in self?.db.apply(result, for: input) })
-        }
+        let inputs = db.items.filter { ids.contains($0.id) }.compactMap { db.candidate($0) }
+        decisions.submit(
+            inputs, current: { [weak self] input in self?.db.isCurrent(input) == true },
+            deliver: { [weak self] input, result in self?.db.apply(result, for: input) })
     }
 
     func chat(_ source: Source, text: String) {

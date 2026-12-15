@@ -220,37 +220,6 @@ extension Model {
     }
 }
 
-struct MailDetails: View {
-    let m: Model
-    let mail: Envelope
-    let post: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(([mail.from] + mail.to + mail.cc).joined(separator: "  ·  "))
-                .font(.caption).foregroundStyle(Color.dim).textSelection(.enabled)
-            ForEach(mail.attachments) { file in
-                Button {
-                    let panel = NSSavePanel()
-                    panel.nameFieldStringValue = (file.name as NSString).lastPathComponent
-                    guard panel.runModal() == .OK, let url = panel.url else { return }
-                    Task {
-                        do {
-                            let api = Service(token: try await Vault.get(.gmail).access())
-                            let bytes = try await api.download(file, post: post)
-                            try bytes.write(to: url, options: .atomic)
-                        } catch { m.error = error.localizedDescription }
-                    }
-                } label: {
-                    Label(
-                        file.name + " · "
-                            + ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file),
-                        systemImage: "arrow.down.doc")
-                }
-            }
-        }
-    }
-}
-
 struct OutboxView: View {
     let m: Model
     @State private var removing: MailDraft?
