@@ -18,6 +18,9 @@ struct ThreadView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            ReaderBar(
+                m: m, conversation: Conversation(item: item, linked: [], team: []),
+                showingEarlier: .constant(false))
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 17) {

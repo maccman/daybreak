@@ -180,6 +180,8 @@ package struct Preferences: Codable, Sendable {
     package var paths: [String: String] = [:]
     // Missing in inboxes written when Apple Contacts was automatic. Only true opts in.
     package var useMacPhotos: Bool?
+    // Inboxes from before automatic summaries default to the on-device experience.
+    package var automaticSummaries: Bool?
     package var useBrandLogos: Bool?
     package var pausedSources: Set<Source>?
     package var voice = ""

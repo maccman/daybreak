@@ -75,8 +75,10 @@ struct Listing: View {
                                 Button {
                                     m.open(item.id)
                                 } label: {
+                                    let last = index.latest(in: item)
                                     Row(
-                                        item: item, last: index.latest(in: item), now: m.clock)
+                                        item: item, last: last, now: m.clock, summaries: m.summaries,
+                                        input: m.route.page == .inbox ? m.previewInput(for: item, last: last) : nil)
                                 }.buttonStyle(Hover(active: item.id == m.selection))
                                     .contextMenu {
                                         Button("Open") { m.open(item.id) }
@@ -258,6 +260,9 @@ struct Row: View {
         return last.author == item.sender ? body : last.author + ": " + body
     }
     let now: Date
+    let summaries: SummaryQueue
+    let input: SummaryInput?
+    @State private var job: SummaryQueue.Job?
     var body: some View {
         HStack(spacing: 10) {
             Circle().fill(item.unread ? Color.blue : Color.clear)
@@ -302,12 +307,33 @@ struct Row: View {
                 }.font(.callout)
                 HStack(spacing: 6) {
                     Text(item.title).fontWeight(item.unread ? .semibold : .regular).layoutPriority(1)
-                    Text(excerpt).foregroundStyle(.secondary)
+                    if let input, let job, job.input == input, case .ready(let summary) = job.state {
+                        Label {
+                            Text(verbatim: summary)
+                        } icon: {
+                            Image(systemName: "sparkles").font(.caption)
+                        }
+                        .layoutPriority(1)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("On-device summary. " + summary)
+                        .help("Original preview: " + excerpt)
+                    } else {
+                        Text(excerpt).foregroundStyle(.secondary)
+                    }
                 }.font(.body)
             }.padding(.leading, 4)
         }.lineLimit(1).padding(.horizontal, 10).padding(.vertical, 12)
             .contentShape(Rectangle())
             .background(alignment: .bottom) { Divider().padding(.leading, 78).padding(.trailing, 8) }
+            .task(id: input) {
+                guard let input else {
+                    job = nil
+                    return
+                }
+                // Avoid queuing messages that only flash past during a fast scroll.
+                try? await Task.sleep(for: .milliseconds(150))
+                if !Task.isCancelled { job = summaries.request(input) }
+            }
     }
     var age: String {
         if let date = item.wake { return date.formatted(.dateTime.month(.abbreviated).day().hour().minute()) }

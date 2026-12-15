@@ -70,7 +70,10 @@ extension Model {
             try writer.save(updated)
             db = updated
             let received = changed.count
-            if received > 0 { classify(changed) }
+            if received > 0 {
+                classify(changed)
+                summarizeArrivals(changed)
+            }
             for file in files.keys { try FileManager.default.removeItem(at: file) }
             if received > 0 {
                 notify(received == 1 ? "New agent notification" : "\(received) new agent notifications")
@@ -139,6 +142,7 @@ extension Model {
             try Vault.remove(source)
             keychainRequired.remove(source)
             decisions.cancel(source: source)
+            summaries.clear(source: source)
             db.preferences.triageSources?.remove(source)
             for item in db.items where item.source == source { jobs[item.id]?.cancel() }
             db.remove(source)
@@ -329,6 +333,7 @@ extension Model {
             edit(id) { $0.receiveTeamReply() }
         }
         let roots = changed.filter { index.parent[$0] == nil }
+        summarizeArrivals(arrivals.map { roots.intersection($0) } ?? roots)
         let eligible = roots.filter { index.discussions[$0] == nil }
         classify(arrivals.map { eligible.intersection($0) } ?? eligible)
         guard arrivals == nil, db.preferences.autoDraft else { return }

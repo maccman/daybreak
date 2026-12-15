@@ -62,6 +62,7 @@ import SwiftUI
     var selection: String?
     var newest = false
     let updates = Updates()
+    let summaries: SummaryQueue
     let deviceModel: DeviceModel
     let decisions: DecisionQueue
     var message: String?
@@ -122,7 +123,11 @@ import SwiftUI
     @ObservationIgnored private var cachedOverview: (generation: Int, clock: Date, value: InboxOverview)?
     @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
 
-    init(folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init()) {
+    init(
+        folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init(),
+        summaries: SummaryQueue = SummaryQueue()
+    ) {
+        self.summaries = summaries
         let classifier = DeviceClassifier(folder: folder)
         deviceModel = DeviceModel(classifier: classifier)
         decisions = DecisionQueue(
@@ -185,6 +190,7 @@ import SwiftUI
     }
     func stop() {
         cancelPendingSend()
+        summaries.clear()
         attachments.clear()
         decisions.cancel()
         deviceModel.cancel()

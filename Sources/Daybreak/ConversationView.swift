@@ -82,6 +82,14 @@ struct ConversationView: View {
                 posts: posts, unread: m.boundary(for: item),
                 showAll: searching || m.route.page == .followUps || item.hasConversationDraft)
         let earlier = window.earlier(in: posts)
+        return VStack(spacing: 0) {
+            ReaderBar(m: m, conversation: c, earlier: earlier, showingEarlier: $showingEarlier)
+            messages(c, window: window, earlier: earlier, searching: searching)
+        }
+    }
+
+    private func messages(_ c: Conversation, window: ReaderHistory, earlier: Int, searching: Bool) -> some View {
+        let posts = c.posts
         let start = showingEarlier ? 0 : earlier
         return ScrollViewReader { reader in
             ScrollView {
@@ -146,11 +154,6 @@ struct ConversationView: View {
                     startAtEnd: false)
             )
             .onAppear { history = window }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if posts.count >= ReaderHistory.threshold {
-                    ReaderBar(conversation: c, earlier: earlier, showingEarlier: $showingEarlier)
-                }
-            }
             .onChange(of: showingEarlier) { _, _ in
                 reader.scrollTo("beginning", anchor: .top)
             }
