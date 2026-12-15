@@ -4,9 +4,9 @@
 
 [![Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml/badge.svg)](https://github.com/maccman/daybreak/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/maccman/daybreak)](https://github.com/maccman/daybreak/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A native Mac inbox for Gmail, Slack, GitHub, Linear, Claude and Codex. Triage requests, edit a reply and prepare the work behind it in the same thread.
+A native Mac inbox for local agents, scheduled tasks, Gmail, Slack, GitHub and Linear. Triage requests, edit a reply and prepare the work behind it in the same thread.
 
-[Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
+[Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Agent notifications](docs/AGENT-NOTIFICATIONS.md) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
 ![Daybreak showing nine requests ranked by priority](docs/inbox.png)
 
@@ -45,16 +45,17 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 - **Chat.** Use **⌘N** to start a conversation. Follow-ups use saved context. Agents return text for review. They can’t merge pull requests, issue refunds, edit a remote slide deck or send replies through Daybreak.
 - **Sync.** By default, the running app checks connected accounts every ten minutes. Use **⌘R** to refresh immediately. A sync error pauses polling for that provider until a manual retry or restart. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
 
-### Bring in work from existing agents
+### Notifications from local agents
 
-Pipe a local job’s final Markdown report to the bundled helper. Daybreak imports it at launch, on manual sync or within 30 seconds while running. You can review the report and continue in a new CLI context. No agent session directories are scanned.
+In **Settings → Skills**, select Claude Code, Codex or a custom directory. Use **Sync All** and **Install CLI**. Ask your agent to use `daybreak-notify`, `daybreak-scheduled-report` or `daybreak-decision`. You can also post directly from a shell.
 
 ```sh
-printf '%s\n' 'All checks passed. Ready for review.' | \
-  /Applications/Daybreak.app/Contents/Resources/daybreak-report codex "Release checks"
+daybreak notify "Review the failed checkout test" "The log is ready." --agent "Morning CI" --source claude --thread main-ci
 ```
 
-The helper accepts `claude` or `codex` and a single-line subject. It reads UTF-8 text under 1 MB on stdin. From a source checkout, run `./scripts/daybreak-report` instead.
+Open **Notifications** with ⌘5. Each recurring task can keep one thread, including its history. The sidebar and Dock count unread threads. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
+
+[Set up a scheduled task, prevent duplicate posts and resync stale skills](docs/AGENT-NOTIFICATIONS.md)
 
 ### Keyboard shortcuts
 
@@ -66,7 +67,7 @@ The helper accepts `claude` or `codex` and a single-line subject. It reads UTF-8
 | R / ⌘Return | Focus reply / review a live reply or save a sample |
 | E / L / Z | Close or reopen / snooze / undo last move |
 | S | Toggle saved status |
-| ⌘1 – ⌘4 | Inbox, Drafts & saved, Chats, Connections |
+| ⌘1 – ⌘5 | Inbox, Drafts & saved, Chats, Connections, Notifications |
 | ⌘N / ⌘, / ⌘/ | New chat / Settings / keyboard shortcuts |
 
 ## Scope of this release

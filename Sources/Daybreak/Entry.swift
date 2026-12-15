@@ -1,0 +1,58 @@
+import DaybreakCore
+import Foundation
+
+/// The same signed executable handles local notifications without starting a GUI or loading accounts.
+@main
+enum Entry {
+    @MainActor static func main() {
+        var args = Array(CommandLine.arguments.dropFirst())
+        guard args.first == "--daybreak-cli" || args.first == "notify" else {
+            DaybreakApp.main()
+            return
+        }
+        if args.first == "--daybreak-cli" { args.removeFirst() }
+        if args.isEmpty || args == ["--help"] || args == ["notify", "--help"] || args == ["-h"] {
+            print(AgentNotice.help)
+            return
+        }
+        do {
+            let notice = try AgentNotice.parse(args) {
+                guard isatty(STDIN_FILENO) == 0 else { throw Problem("Supply a message or pipe UTF-8 text on stdin.") }
+                var data = Data()
+                while data.count <= 1_000_000,
+                    let chunk = try FileHandle.standardInput.read(upToCount: 64 * 1024), !chunk.isEmpty
+                {
+                    data.append(chunk)
+                }
+                return data
+            }
+            umask(0o077)
+            let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+            guard home.hasPrefix("/") else { throw Problem("HOME must be an absolute path.") }
+            let root = URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent(
+                "Library/Application Support/Daybreak")
+            try notice.enqueue(in: root)
+            DistributedNotificationCenter.default().postNotificationName(
+                AgentNotice.wake, object: nil, userInfo: nil, deliverImmediately: true)
+            print("Queued in Daybreak")
+        } catch {
+            FileHandle.standardError.write(Data("daybreak: \(error.localizedDescription)\n".utf8))
+            exit(1)
+        }
+    }
+}
+
+enum LocalPaths {
+    static var home: URL {
+        #if DEBUG
+            if let path = ProcessInfo.processInfo.environment["DAYBREAK_TEST_HOME"]
+                ?? (Bundle.main.object(forInfoDictionaryKey: "DaybreakTestHome") as? String), path.hasPrefix("/")
+            {
+                return URL(fileURLWithPath: path, isDirectory: true)
+            }
+        #endif
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
+
+    static var support: URL { home.appendingPathComponent("Library/Application Support/Daybreak") }
+}

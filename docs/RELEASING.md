@@ -9,7 +9,7 @@ After CI passes, the owner can publish from a clean checkout of main with GitHub
 ```sh
 git switch main
 git pull --ff-only
-./scripts/publish.sh v0.2.2
+./scripts/publish.sh v0.3.1
 ```
 
 1. The command requests a build from [Sign Daybreak in Cue](https://github.com/maccman/cue/actions/workflows/sign-daybreak.yml). Only the owner can run it on Cue's main branch. It requires the current commit from Daybreak main and passing CI. The build job has no Apple credentials.
@@ -17,7 +17,7 @@ git pull --ff-only
 3. Keep the command running while it waits for signing, downloads those packages and uploads them to a Daybreak draft using your existing GitHub CLI session. Each repository's workflow token stays in its own repository.
 4. The command creates a protected version tag. [Release](https://github.com/maccman/daybreak/actions/workflows/release.yml) tests the tagged commit, checks both packages, signs the Sparkle feed and ZIP and compares all four asset digests with GitHub before publishing. GitHub supplies source archives. A bare tag without a prepared draft cannot publish an unsigned release.
 
-If interrupted before staging, run `./scripts/publish.sh v0.2.2 RUN_ID` with the successful Cue signing run ID printed by the command. Artifacts expire after 14 days. For a failure after staging, inspect the draft and the release log. If the draft and tag are correct, rerun the failed release job or dispatch Release with that tag as the ref. If tag creation was interrupted, push the matching tag at the exact commit in the draft. Never move a published tag.
+If interrupted before staging, run `./scripts/publish.sh v0.3.1 RUN_ID` with the successful Cue signing run ID printed by the command. Artifacts expire after 14 days. For a failure after staging, inspect the draft and the release log. If the draft and tag are correct, rerun the failed release job or dispatch Release with that tag as the ref. If tag creation was interrupted, push the matching tag at the exact commit in the draft. Never move a published tag.
 
 Versions have three numeric components from 0 to 999. `scripts/version.sh` maps them to an increasing Sparkle build number using `major × 1,000,000 + minor × 1,000 + patch + 1`.
 
@@ -63,16 +63,16 @@ The fork workflow creates an ephemeral keychain on a GitHub-hosted Mac, signs ne
 
 ```sh
 swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
-./scripts/build-app.sh release --version 0.2.1 --build-number 2002 --zip --dmg --checksums
+./scripts/build-app.sh release --version 0.3.0 --build-number 3001 --zip --dmg --checksums
 (cd build && shasum -a 256 -c SHA256SUMS.txt)
 codesign --verify --deep --strict --verbose=2 build/Daybreak.app
-hdiutil verify build/Daybreak-0.2.1-macOS.dmg
+hdiutil verify build/Daybreak-0.3.0-macOS.dmg
 ```
 
-For local Developer ID signing, provide `SIGN_IDENTITY` and a `NOTARY_PROFILE` previously saved with `xcrun notarytool store-credentials`. For a release rehearsal only, set `UPDATE_REPOSITORY` to the chosen GitHub owner/repository when packaging, then run `scripts/appcast.sh 0.2.1` with that variable and `SPARKLE_ACCOUNT` set to the appropriate Keychain account. The script signs both artifacts and verifies them without publishing.
+For local Developer ID signing, provide `SIGN_IDENTITY` and a `NOTARY_PROFILE` previously saved with `xcrun notarytool store-credentials`. For a release rehearsal only, set `UPDATE_REPOSITORY` to the chosen GitHub owner/repository when packaging, then run `scripts/appcast.sh 0.3.0` with that variable and `SPARKLE_ACCOUNT` set to the appropriate Keychain account. The script signs both artifacts and verifies them without publishing.
 
 To independently verify a downloaded update ZIP against the public key, put it next to the downloaded appcast and run the following from the matching checkout. This validates the ZIP signature and expected enclosure metadata. Sparkle separately checks the feed signature during the in-app update.
 
 ```sh
-swift scripts/verify-update.swift /path/to/downloads maccman/daybreak 0.2.1
+swift scripts/verify-update.swift /path/to/downloads maccman/daybreak 0.3.0
 ```

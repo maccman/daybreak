@@ -13,7 +13,7 @@ struct ThreadView: View {
     @FocusState private var focus: Field?
     enum Field { case reply, question }
     private var busy: Bool { m.jobs[item.id] != nil }
-    private var agent: Source { item.source.agent ? item.source : m.db.preferences.agent }
+    private var agent: Source { Source.agents.contains(item.source) ? item.source : m.db.preferences.agent }
     private var sending: Bool { m.sending.contains(item.id) }
 
     var body: some View {
@@ -71,6 +71,7 @@ struct ThreadView: View {
                     }.frame(maxWidth: 690, alignment: .leading).padding(.horizontal, 52).padding(.vertical, 30)
                         .frame(maxWidth: .infinity)
                 }
+                .onAppear { if item.isNotification && item.posts.count > 1 { reader.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: item.posts.count + item.notes.count) { _, _ in reader.scrollTo("end") }
                 .onChange(of: focus) { _, new in if new == .reply { reader.scrollTo("reply", anchor: .bottom) } }
             }
@@ -220,6 +221,9 @@ struct ThreadView: View {
                     }.disabled(sending)
                 }
                 Tool("doc.on.doc", "Copy message") { copy(post.text) }
+            }
+            if let subject = post.subject, item.posts.count > 1 {
+                Text(subject).fontWeight(.semibold).textSelection(.enabled)
             }
             Text(post.text).font(.system(size: 14.5)).lineSpacing(5).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)

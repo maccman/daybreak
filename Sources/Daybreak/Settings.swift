@@ -23,6 +23,7 @@ extension Source {
         case .linear: "https://linear.app/settings/account/security"
         case .claude: "https://code.claude.com/docs/en/quickstart"
         case .codex: "https://developers.openai.com/codex/cli/"
+        case .local: "https://github.com/maccman/daybreak"
         }
     }
     var scope: String {
@@ -189,86 +190,97 @@ struct PreferencesView: View {
     @State private var reset = false
     var body: some View {
         VStack(spacing: 0) {
-            Header(m: m) { Button("Shortcuts") { m.showKeys = true } }
+            Header(m: m) {
+                Picker("Settings section", selection: $m.route.skills) {
+                    Text("General").tag(false)
+                    Text("Skills").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 188)
+                Button("Shortcuts") { m.showKeys = true }.padding(.leading, 8)
+            }
             Color.rule.frame(height: 1)
-            Form {
-                Section("General") {
-                    Picker("Appearance", selection: $m.db.preferences.appearance) {
-                        ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) }
+            if m.route.skills {
+                SkillsView(m: m)
+            } else {
+                Form {
+                    Section("General") {
+                        Picker("Appearance", selection: $m.db.preferences.appearance) {
+                            ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) }
+                        }
+                        Picker("Check for messages", selection: $m.db.preferences.refreshMinutes) {
+                            Text("Manually").tag(0)
+                            ForEach([5, 10, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
+                        }
+                        TextField("Slack search", text: $m.db.preferences.slackSearch).textFieldStyle(.roundedBorder)
                     }
-                    Picker("Check for messages", selection: $m.db.preferences.refreshMinutes) {
-                        Text("Manually").tag(0)
-                        ForEach([5, 10, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
+                    Section {
+                        Picker("Writing assistant", selection: $m.db.preferences.agent) {
+                            ForEach(Source.agents) { src in Text(src.rawValue).tag(src) }
+                        }
+                        ForEach(Source.agents) { src in
+                            HStack {
+                                Mark(source: src)
+                                Text(src.rawValue).frame(width: 60, alignment: .leading)
+                                TextField(
+                                    Agent.executable(src) ?? "Absolute CLI path",
+                                    text: Binding(
+                                        get: { m.db.preferences.paths[src.rawValue] ?? "" },
+                                        set: { m.db.preferences.paths[src.rawValue] = $0 })
+                                ).textFieldStyle(.roundedBorder)
+                                Link("Setup", destination: URL(string: src.setup)!)
+                            }
+                        }
+                        TextField(
+                            "Writing preferences", text: $m.db.preferences.voice,
+                            prompt: Text("e.g. Keep it brief and skip the sign-off"), axis: .vertical
+                        )
+                        .lineLimit(2...5).textFieldStyle(.roundedBorder)
+                        Toggle(
+                            "Use my recent replies to the same person as style examples",
+                            isOn: $m.db.preferences.learnVoice
+                        )
+                        Toggle("Automatically draft priority replies on sync", isOn: $m.db.preferences.autoDraft)
+                    } header: {
+                        Text("Agents")
+                    } footer: {
+                        Text(
+                            "When you ask for help, Daybreak passes the thread, draft, private chat and writing preferences to your local CLI. It may use a cloud service and your plan’s quota. Auto-drafting does this for up to three new priority threads per service per sync. Sending always requires approval."
+                        )
                     }
-                    TextField("Slack search", text: $m.db.preferences.slackSearch).textFieldStyle(.roundedBorder)
-                }
-                Section {
-                    Picker("Writing assistant", selection: $m.db.preferences.agent) {
-                        ForEach(Source.agents) { src in Text(src.rawValue).tag(src) }
-                    }
-                    ForEach(Source.agents) { src in
-                        HStack {
-                            Mark(source: src)
-                            Text(src.rawValue).frame(width: 60, alignment: .leading)
-                            TextField(
-                                Agent.executable(src) ?? "Absolute CLI path",
-                                text: Binding(
-                                    get: { m.db.preferences.paths[src.rawValue] ?? "" },
-                                    set: { m.db.preferences.paths[src.rawValue] = $0 })
-                            ).textFieldStyle(.roundedBorder)
-                            Link("Setup", destination: URL(string: src.setup)!)
+                    Section("Sorting rules") {
+                        if m.db.rules.isEmpty {
+                            Text("Use the ••• menu in a thread to teach Daybreak how to sort similar messages.")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(m.db.rules) { rule in
+                            HStack {
+                                Mark(source: rule.source)
+                                Text(rule.subject)
+                                Spacer()
+                                Text(rule.bucket.rawValue).foregroundStyle(.secondary)
+                                Button("Remove") { m.db.rules.removeAll { $0.id == rule.id } }
+                            }
                         }
                     }
-                    TextField(
-                        "Writing preferences", text: $m.db.preferences.voice,
-                        prompt: Text("e.g. Keep it brief and skip the sign-off"), axis: .vertical
-                    )
-                    .lineLimit(2...5).textFieldStyle(.roundedBorder)
-                    Toggle(
-                        "Use my recent replies to the same person as style examples", isOn: $m.db.preferences.learnVoice
-                    )
-                    Toggle("Automatically draft priority replies on sync", isOn: $m.db.preferences.autoDraft)
-                } header: {
-                    Text("Agents")
-                } footer: {
-                    Text(
-                        "When you ask for help, Daybreak passes the thread, draft, private chat and writing preferences to your local CLI. It may use a cloud service and your plan’s quota. Auto-drafting does this for up to three new priority threads per service per sync. Sending always requires approval."
-                    )
-                }
-                Section("Sorting rules") {
-                    if m.db.rules.isEmpty {
-                        Text("Use the ••• menu in a thread to teach Daybreak how to sort similar messages.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(m.db.rules) { rule in
-                        HStack {
-                            Mark(source: rule.source)
-                            Text(rule.subject)
-                            Spacer()
-                            Text(rule.bucket.rawValue).foregroundStyle(.secondary)
-                            Button("Remove") { m.db.rules.removeAll { $0.id == rule.id } }
+                    if m.updates.configured { UpdateSettings(updates: m.updates) }
+                    Section("Local data") {
+                        LabeledContent("Sample threads") { Button("Reset Samples…") { reset = true } }
+                        LabeledContent(
+                            "Daybreak "
+                                + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Development")
+                        ) {
+                            if let repo = Bundle.main.object(forInfoDictionaryKey: "DaybreakRepository") as? String,
+                                !repo.isEmpty, let url = URL(string: "https://github.com/\(repo)/releases/latest")
+                            {
+                                Link("Latest Release ↗", destination: url)
+                            }
+                            Button("Reveal Data") {
+                                m.save()
+                                NSWorkspace.shared.open(LocalPaths.support)
+                            }
                         }
                     }
-                }
-                if m.updates.configured { UpdateSettings(updates: m.updates) }
-                Section("Local data") {
-                    LabeledContent("Sample threads") { Button("Reset Samples…") { reset = true } }
-                    LabeledContent(
-                        "Daybreak "
-                            + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Development")
-                    ) {
-                        if let repo = Bundle.main.object(forInfoDictionaryKey: "DaybreakRepository") as? String,
-                            !repo.isEmpty, let url = URL(string: "https://github.com/\(repo)/releases/latest")
-                        {
-                            Link("Latest Release ↗", destination: url)
-                        }
-                        Button("Reveal Data") {
-                            m.save()
-                            NSWorkspace.shared.open(URL.applicationSupportDirectory.appendingPathComponent("Daybreak"))
-                        }
-                    }
-                }
-            }.formStyle(.grouped).scrollContentBackground(.hidden)
+                }.formStyle(.grouped).scrollContentBackground(.hidden)
+            }
         }.alert("Reset sample threads?", isPresented: $reset) {
             Button("Reset", role: .destructive) {
                 for item in m.db.items where item.sample { m.jobs[item.id]?.cancel() }

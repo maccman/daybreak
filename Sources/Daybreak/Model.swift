@@ -7,6 +7,7 @@ enum Page: String, Hashable {
     case inbox = "Inbox"
     case workspace = "Workspace"
     case chats = "Chats"
+    case notifications = "Notifications"
     case connections = "Connections"
     case settings = "Settings"
     case later = "Later"
@@ -28,6 +29,8 @@ struct Route: Equatable {
     var source: Source?
     var thread: String?
     var query = ""
+    var unreadOnly = false
+    var skills = false
 }
 
 struct Reversal {
@@ -66,7 +69,7 @@ struct Reversal {
     @ObservationIgnored private var noticeJob: Task<Void, Never>?
 
     init() {
-        let folder = URL.applicationSupportDirectory.appendingPathComponent("Daybreak")
+        let folder = LocalPaths.support
         store = Persistence(url: folder.appendingPathComponent("inbox.json"))
         do { db = try store.load() } catch {
             db = Inbox()
@@ -107,11 +110,12 @@ struct Reversal {
 
     var allRows: [Item] {
         let items = db.filtered(
-            bucket: route.page == .inbox ? route.bucket : route.page.bucket,
+            bucket: [.inbox, .notifications].contains(route.page) ? route.bucket : route.page.bucket,
             search: route.page == .search ? route.query : "", newest: newest || route.page != .inbox)
         switch route.page {
         case .workspace: return items.filter { $0.saved || !$0.draft.isEmpty || $0.document != nil }
-        case .chats: return items.filter { $0.source.agent || !$0.notes.isEmpty }
+        case .notifications: return items.filter { $0.isNotification && (!route.unreadOnly || $0.unread) }
+        case .chats: return items.filter { ($0.source.agent && !$0.isNotification) || !$0.notes.isEmpty }
         case .connections, .settings: return []
         default: return items
         }
@@ -119,6 +123,10 @@ struct Reversal {
     var rows: [Item] { allRows.filter { route.source == nil || route.source == $0.source } }
     func count(_ bucket: Bucket) -> Int {
         db.items.filter { (db.preferences.showSample || !$0.sample) && $0.bucket == bucket }.count
+    }
+    func tabCount(_ bucket: Bucket) -> Int {
+        guard route.page == .notifications else { return count(bucket) }
+        return db.items.filter { $0.isNotification && $0.bucket == bucket && (!route.unreadOnly || $0.unread) }.count
     }
     func navigate(_ next: Route) {
         guard route != next else { return }
@@ -229,16 +237,20 @@ struct Reversal {
             } catch { self.error = error.localizedDescription }
         }
     }
-    private func importReports() -> Bool {
+    @discardableResult func importReports() -> Bool {
         guard writable else { return false }
         do {
             let files = try store.reports()
             guard !files.isEmpty else { return false }
-            for item in files.values where !db.items.contains(where: { $0.id == item.id }) { db.items.append(item) }
+            var updated = db
+            let received = updated.receive(Array(files.values))
             // Keep files in place on failure. Stable IDs make the next import idempotent.
-            try store.save(db)
+            try store.save(updated)
+            db = updated
             for file in files.keys { try FileManager.default.removeItem(at: file) }
-            notify(files.count == 1 ? "New agent report" : "\(files.count) new agent reports")
+            if received > 0 {
+                notify(received == 1 ? "New agent notification" : "\(received) new agent notifications")
+            }
             return true
         } catch {
             self.error = "Unable to import local reports. \(error.localizedDescription)"
@@ -283,7 +295,13 @@ struct Reversal {
     func refresh(manual: Bool) {
         let imported = importReports()
         if db.accounts.isEmpty {
-            if manual && !imported { navigate(Route(page: .connections)) }
+            if manual && !imported {
+                if route.page == .notifications || db.items.contains(where: { $0.isNotification }) {
+                    notify("No new agent notifications")
+                } else {
+                    navigate(Route(page: .connections))
+                }
+            }
             return
         }
         for source in db.accounts where !syncing.contains(source) {
@@ -362,7 +380,7 @@ struct Reversal {
     func ask(_ item: Item, instruction: String, draft: Bool, document: Bool = false) {
         guard jobs[item.id] == nil else { return }
         let prefs = db.preferences
-        let source = item.source.agent ? item.source : prefs.agent
+        let source = Source.agents.contains(item.source) ? item.source : prefs.agent
         let path = prefs.paths[source.rawValue] ?? ""
         var examples: [String] = []
         if prefs.learnVoice && !item.sample && !item.source.agent {

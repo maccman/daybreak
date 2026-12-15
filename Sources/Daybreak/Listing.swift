@@ -9,6 +9,13 @@ struct Listing: View {
         let list = m.rows
         VStack(spacing: 0) {
             Header(m: m) {
+                if m.route.page == .notifications {
+                    Toggle(isOn: $m.route.unreadOnly) {
+                        Label("Unread", systemImage: "line.3.horizontal.decrease.circle")
+                    }
+                    .toggleStyle(.button).help("Show only unread notifications")
+                    Button("Set Up Agents") { m.navigate(Route(page: .settings, skills: true)) }
+                }
                 if m.syncing.isEmpty {
                     Tool("arrow.clockwise", "Sync now  ⌘R") { m.refresh(manual: true) }
                 } else {
@@ -115,6 +122,9 @@ struct Listing: View {
     }
     private var emptyTitle: String {
         switch m.route.page {
+        case .notifications:
+            m.route.unreadOnly
+                ? "No unread notifications" : m.route.bucket == .needs ? "No notifications waiting" : "Nothing here yet"
         case .search: "No results"
         case .workspace: "No drafts or saved threads"
         case .chats: "Start an agent chat"
@@ -124,6 +134,10 @@ struct Listing: View {
     }
     private var emptyHint: String {
         switch m.route.page {
+        case .notifications:
+            m.route.unreadOnly
+                ? "Turn off Unread to see all notifications."
+                : "Use Set Up Agents to send local task results to Daybreak."
         case .search: "Try a different name or phrase."
         case .workspace: "Bookmark a thread or write a draft to keep it here."
         case .chats: "Chat with Claude or Codex using your local CLI."
@@ -135,16 +149,16 @@ struct Listing: View {
     private var filters: some View {
         let items = m.allRows
         return HStack(spacing: 0) {
-            if m.route.page == .inbox {
+            if [.inbox, .notifications].contains(m.route.page) {
                 ForEach([Bucket.needs, .active, .closed], id: \.self) { bucket in
                     let selected = bucket == m.route.bucket
                     Button {
-                        m.navigate(Route(bucket: bucket))
+                        m.navigate(Route(page: m.route.page, bucket: bucket, unreadOnly: m.route.unreadOnly))
                     } label: {
                         HStack(spacing: 6) {
                             Text(bucket.rawValue).font(.system(size: 13.5, weight: selected ? .medium : .regular))
                                 .foregroundStyle(selected ? Color.ink : Color.dim)
-                            let n = m.count(bucket)
+                            let n = m.tabCount(bucket)
                             if n > 0 { Text("\(n)").font(.system(size: 11.5)).foregroundStyle(Color.faint) }
                         }.frame(height: 44).contentShape(Rectangle())
                             .overlay(alignment: .bottom) { if selected { Rectangle().frame(height: 1.6) } }
@@ -159,7 +173,9 @@ struct Listing: View {
                 chips(items, counts: false)
                 Menu(m.route.source?.rawValue ?? "All sources") {
                     Button("All sources") { m.route.source = nil }
-                    ForEach(Source.allCases) { src in Button(src.rawValue) { m.route.source = src } }
+                    ForEach(Source.allCases.filter { m.route.page != .notifications || $0.agent }) { src in
+                        Button(src.rawValue) { m.route.source = src }
+                    }
                 }.fixedSize()
             }.padding(.bottom, 4)
         }.frame(height: 44).background(alignment: .bottom) { Color.rule.frame(height: 1) }.padding(.horizontal, 23)
@@ -202,7 +218,12 @@ struct Row: View {
                 .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.rule) }
             HStack(spacing: 6) {
                 Text(item.sender).fontWeight(item.unread ? .medium : .regular).layoutPriority(1)
-                if !item.context.isEmpty { Text(item.context).foregroundStyle(Color.faint).font(.system(size: 12.5)) }
+                if item.isNotification && item.posts.count > 1 {
+                    Text("\(item.posts.count)").font(.caption).foregroundStyle(Color.dim).monospacedDigit()
+                        .padding(.horizontal, 5).padding(.vertical, 2).background(Color.shell, in: .capsule)
+                } else if !item.context.isEmpty {
+                    Text(item.context).foregroundStyle(Color.faint).font(.system(size: 12.5))
+                }
             }.frame(width: 154, alignment: .leading).padding(.leading, 12)
             HStack(spacing: 10) {
                 Text(item.title).fontWeight(item.unread ? .medium : .regular).underline(hovered, color: Color.dim)

@@ -1,7 +1,8 @@
+import Combine
 import DaybreakCore
 import SwiftUI
 
-@main struct DaybreakApp: App {
+struct DaybreakApp: App {
     @State private var model = Model()
     var body: some Scene {
         Window("Daybreak", id: "main") {
@@ -41,6 +42,7 @@ import SwiftUI
                 Button("Inbox") { model.navigate(Route()) }.keyboardShortcut("1")
                 Button("Drafts & Saved") { model.navigate(Route(page: .workspace)) }.keyboardShortcut("2")
                 Button("Chats") { model.navigate(Route(page: .chats)) }.keyboardShortcut("3")
+                Button("Notifications") { model.navigate(Route(page: .notifications)) }.keyboardShortcut("5")
                 Button("Connections") { model.navigate(Route(page: .connections)) }.keyboardShortcut("4")
             }
             CommandGroup(replacing: .help) {
@@ -116,6 +118,16 @@ struct RootView: View {
                 self.monitor = nil
             }
             model.stop()
+        }
+        .onChange(of: model.db.unreadNotifications, initial: true) { _, count in
+            NSApp.dockTile.badgeLabel = count == 0 ? nil : String(count)
+        }
+        .onReceive(DistributedNotificationCenter.default().publisher(for: AgentNotice.wake).receive(on: RunLoop.main)) {
+            _ in
+            model.importReports()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.importReports()
         }
         .task {
             model.updates.start()
@@ -308,6 +320,7 @@ struct Sidebar: View {
                     .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
             }.buttonStyle(Hover(active: m.route.page == .search)).padding(.bottom, 10)
             nav(.inbox, "tray", count: m.count(.needs))
+            nav(.notifications, "bell", count: m.db.unreadNotifications)
             nav(.seeing, "eye", count: m.count(.seeing))
             nav(.later, "clock", count: m.count(.later))
             nav(.hidden, "archivebox", count: m.count(.hidden))
@@ -350,9 +363,16 @@ struct Sidebar: View {
                     .system(size: 13.5, weight: m.route.page == page ? .medium : .regular))
                 Spacer()
                 if count > 0 {
-                    Text("\(count)").foregroundStyle(page == .connections ? Color.sun : Color.faint).font(
+                    Text("\(count)").foregroundStyle(
+                        page == .notifications ? Color.white : page == .connections ? Color.sun : Color.faint
+                    ).font(
                         .system(size: 12)
                     ).monospacedDigit()
+                        .padding(.horizontal, page == .notifications ? 6 : 0).frame(minHeight: 18)
+                        .background(
+                            page == .notifications ? Color(red: 0.76, green: 0.27, blue: 0.05) : .clear, in: Capsule()
+                        )
+                        .accessibilityLabel(page == .notifications ? "\(count) unread" : "\(count)")
                 }
             }.padding(.horizontal, 10).frame(height: 34)
         }.buttonStyle(Hover(active: m.route.page == page))

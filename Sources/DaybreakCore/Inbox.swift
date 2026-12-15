@@ -7,9 +7,10 @@ package enum Source: String, Codable, Sendable, CaseIterable, Identifiable {
     case linear = "Linear"
     case claude = "Claude"
     case codex = "Codex"
+    case local = "Local"
 
     package var id: String { rawValue }
-    package var agent: Bool { self == .claude || self == .codex }
+    package var agent: Bool { self == .claude || self == .codex || self == .local }
     package static var services: [Self] { allCases.filter { !$0.agent } }
     package static let agents: [Self] = [.claude, .codex]
 }
@@ -29,6 +30,7 @@ package struct Post: Identifiable, Codable, Sendable, Equatable {
     package var text: String
     package var date: Date
     package var mine: Bool
+    package var subject: String?
     package init(
         _ author: String, _ text: String, at date: Date = .now, mine: Bool = false, id: String = UUID().uuidString
     ) {
@@ -69,6 +71,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var document: String?
     package var notes: [Post] = []
     package var saved = false
+    package var isNotification: Bool { id.hasPrefix("report:") || id.hasPrefix("notification:") }
     package var sample: Bool { destination == .sample }
     package var preview: String {
         (posts.last?.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -97,7 +100,10 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
             [source.rawValue, context, link?.absoluteString].compactMap { $0 }.filter { !$0.isEmpty }.joined(
                 separator: " · "),
         ]
-        for post in posts { lines.append("**\(post.author)** · \(post.date.formatted())\n\n\(post.text)") }
+        for post in posts {
+            if let subject = post.subject, posts.count > 1 { lines.append("## \(subject)") }
+            lines.append("**\(post.author)** · \(post.date.formatted())\n\n\(post.text)")
+        }
         if !draft.isEmpty { lines.append("## Draft\n\n\(draft)") }
         return lines.joined(separator: "\n\n")
     }
@@ -259,7 +265,7 @@ package struct Inbox: Codable, Sendable {
             if words.isEmpty { return true }
             let text =
                 ([item.sender, item.source.rawValue, item.title, item.context, item.draft, item.document ?? ""]
-                + item.posts.map(\.text)
+                + item.posts.flatMap { [$0.subject ?? "", $0.text] }
                 + item.notes.map(\.text)).joined(separator: " ")
             return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }
         }.sorted {

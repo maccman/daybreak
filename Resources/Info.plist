@@ -6,7 +6,7 @@
     <key>CFBundleName</key><string>Daybreak</string>
     <key>CFBundleExecutable</key><string>Daybreak</string>
     <key>CFBundleIdentifier</key><string>org.daybreak.inbox</string>
-    <key>CFBundleShortVersionString</key><string>0.2.1</string>
+    <key>CFBundleShortVersionString</key><string>0.3.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>

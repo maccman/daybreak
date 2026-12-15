@@ -1,0 +1,158 @@
+import CryptoKit
+import Foundation
+
+/// A local, text-only envelope. The producer cannot set a reply destination, a link or a command.
+package struct AgentNotice: Codable, Sendable {
+    package static let wake = Notification.Name("org.daybreak.inbox.reportsChanged")
+    static let limit = 1_000_000
+    let source: Source
+    let agent: String
+    let thread: String?
+    let event: String
+    let title: String
+    let body: String
+    let date: Date
+
+    package static let help = """
+        daybreak notify "Title" ["Message"] [options]
+        daybreak notify --title "Title" --body "Message" [options]
+
+        --agent NAME     Sender shown in the inbox (e.g. "Build monitor")
+        --source SOURCE  claude, codex, or local (default)
+        --thread KEY     Group successive runs from this agent
+        --id KEY         Ignore retries of this event in that thread
+
+        Omit the message to read UTF-8 text on stdin. A successful exit means queued.
+        Example: daybreak notify "CI failed" "Two tests failed" --agent CI --thread main
+        """
+
+    package static func parse(_ args: [String], input: () throws -> Data) throws -> Self {
+        var options = [String: String]()
+        var positional = [String]()
+        var rest = args.dropFirst()
+        guard args.first == "notify" else { throw Problem(help) }
+        while let key = rest.popFirst() {
+            if key == "--" {
+                positional.append(contentsOf: rest)
+                break
+            }
+            if key.hasPrefix("-") {
+                guard ["--source", "--agent", "--thread", "--id", "--title", "--body"].contains(key),
+                    options[key] == nil, let value = rest.popFirst(), !value.hasPrefix("--")
+                else { throw Problem("Unknown, repeated or incomplete option \(key).\n\(help)") }
+                options[key] = value
+            } else {
+                positional.append(key)
+            }
+        }
+        var fields = positional[...]
+        guard let title = options["--title"] ?? fields.popFirst() else { throw Problem(help) }
+        var body = options["--body"] ?? fields.popFirst()
+        guard fields.isEmpty else { throw Problem(help) }
+        if body == nil {
+            let data = try input()
+            guard data.count <= limit, let text = String(data: data, encoding: .utf8) else {
+                throw Problem("Provide UTF-8 text under 1 MB.")
+            }
+            body = text
+        }
+        let known: [String: Source] = ["claude": .claude, "codex": .codex, "local": .local]
+        let agent = options["--agent"]?.trimmed
+        var source = agent.flatMap { known[$0.lowercased()] } ?? .local
+        if let label = options["--source"] {
+            guard let value = known[label.lowercased()] else { throw Problem("Use --source claude, codex or local.") }
+            source = value
+        }
+        let sender = agent ?? (source == .local ? "Local agent" : source.rawValue)
+        let notice = Self(
+            source: source, agent: sender, thread: options["--thread"],
+            event: options["--id"] ?? UUID().uuidString, title: title, body: body ?? "", date: Date())
+        try notice.validate()
+        return notice
+    }
+
+    func validate() throws {
+        func line(_ text: String, _ max: Int) -> Bool {
+            !text.trimmed.isEmpty && text.count <= max
+                && text.rangeOfCharacter(from: .newlines.union(.controlCharacters)) == nil
+        }
+        guard source.agent, line(agent, 80), line(title, 180), line(event, 200),
+            thread.map({ line($0, 200) }) ?? true, !body.trimmed.isEmpty, !body.contains("\0")
+        else {
+            throw Problem(
+                "Use a one-line agent (80 characters), title (180), optional keys (200) and a nonempty message.")
+        }
+    }
+
+    @discardableResult
+    package func enqueue(in root: URL) throws -> URL {
+        try validate()
+        let data = try JSONEncoder().encode(self)
+        guard data.count <= Self.limit else { throw Problem("The encoded notification must be under 1 MB.") }
+        let folder = root.appendingPathComponent("Reports", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: folder, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        guard try folder.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+            throw Problem("The reports folder must be a directory on this Mac.")
+        }
+        let file = folder.appendingPathComponent("notice-\(UUID().uuidString).json")
+        try data.write(to: file, options: .atomic)
+        return file
+    }
+
+    func item() throws -> Item {
+        try validate()
+        func key(_ parts: [String]) -> String {
+            // The fields cannot contain NUL, so a separator cannot change their boundaries.
+            SHA256.hash(data: Data(parts.joined(separator: "\0").utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        let scope = [source.rawValue, agent.lowercased()]
+        let topic = key(scope + (thread.map { ["thread", $0] } ?? ["single", event]))
+        let revision = key([topic, event])
+        var post = Post(agent, body.trimmed, at: date, id: revision)
+        post.subject = title.trimmed
+        var item = Item(
+            id: "notification:\(topic)", source: source, sender: agent, title: title.trimmed,
+            context: thread == nil ? "" : "Recurring", posts: [post], destination: .agent, revision: revision)
+        item.priority = 4
+        item.reason = "Local notification"
+        return item
+    }
+}
+
+extension Inbox {
+    package var unreadNotifications: Int {
+        items.lazy.filter { $0.isNotification && $0.unread && $0.bucket == .needs }.count
+    }
+
+    /// Accept each event once, even when the same files are retried after a failed save.
+    @discardableResult
+    package mutating func receive(_ incoming: [Item]) -> Int {
+        var count = 0
+        for next in incoming.sorted(by: { $0.date < $1.date }) {
+            guard next.isNotification, let post = next.posts.first else { continue }
+            if let i = items.firstIndex(where: { $0.id == next.id }) {
+                guard !next.id.hasPrefix("report:"), !items[i].posts.contains(where: { $0.id == post.id }) else {
+                    continue
+                }
+                let newer = post.date >= (items[i].posts.last(where: { $0.subject != nil })?.date ?? .distantPast)
+                items[i].posts.append(post)
+                items[i].posts.sort { $0.date < $1.date }
+                if newer {
+                    items[i].title = next.title
+                    items[i].revision = next.revision
+                }
+                if items[i].bucket != .later && items[i].bucket != .hidden {
+                    items[i].bucket = .needs
+                    items[i].reason = next.reason
+                }
+                items[i].unread = true
+            } else {
+                items.append(next)
+            }
+            count += 1
+        }
+        return count
+    }
+}

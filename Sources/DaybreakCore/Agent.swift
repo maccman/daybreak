@@ -6,7 +6,7 @@ package enum Agent {
         NSHomeDirectory() + "/.local/bin", NSHomeDirectory() + "/.npm-global/bin",
     ]
     package static func executable(_ source: Source, path: String = "") -> String? {
-        guard source.agent else { return nil }
+        guard Source.agents.contains(source) else { return nil }
         let name = source.rawValue.lowercased()
         let options =
             path.trimmed.isEmpty ? dirs.map { $0 + "/" + name } : [(path.trimmed as NSString).expandingTildeInPath]
@@ -24,7 +24,7 @@ package enum Agent {
             ? "Write only the proposed reply, in the first person. No introduction, quotation marks, or subject line."
             : "Help the user with this thread. Return your answer or requested work as text or Markdown."
         let context = (item.posts + item.notes).sorted { $0.date < $1.date }.suffix(20).map {
-            ["author": $0.author, "message": String($0.text.prefix(5000))]
+            ["author": $0.author, "subject": $0.subject ?? "", "message": String($0.text.prefix(5000))]
         }
         let data = (try? JSONEncoder().encode(context)) ?? Data()
         return """
