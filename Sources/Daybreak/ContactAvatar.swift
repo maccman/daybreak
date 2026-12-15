@@ -4,11 +4,12 @@ import SwiftUI
 struct ContactAvatar: View {
     let name: String
     var email: String?
+    var brandDomain: String?
     var agent = false
     @Environment(Portraits.self) private var portraits
     @State private var image: NSImage?
     @State private var loadedKey: String?
-    private var key: String { (email ?? "") + "/" + String(portraits.revision) }
+    private var key: String { (email ?? "") + "/" + (brandDomain ?? "") + "/" + String(portraits.revision) }
 
     var size: CGFloat = 34
 
@@ -54,7 +55,7 @@ struct ContactAvatar: View {
                 return
             }
             let requestKey = key
-            let found = await portraits.image(email)
+            let found = await portraits.image(email, brandDomain: brandDomain)
             if !Task.isCancelled {
                 loadedKey = requestKey
                 image = found

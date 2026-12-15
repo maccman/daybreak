@@ -12,7 +12,7 @@ Daybreak is a native, unsandboxed app that can run local command-line programs. 
 - The local report directory is a text inbox. Other processes running as your user can add reports. An agent label is descriptive and does not authenticate the writer. The importer skips symbolic links, never executes requests and removes a valid report only after saving it.
 
 - Malformed reports remain in `Rejected Reports` until corrected or manually removed.
-- Google sign-in requests read-only Contacts access. When granted, Google profile and contact names and addresses are loaded into memory. Daybreak downloads selected photo thumbnails from allowed Google hosts without the mailbox token or redirects. Disconnecting clears the local Google image cache. User-selected photos under `Photos/Custom` are independent of Google. Apple Contacts photo matching is off by default. It requires both the Daybreak setting and macOS permission. Turning it off clears cached matches from memory. It does not upload Apple Contacts to Google or add them to your team.
+- Google sign-in requests separate read-only permissions for saved contacts and Other contacts. When granted, Daybreak loads profile and saved contact names and addresses into memory. For Other contacts, it requests only addresses and photos for exact matching. Daybreak downloads selected photo thumbnails from allowed Google hosts without the mailbox token or redirects. Disconnecting clears the local Google image cache. User-selected photos under `Photos/Custom` are independent of Google. Apple Contacts photo matching is off by default. It requires both the Daybreak setting and macOS permission. Turning it off clears cached matches from memory. It does not upload Apple Contacts to Google or add them to your team.
 
 ## Network and model boundaries
 
@@ -31,6 +31,14 @@ When you request a draft, document or agent response, the configured executable 
 Use trusted, up-to-date CLIs. Daybreak uses a private temporary working directory and removes the request and response files after normal completion. It requests restricted execution, disables Claude tools, and starts Codex in read-only mode with shell and web search disabled. CLI behavior and local account settings matter. This is not an OS isolation boundary. Treat all generated output and links as untrusted. Review suggested facts, recipients and commitments.
 
 Official builds fetch the signed feed and updates from GitHub Releases using Sparkle. Both automatic checks and automatic installation can be turned off in Settings. The update signing key is separate from Apple Developer ID signing. See [release verification](docs/RELEASING.md).
+
+## Brand logos
+
+**Show BIMI brand logos** is off by default. When enabled, displaying an incoming Gmail sender without a contact photo can trigger a lookup. Daybreak requires a matching Gmail DMARC pass and checks the domain’s enforcement policy. It queries [Google Public DNS](https://developers.google.com/speed/public-dns/docs/doh/json) for domain records, then requests the mark certificate from the HTTPS host published in DNS. These direct connections can disclose your IP address and the time the inbox or message was displayed. A sender could use a unique subdomain to recognize a request. Daybreak sends no mailbox token, email address or message text. It uses public IPv4 destinations on port 443, with no proxy, cookies or redirects.
+
+Daybreak supports the default selector and static SVG shapes embedded in a mark certificate. It checks the supplied chain against pinned [mark roots](https://bimigroup.org/vmc-issuers/), certificate dates, domain and mark usage. It uses local revocation information and checks for embedded transparency timestamps without independently verifying the log signatures. It skips unsupported records, including custom selectors and incomplete chains. A logo is a visual aid. It does not give the sender any privileges or indicate Gmail verification.
+
+Results, including misses, are reused in memory for 15 minutes. Pausing Gmail, disconnecting or turning logos off clears this cache and cancels queued lookups. Requests already in transit can finish.
 
 ## Reporting a vulnerability
 

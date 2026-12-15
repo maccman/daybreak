@@ -83,6 +83,7 @@ extension Model {
             if mailbox.cursor.isEmpty { db.synced[source.rawValue] = nil }
             save()
             photos.forgetGoogle()
+            photos.useBrandLogos = useBrandLogos
             photos.refresh(account: mailbox.email, credential: credential)
             notify("Connected Gmail")
             // Start after this method releases the connection lock.
@@ -103,6 +104,7 @@ extension Model {
             db.remove(source)
             if source == .gmail {
                 attachments.clear()
+                useBrandLogos = false
                 photos.forgetGoogle()
             }
             db.preferences.pausedSources?.remove(source)
@@ -122,6 +124,7 @@ extension Model {
         var paused = db.preferences.pausedSources ?? []
         if !paused.insert(source).inserted { paused.remove(source) }
         db.preferences.pausedSources = paused
+        if source == .gmail { photos.useBrandLogos = useBrandLogos && !paused.contains(.gmail) }
         if paused.contains(source) {
             decisions.cancel(source: source)
         } else {

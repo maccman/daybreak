@@ -130,8 +130,17 @@ import SwiftUI
         db.protectExistingReplyDrafts()
         db.wakeDue(.now)
         photos.updateLocalAccess(enabled: useMacPhotos)
+        photos.useBrandLogos = useBrandLogos && !paused(.gmail)
         if let email = db.mailbox?.email, !paused(.gmail), let credential = try? Vault.get(.gmail) {
             photos.refresh(account: email, credential: credential)
+        }
+    }
+
+    var useBrandLogos: Bool {
+        get { db.preferences.useBrandLogos == true }
+        set {
+            db.preferences.useBrandLogos = newValue
+            photos.useBrandLogos = newValue && !paused(.gmail)
         }
     }
 

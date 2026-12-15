@@ -21,6 +21,7 @@ package struct DesktopClient: Decodable, Sendable {
 package enum GoogleAccess {
     package static let mail = "https://www.googleapis.com/auth/gmail.modify"
     package static let contacts = "https://www.googleapis.com/auth/contacts.readonly"
+    package static let otherContacts = "https://www.googleapis.com/auth/contacts.other.readonly"
     package static let profile = "https://www.googleapis.com/auth/userinfo.profile"
     package static func authorization(clientID: String, port: UInt16, state: String, challenge: String)
         throws -> URL
@@ -57,7 +58,7 @@ package enum GoogleAccess {
         return .granted(value)
     }
 
-    package static let requestedScopes = [mail, profile, contacts].joined(separator: " ")
+    package static let requestedScopes = [mail, profile, contacts, otherContacts].joined(separator: " ")
 }
 
 package struct PhotoContact: Codable, Equatable, Sendable, Identifiable {
@@ -86,13 +87,13 @@ package struct PhotoContact: Codable, Equatable, Sendable, Identifiable {
             return entries.first { $0["metadata"]["primary"].bool } ?? entries.first
         }
         let name = primary("names")?["displayName"].text.trimmed ?? ""
-        let image = primary("photos")
-        let photo = image.flatMap { value -> URL? in
+        func usablePhoto(_ value: JSON) -> URL? {
             guard !value["default"].bool, let url = URL(string: value["url"].text), trustedPhoto(url) else {
                 return nil
             }
             return url
         }
+        let photo = primary("photos").flatMap(usablePhoto) ?? person["photos"].items.lazy.compactMap(usablePhoto).first
         let addresses = account.map { [$0] } ?? person["emailAddresses"].items.map { $0["value"].text }
         return addresses.compactMap {
             guard let email = try? Address.email($0) else { return nil }
@@ -112,16 +113,23 @@ extension Service {
         return profile
     }
 
-    package func googleContacts() async throws -> [PhotoContact] {
-        var parameters = ["personFields": "names,emailAddresses,photos", "pageSize": "1000"]
+    package func googleContacts(other: Bool = false) async throws -> [PhotoContact] {
+        let path = other ? "otherContacts" : "people/me/connections"
+        let field = other ? "otherContacts" : "connections"
+        var parameters = ["pageSize": "1000"]
+        parameters[other ? "readMask" : "personFields"] =
+            other ? "emailAddresses,photos" : "names,emailAddresses,photos"
+        // Other contacts default to CONTACT alone. Ask for the associated profile too.
+        let sources = other ? ["READ_SOURCE_TYPE_CONTACT", "READ_SOURCE_TYPE_PROFILE"] : []
         var people: [String: PhotoContact] = [:]
         var ambiguous = Set<String>()
         var seen = Set<String>()
         while true {
             try Task.checkCancellation()
             let result = try await request(
-                "https://people.googleapis.com/v1/people/me/connections", parameters: parameters)
-            for person in result["connections"].items {
+                "https://people.googleapis.com/v1/" + path, parameters: parameters,
+                additionalQuery: sources.map { URLQueryItem(name: "sources", value: $0) })
+            for person in result[field].items {
                 for entry in PhotoContact.parse(person) {
                     if let old = people[entry.email], old != entry { ambiguous.insert(entry.email) }
                     people[entry.email] = entry
@@ -132,7 +140,9 @@ extension Service {
             guard seen.insert(next).inserted else { throw Problem("Google repeated a page of contacts. Try again.") }
             parameters["pageToken"] = next
         }
-        return people.values.filter { !ambiguous.contains($0.email) }.sorted {
+        let unique = people.values.filter { !ambiguous.contains($0.email) }
+        if other { return unique.filter { $0.photo != nil } }
+        return unique.sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }

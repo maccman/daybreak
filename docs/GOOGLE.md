@@ -15,8 +15,9 @@ Configured builds offer **Sign In with Google** under **Settings → Connections
 | `https://www.googleapis.com/auth/gmail.modify` | Read Inbox and Sent, refresh threads, download attachments, send reviewed messages, and explicitly mark Gmail threads read or unread. |
 | `https://www.googleapis.com/auth/userinfo.profile` | Read the account holder’s name and profile photo from the People API. |
 | `https://www.googleapis.com/auth/contacts.readonly` | Requested by default. Read saved contacts’ names, addresses and photos for exact matches and recipient suggestions. |
+| `https://www.googleapis.com/auth/contacts.other.readonly` | Read email addresses and profile photos from [Other contacts](https://developers.google.com/people/api/rest/v1/otherContacts/list) for photo matching only. |
 
-Signing in uses the [installed-app browser flow](https://developers.google.com/identity/protocols/oauth2/native-app) with an ephemeral IPv4 loopback port, PKCE and a fresh state value. Daybreak keeps grants in macOS Keychain. A declined Contacts grant leaves Gmail usable. Reconnect to request Contacts again. To revoke the grant itself, use [Google Account connections](https://myaccount.google.com/connections).
+Signing in uses the [installed-app browser flow](https://developers.google.com/identity/protocols/oauth2/native-app) with an ephemeral IPv4 loopback port, PKCE and a fresh state value. Daybreak keeps grants in macOS Keychain. Users can decline either Contacts permission and still use Gmail. Existing accounts need to reconnect for Other contacts. To revoke the grant itself, use [Google Account connections](https://myaccount.google.com/connections).
 
 ## Packaging
 

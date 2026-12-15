@@ -126,6 +126,7 @@ package struct Envelope: Codable, Equatable, Sendable {
     package var deliveryID: UUID?
     package var record: RequestRecord?
     package var authenticated: Bool?
+    var skipDefaultBrand: Bool?
     var hints: MailHints?
     var unquotedHTMLText: String?
     package var teamReference: String?

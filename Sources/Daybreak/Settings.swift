@@ -129,6 +129,10 @@ struct Connections: View {
 
             Section {
                 Toggle("Use photos from Apple Contacts", isOn: $m.useMacPhotos)
+                if m.db.mailbox != nil && !m.photos.hasOtherContactsAccess && !m.paused(.gmail) {
+                    Text("For photos of unsaved senders, choose Gmail → Manage → Reconnect and allow Other contacts.")
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Contact photos")
             } footer: {
@@ -136,6 +140,16 @@ struct Connections: View {
                     Text("Allow Daybreak to access Contacts in System Settings → Privacy & Security → Contacts.")
                 } else {
                     Text("Daybreak matches photos by email address on this Mac. Custom photos in People take priority.")
+                }
+            }
+
+            if m.db.mailbox != nil {
+                Section {
+                    Toggle("Show BIMI brand logos", isOn: $m.useBrandLogos)
+                } footer: {
+                    Text(
+                        "When a photo is missing, Daybreak can look up authenticated sender domains with Google Public DNS. Brand certificate hosts can see your IP address and when you view mail."
+                    )
                 }
             }
 
@@ -206,8 +220,10 @@ struct AccountSheet: View {
             Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if source == .gmail {
                 if google {
-                    Text("Google Contacts is read-only. Daybreak uses it for names, photos and address suggestions.")
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(
+                        "Google Contacts supplies names, photos and address suggestions. Allow Other contacts for photos of unsaved senders. Both permissions are read-only and optional."
+                    )
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if desktop != nil {
                     Button(advanced ? "Use Daybreak sign-in" : "Use a custom client or token…") {

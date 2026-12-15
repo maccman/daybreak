@@ -304,6 +304,10 @@ extension Service {
             post.mail?.authenticated =
                 auth.hasPrefix("mx.google.com;")
                 && auth.matches(#"(?s)\bdmarc=pass\b[^;]*\bheader\.from="# + domain + #"(?=[;\s]|$)"#)
+            let selector = header("bimi-selector")
+            if !selector.isEmpty && !selector.matches(#"(?i)^v=BIMI1;\s*s=default\s*;?$"#) {
+                post.mail?.skipDefaultBrand = true
+            }
             if firstUnread == nil && !mine && labels.contains("UNREAD") { firstUnread = mid }
             posts.append(post)
         }

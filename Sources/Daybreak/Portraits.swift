@@ -5,7 +5,7 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Only Google People API results can nominate a remote image. No mail token, cookies or redirects.
+/// Only Google People API results can nominate a remote contact photo. No mail token, cookies or redirects.
 private final class PortraitSession: NSObject, URLSessionTaskDelegate {
     static let session = URLSession(configuration: .ephemeral, delegate: PortraitSession(), delegateQueue: nil)
     func urlSession(
@@ -71,6 +71,9 @@ struct ContactPhotoPermission {
     private(set) var profile: PhotoContact?
     private(set) var contacts: [PhotoContact] = []
     private var directory: [String: PhotoContact] = [:]
+    // Other contacts must never become address suggestions or affect inbox triage.
+    private var otherPhotos: [String: URL] = [:]
+    private(set) var hasOtherContactsAccess = false
     private(set) var revision = 0
     private(set) var localAccess: CNAuthorizationStatus?
     private let permission: ContactPhotoPermission
@@ -78,9 +81,22 @@ struct ContactPhotoPermission {
     private(set) var loading = false
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var cache = NSCache<NSString, NSImage>()
+    @ObservationIgnored private var logos: [String: (expires: Date, task: Task<Data?, Never>)] = [:]
+    private let loadLogo: @Sendable (String) async -> Data?
+    var useBrandLogos = false {
+        didSet {
+            guard useBrandLogos != oldValue else { return }
+            clearLogos()
+            reset()
+        }
+    }
     private let base: URL
-    init(folder: URL, permission: ContactPhotoPermission) {
+    init(
+        folder: URL, permission: ContactPhotoPermission,
+        loadLogo: @escaping @Sendable (String) async -> Data? = BrandLogo.load
+    ) {
         self.permission = permission
+        self.loadLogo = loadLogo
         base = folder.appendingPathComponent("Photos")
     }
     private var remote: URL { base.appendingPathComponent("Google") }
@@ -92,11 +108,14 @@ struct ContactPhotoPermission {
     }
     func forgetGoogle() {
         job?.cancel()
+        clearLogos()
         loading = false
         issue = nil
         profile = nil
         contacts = []
         directory = [:]
+        otherPhotos = [:]
+        hasOtherContactsAccess = false
         try? FileManager.default.removeItem(at: remote)
         reset()
     }
@@ -117,10 +136,14 @@ struct ContactPhotoPermission {
         if wasAuthorized != (status == .authorized) { reset() }
     }
 
-    func refresh(account: String, credential: Credential) {
+    func refresh(account: String, credential: Credential, transport: Transport = .live) {
         job?.cancel()
         let permissions = credential.scopes ?? []
-        guard permissions.contains(GoogleAccess.profile) || permissions.contains(GoogleAccess.contacts) else {
+        hasOtherContactsAccess = permissions.contains(GoogleAccess.otherContacts)
+        guard
+            permissions.contains(GoogleAccess.profile) || permissions.contains(GoogleAccess.contacts)
+                || hasOtherContactsAccess
+        else {
             forgetGoogle()
             return
         }
@@ -128,22 +151,24 @@ struct ContactPhotoPermission {
         issue = nil
         job = Task {
             do {
-                let service = Service(token: try await credential.access())
-                var own: PhotoContact?
-                var entries: [PhotoContact] = []
-                if permissions.contains(GoogleAccess.profile) {
-                    own = try? await service.ownProfile(account: account)
-                }
+                let service = Service(token: try await credential.access(), transport: transport)
+                let own =
+                    permissions.contains(GoogleAccess.profile) ? try? await service.ownProfile(account: account) : nil
                 try Task.checkCancellation()
                 profile = own
-                if permissions.contains(GoogleAccess.contacts) {
-                    entries = try await service.googleContacts()
-                }
+                let saved = permissions.contains(GoogleAccess.contacts) ? try? await service.googleContacts() : []
                 try Task.checkCancellation()
-                contacts = entries
-                directory = Dictionary(uniqueKeysWithValues: entries.map { ($0.email, $0) })
-                if permissions.contains(GoogleAccess.profile), own == nil {
-                    issue = "Profile unavailable. Choose Manage → Refresh Contacts to try again."
+                if let saved {
+                    contacts = saved
+                    directory = Dictionary(uniqueKeysWithValues: saved.map { ($0.email, $0) })
+                }
+                if hasOtherContactsAccess { reset() }
+                let others = hasOtherContactsAccess ? try? await service.googleContacts(other: true) : []
+                try Task.checkCancellation()
+                otherPhotos = Dictionary(uniqueKeysWithValues: (others ?? []).map { ($0.email, $0) }).compactMapValues(
+                    \.photo)
+                if saved == nil || others == nil || (permissions.contains(GoogleAccess.profile) && own == nil) {
+                    issue = "Some Google photos are unavailable. Choose Manage → Refresh Contacts to try again."
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -159,6 +184,11 @@ struct ContactPhotoPermission {
     func name(_ email: String?) -> String? {
         guard let email else { return nil }
         return profile?.email == email ? profile?.name : directory[email]?.name
+    }
+
+    func googlePhoto(_ email: String) -> URL? {
+        if profile?.email == email { return profile?.photo }
+        return directory[email]?.photo ?? otherPhotos[email]
     }
 
     private func file(_ key: String, in directory: URL) -> URL {
@@ -193,15 +223,31 @@ struct ContactPhotoPermission {
         reset()
     }
 
-    func image(_ email: String) async -> NSImage? {
+    private func clearLogos() {
+        for entry in logos.values { entry.task.cancel() }
+        logos.removeAll()
+    }
+
+    private func logo(_ domain: String) async -> NSImage? {
+        if let entry = logos[domain], entry.expires > .now {
+            return await entry.task.value.flatMap(NSImage.init(data:))
+        }
+        if logos.count >= 256, let oldest = logos.min(by: { $0.value.expires < $1.value.expires }) {
+            logos.removeValue(forKey: oldest.key)?.task.cancel()
+        }
+        let task = Task(priority: .utility) { [loadLogo] in await loadLogo(domain) }
+        logos[domain] = (Date.now.addingTimeInterval(900), task)
+        return await task.value.flatMap(NSImage.init(data:))
+    }
+
+    func image(_ email: String, brandDomain: String? = nil) async -> NSImage? {
         let current = revision
         if let cached = cache.object(forKey: email as NSString) { return cached }
         var result = NSImage(contentsOf: file(email, in: personal))
         if result == nil, localAccess == .authorized, let data = await Thumbnails.local(email) {
             result = NSImage(data: data)
         }
-        let entry = profile?.email == email ? profile : directory[email]
-        if result == nil, let url = entry?.photo, current == revision, !Task.isCancelled {
+        if result == nil, let url = googlePhoto(email), current == revision, !Task.isCancelled {
             let thumb = file(email + "\n" + url.absoluteString, in: remote)
             result = NSImage(contentsOf: thumb)
             if result == nil, let bytes = try? await Thumbnails.download(url), current == revision, !Task.isCancelled {
@@ -213,7 +259,11 @@ struct ContactPhotoPermission {
         if let result {
             cache.countLimit = 400
             cache.setObject(result, forKey: email as NSString)
+            return result
         }
-        return result
+        // Never cache a domain logo under an address. Another message from it may fail DMARC.
+        guard useBrandLogos, !loading, let brandDomain, email.hasSuffix("@" + brandDomain) else { return nil }
+        let brand = await logo(brandDomain)
+        return current == revision && !Task.isCancelled ? brand : nil
     }
 }
