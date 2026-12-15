@@ -34,6 +34,9 @@ private func input(_ item: Item) -> SummaryInput? {
     #expect(input(mail) == nil)
     #expect(input(message("empty", body: " \n ")) == nil)
     #expect(input(message("short", body: "See you Friday."))?.automatic == false)
+    let family = "👨‍👩‍👧‍👦"
+    #expect(input(message("short", body: String(repeating: family, count: 60)))?.automatic == false)
+    #expect(input(message("long", body: String(repeating: family, count: 61)))?.automatic == true)
     let team = try #require(Samples.make().first { $0.id == "sample-budget" })
     #expect(input(team) == nil)
 }
@@ -95,6 +98,17 @@ private actor Generator {
     #expect(queue.request(first, reader: true) === job)
     #expect(await generator.requests == [first.text, third.text, second.text])
     #expect(await generator.peak == 1)
+}
+
+@Test @MainActor func summaryEvictionPreservesTheOpenReader() async throws {
+    let queue = SummaryQueue(available: { true }) { _ in "Summary" }
+    defer { queue.clear() }
+    let original = try #require(input(message("open")))
+    let reader = queue.request(original, reader: true)
+    try await waitFor { reader.state == .ready("Summary") }
+    for i in 0..<200 { queue.request(try #require(input(message("arrival-\(i)")))) }
+    #expect(reader.state == .ready("Summary"))
+    #expect(queue.request(original) !== reader)
 }
 
 @Test @MainActor func changedMessagesCancelStaleWorkAndRetryIsExplicit() async throws {

@@ -24,19 +24,23 @@ package struct SummaryInput: Equatable, Sendable {
         var remaining = 6000
         var excerpts = [Excerpt]()
         var newest: String?
+        var longMessage = false
         // Use the same newest-first order as the inbox, including posts with identical timestamps.
         for post in item.posts.reversed() {
             if item.source == .gmail && (post.mail == nil || conversation.internalPost(post)) { continue }
             let body = post.readableText.trimmed
             guard !body.isEmpty else { continue }
-            if newest == nil { newest = post.id }
+            if newest == nil {
+                newest = post.id
+                longMessage = !body.dropFirst(60).isEmpty
+            }
             let sender = post.mine ? "Me" : post.author.contains("@") ? "Sender" : String(post.author.prefix(60))
             let text = String(decoding: body.utf8.prefix(min(1400, remaining)), as: UTF8.self)
             excerpts.append(Excerpt(sender: sender, text: text))
             remaining -= text.utf8.count
             if remaining < 100 || excerpts.count == 10 { break }
         }
-        guard let newest, let first = excerpts.first else { return nil }
+        guard let newest else { return nil }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(excerpts.reversed()) else { return nil }
@@ -46,7 +50,7 @@ package struct SummaryInput: Equatable, Sendable {
         latest = newest
         text = String(decoding: data, as: UTF8.self)
         // A short standalone message is already a better preview than a paraphrase.
-        automatic = excerpts.count > 1 || first.text.count > 60
+        automatic = excerpts.count > 1 || longMessage
     }
 
     /// Leave a newer team update, sent reply or attachment-only message visible in the list.

@@ -67,7 +67,11 @@ enum ThreadDigest {
         }
         let job = Job(input)
         recent.append(job)
-        if recent.count > 200 { discard(recent.removeFirst()) }
+        if recent.count > 200 {
+            // Eviction drops the cache's reference. A reader may still be showing the result.
+            let evicted = recent.remove(at: recent.first === running?.job ? 1 : 0)
+            if evicted.state == .waiting { discard(evicted) }
+        }
         if reader { pending.insert(job, at: 0) } else { pending.append(job) }
         startNext()
         return job
