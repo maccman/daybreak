@@ -79,6 +79,7 @@ extension Model {
     }
     // The main window can still be showing a sample when Settings hides or resets it.
     func clearSampleNavigation() {
+        if pendingSend?.sample == true { cancelPendingSend() }
         let ids = Set(db.items.lazy.filter(\.sample).map(\.id))
         if let thread = route.thread, ids.contains(thread) { route.thread = nil }
         if let selection, ids.contains(selection) { self.selection = nil }

@@ -11,7 +11,7 @@ swift test --disable-keychain -Xswiftc -warnings-as-errors
 open build/Daybreak.app
 ```
 
-Use fixture data and stub transports in tests. Avoid real credentials, raw inbox files and personal screenshots. For a new connector, cover both imports and outbound requests, verify the exact reply destination, and include at least one failure case. Keep external writes behind the review step.
+Use fixture data and stub transports in tests. Avoid real credentials, raw inbox files and personal screenshots. For a new connector, cover both imports and outbound requests, verify the exact reply destination, and include at least one failure case. Keep Gmail delivery behind Send and the Undo countdown. Preserve the confirmation step for other live replies.
 
 For interface changes, check both appearances, keyboard navigation, sample reset, an empty list, a long subject and a resized window. Describe the behavior you verified and any remaining limitations.
 

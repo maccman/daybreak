@@ -4,7 +4,7 @@ import Testing
 
 @testable import Daybreak
 
-@MainActor private func withInbox(_ run: (Model) async throws -> Void) async rethrows {
+@MainActor func withInbox(_ run: (Model) async throws -> Void) async rethrows {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let model = Model(folder: folder)
     defer {

@@ -12,7 +12,6 @@ struct ConversationView: View {
     let item: Item
     @State private var selection = ComposerSelection()
     @State private var restoring: Audience?
-    @State private var reviewing: MailDraft?
     @State private var showingRecipients = false
     @State private var document = false
     @State private var expanded = false
@@ -63,15 +62,6 @@ struct ConversationView: View {
                     }.menuIndicator(.hidden).help("More actions")
                         .accessibilityLabel("More actions")
 
-                }
-            }
-            .sheet(item: $reviewing) { draft in
-                AudienceReview(draft: draft, sample: item.sample, sending: m.posting != nil || m.checking != nil) {
-                    try confirm(draft)
-                    reviewing = nil
-                    selection = ComposerSelection()
-                    writing = nil
-                    issue = nil
                 }
             }
             .sheet(isPresented: $document) { DocumentEditor(m: m, item: item) }
@@ -177,8 +167,7 @@ struct ConversationView: View {
                 if let focused, focused == selection.current(in: c) { selection.select(focused) }
             }
             .onChange(of: posts.map(\.id)) { previous, current in
-                guard current != previous, item.hasConversationDraft || reviewing != nil else { return }
-                reviewing = nil
+                guard current != previous, item.hasConversationDraft, posts.last?.mine != true else { return }
                 issue = "The conversation changed. Check the latest messages before sending."
             }
         }
@@ -223,7 +212,10 @@ struct ConversationView: View {
     @ViewBuilder
     private func footer(_ c: Conversation) -> some View {
         if let mode = selection.current(in: c) {
-            composer(c, mode: mode)
+            let queued = m.pendingSend?.message.intent
+            if queued?.root != item.id || queued?.audience != mode {
+                composer(c, mode: mode)
+            }
         } else if !item.sample {
             Button("Open Full Email Editor…", systemImage: "envelope") { m.compose(reply: item) }
                 .buttonStyle(.glass).composerMargins()
@@ -234,9 +226,12 @@ struct ConversationView: View {
         let team = mode == .team
         let recipients = c.displayedRecipients(for: mode)
         let changed = c.recipientsChanged(for: mode)
-        let pending = m.db.drafts.contains {
-            $0.intent?.root == item.id && $0.intent?.audience == mode && $0.attempted != nil
-        }
+        let delivering = m.delivering?.intent
+        let pending =
+            (delivering?.root == item.id && delivering?.audience == mode)
+            || m.db.drafts.contains {
+                $0.intent?.root == item.id && $0.intent?.audience == mode && $0.attempted != nil
+            }
         let value = Binding<String>(
             get: { m.lookup(item.id)?.text(for: mode) ?? "" },
             set: { newValue in
@@ -316,7 +311,8 @@ struct ConversationView: View {
     private func submitButton(_ c: Conversation, mode: Audience, empty: Bool, changed: Bool) -> some View {
         let team = mode == .team
         let choose = changed || (team && c.teamRecipients.isEmpty)
-        let label = choose ? "Recipients" : "Review"
+        let label = choose ? "Recipients" : item.sample ? "Simulate send" : "Send"
+        let disabled = empty || (!choose && (m.posting != nil || m.checking != nil))
         return Button {
             guard let current = m.item, current.id == item.id else { return }
             do {
@@ -326,30 +322,23 @@ struct ConversationView: View {
                     showingRecipients = true
                     return
                 }
-                reviewing = try live.draft(for: mode)
+                try m.queueSend(live.draft(for: mode))
+                writing = nil
                 issue = nil
             } catch { issue = error.localizedDescription }
         } label: {
             Text(label).font(.body.weight(.medium)).fixedSize()
                 .padding(.horizontal, 13).frame(height: 30)
-                .foregroundStyle(empty ? Color.secondary : .white)
-                .background(empty ? Color.secondary.opacity(0.12) : Color.accentColor, in: .capsule)
+                .foregroundStyle(disabled ? Color.secondary : .white)
+                .background(disabled ? Color.secondary.opacity(0.12) : Color.accentColor, in: .capsule)
         }.buttonStyle(.plain)
-            .help((choose ? "Choose recipients" : team ? "Review team message" : "Review email") + "  ⌘↵")
+            .help(
+                (choose
+                    ? "Choose recipients"
+                    : item.sample ? "Save sample locally" : team ? "Send team message" : "Send email") + "  ⌘↵"
+            )
             .keyboardShortcut(writing == mode ? KeyboardShortcut(.return, modifiers: .command) : nil)
-            .disabled(empty)
-    }
-
-    private func confirm(_ draft: MailDraft) throws {
-        if item.sample {
-            guard let index = m.db.items.firstIndex(where: { $0.id == item.id }) else {
-                throw Problem("Sample no longer available.")
-            }
-            try m.db.items[index].simulate(draft)
-            m.save()
-        } else {
-            try m.post(draft, reviewed: draft)
-        }
+            .disabled(disabled)
     }
 }
 

@@ -8,7 +8,7 @@ extension Source {
     var guidance: String {
         switch self {
         case .gmail:
-            "Daybreak can read and send Gmail and update read status. It imports 30 days of Inbox and Sent. You review mail before sending. Gmail triage is a separate opt-in."
+            "Daybreak can read and send Gmail and update read status. It imports 30 days of Inbox and Sent. You have five seconds to undo a send. Gmail triage is a separate opt-in."
         case .slack:
             "Paste a Slack user OAuth token (xoxp) with search:read. Add chat:write to reply. The search query controls which messages you import."
         case .github:
@@ -124,7 +124,7 @@ struct Connections: View {
             } header: {
                 Text("Accounts")
             } footer: {
-                Text("Daybreak stores credentials in Keychain. You review each reply before sending.")
+                Text("Daybreak stores credentials in Keychain.")
             }
 
             Section {
@@ -448,9 +448,9 @@ struct KeysView: View {
         ("Navigate", "↑ ↓  or  K J"),
         ("Open", "↵"), ("Connections", "⌘4"), ("Follow-ups", "⌘6"),
         ("Clear filters or go back", "Esc"), ("Reply to latest", "R"), ("Team chat", "T"),
-        ("Review focused draft", "⌘↵"), ("Save thread", "S"),
+        ("Send focused email", "⌘↵"), ("Save thread", "S"),
         ("Later until tomorrow", "L"),
-        ("Archive or reopen", "E"), ("Undo last move", "Z"), ("Settings", "⌘,"),
+        ("Archive or reopen", "E"), ("Undo send or last move", "Z"), ("Settings", "⌘,"),
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
