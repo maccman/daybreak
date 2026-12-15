@@ -27,7 +27,7 @@ import Testing
     var linked = item
     linked.posts[0].text = "Private discussion"
     let conversation = Conversation(item: item, linked: [linked], team: [])
-    let input = try ThreadDigest.input(conversation)
+    let input = try #require(SummaryInput(conversation)).text
     #expect(input.contains("Pine Studio LLC"))
     #expect(input.contains("for our records"))
     for privateText in [

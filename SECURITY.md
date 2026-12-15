@@ -16,6 +16,8 @@ Daybreak is a native, unsandboxed app that can run local command-line programs. 
 
 ## Network and model boundaries
 
+Automatic summaries use the on-device Apple Intelligence model when available. Daybreak passes it bounded excerpts of recent messages, excluding team email, drafts, private notes, documents and attachments. Summaries never use the configured CLI or a cloud fallback. Daybreak keeps up to 200 requests and their summaries in memory. Turning off **Summarize messages automatically** in **Settings → General** clears the cache. Summaries stay out of search, exports, replies and triage.
+
 Mail sync can include inline attachment bytes in the database. When viewing mail, Daybreak downloads visible image and PDF previews up to 8 MB each from Gmail. Other attachments require an explicit action. Preview files use a private temporary folder with a 100 MB limit. Daybreak marks downloaded files for macOS quarantine and clears its temporary folder on normal quit or Gmail disconnect. A crash can leave temporary files behind. Quick Look and Finder may maintain their own caches. Saved or exported files are independent copies.
 
 Optional [automatic triage](docs/TRIAGE.md) is off by default. CLI triage checks the installed CLI's reported login method, passes the prompt through standard input and omits API keys and custom endpoints from the child environment. The provider still receives the text and may charge for extra usage. Daybreak never reads the CLI's stored credentials. Changing providers or the active executable path disables the selected sources. Keep the CLI installation and its account secure. Changing the signed-in account within that CLI can change which account receives future messages.

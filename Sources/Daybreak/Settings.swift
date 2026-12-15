@@ -358,6 +358,13 @@ private struct GeneralSettings: View {
                     Text("Every minute").tag(1)
                     ForEach([5, 10, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
                 }
+                Toggle("Summarize messages automatically", isOn: $m.automaticSummaries)
+                Text(
+                    m.summaries.available()
+                        ? "Apple Intelligence summarizes inbox previews and conversations on this Mac."
+                        : "Apple Intelligence is unavailable. Daybreak will show the original previews."
+                )
+                .font(.callout).foregroundStyle(.secondary)
                 Toggle("Show sample inbox", isOn: $m.db.preferences.showSample)
                 LabeledContent("Sample conversations") {
                     Button("Reset Samples…") { reset = true }
@@ -397,7 +404,10 @@ private struct GeneralSettings: View {
         .alert("Reset sample threads?", isPresented: $reset) {
             Button("Reset", role: .destructive) {
                 m.clearSampleNavigation()
-                for item in m.db.items where item.sample { m.jobs[item.id]?.cancel() }
+                for item in m.db.items where item.sample {
+                    m.jobs[item.id]?.cancel()
+                    m.summaries.cancel(id: item.id)
+                }
                 m.db.items.removeAll { $0.sample }
                 m.db.items += Samples.make()
                 m.db.preferences.showSample = true

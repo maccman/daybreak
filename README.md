@@ -40,6 +40,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 ## How it works
 
 - **Triage.** Daybreak ranks direct questions, deadlines, assignments and review requests with local rules. Open a thread to see the reason. Automated updates go to Hidden. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in **Settings → Triage**.
+- **Summaries.** When Apple Intelligence is available, Daybreak automatically summarizes longer messages and conversations on this Mac. A sparkle marks generated Inbox previews. Hover over one to see the original preview or open the conversation to check the messages. Turn off **Summarize messages automatically** in **Settings → General**.
 - **Draft.** Select a signed-in Claude Code or Codex CLI in **Settings → Agents**. Use the writing menu to draft, shorten or revise. Automatic drafting and style matching are separate opt-ins. Review live replies before sending.
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
@@ -66,7 +67,7 @@ Daybreak folds recognized signatures and quoted replies. Click **•••** bel
 
 A Gmail forward that repeats a visible email can fold into one row. Added comments stay visible. Click the row to see the full forward and its files. Daybreak compares filenames, types and sizes for remote files so it can group likely copies without downloading them.
 
-On Macs with Apple Intelligence available, choose **Summarize** in a long conversation for a one-sentence update. The summary uses recent external email excerpts on this Mac. It skips team chat, drafts and attachments, and clears when the conversation changes or closes. Check the original messages before acting.
+An **External email summary** at the top of a conversation covers recent external mail only. Click the heading to hide or show it. Team discussions, drafts and attachments stay out of the summary. When automatic summaries are off, you can still choose **Summarize** in long email conversations on Macs with Apple Intelligence.
 
 Click an attachment or focus it and press **Space** for Quick Look. Drag it to Finder or choose **Save As…**. Photos and PDF pages load as you scroll. [How attachments are downloaded](docs/CONNECTIONS.md#reading-attachments)
 

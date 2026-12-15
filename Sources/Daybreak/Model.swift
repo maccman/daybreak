@@ -61,6 +61,7 @@ import SwiftUI
     var selection: String?
     var newest = false
     let updates = Updates()
+    let summaries: SummaryQueue
     let decisions = DecisionQueue { try Vault.get(Vault.decisions).token }
     var message: String?
     var error: String?
@@ -116,7 +117,11 @@ import SwiftUI
     @ObservationIgnored private var cachedOverview: (generation: Int, value: InboxOverview)?
     @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
 
-    init(folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init()) {
+    init(
+        folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init(),
+        summaries: SummaryQueue = SummaryQueue()
+    ) {
+        self.summaries = summaries
         photos = Portraits(folder: folder, permission: contactPermission)
         store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
         writer = InboxWriter(url: store.url)
@@ -163,6 +168,7 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        summaries.clear()
         attachments.clear()
         decisions.cancel()
         for job in jobs.values { job.cancel() }
