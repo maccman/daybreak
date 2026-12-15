@@ -105,6 +105,12 @@ enum MailBody {
         }
         if let boundary = signature(in: kept) {
             kept.removeSubrange(boundary...)
+            // Gmail often separates the sign-off from the signature with "-- ".
+            if let last = kept.lastIndex(where: { !$0.trimmed.isEmpty }), last > 0,
+                matches(signOff, kept[last].trimmed), kept[..<last].contains(where: { !$0.trimmed.isEmpty })
+            {
+                kept.removeSubrange(last...)
+            }
             changed = true
         }
         guard changed else { return originalText }

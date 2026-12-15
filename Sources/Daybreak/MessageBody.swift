@@ -2,28 +2,33 @@ import AppKit
 import DaybreakCore
 import SwiftUI
 
-struct MessageBody: View {
+struct MessageBody: View, Equatable {
     let post: Post
     var speaker: String?
-    @State private var expanded = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var original = false
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.post == rhs.post && lhs.speaker == rhs.speaker
+    }
 
     var body: some View {
-        let full = post.messageText
         let compact = post.readableText
-        let visible = expanded ? full : compact
-        VStack(alignment: .leading, spacing: 4) {
-            Text(visible).font(.system(size: 15)).lineSpacing(speaker == nil ? 2 : 1)
-                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(speaker.map { "\($0), \(visible)" } ?? visible)
-            if full != compact {
-                let title = expanded ? "Hide signature and quoted text" : "Show signature and quoted text"
+        let styled = speaker == nil && post.mail != nil
+        VStack(alignment: .leading, spacing: 6) {
+            Group {
+                if styled { Text(MailTypography.styled(compact)) } else { Text(verbatim: compact) }
+            }
+            .font(.system(size: 15)).lineSpacing(styled ? 3 : 1)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(speaker.map { "\($0), \(compact)" } ?? compact, isEnabled: speaker != nil)
+            if post.messageText != compact {
+                let title = "Show original with signature and quoted text"
                 Button {
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { expanded.toggle() }
+                    original = true
                 } label: {
-                    Image(systemName: expanded ? "chevron.up" : "ellipsis")
+                    Image(systemName: "ellipsis")
                         .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 30, height: 17).background(.primary.opacity(0.08), in: Capsule())
+                        .frame(width: 28, height: 16).background(.primary.opacity(0.07), in: Capsule())
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain).help(title).accessibilityLabel(title)
@@ -31,11 +36,29 @@ struct MessageBody: View {
         }
         .contextMenu {
             if post.mail != nil {
-                Button("Copy Full Message", systemImage: "doc.on.doc") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(post.text, forType: .string)
-                }
+                Button("Show Original", systemImage: "doc.plaintext") { original = true }
+                Button("Copy Full Message", systemImage: "doc.on.doc") { copy() }
             }
         }
+        .sheet(isPresented: $original) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Original message").font(.headline)
+                    Spacer()
+                    Button("Copy Full Message") { copy() }
+                    Button("Done") { original = false }.keyboardShortcut(.defaultAction)
+                }.padding()
+                Divider()
+                ScrollView {
+                    Text(verbatim: post.text).textSelection(.enabled).lineSpacing(3)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                }
+            }.frame(minWidth: 420, idealWidth: 620, minHeight: 260, idealHeight: 450)
+        }
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(post.text, forType: .string)
     }
 }

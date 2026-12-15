@@ -17,6 +17,8 @@ struct ConversationView: View {
     @State private var document = false
     @State private var expanded = false
     @State private var issue: String?
+    @State private var history: ReaderHistory?
+    @State private var showingEarlier = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var writing: Audience?
 
@@ -78,9 +80,18 @@ struct ConversationView: View {
 
     private func timeline(_ c: Conversation) -> some View {
         let posts = c.posts
+        let searching = m.route.page == .search || !m.route.query.isEmpty
+        let window =
+            history
+            ?? ReaderHistory(
+                posts: posts, unread: m.boundary(for: item),
+                showAll: searching || m.route.page == .followUps || item.hasConversationDraft)
+        let earlier = window.earlier(in: posts)
+        let start = showingEarlier ? 0 : earlier
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
+                    Color.clear.frame(height: 1).id("beginning")
                     if !item.requests.isEmpty {
                         DisclosureGroup(isExpanded: $expanded) {
                             ThreadRequests(m: m, item: item, requests: item.requests)
@@ -89,16 +100,23 @@ struct ConversationView: View {
                         }.padding(.horizontal, 12).padding(.vertical, 8).background(
                             Color.shell, in: .rect(cornerRadius: 9))
                     }
-                    ForEach(Array(posts.enumerated()), id: \.element.id) { i, post in
-                        if i == 0 || !Calendar.current.isDate(posts[i - 1].date, inSameDayAs: post.date) {
-                            Text(day(post.date)).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(
-                                .top, 8)
+                    ForEach(posts.enumerated().dropFirst(start), id: \.element.id) { i, post in
+                        let newDay = i == start || !Calendar.current.isDate(posts[i - 1].date, inSameDayAs: post.date)
+                        if newDay {
+                            HStack(spacing: 12) {
+                                line
+                                Text(day(post.date)).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                    .fixedSize()
+                                line
+                            }.padding(.top, i == start ? 6 : 24)
+                        } else if !c.internalPost(post) && !c.internalPost(posts[i - 1]) {
+                            line.padding(.leading, 44).padding(.top, 20)
                         }
                         if m.boundary(for: item) == post.id { UnreadDivider() }
                         if c.internalPost(post) {
                             let person = c.contact(post)
                             let first =
-                                i == 0 || m.boundary(for: item) == post.id || !c.groups(posts[i - 1], with: post)
+                                i == start || m.boundary(for: item) == post.id || !c.groups(posts[i - 1], with: post)
                             let last =
                                 i + 1 == posts.count || m.boundary(for: item) == posts[i + 1].id
                                 || !c.groups(post, with: posts[i + 1])
@@ -111,12 +129,14 @@ struct ConversationView: View {
                                 MailAttachments(m: m, mail: mail, post: post.id).padding(.leading, 40)
                             }
                         } else {
-                            LetterCard(
+                            EmailMessage(
                                 m: m, item: item, post: post,
-                                canReply: c.customer(for: .customer(postID: post.id)) != nil
+                                canReply: c.customer(for: .customer(postID: post.id)) != nil,
+                                changedAudience: c.audienceChanged(at: i),
+                                forward: searching ? nil : c.repeatedForward(at: i, startingAt: start)
                             ) {
                                 switchTo(.customer(postID: post.id))
-                            }.padding(.top, 18)
+                            }.padding(.top, newDay ? 14 : 19)
                         }
                     }
                     if m.db.replyDraft(for: item) != nil {
@@ -128,8 +148,17 @@ struct ConversationView: View {
             }.modifier(
                 ReadingPosition(
                     reader: reader, posts: posts, firstUnread: m.boundary(for: item),
-                    startAtEnd: posts.count > 5 && m.route.page != .followUps)
+                    startAtEnd: false)
             )
+            .onAppear { history = window }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if posts.count >= ReaderHistory.threshold {
+                    ReaderBar(conversation: c, earlier: earlier, showingEarlier: $showingEarlier)
+                }
+            }
+            .onChange(of: showingEarlier) { _, _ in
+                reader.scrollTo("beginning", anchor: .top)
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 footer(c)
             }.background(Color.paper)
@@ -144,6 +173,8 @@ struct ConversationView: View {
             }
         }
     }
+    private var line: some View { Rectangle().fill(.separator).frame(height: 0.5) }
+
     private var summary: String {
         let requests = item.requests
         let ready = requests.filter { $0.status == .review }.count
@@ -182,6 +213,7 @@ struct ConversationView: View {
     private func footer(_ c: Conversation) -> some View {
         let mode = channel
         let team = mode == .team
+        let compact = team && c.teamRecipients.isEmpty
         let value = Binding<String>(
             get: { m.lookup(item.id)?.text(for: mode) ?? "" },
             set: { newValue in m.edit(item.id) { $0.write(newValue, for: mode) } }
@@ -203,39 +235,44 @@ struct ConversationView: View {
                     Button("View delivery") { m.navigate(Route(page: .workspace)) }
                 }
             } else {
-                TextField(
-                    team ? "Message the team…" : "Write an email from \(c.account)…",
-                    text: value, axis: .vertical
-                )
-                .id(mode.key).focused($writing, equals: mode).textFieldStyle(.plain)
-                .font(.system(size: 15)).lineLimit((team ? 1 : 2)...6).lineSpacing(3)
-                .padding(.horizontal, 5).padding(.top, team ? 4 : 0)
-                .task(id: mode.key) {
-                    // Some field editors become first responder with a pre-existing selection.
-                    guard restoring == mode else { return }
-                    do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
-                    guard restoring == mode else { return }
-                    if writing == mode, let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
-                        restoreCaret(in: editor, for: mode)
-                    }
-                    restoring = nil
-                }
-                HStack(spacing: 10) {
-                    if team {
-                        teamSelector(c)
-                        if c.replyOwner == nil && !c.teamRecipients.isEmpty && !c.customers.isEmpty
-                            && value.wrappedValue.isEmpty
-                        {
-                            Button("I’ll reply") {
-                                value.wrappedValue = Conversation.ownershipNote
-                                writing = .team
-                            }.buttonStyle(.link).help("Draft a team message saying you’ll reply")
+                HStack(alignment: .center, spacing: 8) {
+                    if compact { teamSelector(c, choosing: !value.wrappedValue.trimmed.isEmpty) }
+                    TextField(
+                        team ? "Message the team…" : "Write an email from \(c.account)…",
+                        text: value, axis: .vertical
+                    )
+                    .id(mode.key).focused($writing, equals: mode).textFieldStyle(.plain)
+                    .font(.system(size: 15)).lineLimit((team ? 1 : 2)...6).lineSpacing(3)
+                    .padding(.horizontal, 5).padding(.top, team && !compact ? 4 : 0)
+                    .task(id: mode.key) {
+                        // Some field editors become first responder with a pre-existing selection.
+                        guard restoring == mode else { return }
+                        do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+                        guard restoring == mode else { return }
+                        if writing == mode, let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                            restoreCaret(in: editor, for: mode)
                         }
-                    } else {
-                        copySummary(c, mode: mode)
+                        restoring = nil
                     }
-                    Spacer(minLength: 0)
-                    submitButton(c, mode: mode, empty: value.wrappedValue.trimmed.isEmpty)
+                }
+                if !compact {
+                    HStack(spacing: 10) {
+                        if team {
+                            teamSelector(c)
+                            if c.replyOwner == nil && !c.teamRecipients.isEmpty && !c.customers.isEmpty
+                                && value.wrappedValue.isEmpty
+                            {
+                                Button("I’ll reply") {
+                                    value.wrappedValue = Conversation.ownershipNote
+                                    writing = .team
+                                }.buttonStyle(.link).help("Draft a team message saying you’ll reply")
+                            }
+                        } else {
+                            copySummary(c, mode: mode)
+                        }
+                        Spacer(minLength: 0)
+                        submitButton(c, mode: mode, empty: value.wrappedValue.trimmed.isEmpty)
+                    }
                 }
             }
         }
@@ -254,7 +291,7 @@ struct ConversationView: View {
         .composerMargins()
     }
 
-    private func teamSelector(_ c: Conversation) -> some View {
+    private func teamSelector(_ c: Conversation, choosing: Bool = false) -> some View {
         let names = c.teamRecipients.map { email in c.members.first(where: { $0.email == email })?.name ?? email }
         return Button {
             showingTeam = true
@@ -262,14 +299,17 @@ struct ConversationView: View {
             HStack(spacing: 8) {
                 HStack(spacing: 5) {
                     Image(systemName: "lock.fill").font(.caption)
-                    Text("Team only")
+                    Text(choosing ? "Select team" : "Team only")
                     Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                 }.font(.callout.weight(.medium)).padding(.horizontal, 10).frame(height: 26)
                     .background(.quaternary, in: .capsule)
-                Text(names.isEmpty ? "Choose teammates" : names.joined(separator: ", "))
-                    .font(.system(size: 12)).foregroundStyle(Color.dim).lineLimit(1)
+                if !names.isEmpty {
+                    Text(names.joined(separator: ", "))
+                        .font(.system(size: 12)).foregroundStyle(Color.dim).lineLimit(1)
+                }
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).help("Choose the team for this conversation")
+            .keyboardShortcut(names.isEmpty && writing == .team ? KeyboardShortcut(.return, modifiers: .command) : nil)
     }
 
     private func emailHeader(_ c: Conversation, mode: Audience) -> some View {
@@ -326,9 +366,8 @@ struct ConversationView: View {
 
     private func submitButton(_ c: Conversation, mode: Audience, empty: Bool) -> some View {
         let team = mode == .team
-        let choose = team && c.teamRecipients.isEmpty
-        let label = team ? (choose ? "Choose team" : item.sample ? "Post" : "Review post") : "Review email"
-        let disabled = empty && !choose
+        let label = team ? (item.sample ? "Post" : "Review post") : "Review email"
+        let disabled = empty
         return Button {
             guard let current = m.item, current.id == item.id, mode == channel else { return }
             do {
@@ -343,7 +382,7 @@ struct ConversationView: View {
                 issue = nil
             } catch { issue = error.localizedDescription }
         } label: {
-            if team && item.sample && !choose {
+            if team && item.sample {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 30)).symbolRenderingMode(.palette)
                     .foregroundStyle(.white, disabled ? Color.secondary : .blue)

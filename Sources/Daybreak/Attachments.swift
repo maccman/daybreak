@@ -9,16 +9,21 @@ struct MailAttachments: View {
     let mail: Envelope
     let post: String
     var details = false
+    var repeatedParts: Set<String> = []
 
     var body: some View {
         let account = m.db.mailbox?.email ?? ""
-        let files = mail.attachments.filter { details || $0.decoration != true }
+        let files = mail.attachments.filter { details || ($0.decoration != true && !repeatedParts.contains($0.id)) }
             .map { MailAttachment(account: account, message: post, part: $0) }
         let images = files.filter(\.photo)
         VStack(alignment: .leading, spacing: 7) {
             if details {
-                Text(([mail.from] + mail.to + mail.cc).joined(separator: "  ·  "))
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
+                    field("From", [mail.from])
+                    field("To", mail.to)
+                    field("Cc", mail.cc)
+                    if mail.replyTo != [mail.from] { field("Reply-To", mail.replyTo) }
+                }.font(.callout).textSelection(.enabled).padding(.bottom, 4)
             }
             if images.count > 1 {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 122, maximum: 196), spacing: 5)], spacing: 5) {
@@ -31,6 +36,16 @@ struct MailAttachments: View {
             }
             ForEach(files.filter { !$0.photo }) { file in
                 AttachmentTile(m: m, file: file)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func field(_ title: String, _ addresses: [String]) -> some View {
+        if !addresses.isEmpty {
+            GridRow(alignment: .firstTextBaseline) {
+                Text(title).foregroundStyle(.secondary).fixedSize()
+                Text(verbatim: addresses.joined(separator: ", "))
             }
         }
     }

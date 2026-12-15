@@ -60,7 +60,13 @@ For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its ru
 
 ### Reading email
 
-Daybreak folds recognized signatures and quoted replies. Use the small **•••** below the message to read the full text. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
+Conversations with six or more messages open on the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results, follow-ups and conversations with an inline draft open with the full history. Click the recipients beside a sender to check addresses. The reply arrow switches the composer from team chat to an email reply.
+
+Daybreak folds recognized signatures and quoted replies. Click **•••** below a message or right-click and choose **Show Original** to read the full text without losing your place. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
+
+A Gmail forward that repeats a visible email can fold into one row. Added comments stay visible. Click the row to see the full forward and its files. Daybreak compares filenames, types and sizes for remote files so it can group likely copies without downloading them.
+
+On Macs with Apple Intelligence available, choose **Summarize** in a long conversation for a one-sentence update. The summary uses recent external email excerpts on this Mac. It skips team chat, drafts and attachments, and clears when the conversation changes or closes. Check the original messages before acting.
 
 Click an attachment or focus it and press **Space** for Quick Look. Drag it to Finder or choose **Save As…**. Photos and PDF pages load as you scroll. [How attachments are downloaded](docs/CONNECTIONS.md#reading-attachments)
 
