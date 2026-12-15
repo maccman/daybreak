@@ -1,0 +1,250 @@
+import Foundation
+import Testing
+
+@testable import DaybreakCore
+
+private func incoming(
+    _ title: String = "A short update", body: String = "Here is the latest.",
+    from: String = "sender@example.org", labels: [String] = [], list: Bool = false
+) throws -> Item {
+    let headers =
+        [
+            ["name": "From", "value": from],
+            ["name": "Subject", "value": title],
+            ["name": "To", "value": "me@example.org"],
+        ] + (list ? [["name": "List-Unsubscribe", "value": "<https://example.org/private-token>"]] : [])
+    let message: [String: Any] = [
+        "id": "revision", "labelIds": ["INBOX", "UNREAD"] + labels, "internalDate": "1780000000000",
+        "payload": ["headers": headers, "mimeType": "text/plain", "body": ["data": Data(body.utf8).base64URL]],
+    ]
+    let thread = try JSON(data: JSONSerialization.data(withJSONObject: ["messages": [message]]))
+    return try #require(Service.parseThread(thread, id: "thread", account: "me@example.org"))
+}
+
+private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
+    var inbox = Inbox()
+    inbox.preferences.selectTriage(.api)
+    inbox.preferences.triageSources = [.gmail]
+    inbox.merge([item], contacts: contacts)
+    return inbox
+}
+
+@Test func obviousBulkSkipsProvidersAndStaysSearchable() throws {
+    for item in try [
+        incoming("Shop now before it’s gone!", body: "Save 50% off. Unsubscribe"),
+        incoming("Something new?", labels: ["CATEGORY_PROMOTIONS"], list: true),
+        incoming("Your package has been delivered", body: "How was your delivery?", from: "no-reply@example.org"),
+        incoming("This week's picks", body: "https://news.substack.com/redirect/123?code=123", list: true),
+        incoming("Activity", labels: ["CATEGORY_SOCIAL"], list: true),
+    ] {
+        let inbox = sorted(item)
+        let result = inbox.items[0]
+        #expect(result.bucket == .hidden && result.unread)
+        #expect(inbox.candidate(result) == nil)
+        #expect(inbox.filtered(search: item.title).first?.id == item.id)
+        #expect(!String(decoding: try JSONEncoder().encode(result), as: UTF8.self).contains("private-token"))
+    }
+}
+
+@Test func alertsAndRealDeadlinesWinEvenWithBulkHeaders() throws {
+    for title in [
+        "Payment failed", "Please approve the budget", "Can you review this before Friday?",
+        "Review requested", "Action required", "Service outage", "Security alert", "Your flight was cancelled",
+        "Password reset", "Your verification code", "Invoice overdue", "Your account was suspended",
+    ] {
+        let db = sorted(
+            try incoming(title, from: "notifications@example.org", labels: ["CATEGORY_PROMOTIONS"], list: true))
+        #expect(db.items[0].inInbox, "\(title)")
+        #expect(db.candidate(db.items[0]) == nil, "\(title)")
+    }
+    let urgent = sorted(try incoming("Can you review the plan before Friday?"))
+    #expect(urgent.items[0].priority == 4)
+    let request = sorted(try incoming("Please approve the budget"))
+    #expect(request.items[0].bucket == .needs)
+}
+
+@Test func weakSignalsOnlyQualifyForOptionalTriage() throws {
+    for item in try [
+        incoming("Read this before you go", body: "See https://example.org/?urgent&payment=failed"),
+        incoming("Something happened", from: "no-reply@example.org"),
+        incoming("Today's post", list: true),
+        incoming("Our announcement", labels: ["CATEGORY_PROMOTIONS"]),
+    ] {
+        var inbox = sorted(item)
+        #expect(inbox.items[0].bucket == .seeing)
+        let input = try #require(inbox.candidate(inbox.items[0]))
+        #expect(!input.evidence.message.contains("https://"))
+        inbox.preferences.triageSources = [.local]
+        #expect(inbox.candidate(inbox.items[0]) == nil)
+    }
+}
+
+@Test func familiarSendersAndConversationsStayLocal() throws {
+    let sender = "alerts@example.org"
+    let promo = try incoming("Our newsletter", from: sender, list: true)
+    let known = sorted(promo, contacts: [sender.uppercased()])
+    #expect(known.items[0].inInbox && known.candidate(known.items[0]) == nil)
+    for label in ["STARRED", "IMPORTANT"] {
+        let starred = sorted(try incoming("Our newsletter", labels: [label], list: true))
+        #expect(starred.items[0].inInbox && starred.candidate(starred.items[0]) == nil)
+    }
+    var reply = promo
+    reply.id = "gmail:outgoing"
+    reply.posts[0].mine = true
+    reply.posts[0].mail = Envelope(
+        from: "me@example.org", to: [sender], cc: [], replyTo: [], messageID: "", references: [], attachments: [])
+    var db = Inbox()
+    db.preferences.decisionSources = [.gmail]
+    db.merge([promo, reply])
+    #expect(db.items[0].inInbox && db.candidate(db.items[0]) == nil)
+    var ongoing = promo
+    ongoing.posts.insert(reply.posts[0], at: 0)
+    #expect(sorted(ongoing).items[0].inInbox)
+    db.rules = [Rule(.gmail, sender: sender, bucket: .hidden)]
+    var next = promo
+    next.revision = "next"
+    db.merge([next])
+    #expect(db.items[0].bucket == .hidden && db.candidate(db.items[0]) == nil)
+}
+
+private func routine(
+    confidence: Double = 0.98, automated: Double? = 0.99, important: Double? = 0.01,
+    request: Double = 0, response: Double = 0, category: InboxCategory = .update
+) -> InboxDecision {
+    InboxDecision(
+        attention: .routine, category: category, confidence: confidence, categoryConfidence: 0.96,
+        signals: MailSignals(request: request, response: response, automated: automated, important: important))
+}
+
+@Test func onlyHighConfidenceLowRiskAutomatedMailCanDisappear() throws {
+    let original = sorted(try incoming())
+    let input = try #require(original.candidate(original.items[0]))
+    for decision in [
+        routine(confidence: 0.94), routine(automated: 0.94), routine(important: 0.06), routine(request: 0.11),
+        routine(response: 0.11), routine(automated: nil), routine(important: nil), routine(category: .blocker),
+        routine(category: .decision),
+    ] {
+        var db = original
+        #expect(db.apply(decision, for: input) == true)
+        #expect(db.items[0].inInbox && db.items[0].unread)
+    }
+    var db = original
+    #expect(db.apply(routine(), for: input) == true)
+    #expect(db.items[0].bucket == .hidden && db.items[0].unread)
+    #expect(db.items[0].reason == "OpenAI · Routine update")
+    #expect(db.filtered(search: "latest").count == 1)
+    #expect(db.apply(routine(), for: input) == false)
+}
+
+@Test func activityDuringClassificationCancelsRouting() throws {
+    let original = sorted(try incoming())
+    let input = try #require(original.candidate(original.items[0]))
+    for edit: (inout Item) -> Void in [
+        { $0.saved = true }, { $0.lastReadPostID = "revision" }, { $0.draft = "reply" },
+        { $0.notes = [Post("You", "Check this")] }, { $0.write("Discuss", for: .team) },
+        { $0.reason = Triage.moved }, { $0.reason = "Team reply" },
+    ] {
+        var db = original
+        edit(&db.items[0])
+        #expect(db.apply(routine(), for: input) == false)
+        #expect(db.items[0].inInbox)
+    }
+}
+
+@Test func historicalCleanupSkipsUserChoicesAndRechecksLateEdits() async throws {
+    var promo = try incoming("Shop now before it’s gone!", body: "Unsubscribe")
+    promo.reason = "Time-sensitive request"
+    var db = Inbox()
+    db.items = (0..<9).map { i in
+        var item = promo
+        item.id += "-\(i)"
+        return item
+    }
+    db.items[1].reason = Triage.moved
+    db.items[2].saved = true
+    db.items[3].bucket = .closed
+    db.items[4].bucket = .later
+    db.items[5].lastReadPostID = promo.revision
+    db.items[6].decision = routine()
+    db.items[7].reason = Triage.automated
+    db.items[7].bucket = .hidden
+    db.items[7].title = "Payment failed"
+    let changes = await db.mailCleanup()
+    db.items[8].draft = "New draft"
+    let old = db.items
+    db.applyMailCleanup(changes)
+    #expect(db.items[0].bucket == .hidden && db.items[0].unread)
+    #expect(db.items[1...6] == old[1...6])
+    #expect(db.items[7].bucket == .needs)
+    #expect(db.items[8] == old[8])
+    #expect(await db.mailCleanup().isEmpty)
+}
+
+@Test func refusalsIncompleteAndInvalidEvidenceFailSafely() throws {
+    let complete = """
+        {"answers":[
+            {"type":"choice","name":"attention","choice":"routine","confidence":0.99},
+            {"type":"choice","name":"category","choice":"Update","confidence":0.99},
+            {"type":"predicate","name":"request","probability":0.01},
+            {"type":"predicate","name":"response","probability":0.02},
+            {"type":"predicate","name":"important","probability":0.03},
+            {"type":"predicate","name":"automated","probability":0.97}
+        ]}
+        """
+    #expect(try Decisions.decode(Data(complete.utf8), mail: true).canHide)
+    for (original, replacement) in [
+        ("automated", "important"), ("0.97", "1.01"), ("predicate", "refusal"), ("0.03", "-0.1"),
+        (#",{"type":"predicate","name":"automated","probability":0.97}"#, ""),
+    ] {
+        let modified = complete.singleLine.replacingOccurrences(of: ", ", with: ",").replacingOccurrences(
+            of: original, with: replacement)
+        #expect(throws: DecisionError.invalid) { try Decisions.decode(Data(modified.utf8), mail: true) }
+    }
+    let missing =
+        #"{"attention":"routine","category":"Update","confidence":1,"categoryConfidence":1,"signals":{"request":0,"response":0}}"#
+    #expect(throws: Problem.self) { try CLITriage(agent: .codex, path: "").decode(missing, mail: true) }
+    let old = try JSONDecoder().decode(InboxDecision.self, from: Data(missing.utf8))
+    #expect(!old.canHide)
+}
+
+@Test func teamRepliesBringBackOnlyAutomaticHides() throws {
+    var db = sorted(try incoming())
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(routine(), for: input) == true)
+    var manual = db.items[0]
+    manual.reason = Triage.moved
+    manual.receiveTeamReply()
+    #expect(manual.bucket == .hidden)
+    db.items[0].receiveTeamReply()
+    #expect(db.items[0].bucket == .needs && db.items[0].unread)
+    #expect(db.candidate(db.items[0]) == nil)
+    var promo = sorted(try incoming("Shop now", list: true)).items[0]
+    #expect(promo.bucket == .hidden)
+    promo.receiveTeamReply()
+    #expect(promo.bucket == .needs)
+}
+
+@Test func mailEvidenceEndsOnACompleteUTF8Scalar() throws {
+    let title = String(repeating: "x", count: 319) + "🌻"
+    let body = String(repeating: "y", count: 1598) + "🌻"
+    let db = sorted(try incoming(title, body: body))
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(input.evidence.subject.utf8.count == 319)
+    #expect(input.evidence.message.utf8.count == 1598)
+}
+
+@Test func campaignReferencesAloneDoNotEstablishACorrespondence() throws {
+    let old = try incoming("December edition", body: "View this post on the web at https://substack.com/redirect/1")
+    var message = old
+    message.posts[0].mail = Envelope(
+        from: "sender@example.org", to: ["me@example.org"], cc: [], replyTo: [], messageID: "",
+        references: ["<prior@example.org>"], attachments: [])
+    #expect(sorted(message).items[0].bucket == .hidden)
+    #expect(sorted(message, contacts: ["sender@example.org"]).items[0].inInbox)
+    message.title = "Re: December edition"
+    #expect(sorted(message).items[0].inInbox)
+    message.title = "December edition"
+    message.posts[0].text = "View this post on the web at https://example.org"
+    let db = sorted(message)
+    #expect(db.items[0].inInbox && db.candidate(db.items[0]) == nil)
+}

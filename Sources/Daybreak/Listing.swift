@@ -282,7 +282,9 @@ struct MoveOptions: View {
     let item: Item
     var body: some View {
         ForEach(Bucket.allCases.filter { $0 != item.bucket && $0 != .later }, id: \.self) { bucket in
-            Button("Move to \(bucket.label)") { m.move(item, to: bucket) }
+            Button(item.bucket == .hidden && bucket == .seeing ? "Move to Inbox" : "Move to \(bucket.label)") {
+                m.move(item, to: bucket)
+            }
         }
         Button("Later · Tomorrow at 9 AM") { m.move(item, to: .later, until: m.tomorrow()) }
         if item.isNotification && item.reportStatus != nil {

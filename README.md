@@ -60,7 +60,9 @@ For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its ru
 
 ### Automatic triage
 
-In **Settings → Triage**, choose **Codex CLI · ChatGPT** or **Claude Code** to use your signed-in plan. Click **Test**, then enable individual sources. Local sorting is the default. The separately billed OpenAI Decisions API remains available for existing setups and faster batch processing.
+Daybreak sorts Gmail locally first. Routine updates and promotions go to **View options → Hidden**. Search includes hidden messages. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.
+
+In **Settings → Triage**, choose **OpenAI Decisions · API Key** for fast, separately billed triage, or **Codex CLI · ChatGPT** or **Claude Code** to use your signed-in plan. Test the provider and enable individual sources. Only ambiguous new Gmail messages go to the provider. Daybreak keeps uncertain results visible and can hide high-confidence, low-risk automated mail.
 
 Daybreak shows incoming items immediately. For enabled sources, your provider receives the source type, subject and an excerpt of the latest message. Filter by priority and category, spot possible requests and answers in Gmail, or start with agent notifications alone. If the selected provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 

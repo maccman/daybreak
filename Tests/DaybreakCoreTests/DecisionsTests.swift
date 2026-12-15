@@ -11,6 +11,16 @@ private let success = """
     ]}
     """
 
+private let mailSuccess = success.replacingOccurrences(
+    of: #""answers":["#,
+    with: """
+        "answers":[
+          {"type":"predicate","name":"request","probability":0.92},
+          {"type":"predicate","name":"response","probability":0.03},
+          {"type":"predicate","name":"automated","probability":0.12},
+          {"type":"predicate","name":"important","probability":0.98},
+        """)
+
 private func mail(_ id: String = "thread") -> Item {
     Item(
         id: id, source: .gmail, sender: "excluded-sender", title: "Status report",
@@ -34,7 +44,12 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
     db.items[0].notes = [Post("agent", "excluded-notes")]
     db.items[0].document = "excluded-document"
     db.items[0].posts[1].text += String(repeating: "!", count: 2000)
-    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.candidate(db.items[0]) == nil)
+    let input = try #require(DecisionInput(db.items[0], rules: [], preferences: db.preferences))
+    db.items[0].draft = ""
+    db.items[0].notes = []
+    db.items[0].document = nil
+    #expect(db.candidate(db.items[0]) == input)
     let api = Decisions(
         transport: Transport { request in
             #expect(request.url?.absoluteString == "https://api.openai.com/v1/decisions")
@@ -54,15 +69,17 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
             #expect(parts[0]["data"]["subject"].text == "Status report")
             #expect(parts[0]["data"]["source"].text == "Gmail")
             #expect(
-                body["questions"].items.map { $0["name"].text } == ["attention", "category", "request", "response"])
+                body["questions"].items.map { $0["name"].text } == [
+                    "attention", "category", "automated", "important", "request", "response",
+                ])
             #expect(body["questions"].items.prefix(2).allSatisfy { $0["type"].text == "choice" })
             #expect(
-                body["questions"].items.suffix(2).allSatisfy {
+                body["questions"].items.suffix(4).allSatisfy {
                     $0["type"].text == "predicate" && $0["choices"].items.isEmpty
                 })
             let choices = body["questions"].items[1]["choices"].items.map { $0["value"].text }
             #expect(choices == InboxCategory.allCases.map(\.rawValue))
-            return Data(success.utf8)
+            return Data(mailSuccess.utf8)
         })
     let result = try await api.classify(input, key: "synthetic-key")
     #expect(result.category == .blocker)
@@ -178,7 +195,7 @@ private actor Traffic {
         peak = max(peak, running)
         defer { running -= 1 }
         try await Task.sleep(for: .milliseconds(25))
-        return Data(success.utf8)
+        return Data(mailSuccess.utf8)
     }
 }
 
@@ -259,9 +276,10 @@ private actor Traffic {
         source: .claude, agent: "Alerts", thread: nil, event: "one", title: "Alert", body: "Review", date: .now
     ).item()
     let api = Decisions(
-        transport: Transport { _ in
+        transport: Transport { request in
             try await Task.sleep(for: .milliseconds(10))
-            return Data(success.utf8)
+            let body = try JSON(data: #require(request.httpBody))
+            return Data((body["questions"].items.count == 6 ? mailSuccess : success).utf8)
         })
     let queue = DecisionQueue(client: api) { "test" }
     var started = [String]()
@@ -291,12 +309,14 @@ private actor Traffic {
     let answers = """
         {"answers":[
             {"type":"predicate","name":"response","probability":0.32},
+            {"type":"predicate","name":"important","probability":0.75},
+            {"type":"predicate","name":"automated","probability":0.01},
             {"name":"category","type":"choice","choice":"Update","confidence":0.25},
             {"type":"predicate","name":"request","probability":0.85},
             {"name":"attention","type":"choice","choice":"action","confidence":0.5}
         ]}
         """
-    let result = try Decisions.decode(Data(answers.utf8))
+    let result = try Decisions.decode(Data(answers.utf8), mail: true)
     var db = testInbox()
     let input = try #require(db.candidate(db.items[0]))
     #expect(db.apply(result, for: input) == true)
@@ -313,6 +333,6 @@ private actor Traffic {
         ("0.32", "1.3"), ("response", "request"), ("predicate", "unknown"), ("probability", "confidence"),
     ] {
         let modified = Data(answers.replacingOccurrences(of: old, with: new).utf8)
-        #expect(throws: DecisionError.invalid) { try Decisions.decode(modified) }
+        #expect(throws: DecisionError.invalid) { try Decisions.decode(modified, mail: true) }
     }
 }

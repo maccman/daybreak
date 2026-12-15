@@ -31,7 +31,8 @@ package enum Triage {
     ].map(FoldedText.init)
     private static let requests = ["?", "please "].map(FoldedText.init)
 
-    package static func sort(_ item: inout Item, rules: [Rule]) {
+    package static func sort(_ item: inout Item, rules: [Rule], protectedMail: Bool = false) {
+        item.mailRoute = nil
         let routing = item.requestRouting
         if routing == .assigned {
             item.bucket = .needs
@@ -55,6 +56,8 @@ package enum Triage {
             item.bucket = .active
             item.priority = 2
             item.reason = "You replied last"
+        } else if item.source == .gmail && !item.sample {
+            MailRoute.classify(item, protected: protectedMail).apply(to: &item)
         } else {
             classify(&item)
         }

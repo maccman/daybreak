@@ -256,6 +256,12 @@ struct RootView: View {
                 await model.photos.requestLocalPhotos()
             }
         }
+        .task(id: model.photos.loading) {
+            guard !model.photos.loading, model.writable else { return }
+            let changes = await model.db.mailCleanup(contacts: Set(model.photos.contacts.map(\.email)))
+            guard !Task.isCancelled, !changes.isEmpty else { return }
+            model.db.applyMailCleanup(changes, contacts: Set(model.photos.contacts.map(\.email)))
+        }
         .task {
             model.updates.start()
             let network = NWPathMonitor()
