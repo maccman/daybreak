@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export SDKROOT
 config=release
 if [[ $# -gt 0 && ( "$1" == debug || "$1" == release ) ]]; then config=$1; shift; fi
 version=0.8.0
@@ -35,7 +36,6 @@ if [[ -n "${NOTARY_PROFILE:-}" && "$identity" == '-' ]]; then echo "Signing iden
 swift build --disable-keychain -c "$config" -Xswiftc -warnings-as-errors
 bin="$(swift build --disable-keychain -c "$config" --show-bin-path)"
 app=build/Daybreak.app
-stem="Daybreak-$version-macOS"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Daybreak" "$app/Contents/MacOS/"
@@ -73,7 +73,6 @@ plutil -replace CFBundleShortVersionString -string "$version" "$plist"
 plutil -replace CFBundleVersion -string "$build" "$plist"
 plutil -replace DaybreakRepository -string "${GITHUB_REPOSITORY:-}" "$plist"
 plutil -replace CFBundleIdentifier -string "${BUNDLE_ID:-org.daybreak.inbox}" "$plist"
-bundle="$(plutil -extract CFBundleIdentifier raw "$plist")"
 if [[ -n "${UPDATE_REPOSITORY:-}" ]]; then
   [[ "$UPDATE_REPOSITORY" =~ ^[a-zA-Z0-9_-]+/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || exit 2
   public_key=$(tr -d '[:space:]' < Resources/UpdatePublicKey.txt)
@@ -92,43 +91,7 @@ if ((preview)); then
   plutil -replace CFBundleName -string "Daybreak Preview" "$plist"
   plutil -replace CFBundleDisplayName -string "Daybreak Preview" "$plist"
   ./scripts/sign-preview.sh
-elif [[ "$identity" == "-" ]]; then
-  codesign --force --sign - "$app"
-else
-  # Sign from the innermost Sparkle services out. Preserve the entitlements set by Sparkle.
-  nested="$framework/Versions/B"
-  for component in "$nested"/XPCServices/*.xpc "$nested/Autoupdate" "$nested/Updater.app" "$framework"; do
-    codesign --force --timestamp --options runtime --preserve-metadata=entitlements --sign "$identity" "$component"
-  done
-  codesign --force --timestamp --options runtime --sign "$identity" "$app"
+  codesign --verify --strict --deep --verbose=2 "$app"
+  exit 0
 fi
-codesign --verify --strict --deep --verbose=2 "$app"
-if [[ -n "${NOTARY_PROFILE:-}" ]]; then
-  ditto -c -k --keepParent "$app" build/submit.zip
-  xcrun notarytool submit build/submit.zip --keychain-profile "$NOTARY_PROFILE" --wait
-  xcrun stapler staple "$app"
-  rm build/submit.zip
-fi
-cd build
-files=()
-if ((zip)); then
-  ditto -c -k --sequesterRsrc --keepParent Daybreak.app "$stem.zip"
-  files+=("$stem.zip")
-fi
-if ((dmg)); then
-  staging="$(mktemp -d)"
-  trap 'rm -rf "$staging"' EXIT
-  ditto Daybreak.app "$staging/Daybreak.app"
-  ln -s /Applications "$staging/Applications"
-  hdiutil create -ov -format UDZO -fs HFS+ -volname Daybreak -srcfolder "$staging" "$stem.dmg"
-  if [[ "$identity" != "-" ]]; then codesign --force --sign "$identity" --identifier "$bundle.dmg" --timestamp "$stem.dmg"; fi
-  if [[ -n "${NOTARY_PROFILE:-}" ]]; then
-    xcrun notarytool submit "$stem.dmg" --keychain-profile "$NOTARY_PROFILE" --wait
-    xcrun stapler staple "$stem.dmg"
-  fi
-  files+=("$stem.dmg")
-fi
-if ((sums)); then
-  ((zip || dmg)) || { echo "Choose --zip and/or --dmg for checksums" >&2; exit 2; }
-  shasum -a 256 "${files[@]}" > SHA256SUMS.txt
-fi
+./scripts/package-app.sh "$version" "$zip" "$dmg" "$sums"
