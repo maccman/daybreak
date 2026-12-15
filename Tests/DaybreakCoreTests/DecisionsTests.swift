@@ -385,16 +385,19 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
 }
 
 private actor GroupTraffic {
+    private let gate = AsyncStream<Void>.makeStream()
+    func release() { gate.continuation.finish() }
     var sizes = [Int]()
     func respond(_ request: URLRequest) async throws -> Data {
         let body = try JSON(data: #require(request.httpBody))
         let size = body["questions"].items.count / 6
         sizes.append(size)
-        try await Task.sleep(for: .milliseconds(12))
         if size == 1 {
             #expect(body["input"].items[0]["content"].items[0]["data"]["subject"].text == "Case 2")
             return Data(mailSuccess.utf8)
         }
+        // Hold the first response until cancellation is visible, even on a busy runner.
+        for await _ in gate.stream {}
         return groupedAnswers(Array(0..<size).filter { $0 != 2 })
     }
 }
@@ -405,8 +408,9 @@ private actor GroupTraffic {
     let inputs = try groupInputs(4)
     var delivered = [String]()
     queue.submit(inputs, current: { _ in true }, deliver: { input, _ in delivered.append(input.id) })
-    for _ in 0..<100 where await traffic.sizes.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+    for _ in 0..<1000 where await traffic.sizes.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
     queue.cancel(id: inputs[1].id)
+    await traffic.release()
     try await drain(queue)
     #expect(await traffic.sizes == [4, 1])
     #expect(delivered == [inputs[0].id, inputs[3].id, inputs[2].id])
