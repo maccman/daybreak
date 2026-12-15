@@ -370,4 +370,7 @@ private func existingInbox() throws -> Inbox {
     MailRoute.urgent.apply(to: &sale)
     let personal = sorted(try incoming("Can you review the plan?")).items[0]
     #expect(sale.priorityRank(at: sale.date) < personal.priorityRank(at: sale.date))
+    var shipping = try incoming("Shipping dates", body: "Holiday sale, 30% off before tonight.")
+    MailRoute.urgent.apply(to: &shipping)
+    #expect(shipping.priorityRank(at: shipping.date) < personal.priorityRank(at: shipping.date))
 }

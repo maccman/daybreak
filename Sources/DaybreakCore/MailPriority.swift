@@ -22,9 +22,12 @@ extension Item {
         if decision?.confidence ?? 0 >= 0.8, bucket == .needs { return 8 }
         if posts.contains(where: \.mine) || mailRoute == .correspondence { return 8 }
         let sender = posts.last?.mail?.from ?? correspondent
-        let footer = String(decoding: (posts.last?.text ?? "").utf8.suffix(1600), as: UTF8.self)
+        let message = posts.last?.text ?? ""
+        let lead = String(decoding: message.utf8.prefix(420), as: UTF8.self)
+        let footer = String(decoding: message.utf8.suffix(1600), as: UTF8.self)
         let automated =
-            hasAutomationHints || MailRoute.offer.matches(String(title.prefix(250))) || MailRoute.robot.matches(sender)
+            hasAutomationHints || MailRoute.offer.matches(String(title.prefix(250)) + " " + lead)
+            || MailRoute.robot.matches(sender)
             || footer.localizedCaseInsensitiveContains("unsubscribe")
         let bonus = recent ? 1 : 0
         if automated { return (mailRoute == .urgent ? 4 : 1) + bonus }
