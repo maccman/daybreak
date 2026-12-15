@@ -8,7 +8,7 @@ Use fictional messages, accounts approved for the exercise and a separate data d
 - Repeat scheduled successes and failures with unique event IDs. Confirm repeated results do not reopen archived threads. Confirm a transition is visible. Correct one malformed queue file and retry.
 - In a compact window, filter to agent reports. Press E before selecting anything, then use Down, E and Z. Check the selected row, available actions, counts and restored row. Test VoiceOver, dark appearance, increased contrast and reduced motion.
 - In the invoice sample, alternate between team chat and email to Anna. Verify draft separation, the visible copy list and the volunteer note. Check unread positioning and new messages while reading history.
-- Back up, edit a private note and a draft, restore and reopen. Check the previous state is recoverable, sync is paused and automatic processing is disabled. Verify retention and deletion on a disposable database.
+- Edit a private note and a draft, relaunch and check that both survive. Verify that an interrupted Gmail import continues from its saved progress.
 - Measure cold and warm search on 20,000 synthetic threads. Record p95 and use Instruments to measure rendering stalls separately.
 
 ## Controlled Google accounts

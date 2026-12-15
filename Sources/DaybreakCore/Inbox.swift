@@ -175,7 +175,6 @@ package struct Preferences: Codable, Sendable {
     package var agent: Source = .claude
     package var paths: [String: String] = [:]
     package var useMacPhotos: Bool?
-    package var automaticBackups: Bool?
     package var pausedSources: Set<Source>?
     package var voice = ""
     package var autoDraft = false

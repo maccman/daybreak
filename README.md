@@ -50,8 +50,6 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 
 Connect Gmail in **Settings → Connections**. You can opt into Google Contacts for address suggestions and photos, use Mac Contacts separately, or set a custom photo in **People**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
-**Settings → General → Recovery** can keep up to seven daily local copies of your inbox. These include mail, notes and draft attachments, even if you later disconnect a service. See [data storage and deletion](SECURITY.md).
-
 Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Choose **Review** to check the resolved recipients, Cc, text and attachments before sending. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 
 Select text and choose **More → Add request** to give each recipient a separate question and due date. Track replies in **Follow-ups**, then **Resolve** to share the outcome with the original recipients. Search published outcomes in **Follow-ups → History**. Anyone can answer with ordinary email. [Try a two-owner request](docs/REQUESTS.md)

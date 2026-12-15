@@ -170,7 +170,7 @@ struct Connections: View {
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text(
-                    "This removes the saved credential, imported threads, rules, private notes and unsent drafts for this account from your Mac. The originals stay with the provider. Local backups can still contain this account. Manage them in General."
+                    "This removes the saved credential, imported threads, rules, private notes and unsent drafts for this account from your Mac. The originals stay with the provider."
                 )
             }
     }
@@ -382,7 +382,6 @@ private struct GeneralSettings: View {
                     "Sample replies stay on this Mac. Asking an agent shares the conversation with its command-line tool."
                 )
             }
-            RecoverySettings(m: m)
             if m.updates.configured { UpdateSettings(updates: m.updates) }
             Section {
                 HStack(spacing: 10) {

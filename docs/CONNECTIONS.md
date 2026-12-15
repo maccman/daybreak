@@ -59,6 +59,4 @@ A request includes up to 20 recent messages and your writing preferences. Privat
 
 Choose **Manage → Pause Sync** to keep data and stop automatic imports. **Resume Sync** checks for updates. Temporary failures retry with backoff when polling is enabled. Reconnect if access expires.
 
-Use **General → Recovery** to create or restore a snapshot. Restore requires the same connected services and primary Gmail address. It first backs up the current inbox and retains current preferences, pauses accounts, switches to local triage, disables automatic drafting and preserves unconfirmed sends. Verify restored drafts against Sent before resuming.
-
 Choose **Manage → Disconnect and Remove Data** to remove a credential, local imports, pending drafts, workspace documents, private notes and sorting rules associated with that provider. Export any work to keep first. Revoke the app or token in the provider’s own settings to terminate authorization there.

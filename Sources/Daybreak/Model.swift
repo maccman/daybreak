@@ -104,11 +104,6 @@ import SwiftUI
                 "Couldn’t load the inbox. Your data has been preserved and saving is paused.\n\(error.localizedDescription)"
         }
         db.normalizeReportRouting()
-        if writable && db.preferences.automaticBackups != false
-            && FileManager.default.fileExists(atPath: store.url.path)
-        {
-            scheduleSave()
-        }
         db.wakeDue(.now)
         photos.configureLocal(db.preferences.useMacPhotos == true)
         if let email = db.mailbox?.email, !paused(.gmail), let credential = try? Vault.get(.gmail) {
@@ -122,9 +117,9 @@ import SwiftUI
             do {
                 try await Task.sleep(for: .milliseconds(220))
                 guard let self, self.writable else { return }
-                self.writer.enqueue(self.db, backup: self.db.preferences.automaticBackups != false) {
+                self.writer.enqueue(self.db) {
                     [weak self] problem in
-                    self?.error = "Couldn’t save or back up the inbox. " + problem
+                    self?.error = "Couldn’t save the inbox. " + problem
                 }
             } catch {}
         }
@@ -134,30 +129,6 @@ import SwiftUI
         saveJob?.cancel()
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
-    var canRestore: Bool {
-        writable && syncing.isEmpty && jobs.isEmpty && sending.isEmpty && posting == nil && checking == nil
-            && composing == nil
-    }
-    func restore(_ file: URL) throws {
-        guard canRestore else { throw Problem("Finish editing, syncing and sending before restoring.") }
-        saveJob?.cancel()
-        let recovered = try writer.restore(file, current: db)
-        decisions.reset()
-        positions = [:]
-        cachedIndex = nil
-        results = []
-        resultsFor = nil
-        readBoundary = nil
-        db = recovered
-        issues = [:]
-        retries = [:]
-        route = Route()
-        selection = nil
-        backStack = []
-        forwardStack = []
-        reversal = nil
-        notify("Inbox restored. Check Connections before resuming sync.")
-    }
     func stop() {
         decisions.cancel()
         for job in jobs.values { job.cancel() }
@@ -165,7 +136,7 @@ import SwiftUI
     }
 
     // Offsets survive typing and read flags. Check the ID before using an offset,
-    // since a disconnect, restore or account change can reorder the inbox.
+    // since a disconnect, sample reset or account change can reorder the inbox.
     private func position(_ id: String) -> Int? {
         if let i = positions[id], db.items.indices.contains(i), db.items[i].id == id { return i }
         positions = db.itemPositions

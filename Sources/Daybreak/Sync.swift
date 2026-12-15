@@ -55,7 +55,7 @@ extension Model {
     }
 
     func connect(_ source: Source, credential: Credential, slackQuery: String?) async throws {
-        guard writable else { throw Problem("Restore the local inbox before connecting an account.") }
+        guard writable else { throw Problem("The local inbox must be writable to connect an account.") }
         guard !syncing.contains(source) else { throw Problem("Already syncing.") }
         syncing.insert(source)
         defer { syncing.remove(source) }

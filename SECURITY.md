@@ -11,7 +11,6 @@ Daybreak is a native, unsandboxed app that can run local command-line programs. 
 - Skills sync is opt-in. Daybreak compares SHA-256 digests and manages only the four named `SKILL.md` files. It asks before replacing existing content and stores backups under `~/Library/Application Support/Daybreak/Skill Backups`. A custom folder may be shared by your file sync provider. The optional CLI link lives at `~/.local/bin/daybreak`.
 - The local report directory is a text inbox. Other processes running as your user can add reports. An agent label is descriptive and does not authenticate the writer. The importer skips symbolic links, never executes requests and removes a valid report only after saving it.
 
-- **Recovery** keeps up to seven SQLite snapshots under `Backups` in the same support directory. They include mail, drafts, attachments, rules, notes and settings in plain text. Credentials remain in Keychain. Disconnecting leaves existing snapshots intact. Disable daily backups and choose **Delete** under **Settings → General → Recovery** to remove them. The pre-SQLite JSON backup is separate.
 - Malformed reports remain in `Rejected Reports` until corrected or manually removed.
 - Google profile and optional Google Contacts names and addresses are loaded into memory. Daybreak downloads selected photo thumbnails from allowed Google hosts without the mailbox token or redirects. Disconnecting clears the local Google image cache. User-selected photos under `Photos/Custom` are independent of Google. Mac Contacts lookup requires separate permission.
 

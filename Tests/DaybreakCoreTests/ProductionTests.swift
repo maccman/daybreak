@@ -100,45 +100,20 @@ private func fixture() -> URL {
     #expect(throws: Problem.self) { try draft.retryCopy() }
 }
 
-@Test func privateSnapshotRestoreKeepsCurrentSendLocksAndPausesSync() throws {
+@Test func queuedWritesPreserveDraftsWithoutCreatingExtraInboxFiles() throws {
     let folder = fixture()
     defer { try? FileManager.default.removeItem(at: folder) }
-    let writer = InboxWriter(url: folder.appendingPathComponent("inbox.sqlite"))
+    let file = folder.appendingPathComponent("inbox.sqlite")
+    let writer = InboxWriter(url: file)
     var db = Inbox()
-    db.accounts = [.gmail]
-    db.mailbox = Mailbox(email: "owner@example.org", cursor: "old")
     db.items = Samples.make()
-    db.items[0].document = "Private note"
-    var draft = MailDraft()
-    draft.text = "Not sent"
-    db.keep(draft)
-    var stale = MailDraft()
-    stale.text = "Previously drafted"
-    db.keep(stale)
-    try writer.backup(db)
-    let file = try #require(writer.backups().first)
+    db.items[0].draft = "Keep this draft"
+    writer.enqueue(db) { message in Issue.record("Write failed: \(message)") }
+    let saved = try writer.load()
+    #expect(saved.items == db.items)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["inbox.sqlite"])
     let attrs = try FileManager.default.attributesOfItem(atPath: file.path)
     #expect((attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600)
-    db.mailbox?.email = "other@example.org"
-    #expect(throws: Problem.self) { try writer.restore(file, current: db) }
-    db.mailbox = Mailbox(email: "owner@example.org", cursor: "new")
-    db.items[0].document = nil
-    var pending = MailDraft()
-    pending.text = "Unconfirmed"
-    pending.attempted = .now
-    db.outbox = [draft, pending]
-    let restored = try writer.restore(file, current: db)
-    #expect(restored.preferences.pausedSources == [.gmail])
-    #expect(restored.mailbox?.cursor == "old" && restored.items[0].document == "Private note")
-    #expect(restored.drafts.contains(pending) && restored.drafts.contains(draft))
-    #expect(restored.drafts.first { $0.id == stale.id }?.attempted != nil)
-    #expect(try writer.load().drafts == restored.drafts)
-    #expect(try writer.backups().count == 2)
-    for _ in 0..<7 { try writer.backup(restored) }
-    #expect(try writer.backups().count == 7)
-    try writer.clearBackups()
-    #expect(try writer.backups().isEmpty)
-    #expect(try writer.load().items[0].document == "Private note")
 }
 
 @Test func invalidReportQuarantinedAndRecoverable() throws {

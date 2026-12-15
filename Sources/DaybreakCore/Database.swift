@@ -20,7 +20,7 @@ package final class Persistence {
         if fm.fileExists(atPath: url.path) {
             let db = try Database(url)
             guard let packed = try db.query("SELECT data FROM state WHERE id=1").first else {
-                throw Problem("Missing database state. Restore your inbox backup.")
+                throw Problem("Missing inbox database state. The original database has been preserved.")
             }
             let decoder = JSONDecoder()
             var state = try decoder.decode(Inbox.self, from: packed)
