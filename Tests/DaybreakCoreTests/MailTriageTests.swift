@@ -476,7 +476,7 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
         edit(&changed.items[0])
         #expect(changed.apply(prediction(action: 1, waiting: 1, priority: 1), for: input) == false)
     }
-    for engine in [TriageEngine.api, .codex, .claude] {
+    for engine in [TriageEngine.api, .jev, .codex, .claude] {
         db.preferences.selectTriage(engine)
         db.preferences.triageSources = [.gmail]
         #expect(await db.existingMail(contacts: [], automaticSince: mail.date).isEmpty)

@@ -131,3 +131,82 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     #expect(inbox.items[0].revision == third.revision)
     #expect(inbox.items[0].bucket == .closed && !inbox.items[0].unread)
 }
+
+@Test func explicitAttentionSurvivesImportAndSkipsModelTriage() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
+    let args = ["notify", "--agent", "Build", "--source", "codex", "--thread", "release"]
+    let fyi = try AgentNotice.parse(args + ["--id", "1", "--attention", "fyi", "Passed", "All clear."]) { Data() }
+    try fyi.enqueue(in: dir)
+    try fyi.enqueue(in: dir)
+    var db = Inbox()
+    db.preferences.decisionSources = [.local]
+    #expect(db.receive(Array(try store.reports().values)) == 1)
+    try store.save(db)
+    db = try store.load()
+    let info = try #require(db.items.first)
+    #expect(info.reportAttention == .fyi && info.priority == 2)
+    #expect(info.bucket == .seeing && info.inInbox && !info.isPriority(at: .now))
+    #expect(info.unread && db.candidate(info) == nil)
+    #expect(!info.awaitingMe && info.trackedEntries.isEmpty)
+    let action = try AgentNotice.parse(args + ["--id", "2", "--attention", "action", "Ship?", "Review QA."]) { Data() }
+    db.receive([try action.item()])
+    #expect(db.items.count == 1 && db.items[0].posts.count == 2)
+    #expect(db.items[0].reportAttention == .action && db.items[0].priority == 3)
+    #expect(db.items[0].bucket == .needs && db.items[0].isPriority(at: .now))
+    #expect(db.candidate(db.items[0]) == nil)
+    let automatic = try AgentNotice.parse(args + ["--id", "3", "Release", "Check results."]) { Data() }.item()
+    db.receive([automatic])
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.items[0].reportAttention == nil)
+    let later = try AgentNotice.parse(args + ["--id", "4", "--attention", "fyi", "Done", "Shipped."]) { Data() }
+    db.receive([try later.item()])
+    #expect(!db.isCurrent(input))
+    #expect(db.items[0].bucket == .seeing && db.items[0].posts.count == 4)
+}
+
+@Test func explicitAttentionHonorsLocalOverridesAndNewerEvents() throws {
+    var inbox = Inbox()
+    var notice = AgentNotice(
+        source: .local, agent: "Checks", thread: "build", event: "one", title: "Complete",
+        body: "Passed", date: .now, attention: .fyi)
+    inbox.rules = [Rule(.local, sender: "Checks", bucket: .needs)]
+    inbox.receive([try notice.item()])
+    #expect(inbox.items[0].bucket == .needs && inbox.items[0].isPriority(at: .now))
+    inbox.rules = []
+    inbox.items[0].bucket = .hidden
+    let later = try AgentNotice.parse([
+        "notify", "--thread", "build", "--agent", "Checks", "--attention", "action",
+        "Review", "QA is blocked.",
+    ]) { Data() }.item()
+    inbox.receive([later])
+    #expect(inbox.items[0].bucket == .hidden)
+    inbox.items[0].bucket = .later
+    notice = AgentNotice(
+        source: .local, agent: "Checks", thread: "build", event: "three", title: "Done",
+        body: "Released", date: Date.now.addingTimeInterval(1), attention: .fyi)
+    inbox.receive([try notice.item()])
+    #expect(inbox.items[0].bucket == .later && inbox.items[0].reportAttention == .fyi)
+    inbox.receive([
+        try AgentNotice(
+            source: .local, agent: "Checks", thread: "build", event: "late", title: "Older",
+            body: "Review", date: .distantPast, attention: .action
+        ).item()
+    ])
+    #expect(inbox.items[0].reportAttention == .fyi)
+}
+
+@Test func invalidReportAttentionIsRejectedAtBothBoundaries() throws {
+    for invalid in [
+        ["--attention", "urgent"], ["--attention", "fyi", "--attention", "action"],
+        ["--attention", "action", "--thread", "a", "--status", "success"],
+    ] {
+        #expect(throws: Problem.self) { try AgentNotice.parse(["notify", "Test", "Check"] + invalid) { Data() } }
+    }
+    var notice = try AgentNotice.parse(["notify", "--thread", "test", "--status", "failure", "Test", "Check"]) {
+        Data()
+    }
+    notice.attention = .fyi
+    #expect(throws: Problem.self) { try notice.item() }
+}

@@ -79,19 +79,22 @@ Daybreak sorts Gmail locally first. Routine updates and promotions go to **View 
 
 For private sorting on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews the last 30 days of eligible Gmail conversations for Priority and Follow-ups when Gmail is enabled. It never hides mail. No API key or separate app is needed.
 
-Cloud options include **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources they receive the source type, subject and an excerpt of the latest message. These providers can hide high-confidence, low-risk automated mail.
+Cloud options include **Jev · API Key** ([TypeSafe AI](https://docs.typesafe.ai/introduction/quickstart)), **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources they receive the source type, subject and an excerpt of the latest message. These providers can hide high-confidence, low-risk automated mail.
 
 Daybreak shows incoming items immediately. Cloud providers automatically receive only ambiguous new Gmail messages. To have a cloud provider sort older mail, click **Triage Mail** in the Priority introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
 ### Notifications from local agents
 
-In **Settings → Skills**, select Claude Code, Codex or a custom directory. Use **Sync All** and **Install CLI**. Ask your agent to use `daybreak-notify`, `daybreak-scheduled-report` or `daybreak-decision`. You can also post directly from a shell.
+Open **Settings → Skills** in the app that should receive reports. Choose **Install CLI** and **Test Delivery**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. The mailbox skill is a separate install.
 
 ```sh
-daybreak notify "Review the failed checkout test" "The log is ready." --agent "Morning CI" --source claude --thread main-ci
+"$HOME/.local/bin/daybreak" notify --attention fyi "Release checks passed" "All 24 tests passed."
+"$HOME/.local/bin/daybreak" notify --attention action "Wait for QA?" "I recommend waiting. Reply in the Release 43 task in Codex."
 ```
 
-Open **Inbox** with **⌘1**. Reports from agents appear among your other conversations. Use **View options → Agent reports only** to focus on them. Each recurring task can keep one thread, including its history. The sidebar counts all unread Inbox conversations. The Dock badge counts all unread agent reports in Inbox, including routine updates. Reading an action leaves its priority intact. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
+FYIs appear in **Following** and action requests appear in **Priority**. Omit `--attention` to allow optional AI triage. Local reports are one-way. Use an addressed email request for a conversation that needs a reply in Daybreak.
+
+Open **Inbox → All** and use **View options → Agent reports only** to see every active report. The sidebar counts unread conversations in the preferred inbox view. The Dock badge counts all unread agent reports in Inbox, including FYIs. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
 
 [Set up a scheduled task, prevent duplicate posts and resync stale skills](docs/AGENT-NOTIFICATIONS.md)
 

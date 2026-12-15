@@ -4,7 +4,7 @@ import Foundation
 package enum InboxSkill: String, CaseIterable, Identifiable, Sendable {
     case notify = "daybreak-notify"
     case scheduled = "daybreak-scheduled-report"
-    case decision = "daybreak-decision"
+    case legacyDecision = "daybreak-decision"
     case mail = "daybreak-mail"
     package var id: String { rawValue }
 }
@@ -25,7 +25,9 @@ package struct SkillCopy: Identifiable, Equatable, Sendable {
     package let target: URL
     package let issue: String?
     package var id: String { skill.id }
-    package var canSync: Bool { status != .blocked && status != .current }
+    package var canSync: Bool {
+        status != .blocked && status != .current && (skill != .legacyDecision || local != nil)
+    }
     package var overwrites: Bool { canSync && local != nil }
 }
 
@@ -81,7 +83,10 @@ package struct SkillLibrary: Sendable {
     }
 
     private func bundledData(_ skill: InboxSkill) throws -> Data {
-        let data = try Data(contentsOf: file(skill, at: source))
+        // Kept outside the discoverable skill folders for existing scheduled prompts only.
+        let url =
+            skill == .legacyDecision ? source.appendingPathComponent("daybreak-decision.md") : file(skill, at: source)
+        let data = try Data(contentsOf: url)
         guard String(data: data, encoding: .utf8)?.hasPrefix("---\nname: \(skill.id)\n") == true else {
             throw Problem("The bundled skill \(skill.id) is invalid.")
         }
@@ -115,7 +120,11 @@ package struct SkillLibrary: Sendable {
         }
     }
 
-    package func scan() -> [SkillCopy] { InboxSkill.allCases.map(inspect) }
+    package func scan() -> [SkillCopy] {
+        InboxSkill.allCases.map(inspect).filter {
+            $0.skill != .legacyDecision || ($0.status != .missing && $0.status != .current)
+        }
+    }
 
     /// Bind approval to the exact folder and bytes shown in the confirmation dialog.
     /// Only changed SKILL.md files get a new version. Backups stay outside agent discovery paths.

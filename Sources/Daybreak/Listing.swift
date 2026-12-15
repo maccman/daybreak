@@ -122,7 +122,9 @@ struct Listing: View {
             if m.route.page == .search, let mailbox = m.db.mailbox {
                 MailHistoryBar(m: m, mailbox: mailbox)
             }
-            if m.route.page == .inbox || m.route.page == .followUps {
+            if m.route.page == .inbox || m.route.page == .followUps,
+                m.priorityRemainder == 0 || m.decisions.existingMail?.running == true
+            {
                 HStack {
                     Spacer()
                     if let pass = m.decisions.existingMail, pass.running {
@@ -132,15 +134,10 @@ struct Listing: View {
                             .buttonStyle(.link).font(.callout).help("View progress or stop triage")
                     } else {
                         let unread = list.count(where: \.unread)
-                        if m.priorityRemainder > 0 {
-                            Text("Showing \(list.count) of \(list.count + m.priorityRemainder) priority conversations")
-                                .font(.callout).foregroundStyle(.secondary)
-                        } else {
-                            Text(
-                                "\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread"
-                            )
-                            .font(.callout).foregroundStyle(.secondary)
-                        }
+                        Text(
+                            "\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread"
+                        )
+                        .font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
                 }.frame(height: 32).background(.bar)

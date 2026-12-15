@@ -30,7 +30,7 @@ import Observation
 
     private let client: Decisions
     private let onDevice: @Sendable (DecisionInput.Evidence) async throws -> InboxDecision
-    private let key: @Sendable () async throws -> String
+    private let key: @Sendable (DecisionAPI) async throws -> String
     @ObservationIgnored private var pending: [Job] = []
     @ObservationIgnored private var active: [String: Active] = [:]
     @ObservationIgnored private var retryAfter = Date.distantPast
@@ -55,7 +55,7 @@ import Observation
         onDevice: @escaping @Sendable (DecisionInput.Evidence) async throws -> InboxDecision = { _ in
             throw Problem("On-device triage is unavailable.")
         },
-        key: @escaping @Sendable () async throws -> String
+        key: @escaping @Sendable (DecisionAPI) async throws -> String
     ) {
         self.onDevice = onDevice
         self.client = client
@@ -77,6 +77,7 @@ import Observation
     ) {
         let group = UUID()
         for input in inputs {
+            // Jev shares one state across all questions. Only OpenAI supports our multi-message format.
             let grouped = input.engine == .api && input.source == .gmail
             enqueue(
                 Job(
@@ -192,7 +193,7 @@ import Observation
 
     private func startAvailable() {
         while let next = pending.first,
-            Set(active.values.map(\.token)).count < (next.input.engine == .api ? 4 : 1)
+            Set(active.values.map(\.token)).count < (next.input.engine.decisionAPI != nil ? 4 : 1)
         {
             var jobs = [pending.removeFirst()]
             if let group = next.group {
@@ -237,8 +238,8 @@ import Observation
                 let cli = CLITriage(agent: agent, path: first.input.path)
                 results = [.decision(try await cli.classify(first.input.evidence))]
             } else {
-                guard first.input.engine == .api else { return }
-                let credential = try await key()
+                guard let api = first.input.engine.decisionAPI else { return }
+                let credential = try await key(api)
                 work = jobs.filter(live)
                 guard !work.isEmpty else { return }
                 if work.count == 1 {
@@ -276,9 +277,11 @@ import Observation
             }
         } catch {
             guard jobs.contains(where: live) else { return }
-            issue =
-                first.input.engine != .api
-                ? error.localizedDescription : (error as? DecisionError ?? .noKey).localizedDescription
+            if let api = first.input.engine.decisionAPI {
+                issue = (error as? DecisionError ?? .noKey).message(for: api)
+            } else {
+                issue = error.localizedDescription
+            }
             // Do not fan out transport, authentication or quota failures.
             retryAfter = Date.now.addingTimeInterval(60)
             for job in active.values {

@@ -15,8 +15,10 @@ private struct LibraryFixture {
     func bundle(_ skill: InboxSkill, text: String) throws {
         let folder = source.appendingPathComponent(skill.id)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try "---\nname: \(skill.id)\n---\n\(text)".write(
-            to: folder.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        let url =
+            skill == .legacyDecision
+            ? source.appendingPathComponent("daybreak-decision.md") : folder.appendingPathComponent("SKILL.md")
+        try "---\nname: \(skill.id)\n---\n\(text)".write(to: url, atomically: true, encoding: .utf8)
     }
     func cleanup() { try? FileManager.default.removeItem(at: root) }
 }
@@ -74,22 +76,22 @@ private struct LibraryFixture {
     let other = SkillLibrary(
         source: fixture.source, destination: fixture.root.appendingPathComponent(".claude/skills"),
         support: fixture.support)
-    let first = fixture.library.inspect(.decision)
+    let first = fixture.library.inspect(.mail)
     try fixture.library.sync([first])
-    #expect(other.inspect(.decision).status == .missing)
+    #expect(other.inspect(.mail).status == .missing)
     #expect(throws: Problem.self) { try other.sync([first], overwrite: true) }
     let fm = FileManager.default
     try fm.createDirectory(at: other.destination, withIntermediateDirectories: true)
     try fm.createSymbolicLink(
-        at: other.inspect(.decision).target.deletingLastPathComponent(),
+        at: other.inspect(.mail).target.deletingLastPathComponent(),
         withDestinationURL: first.target.deletingLastPathComponent())
-    #expect(other.inspect(.decision).status == .blocked)
+    #expect(other.inspect(.mail).status == .blocked)
     let link = other.inspect(.notify).target
     try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
     try fm.createSymbolicLink(at: link, withDestinationURL: fixture.root.appendingPathComponent("nonexistent"))
     #expect(other.inspect(.notify).status == .blocked)
     #expect(throws: Problem.self) { try other.sync(other.scan(), overwrite: true) }
-    #expect(fixture.library.inspect(.decision).status == .current)
+    #expect(fixture.library.inspect(.mail).status == .current)
 }
 
 @Test func actualBundledSkillsAreDiscoverable() throws {
@@ -101,4 +103,32 @@ private struct LibraryFixture {
         source: root.appendingPathComponent("Resources/Skills"), destination: fixture.target, support: fixture.support)
     try library.sync(library.scan())
     #expect(library.scan().allSatisfy { $0.status == .current })
+}
+
+@Test func reportSyncLeavesMailOptInAndUpdatesOnlyExistingDecisionShortcuts() throws {
+    let fixture = try LibraryFixture()
+    defer { fixture.cleanup() }
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let library = SkillLibrary(
+        source: root.appendingPathComponent("Resources/Skills"), destination: fixture.target, support: fixture.support)
+    #expect(library.scan().map(\.skill) == [.notify, .scheduled, .mail])
+    let legacy = library.inspect(.legacyDecision)
+    #expect(!legacy.canSync)
+    #expect(throws: Problem.self) { try library.sync([legacy]) }
+    try library.sync(library.scan().filter { $0.skill != .mail })
+    #expect(library.inspect(.mail).status == .missing)
+    #expect(!FileManager.default.fileExists(atPath: legacy.target.path))
+    try FileManager.default.createDirectory(
+        at: legacy.target.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let original = Data("My old decision workflow".utf8)
+    try original.write(to: legacy.target)
+    let alias = try #require(library.scan().first { $0.skill == .legacyDecision })
+    #expect(alias.overwrites)
+    #expect(throws: Problem.self) { try library.sync([alias]) }
+    let backup = try #require(try library.sync([alias], overwrite: true))
+    #expect(try Data(contentsOf: backup.appendingPathComponent("daybreak-decision/SKILL.md")) == original)
+    #expect(try String(contentsOf: alias.target, encoding: .utf8).contains("daybreak-notify"))
+    #expect(library.inspect(.legacyDecision).status == .current)
+    #expect(library.scan().map(\.skill) == [.notify, .scheduled, .mail])
 }

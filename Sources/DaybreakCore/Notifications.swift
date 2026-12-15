@@ -4,6 +4,10 @@ package enum RunStatus: String, Codable, Sendable {
     case success, failure
 }
 
+package enum ReportAttention: String, Codable, Sendable {
+    case fyi, action
+}
+
 /// A local, text-only envelope. The producer cannot set a reply destination, a link or a command.
 package struct AgentNotice: Codable, Sendable {
     package static let wake = Notification.Name("org.daybreak.inbox.reportsChanged")
@@ -16,6 +20,7 @@ package struct AgentNotice: Codable, Sendable {
     let body: String
     let date: Date
     var status: RunStatus?
+    var attention: ReportAttention?
 
     package static let help = """
         daybreak notify "Title" ["Message"] [options]
@@ -24,11 +29,12 @@ package struct AgentNotice: Codable, Sendable {
         --agent NAME     Sender shown in the inbox (e.g. "Build monitor")
         --source SOURCE  claude, codex, or local (default)
         --thread KEY     Group successive runs from this agent
-        --status STATUS  success or failure for a recurring check (alerts on changes)
+        --attention TYPE fyi (Following) or action (Needs you). Omit to allow automatic triage.
+        --status STATUS  success or failure for checks with --thread, instead of --attention
         --id KEY         Ignore retries of this event in that thread
 
         Omit the message to read UTF-8 text on stdin. A successful exit means queued.
-        Example: daybreak notify "CI failed" "Two tests failed" --agent CI --thread main
+        Example: daybreak notify "CI failed" "Two tests failed" --agent CI --thread main --status failure
         """
 
     package static func parse(_ args: [String], input: () throws -> Data) throws -> Self {
@@ -42,13 +48,22 @@ package struct AgentNotice: Codable, Sendable {
                 break
             }
             if key.hasPrefix("-") {
-                guard ["--source", "--agent", "--thread", "--id", "--status", "--title", "--body"].contains(key),
+                guard
+                    ["--source", "--agent", "--thread", "--id", "--status", "--attention", "--title", "--body"]
+                        .contains(key),
                     options[key] == nil, let value = rest.popFirst(), !value.hasPrefix("--")
                 else { throw Problem("Unknown, repeated or incomplete option \(key).\n\(help)") }
                 options[key] = value
             } else {
                 positional.append(key)
             }
+        }
+        if options["--attention"] != nil && options["--status"] != nil {
+            throw Problem("Choose either --attention for a report or --status for a recurring check.")
+        }
+        let attention = options["--attention"].flatMap(ReportAttention.init(rawValue:))
+        if options["--attention"] != nil && attention == nil {
+            throw Problem("Use --attention fyi or action.")
         }
         var fields = positional[...]
         guard let title = options["--title"] ?? fields.popFirst() else { throw Problem(help) }
@@ -71,7 +86,8 @@ package struct AgentNotice: Codable, Sendable {
         let sender = agent ?? (source == .local ? "Local agent" : source.rawValue)
         var notice = Self(
             source: source, agent: sender, thread: options["--thread"],
-            event: options["--id"] ?? UUID().uuidString, title: title, body: body ?? "", date: Date())
+            event: options["--id"] ?? UUID().uuidString, title: title, body: body ?? "", date: Date(),
+            attention: attention)
         if let status = options["--status"] {
             guard let result = RunStatus(rawValue: status), notice.thread != nil else {
                 throw Problem("Use --status success or failure with a stable --thread key.")
@@ -87,7 +103,8 @@ package struct AgentNotice: Codable, Sendable {
             !text.trimmed.isEmpty && text.count <= max
                 && text.rangeOfCharacter(from: .newlines.union(.controlCharacters)) == nil
         }
-        guard source.agent, status == nil || thread != nil, line(agent, 80), line(title, 180), line(event, 200),
+        guard source.agent, status == nil || (thread != nil && attention == nil), line(agent, 80), line(title, 180),
+            line(event, 200),
             thread.map({ line($0, 200) }) ?? true, !body.trimmed.isEmpty, !body.contains("\0")
         else {
             throw Problem(
@@ -113,7 +130,7 @@ package struct AgentNotice: Codable, Sendable {
         return file
     }
 
-    func item() throws -> Item {
+    package func item() throws -> Item {
         try validate()
         func key(_ parts: [String]) -> String {
             // The fields cannot contain NUL, so a separator cannot change their boundaries.
@@ -128,6 +145,7 @@ package struct AgentNotice: Codable, Sendable {
             id: "notification:\(topic)", source: source, sender: agent, title: title.trimmed,
             context: thread == nil ? "" : "Recurring", posts: [post], destination: .agent, revision: revision)
         item.reportStatus = status
+        item.reportAttention = attention
         item.changesOnly = status == nil ? nil : true
         switch status {
         case .failure:
@@ -138,8 +156,14 @@ package struct AgentNotice: Codable, Sendable {
             item.bucket = .seeing
             item.reason = "Check passed"
         case nil:
-            item.priority = 3
-            item.reason = "Local notification"
+            if attention == .fyi {
+                item.priority = 2
+                item.bucket = .seeing
+                item.reason = "For your information"
+            } else {
+                item.priority = 3
+                item.reason = attention == .action ? "Action requested" : "Local notification"
+            }
         }
         return item
     }
@@ -197,6 +221,7 @@ extension Item {
 
         let previous = reportStatus
         reportStatus = next.reportStatus
+        reportAttention = next.reportAttention
         revision = next.revision
         title = next.title
         if reportStatus != nil {
