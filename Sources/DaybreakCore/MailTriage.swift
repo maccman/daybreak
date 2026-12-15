@@ -94,8 +94,10 @@ enum MailRoute: String, Codable, Sendable {
     private static let intervention = pattern(
         #"\b(?:action (?:required|needed)|payment (?:due|failed|declined)|overdue|(?:deployment|delivery|transfer) failed|failed (?:payment|delivery)|fraud alert|account (?:was )?(?:locked|suspended))\b"#
     )
+    // Require a direct statement. Advice like “if your payment failed” is common in bulk mail.
     private static let failedPayment = pattern(
-        #"\b(?:payment (?:has |was )?(?:failed|declined)|failed payment)\b"#)
+        #"(?:^|[.!?,:] )(?:(?:your|the) (?:last |recent )?)?payment (?:failed|has failed|was declined|declined)\b(?!\?)"#
+    )
     static let accessCode = pattern(
         #"\b(?:one[\p{Pd} ]time (?:pass[\p{Pd} ]?code|code|password)|(?:verification|login|sign[\p{Pd} ]?in) code|passcode)\b"#
     )

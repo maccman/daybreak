@@ -37,6 +37,10 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
         incoming("This week's picks", body: "https://news.substack.com/redirect/123?code=123", list: true),
         incoming("Activity", labels: ["CATEGORY_SOCIAL"], list: true),
         incoming("Our newsletter", body: "Store news https://example.org/passcode/info Unsubscribe", list: true),
+        incoming(
+            "Autopay tips", body: "Prevent a failed payment with our new feature.",
+            labels: ["CATEGORY_PROMOTIONS"], list: true),
+        incoming("Help guide", body: "If your payment failed, try again.", labels: ["CATEGORY_PROMOTIONS"], list: true),
     ] {
         let inbox = sorted(item)
         let result = inbox.items[0]
@@ -67,8 +71,16 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
     }
 }
 
+@Test func passcodeInURLDoesNotBlockTriageOfAnUnresolvedThread() throws {
+    var db = sorted(try incoming("Notes", body: "Read more at https://example.org/passcode/info"))
+    MailRoute.mixed.apply(to: &db.items[0])
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(!input.evidence.message.contains("passcode"))
+}
+
 @Test func paymentFailureInBodySurvivesBulkHeaders() throws {
-    for body in ["Your payment failed.", "Your payment was declined. Unsubscribe"] {
+    for body in ["Your payment failed.", "Your payment was declined. Unsubscribe", "Hi Kim,\nyour payment has failed."]
+    {
         let mail = try incoming(
             "Account update", body: body, from: "no-reply@example.org", labels: ["CATEGORY_UPDATES"], list: true)
         let db = localReview(mail)
