@@ -45,10 +45,10 @@ Use an up-to-date CLI. Automatic detection prefers the Codex executable bundled 
 
 ## Turn on individual sources
 
-Turn on the sources you want. To try it, enable **Agent notifications**, then click **Send Test Report to Inbox** in the same pane. You can also send a fictional test from Terminal with Daybreak in Applications.
+Turn on the sources you want. To try it, enable **Agent notifications**, then click **Send Test Report to Inbox** in the same pane. You can also send a fictional test from Terminal after installing the CLI in **Settings → Skills**.
 
 ```sh
-/Applications/Daybreak.app/Contents/Resources/daybreak notify \
+"$HOME/.local/bin/daybreak" notify \
   "Deploy blocked" "The checkout tests failed. Please review the build log now." \
   --source claude --agent "Morning CI" --thread main-ci
 ```
@@ -66,6 +66,8 @@ Daybreak skips conversations already classified, hidden, archived, snoozed, hand
 ## Timing and routing
 
 The app imports new items immediately using its local rules. A running Daybreak receives a signal from the local command. If the app is closed, processing starts on its next launch. Connected accounts use their own sync interval. Set **Settings → General → Check for messages** to **Every minute** for faster polling, or press ⌘R. The default is ten minutes.
+
+For [local reports](AGENT-NOTIFICATIONS.md), `--attention fyi` selects Following and `--attention action` selects Needs you. Use `--status` instead for pass/fail checks. Both flags bypass AI classification, including category assignment, and respect your sorting rules. The **Skills → Test Delivery** check uses an FYI. Omit both flags to test AI triage.
 
 Each eligible new or changed thread gets a priority and category. With Gmail, the classifier also estimates whether a message asks for work or provides a substantive answer. Daybreak shows a hint at 85% or higher. These hints never assign an owner, link a reply or resolve a request. Explicit [email requests](REQUESTS.md), matching replies and authenticated observer updates keep their local routing.
 

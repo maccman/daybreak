@@ -4,55 +4,57 @@ A scheduled check can leave a message in Daybreak even if the app is closed. Any
 
 ## Set up a local agent
 
-1. Drag Daybreak into Applications. Press **⌘,** in Daybreak and choose **Skills**.
-2. Select **Claude Code**, **Codex**, or **Other folder**. Click **Sync All**, or install just one skill. Repeat for each agent you want to use. The default folders are [`~/.claude/skills`](https://code.claude.com/docs/en/skills) and [`~/.agents/skills`](https://developers.openai.com/codex/skills/). For a custom location choose the parent directory that should contain each named skill folder.
-3. Click **Install CLI** for a link in `~/.local/bin/daybreak`. The short command works when that directory is on your PATH. **Copy Example** copies an absolute path that also works in a scheduler with a limited PATH. The app bundle includes `/Applications/Daybreak.app/Contents/Resources/daybreak`.
-4. Choose **Send Test Notification** to check the inbox. Open **Inbox** with **⌘1**. The test report appears alongside other conversations. Press **E** to archive it.
+1. Open the copy of Daybreak that should receive reports. Choose **Settings → Skills → Install CLI**. The link at `~/.local/bin/daybreak` points to this app wherever you installed it. If you have both Daybreak and Preview, they have separate inboxes. Check the destination before choosing **Relink CLI…**. The link is shared by all local jobs.
+2. Choose **Test Delivery**. Daybreak runs the linked command and checks for the exact test message in this inbox. Find it in **Inbox → All** or **View options → Following** and press **E** to archive. **Copy Example** copies an absolute path for a shell or scheduler. When the link is unavailable, the copied example uses the current app’s bundled command directly.
+3. Select **Claude Code**, **Codex**, or **Other folder**. Choose **Sync Reports** or install one skill. Repeat for each agent you use. The default folders are [`~/.claude/skills`](https://code.claude.com/docs/en/skills) and [`~/.agents/skills`](https://developers.openai.com/codex/skills/). For a custom location choose the parent directory that should contain each named skill folder. Install **daybreak-mail** separately for an agent that operates its own mailbox.
 
 ### Choose the appropriate skill
 
 | Skill | Use it for |
 | --- | --- |
-| [daybreak-notify](../Resources/Skills/daybreak-notify/SKILL.md) | One result, reminder or handoff |
+| [daybreak-notify](../Resources/Skills/daybreak-notify/SKILL.md) | One result, reminder, blocker or decision request |
 | [daybreak-scheduled-report](../Resources/Skills/daybreak-scheduled-report/SKILL.md) | Recurring checks and digests in a stable thread |
-| [daybreak-decision](../Resources/Skills/daybreak-decision/SKILL.md) | A blocker, options and a request for a decision |
 | [daybreak-mail](../Resources/Skills/daybreak-mail/SKILL.md) | Receive and answer [email requests](AGENT-MAIL.md) in an agent’s own mailbox |
 
 Example instruction for an existing [Claude Code Desktop scheduled task](https://code.claude.com/docs/en/desktop-scheduled-tasks)
 
-> Use the daybreak-scheduled-report skill at the end of each run. Post one summary to Daybreak only if a check failed or recovered. Use source claude, agent “Morning CI” and thread “main-ci”. Include the failing check and a link to the run. Use the workflow run ID for deduplication. If nothing changed, stay quiet. Report delivery failures in the task result.
+> Use the daybreak-scheduled-report skill at the end of each run. Record every check using --status success or --status failure. Use source claude, agent “Morning CI” and thread “main-ci”. Include the failing check and a link to the run. Use the workflow run ID for deduplication. Leave “Only alert on changes” enabled. Report delivery failures in the task result.
 
-Run the task once while present to review any permissions. Start a new session if the agent has cached its skill list. Installing a skill never creates a schedule or changes system notification settings. A decision request waits for the user's actual approval in the original workflow.
+Run the task once while present to review any permissions. Start a new session if the agent has cached its skill list. Installing a skill never creates a schedule or changes system notification settings. Local reports have no reply box and create no Follow-up. A decision request should include where to answer, what is paused and the recommended next step. Wait for actual approval in the original workflow. For a tracked answer from a person or agent, use an [email request](REQUESTS.md).
 
 ## Post from the shell
 
 ```sh
-daybreak notify "Report complete" "Your March summary is ready." --agent "Finance"
+"$HOME/.local/bin/daybreak" notify --attention fyi "Report complete" "Your March summary is ready." --agent "Finance"
+"$HOME/.local/bin/daybreak" notify --attention action "Wait for QA?" "Reply in the Release 43 task in Codex. Shipping is paused."
 
 printf '%s\n' 'The checkout test timed out. Please review the log.' | \
   "$HOME/.local/bin/daybreak" notify --source claude --agent "Morning CI" \
-  --thread main-ci --id run-813 --title "Checkout test failed"
+  --thread main-ci --id run-813 --status failure --title "Checkout test failed"
 ```
 
 - Use positional title and message, or `--title` and `--body`. Omitting the message reads UTF-8 text on stdin. Use stdin for output from other tools and avoid putting sensitive data in command arguments. The encoded entry must fit in 1 MB.
 - `--agent` names the sender. `--source` accepts `claude`, `codex` or `local`. A custom name defaults to local. Source and name are labels supplied by the caller.
 - With `--thread`, keep the source, agent and key stable to append to one thread. A new event reopens a closed thread. Hidden and snoozed threads keep their state. Without a thread, each new event is a separate message.
-- For recurring checks, supply `--thread daily --status success` or `--thread daily --status failure`. This bypasses model classification. Each run is saved. With **Only alert on changes** enabled, repeats keep the current read and archive state. A failure moves to Needs you and recovery returns to Following. You can turn this behavior off in the row menu.
+- Use `--attention fyi` for information in Following or `--attention action` for a request in Needs you. FYIs remain unread in All and stay out of Priority by default. Each update can specify its own attention. Explicit attention bypasses AI classification. Your rules take precedence.
+- For recurring checks, supply `--thread daily --status success` or `--thread daily --status failure`. This bypasses model classification. Use only one of `--status` and `--attention` on a report. Each run is saved. With **Only alert on changes** enabled, repeats keep the current read and archive state. A failure moves to Needs you and recovery returns to Following. You can turn this behavior off in the row menu.
 - Use a different `--id` per event and reuse it only on retries. Its scope is the source, agent and optional thread. Omitting it creates a fresh ID.
 - A successful exit means the message is queued. Daybreak saves the thread before removing the queue file. It checks on launch, on activation, on ⌘R and every 30 seconds while open. The CLI also signals an open app immediately. Existing `daybreak-report` jobs continue to work.
 
-Use **View options → Agent reports only** in Inbox to focus on local reports. You can combine this with **Unread only**, source and category filters. The sidebar counts all unread conversations in Inbox. The Dock badge counts all unread agent reports in Inbox, including routine updates. **Needs you** tracks actions independently of unread status. Reading clears the unread indicator. A thread stays in the inbox until you take action. Use **Archive** to close it or **Later** to snooze it. Daybreak stores messages locally and never executes them. A new run adds to the original report history.
+Use **View options → Agent reports only** in **Inbox → All** to focus on local reports. You can combine this with **Unread only**, source and category filters. The sidebar counts unread conversations in the preferred inbox view, Priority or All. The Dock badge counts all unread agent reports in Inbox, including routine updates. **Needs you** tracks actions independently of unread status. Reading clears the unread indicator. A thread stays in the inbox until you take action. Use **Archive** to close it or **Later** to snooze it. Daybreak stores messages locally and never executes them. A new run adds to the original report history.
 
 If a report is malformed or oversized, Daybreak moves the original to **Rejected Reports** in Application Support. Choose **Show Files**, correct the file in place, then choose **Retry**. Symbolic links are ignored.
 
 ## Optional priority and categories
 
-Enable **Agent notifications** in **Settings → Triage** to send new notification subjects and excerpts to your selected triage provider for classification. The app can rank and categorize messages without changing your agents or their schedules. Read [automatic triage](TRIAGE.md) for the data sent, setup and fallback behavior.
+When neither flag is supplied, reports start in Needs you. Enable **Agent notifications** in **Settings → Triage** to send new notification subjects and excerpts to your selected triage provider for classification. The app can rank and categorize messages without changing your agents or their schedules. Read [automatic triage](TRIAGE.md) for the data sent, setup and fallback behavior.
 
 ## Keep skills current
 
 Settings compares each bundled file to the selected local copy when you open Skills, return to the app or click **Check Again**. **Update available** means the last installed file is intact and the bundled content changed. **Locally edited** means the installed file changed. **Different copy** indicates an existing file with no matching installation record.
 
-Choose **Resync…** for one file or **Resync All…** to update changed files and install missing ones. Review the listed files, then choose **Back Up and Overwrite**. Daybreak backs up replaced files under `~/Library/Application Support/Daybreak/Skill Backups`. Click **Show Backups** to recover the original. A file changed during review requires a fresh check. Daybreak skips linked skill folders and files and leaves unrelated files alone.
+Choose **Resync…** for one file or **Resync Reports…** to update changed reporting skills and install missing ones. The optional mailbox skill always updates separately. If you already have `daybreak-decision`, resyncing turns it into a shortcut to the decision example in `daybreak-notify`. Fresh installations skip the shortcut.
+
+Review the listed files, then choose **Back Up and Overwrite**. Daybreak backs up replaced files under `~/Library/Application Support/Daybreak/Skill Backups`. Click **Show Backups** to recover the original. A file changed during review requires a fresh check. Daybreak skips linked skill folders and files and leaves unrelated files alone.
 
 If you move the app, use **Relink CLI** to point its existing command at the new location. The CLI stays inside the app so it updates with Daybreak.

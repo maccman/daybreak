@@ -1,24 +1,38 @@
 ---
 name: daybreak-scheduled-report
-description: Route a recurring local task's results to one Daybreak thread. Use for scheduled checks, digests and monitoring jobs that should report to Daybreak.
+description: Deliver an existing recurring local job's checks, digests or monitoring results to one Daybreak thread. Use daybreak-notify for a one-off post.
 ---
 
-# Deliver a recurring result
+# Report a scheduled result
 
-Use this as the reporting step of an existing local job. Preserve the requested reporting frequency and any conditions such as “only on failure.” Do not create or change schedules unless requested.
+Preserve the user's schedule and delivery conditions. For “only on failure”, skip successes unless recovery was requested. Never change a schedule or add another channel without permission.
 
-Pick a short agent label and a stable thread key for this task. Reuse both on future runs. Put the new information in the title. Send a concise summary, any action needed, and relevant paths or links in the body. Keep secrets and raw logs out.
+Run locally. Check `"$HOME/.local/bin/daybreak" notify --help` for `--status` and `--attention` before first use. If unavailable, report the need for a local runner or an updated CLI link from the intended Daybreak app’s Settings → Skills. Never guess between Daybreak and Preview.
+
+Keep the same source (`claude`, `codex` or `local`), agent label and thread key for this job. Use the actual run ID for `--id`, stable across retries and different for each new run. Omit it if unavailable. Never reuse the example IDs.
+
+## Pass/fail checks
+
+When recording each check, send exactly one result per run with `--status failure` or `--status success`. By default, repeats stay in history without reopening read or archived work. A failure goes to Needs you. A recovery goes to Following. Use the actual outcome, never infer success from missing data.
+
+Example of a failed run
 
 ```sh
-db="$HOME/.local/bin/daybreak"
-[ -x "$db" ] || db="/Applications/Daybreak.app/Contents/Resources/daybreak"
-"$db" notify --source claude --agent "Morning checks" --thread main-ci --id "run-874" --title "Two checks failed on main" <<'DAYBREAK_REPORT'
-The checkout tests failed. Review the test report before merging.
-DAYBREAK_REPORT
+"$HOME/.local/bin/daybreak" notify --source claude --agent "Morning checks" --thread main-ci --id run-874 --status failure --title "Checkout tests failed on main" <<'DAYBREAK_FAILURE'
+Two tests timed out. Review the checkout log in CI run 874 before merging.
+DAYBREAK_FAILURE
 ```
 
-Replace the example with the actual run. Use the current host as the source (`claude`, `codex` or `local`). For `--id`, use a unique run ID that stays the same on retry. Omit the option if none exists. Never reuse a fixed example ID.
+Example of a later recovery
 
-When the user wants a record of every check with alerts only on changes, keep the same `--thread` and send `--status success` or `--status failure` with each run. Use the actual check result. Omit status for ordinary digests or uncertain outcomes.
+```sh
+"$HOME/.local/bin/daybreak" notify --source claude --agent "Morning checks" --thread main-ci --id run-875 --status success --title "Checkout tests recovered" <<'DAYBREAK_RECOVERY'
+All 24 tests passed on main in CI run 875.
+DAYBREAK_RECOVERY
+```
 
-Quote shell arguments and use a quoted, unique here-document delimiter for the body. A successful exit means queued, not read. Report delivery errors in the task result. If the task runs in the cloud, explain that it needs a local runner with access to Daybreak. Do not add a second notification channel unless requested.
+## Digests and other updates
+
+Omit `--status`. Use `--attention fyi` for information or `--attention action` for a next step. For a blocker, say where the user can respond and what remains paused. A report cannot authorize work. Omit both flags when unsure. Optional cloud triage may then receive the title and an excerpt.
+
+Summarize what changed and where to act. Exclude secrets, private correspondence and raw logs. Quote arguments and pass dynamic text on stdin with a quoted delimiter absent from the body. A zero exit means queued. Surface delivery failures in the job result.

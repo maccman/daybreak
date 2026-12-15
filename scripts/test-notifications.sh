@@ -8,9 +8,11 @@ test -f "$resources/../Frameworks/llama.framework/llama"
 for notice in llama-LICENSE d3-LICENSE d3-NOTICE; do
   cmp "Resources/$notice" "$resources/$notice"
 done
-for skill in daybreak-notify daybreak-scheduled-report daybreak-decision daybreak-mail; do
+for skill in daybreak-notify daybreak-scheduled-report daybreak-mail; do
   cmp "Resources/Skills/$skill/SKILL.md" "$resources/Skills/$skill/SKILL.md"
 done
+cmp Resources/Skills/daybreak-decision.md "$resources/Skills/daybreak-decision.md"
+test ! -e "$resources/Skills/daybreak-decision/SKILL.md"
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 export HOME="$sandbox"
@@ -21,6 +23,7 @@ daybreak notify "Ready" "Please review." --agent "Build monitor"
 printf '%s\n' 'One test failed.' | daybreak notify --source claude --agent CI --title "CI result" --thread main --id test-1
 daybreak notify "Backup" "Complete" --thread daily --status success
 if daybreak notify "Status" "Complete" --status failure 2>/dev/null; then exit 1; fi
+if daybreak notify "Ambiguous" "Review" --thread daily --attention fyi --status failure 2>/dev/null; then exit 1; fi
 if daybreak notify "Blank" "" 2>/dev/null; then exit 1; fi
 name=Daybreak
 if [[ "$(plutil -extract CFBundleIdentifier raw "$resources/../Info.plist")" = org.daybreak.preview ]]; then
@@ -38,3 +41,30 @@ for file in "${files[@]}"; do
 done
 test ! -e "$HOME/Library/Application Support/$name/inbox.json"
 test ! -e "$HOME/Library/Application Support/$name/inbox.sqlite"
+
+# Exercise the examples with the installed link, without evaluating Markdown as shell code.
+/usr/bin/python3 -I - "$resources/Skills" "$reports" <<'PYTEST'
+import json, os, pathlib, re, shlex, subprocess, sys
+skills, reports = map(pathlib.Path, sys.argv[1:])
+cli = pathlib.Path(os.environ["HOME"]) / ".local/bin/daybreak"
+blocks = re.compile(r"^\x60{3}sh\n(.+?) <<'(\w+)'\n(.+?)\n\2\n\x60{3}$", re.M | re.S)
+checks = []
+for name, flag, expected in [
+    ("daybreak-notify", "attention", ["fyi", "action"]),
+    ("daybreak-scheduled-report", "status", ["failure", "success"]),
+]:
+    examples = blocks.findall((skills / name / "SKILL.md").read_text())
+    assert len(examples) == len(expected)
+    for (line, _, body), value in zip(examples, expected):
+        cmd, *args = shlex.split(line)
+        assert cmd == "$HOME/.local/bin/daybreak" and args[0] == "notify"
+        before = set(reports.iterdir())
+        subprocess.run([str(cli), *args], input=body + "\n", text=True, check=True)
+        (queued,) = set(reports.iterdir()) - before
+        item = json.loads(queued.read_text())
+        assert item[flag] == value and item["body"].strip() == body
+        if flag == "status":
+            checks.append(item)
+assert all(checks[0][key] == checks[1][key] for key in ("source", "agent", "thread"))
+assert checks[0]["event"] != checks[1]["event"]
+PYTEST
