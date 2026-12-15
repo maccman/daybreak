@@ -22,7 +22,7 @@ package enum Bucket: String, Codable, CaseIterable, Sendable {
     case seeing = "Worth seeing"
     case hidden = "Hidden"
     case later = "Later"
-    package var label: String { self == .seeing ? "Following" : rawValue }
+    package var label: String { self == .seeing ? "Following" : (self == .closed ? "Archive" : rawValue) }
 }
 
 package struct Post: Identifiable, Codable, Sendable, Equatable {
@@ -67,9 +67,12 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var reason: String = ""
     package var priority: Int = 3
     package var decision: InboxDecision?
+    package var ignoredSuggestion: String?
     package var mailAccount: String?
     package var mailSignals: MailSignals?
     package var privateAsks: [String: [Ask]]?
+    package var conversationDrafts: [String: String]?
+    package var teamTo: [String]?
     package var linkedResponses: [String: UUID]?
     package var unread = true
     package var wake: Date?
@@ -78,14 +81,16 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var document: String?
     package var notes: [Post] = []
     package var saved = false
+    package var inInbox: Bool { [.needs, .active, .seeing].contains(bucket) }
     package var isNotification: Bool { id.hasPrefix("report:") || id.hasPrefix("notification:") }
     package var sample: Bool { destination == .sample }
     package var searchText: String {
         let names =
             [sender, source.rawValue, title, context, draft, document ?? "", decision?.category.rawValue ?? ""]
             + posts.compactMap { $0.mail?.from }
+        let drafts = (conversationDrafts ?? [:]).values.sorted()
         let tracked = privateAsks?.values.flatMap { $0.map(\.line) }.sorted() ?? []
-        return (names + tracked + posts.flatMap { [$0.subject ?? "", $0.text] } + notes.map(\.text)).joined(
+        return (names + drafts + tracked + posts.flatMap { [$0.subject ?? "", $0.text] } + notes.map(\.text)).joined(
             separator: " ")
     }
     package var preview: String {
@@ -235,18 +240,19 @@ package struct Inbox: Codable, Sendable {
     package var accounts: [Source] = []
     package var synced: [String: Date] = [:]
     package var mailbox: Mailbox?
+    package var teammates: Set<String>?
     package var directory: [Identity]?
     package var outbox: [MailDraft]?
     package var people: [Identity] { directory ?? [] }
     package var drafts: [MailDraft] { outbox ?? [] }
     package func replyDraft(for item: Item) -> MailDraft? {
         guard case .gmail(let thread, _, _, _) = item.destination else { return nil }
-        return drafts.first { $0.thread == thread && $0.record.update == nil }
+        return drafts.first { $0.thread == thread && $0.record.update == nil && $0.intent == nil }
     }
     package mutating func keep(_ draft: MailDraft) {
         // Once the full editor owns the reply, keep only one editable copy.
         // An explicit request update is independent of a regular reply.
-        if let thread = draft.thread, draft.record.update == nil,
+        if let thread = draft.thread, draft.record.update == nil, draft.intent == nil,
             let index = items.firstIndex(where: { $0.id == "gmail:" + thread }),
             items[index].revision == draft.revision, !draft.isEmpty
         {
@@ -271,6 +277,8 @@ package struct Inbox: Codable, Sendable {
             if let previous {
                 item.linkedResponses = items[previous].linkedResponses
                 item.privateAsks = items[previous].privateAsks
+                item.conversationDrafts = items[previous].conversationDrafts
+                item.teamTo = items[previous].teamTo
             }
             Triage.sort(&item, rules: rules)
             if let i = previous {

@@ -8,6 +8,7 @@ struct ComposeView: View {
     @State var warning: String?
     @State private var review: MailDraft?
     @State private var suggestions: RequestSuggestions?
+    @State private var showCc = false
     @State private var selection: TextSelection?
     private var recipients: [String] { (try? Address.resolve(draft.to, people: m.db.people)) ?? [] }
     private func addRequest() {
@@ -38,7 +39,7 @@ struct ComposeView: View {
             } else {
                 Group {
                     addressRow("To", text: $draft.to, field: .to)
-                    addressRow("Cc", text: $draft.cc, field: .cc)
+                    if showCc || !draft.cc.isEmpty { addressRow("Cc", text: $draft.cc, field: .cc) }
                 }.disabled(draft.record.update != nil)
                 HStack {
                     Text("Subject").foregroundStyle(Color.dim).frame(width: 56, alignment: .leading)
@@ -137,21 +138,31 @@ struct ComposeView: View {
                         Label("Attach", systemImage: "paperclip")
                     }
                     if draft.record.update == nil {
-                        Button {
-                            addRequest()
+                        Menu {
+                            if draft.cc.isEmpty {
+                                Button(showCc ? "Hide Cc" : "Add Cc") {
+                                    showCc.toggle()
+                                    if showCc { focus = .cc }
+                                }
+                            }
+                            Button {
+                                addRequest()
+                            } label: {
+                                Label("Add request", systemImage: "plus.circle")
+                            }
+                            .help("Select message text first to use it as the request")
+                            .disabled(draft.record.asks.count >= 12)
+                            Button {
+                                do {
+                                    suggestions = try RequestSuggestions(
+                                        draft: draft, people: m.db.people, preferences: m.db.preferences)
+                                } catch { warning = error.localizedDescription }
+                            } label: {
+                                Label("Suggest requests…", systemImage: "sparkles")
+                            }.disabled(draft.record.asks.count >= 12)
                         } label: {
-                            Label("Add request", systemImage: "plus.circle")
-                        }
-                        .help("Select message text first to use it as the request")
-                        .disabled(draft.record.asks.count >= 12)
-                        Button {
-                            do {
-                                suggestions = try RequestSuggestions(
-                                    draft: draft, people: m.db.people, preferences: m.db.preferences)
-                            } catch { warning = error.localizedDescription }
-                        } label: {
-                            Label("Suggest requests…", systemImage: "sparkles")
-                        }.disabled(draft.record.asks.count >= 12)
+                            Label("More", systemImage: "ellipsis.circle")
+                        }.fixedSize()
                     }
                     Spacer()
                     if !m.db.accounts.contains(.gmail) {
@@ -159,7 +170,7 @@ struct ComposeView: View {
                             m.db.keep(draft)
                             m.save()
                             dismiss()
-                            m.navigate(Route(page: .connections))
+                            m.showSettings(.connections)
                         }
                     }
                     Button("Review") {

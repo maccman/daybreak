@@ -6,7 +6,12 @@ if [[ $# != 2 || ( "$1" != claude && "$1" != codex ) || -z "$2" || "$2" == *$'\n
     exit 2
 fi
 umask 077
-dir="$HOME/Library/Application Support/Daybreak/Reports"
+app="Daybreak"
+plist="$(dirname "$(/bin/realpath "$0")")/../Info.plist"
+if [[ -f "$plist" && "$(plutil -extract CFBundleIdentifier raw "$plist" 2>/dev/null)" = org.daybreak.preview ]]; then
+    app="Daybreak Preview"
+fi
+dir="$HOME/Library/Application Support/$app/Reports"
 mkdir -p "$dir"
 file="$(mktemp "$dir/.incoming.XXXXXX")"
 trap 'rm -f "$file"' EXIT

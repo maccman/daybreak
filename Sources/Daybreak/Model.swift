@@ -7,15 +7,10 @@ enum Page: String, Hashable {
     case inbox = "Inbox"
     case workspace = "Drafts & saved"
     case people = "People"
-    case chats = "Chats"
-    case notifications = "Notifications"
-    case connections = "Connections"
-    case settings = "Settings"
     case later = "Later"
     case hidden = "Hidden"
     case seeing = "Following"
-    case waiting = "Waiting on"
-    case decisions = "Decisions"
+    case followUps = "Follow-ups"
     case archive = "Archive"
     case search = "Search"
     var bucket: Bucket? {
@@ -28,16 +23,17 @@ enum Page: String, Hashable {
         }
     }
 }
-enum SettingsSection { case general, skills, triage }
+enum SettingsSection: Hashable { case general, connections, agents, triage, skills }
 
 struct Route: Equatable {
     var page: Page = .inbox
-    var bucket: Bucket = .needs
+    var needsOnly = false
+    var history = false
     var source: Source?
     var thread: String?
     var query = ""
     var unreadOnly = false
-    var section: SettingsSection = .general
+    var reportsOnly = false
     var category: InboxCategory?
 }
 
@@ -50,6 +46,14 @@ struct Reversal {
 @MainActor @Observable final class Model {
     var db: Inbox { didSet { scheduleSave() } }
     var route = Route()
+    // Window selection is independent of inbox navigation and its back stack.
+    var settingsSection: SettingsSection = .general
+    var settingsRequest = 0
+    func showSettings(_ section: SettingsSection) {
+        settingsSection = section
+        settingsRequest += 1
+    }
+
     var backStack: [Route] = []
     var forwardStack: [Route] = []
     var selection: String?
@@ -121,41 +125,90 @@ struct Reversal {
         return db.items.first { $0.id == id }
     }
 
+    var visibleItems: [Item] {
+        let index = conversations
+        return db.items.filter { (db.preferences.showSample || !$0.sample) && index.parent[$0.id] == nil }
+    }
+    // Joining mail requires hashing Message-IDs. A draft edit leaves transport
+    // revisions unchanged. Confirmation always rebuilds from the live inbox.
+    @ObservationIgnored private var cachedIndex:
+        (members: [Identity], revisions: [String: String], value: ConversationIndex)?
+    var conversations: ConversationIndex {
+        let members = db.team
+        let revisions = Dictionary(
+            uniqueKeysWithValues: db.items.compactMap { item -> (String, String)? in
+                guard !item.sample, item.usesTimeline else { return nil }
+                return (item.id, (item.mailAccount ?? "") + "/" + item.revision)
+            })
+        if let cachedIndex, cachedIndex.members == members, cachedIndex.revisions == revisions {
+            return cachedIndex.value
+        }
+        let value = ConversationIndex(items: db.items, team: members)
+        cachedIndex = (members, revisions, value)
+        return value
+    }
     var allRows: [Item] {
-        let items = db.filtered(
-            bucket: [.inbox, .notifications].contains(route.page) ? route.bucket : route.page.bucket,
+        let index = conversations
+        var items = db.filtered(
+            bucket: route.page.bucket,
             search: "",
-            newest: newest || ![.inbox, .notifications].contains(route.page)
-        )
+            newest: newest || route.page != .inbox
+        ).filter { index.parent[$0.id] == nil }
+        if !index.discussions.isEmpty {
+            items.sort {
+                if !newest && route.page == .inbox && $0.priority != $1.priority {
+                    return $0.priority > $1.priority
+                }
+                return (index.latest(in: $0)?.date ?? $0.date) > (index.latest(in: $1)?.date ?? $1.date)
+            }
+        }
         switch route.page {
+        case .inbox:
+            return items.filter {
+                $0.inInbox && (!route.unreadOnly || $0.unread) && (!route.reportsOnly || $0.isNotification)
+            }
         case .search where !route.query.trimmed.isEmpty:
             let words = route.query.split(whereSeparator: \.isWhitespace)
             let matches = (try? store.search(route.query)) ?? []
             return items.filter { item in
-                matches.contains(item.id) || words.allSatisfy { item.searchText.localizedCaseInsensitiveContains($0) }
+                ([item] + (index.discussions[item.id] ?? [])).contains { source in
+                    matches.contains(source.id)
+                        || words.allSatisfy { source.searchText.localizedCaseInsensitiveContains($0) }
+                }
             }
-        case .workspace: return items.filter { $0.saved || !$0.draft.isEmpty || $0.document != nil }
-        case .notifications: return items.filter { $0.isNotification && (!route.unreadOnly || $0.unread) }
-        case .chats: return items.filter { ($0.source.agent && !$0.isNotification) || !$0.notes.isEmpty }
-        case .waiting: return items.filter { $0.requests.contains { $0.open && $0.outgoing } }
-        case .decisions: return items.filter { $0.requests.contains { $0.status == .resolved } }
-        case .connections, .settings, .people: return []
+        case .workspace:
+            return items.filter { $0.hasConversationDraft || $0.saved || !$0.draft.isEmpty || $0.document != nil }
+        case .followUps:
+            return items.filter { item in
+                item.followUps.contains { ($0.section == .history) == route.history }
+            }
+        case .people: return []
         default: return items
         }
     }
     var rows: [Item] {
-        allRows.filter {
-            (route.source == nil || route.source == $0.source)
+        filteredRows(allRows)
+    }
+    func filteredRows(_ items: [Item]) -> [Item] {
+        items.filter {
+            (!route.needsOnly || $0.bucket == .needs) && (route.source == nil || route.source == $0.source)
                 && (route.category == nil || route.category == $0.decision?.category)
         }
     }
-    func count(_ bucket: Bucket) -> Int {
-        db.items.filter { (db.preferences.showSample || !$0.sample) && $0.bucket == bucket }.count
+    // The main window can still be showing a sample when Settings hides or resets it.
+    func clearSampleNavigation() {
+        let ids = Set(db.items.lazy.filter(\.sample).map(\.id))
+        if let thread = route.thread, ids.contains(thread) { route.thread = nil }
+        if let selection, ids.contains(selection) { self.selection = nil }
+        backStack.removeAll { $0.thread.map(ids.contains) == true }
+        forwardStack.removeAll { $0.thread.map(ids.contains) == true }
+        if backStack.last == route { backStack.removeLast() }
+        if reversal?.item.sample == true {
+            reversal = nil
+            message = nil
+        }
     }
-    func tabCount(_ bucket: Bucket) -> Int {
-        guard route.page == .notifications else { return count(bucket) }
-        return db.items.filter { $0.isNotification && $0.bucket == bucket && (!route.unreadOnly || $0.unread) }.count
-    }
+
     func navigate(_ next: Route) {
         guard route != next else { return }
         backStack.append(route)
@@ -293,14 +346,15 @@ struct Reversal {
         if db.items.contains(where: { ($0.wake ?? .distantFuture) <= clock }) { db.wakeDue(clock) }
     }
 
-    func connect(_ source: Source, credential: Credential) async throws {
+    func connect(_ source: Source, credential: Credential, slackQuery: String?) async throws {
         guard !syncing.contains(source) else { throw Problem("Already syncing.") }
         syncing.insert(source)
         defer { syncing.remove(source) }
-        let (incoming, batch) = try await collect(source, token: credential.token)
+        let (incoming, batch) = try await collect(source, token: credential.token, slackQuery: slackQuery)
         try Task.checkCancellation()
         try Vault.set(source, credential)
         if !db.accounts.contains(source) { db.accounts.append(source) }
+        if source == .slack, let slackQuery { db.preferences.slackSearch = slackQuery }
         db.preferences.showSample = false
         selection = nil
         db.synced[source.rawValue] = .now
@@ -316,6 +370,8 @@ struct Reversal {
             db.preferences.decisionSources?.remove(source)
             for item in db.items where item.source == source { jobs[item.id]?.cancel() }
             db.remove(source)
+            if route.thread != nil && item == nil { route.thread = nil }
+            if route.source == source { route.source = nil }
             issues[source] = nil
             backStack.removeAll()
             forwardStack.removeAll()
@@ -329,10 +385,10 @@ struct Reversal {
         let imported = importReports()
         if db.accounts.isEmpty {
             if manual && !imported {
-                if route.page == .notifications || db.items.contains(where: { $0.isNotification }) {
+                if db.items.contains(where: { $0.isNotification }) {
                     notify("No new agent notifications")
                 } else {
-                    navigate(Route(page: .connections))
+                    showSettings(.connections)
                 }
             }
             return
@@ -365,23 +421,37 @@ struct Reversal {
     }
     func merge(_ items: [Item], automate: Bool = true) {
         let changed = db.merge(items)
+        guard !changed.isEmpty else { return }
+        let index = ConversationIndex(items: db.items, team: db.team)
+        for id in changed {
+            guard let parent = index.parent[id], let latest = items.first(where: { $0.id == id })?.posts.last,
+                !latest.mine
+            else { continue }
+            edit(parent) {
+                $0.unread = true
+                if ![.hidden, .later].contains($0.bucket) {
+                    $0.bucket = .needs
+                    $0.reason = "Team reply"
+                }
+            }
+        }
         guard automate else { return }
-        classify(Set(changed))
+        classify(Set(changed.filter { index.parent[$0] == nil }))
         guard db.preferences.autoDraft else { return }
         for item in db.items.filter({
-            changed.contains($0.id) && $0.bucket == .needs && $0.draft.isEmpty && db.replyDraft(for: $0) == nil
+            index.parent[$0.id] == nil && changed.contains($0.id) && $0.bucket == .needs && $0.draft.isEmpty
+                && db.replyDraft(for: $0) == nil
         }).prefix(3) {
-            ask(item, instruction: "Draft a concise reply.", draft: true)
+            ask(item, instruction: "Draft a concise reply.", purpose: .draft)
         }
     }
     func classify(_ ids: Set<String>) {
         guard !ids.isEmpty, db.preferences.decisionSources?.isEmpty == false else { return }
         for item in db.items where ids.contains(item.id) {
             guard let input = db.candidate(item) else { continue }
-            decisions.submit(input, current: { [weak self] in self?.db.isCurrent(input) == true }) {
-                [weak self] result in
-                self?.db.apply(result, for: input)
-            }
+            decisions.submit(
+                input, current: { [weak self] in self?.db.isCurrent(input) == true },
+                deliver: { [weak self] result in self?.db.apply(result, for: input) })
         }
     }
 
@@ -423,37 +493,31 @@ struct Reversal {
         }
     }
     func chat(_ source: Source, text: String) {
-        let item = Item(
+        var item = Item(
             id: UUID().uuidString, source: source, sender: source.rawValue, title: String(text.prefix(65)),
             posts: [], destination: .agent)
+        item.unread = false
         db.items.append(item)
-        navigate(Route(page: .chats, thread: item.id))
-        ask(item, instruction: text, draft: false)
+        navigate(Route(thread: item.id))
+        ask(item, instruction: text, purpose: .chat)
     }
-    func ask(_ item: Item, instruction: String, draft: Bool, document: Bool = false) {
-        guard jobs[item.id] == nil else { return }
+    func ask(_ item: Item, instruction: String, purpose: Agent.Purpose) {
+        guard jobs[item.id] == nil, !instruction.trimmed.isEmpty else { return }
         let prefs = db.preferences
-        let source = Source.agents.contains(item.source) ? item.source : prefs.agent
+        let source = purpose == .chat && Source.agents.contains(item.source) ? item.source : prefs.agent
         let path = prefs.paths[source.rawValue] ?? ""
         var examples: [String] = []
-        if prefs.learnVoice && !item.sample && !item.source.agent {
+        if purpose == .draft && prefs.learnVoice && !item.sample && !item.source.agent {
             examples = db.items.filter {
                 $0.source == item.source && !$0.sample && $0.correspondent == item.correspondent
             }
             .flatMap(\.posts).filter(\.mine).sorted { $0.date > $1.date }.prefix(3).map { String($0.text.prefix(500)) }
         }
         let prompt = Agent.prompt(
-            item: item, instruction: instruction, draft: draft, voice: prefs.voice, examples: examples)
-        if !draft && !document {
+            item: item, instruction: instruction, purpose: purpose, voice: prefs.voice, examples: examples)
+        if purpose == .chat {
             edit(item.id) {
-                let post = Post("You", instruction, mine: true)
-                if $0.source.agent {
-                    $0.posts.append(post)
-                    $0.bucket = .active
-                    $0.reason = "Agent working"
-                } else {
-                    $0.notes.append(post)
-                }
+                $0.recordAgentTurn(Post("You", instruction, mine: true), purpose: purpose, reading: true)
             }
         }
         jobs[item.id] = Task {
@@ -464,23 +528,18 @@ struct Reversal {
                 let reading = route.thread == item.id
                 edit(item.id) {
                     let response = Post(source.rawValue, result)
-                    if document && $0.document == nil && $0.revision == item.revision {
+                    if purpose == .document && $0.document == nil && $0.revision == item.revision {
                         $0.document = result
-                    } else if draft && $0.draft == item.draft && $0.revision == item.revision {
+                    } else if purpose == .draft && $0.draft == item.draft && $0.revision == item.revision {
                         $0.draft = result
                         $0.draftedBy = source.rawValue
-                    } else if $0.source.agent {
-                        $0.posts.append(response)
-                        $0.bucket = .needs
-                        $0.reason = "Agent replied"
-                        $0.unread = !reading
                     } else {
-                        $0.notes.append(response)
+                        $0.recordAgentTurn(response, purpose: purpose, reading: reading)
                     }
                 }
                 if !reading { notify("\(source.rawValue) finished · \(item.title)") }
             } catch {
-                if item.source.agent {
+                if purpose == .chat {
                     edit(item.id) {
                         $0.bucket = .needs
                         $0.reason = "No answer yet"

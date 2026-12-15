@@ -36,6 +36,8 @@ struct SkillsView: View {
     @State private var backupAvailable = false
     @State private var cli: LinkStatus = .missing
     @State private var repair = false
+    @State private var feedback: String?
+    @State private var failure: String?
     private enum LinkStatus { case missing, installed, moved, occupied, unavailable }
     private var manager: FileManager { .default }
     private var destination: URL {
@@ -67,65 +69,75 @@ struct SkillsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 15) {
+        Form {
+            Section {
+                Picker(
+                    "Install in",
+                    selection: Binding(
+                        get: { folder },
+                        set: { value in
+                            if value == .custom {
+                                choose()
+                            } else {
+                                folder = value
+                                refresh()
+                            }
+                        })
+                ) {
+                    ForEach(SkillFolder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
                 HStack {
-                    Text("Agent skills").font(.title2.weight(.semibold))
+                    Image(systemName: "folder").foregroundStyle(.secondary)
+                    Text(displayPath).monospaced().lineLimit(1).truncationMode(.middle)
+                        .textSelection(.enabled).help(destination.path)
                     Spacer()
+                    if folder == .custom { Button("Choose…") { choose() } }
+                    if manager.fileExists(atPath: destination.path) {
+                        Button("Show in Finder") { NSWorkspace.shared.open(destination) }
+                    }
+                }
+            } footer: {
+                Text("Sync each folder you use, then ask your agent to use a skill by name.")
+            }
+
+            Section {
+                ForEach(copies) { copy in skillRow(copy) }
+                HStack {
+                    Button("Check Again", systemImage: "arrow.clockwise") { refresh() }
+                        .help("Check local skills for changes")
                     if backupAvailable {
                         Button("Show Backups") { NSWorkspace.shared.open(library.backups) }
                     }
-                    Tool("arrow.clockwise", "Check local skills again") { refresh() }
-                }
-                Text(
-                    "Post local notifications or handle requests from a separate mailbox. Sync each folder you use, then ask your agent to use a skill by name."
-                )
-                .foregroundStyle(Color.dim).lineSpacing(2)
-                HStack(spacing: 10) {
-                    Picker(
-                        "Install in",
-                        selection: Binding(
-                            get: { folder },
-                            set: { value in
-                                if value == .custom {
-                                    choose()
-                                } else {
-                                    folder = value
-                                    refresh()
-                                }
-                            })
-                    ) {
-                        ForEach(SkillFolder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.fixedSize()
-                    Text(displayPath).font(.system(.callout, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(Color.dim).help(destination.path)
-                    Spacer(minLength: 0)
-                    if folder == .custom { Button("Choose…") { choose() } }
-                    if manager.fileExists(atPath: destination.path) {
-                        Tool("folder", "Open skills folder") { NSWorkspace.shared.open(destination) }
-                    }
-                }
-                VStack(spacing: 0) {
-                    ForEach(copies) { copy in
-                        skillRow(copy)
-                        if copy.id != copies.last?.id { Divider().padding(.leading, 58) }
-                    }
-                }.overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.edge) }
-                HStack {
-                    Text(
-                        changes.contains(where: \.overwrites)
-                            ? "Resync saves a backup before replacing SKILL.md."
-                            : "Only these four SKILL.md files are managed by Daybreak."
-                    )
-                    .font(.callout).foregroundStyle(Color.dim)
                     Spacer()
                     Button(changes.contains(where: \.overwrites) ? "Resync All…" : "Sync All") { request(changes) }
-                        .buttonStyle(.borderedProminent).disabled(changes.isEmpty)
+                        .disabled(changes.isEmpty)
                 }
-                Divider().padding(.vertical, 3)
-                cliSection
-            }.frame(maxWidth: 680, alignment: .leading)
-                .padding(.horizontal, 34).padding(.vertical, 24).frame(maxWidth: .infinity)
+            } header: {
+                Text("Agent skills")
+            } footer: {
+                Text("Daybreak backs up each SKILL.md file before replacing it. Other files stay unchanged.")
+            }
+            cliSection
+        }
+        .overlay(alignment: .bottom) {
+            if let feedback {
+                Label(feedback, systemImage: "checkmark.circle.fill")
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .glassEffect(.regular, in: .capsule).padding(.bottom, 12)
+                    .allowsHitTesting(false)
+            }
+        }
+        .task(id: feedback) {
+            guard feedback != nil else { return }
+            do {
+                try await Task.sleep(for: .seconds(3))
+                feedback = nil
+            } catch {}
+        }
+        .alert("Daybreak Skills", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK") { failure = nil }
+        } message: {
+            Text(failure ?? "")
         }
         .onAppear {
             if folder == .custom && custom.isEmpty { folder = .agents }
@@ -155,22 +167,21 @@ struct SkillsView: View {
     }
 
     private func skillRow(_ copy: SkillCopy) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: copy.skill.symbol).font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Color.sun).frame(width: 33, height: 33)
-                .background(Color.sun.opacity(0.09), in: .rect(cornerRadius: 9))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(copy.id).font(.system(size: 14, weight: .medium)).textSelection(.enabled)
-                Text(copy.issue ?? copy.skill.summary).font(.callout).foregroundStyle(Color.dim)
+        HStack(spacing: 10) {
+            Image(systemName: copy.skill.symbol).font(.title3)
+                .foregroundStyle(.tint).frame(width: 26).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(copy.id).fontWeight(.medium).textSelection(.enabled)
+                Text(copy.issue ?? copy.skill.summary).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 5) {
                 if copy.status == .current {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 } else if copy.overwrites || copy.issue != nil {
-                    Image(systemName: "exclamationmark.circle").foregroundStyle(Color.sun)
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
                 }
-                Text(copy.status.rawValue).foregroundStyle(Color.dim)
+                Text(copy.status.rawValue).foregroundStyle(.secondary)
             }.font(.callout).fixedSize()
             Group {
                 if copy.canSync {
@@ -179,58 +190,64 @@ struct SkillsView: View {
                 } else if copy.status == .current {
                     Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([copy.target]) }
                         .accessibilityLabel("Reveal \(copy.id)")
-                } else {
-                    Text("—").foregroundStyle(Color.faint)
                 }
-            }.frame(width: 76, alignment: .trailing)
-        }.padding(.horizontal, 14).padding(.vertical, 14)
+            }.frame(width: 82, alignment: .trailing)
+        }.padding(.vertical, 2)
     }
 
     private var cliSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        Section {
             HStack {
-                Text("Command line").font(.headline)
+                Image(systemName: "terminal").foregroundStyle(.secondary)
+                Text("~/.local/bin/daybreak").monospaced()
                 Spacer()
                 switch cli {
-                case .installed: Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(Color.dim)
+                case .installed: Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
                 case .missing: Button("Install CLI") { installLink() }
-                case .occupied: Text("Command path in use").foregroundStyle(Color.dim)
+                case .occupied: Text("Command path in use").foregroundStyle(.secondary)
                 case .moved: Button("Relink CLI…") { repair = true }
-                case .unavailable: Text("Requires the packaged app").foregroundStyle(Color.dim)
+                case .unavailable: Text("Requires the packaged app").foregroundStyle(.secondary)
                 }
             }
+            if cli != .unavailable {
+                HStack {
+                    Text("daybreak notify \"Task complete\" \"Ready for review\"")
+                        .font(.system(.callout, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("Copy Example") {
+                        let path = (cli == .installed ? link : command).path.replacingOccurrences(
+                            of: "'", with: "'\\''")
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(
+                            "'\(path)' notify 'Task complete' 'Ready for review'", forType: .string)
+                        feedback = "Copied the command with its full path"
+                    }
+                }
+                LabeledContent("Inbox delivery") {
+                    Button("Send Test Notification") { sendTest() }
+                }
+            }
+        } header: {
+            Text("Command line")
+        } footer: {
             Text(
                 cli == .occupied
-                    ? "Daybreak won’t replace an unrelated file at ~/.local/bin/daybreak. Use the bundled command below."
-                    : "Install a link at ~/.local/bin/daybreak. The skills also work directly from /Applications/Daybreak.app."
+                    ? "Another file uses this path. Copy the example to use Daybreak’s bundled command."
+                    : "The optional link lets you run daybreak from Terminal. Skills can also use the command in /Applications/Daybreak.app."
             )
-            .foregroundStyle(Color.dim).font(.callout)
-            HStack {
-                Text("daybreak notify \"Task complete\" \"Ready for review\"")
-                    .font(.system(.callout, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Button("Copy Example") {
-                    let path = (cli == .installed ? link : command).path.replacingOccurrences(of: "'", with: "'\\''")
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(
-                        "'\(path)' notify 'Task complete' 'Ready for review'", forType: .string)
-                    m.notify("Copied a command with the full path")
-                }.disabled(cli == .unavailable)
-            }.padding(12).background(Color.shell, in: .rect(cornerRadius: 9))
-            if cli != .unavailable {
-                Button("Send Test Notification") {
-                    do {
-                        try AgentNotice.parse([
-                            "notify", "--agent", "Daybreak", "--thread", "setup",
-                            "Your inbox is ready",
-                            "This notification was delivered locally. Mark it Done when you’re finished.",
-                        ]) { Data() }
-                        .enqueue(in: LocalPaths.support)
-                        m.importReports()
-                    } catch { m.error = error.localizedDescription }
-                }
-            }
         }
+    }
+
+    private func sendTest() {
+        do {
+            try AgentNotice.parse([
+                "notify", "--agent", "Daybreak", "--thread", "setup",
+                "Your inbox is ready",
+                "This report arrived in your inbox. Archive it when you’re finished.",
+            ]) { Data() }
+            .enqueue(in: LocalPaths.support)
+            if m.importReports() { feedback = "Test notification added to your inbox" }
+        } catch { failure = error.localizedDescription }
     }
 
     private func choose() {
@@ -261,11 +278,11 @@ struct SkillsView: View {
     private func sync(_ selection: [SkillCopy], overwrite: Bool = false) {
         do {
             let backup = try library.sync(selection, overwrite: overwrite)
-            m.notify(
+            feedback =
                 backup != nil
-                    ? "Skills synced · Originals backed up"
-                    : selection.count == 1 ? "Skill installed" : "Skills installed")
-        } catch { m.error = error.localizedDescription }
+                ? "Skills synced and originals backed up"
+                : selection.count == 1 ? "Skill installed" : "Skills installed"
+        } catch { failure = error.localizedDescription }
         refresh()
     }
 
@@ -292,8 +309,8 @@ struct SkillsView: View {
             } else {
                 try manager.createSymbolicLink(at: link, withDestinationURL: command)
             }
-            m.notify("Installed ~/.local/bin/daybreak")
-        } catch { m.error = error.localizedDescription }
+            feedback = "Installed ~/.local/bin/daybreak"
+        } catch { failure = error.localizedDescription }
         refresh()
     }
 }

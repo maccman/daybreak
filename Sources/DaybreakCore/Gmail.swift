@@ -78,7 +78,9 @@ extension Service {
                 let result = try await changes(previous.cursor, known: known)
                 ids = result.0
                 cursor = result.1
-            } catch MailError.missing { /* The old cursor has expired. Rebuild the sync window. */  }
+            } catch MailError.missing {
+                // The old cursor has expired. Rebuild the sync window.
+            }
         }
         if ids == nil {
             // Take the profile cursor before listing to close the race with new mail.
@@ -156,12 +158,12 @@ extension Service {
                     .map { $0["value"].text.trimmed }.joined(separator: ", ")
             }
             let from = header("from")
-            let addresses = Address.parse(from)
+            let addresses = Address.parse(from, strict: true)
             let email = addresses.count == 1 ? addresses[0] : ""
             let mine = labels.contains("SENT")
             let name = from.components(separatedBy: "<").first?.replacingOccurrences(of: "\"", with: "").trimmed ?? ""
             let to = Address.parse(header("to"))
-            let reply = Address.parse(header("reply-to").fallback(from))
+            let reply = Address.parse(header("reply-to").fallback(from), strict: true)
             sender = mine ? to.joined(separator: ", ") : name.fallback(email)
             subject = header("subject")
             let refs = (header("references") + " " + header("in-reply-to")).split(whereSeparator: \.isWhitespace).map(
@@ -200,6 +202,12 @@ extension Service {
             post.mail = Envelope(
                 from: email, to: to, cc: Address.parse(header("cc")), replyTo: reply, messageID: header("message-id"),
                 references: refs, attachments: files, deliveryID: UUID(uuidString: header("x-daybreak-delivery")))
+            let tag = header("x-daybreak-team-v1")
+            if !tag.isEmpty { post.mail?.teamReference = tag }
+            post.mail?.uncertainAudience = ["from", "to", "cc", "bcc", "reply-to"].contains { name in
+                let field = header(name)
+                return !field.isEmpty && (name == "bcc" || Address.parse(field, strict: true).isEmpty)
+            }
             post.mail?.record = RequestRecord.read(header("x-daybreak-requests-v1"), body: body, recipients: to)
             let auth =
                 payload["headers"].items.first { $0["name"].text.lowercased() == "authentication-results" }?["value"]

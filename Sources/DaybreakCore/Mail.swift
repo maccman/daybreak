@@ -65,7 +65,7 @@ package enum Address {
         }
     }
 
-    static func parse(_ field: String) -> [String] {
+    static func parse(_ field: String, strict: Bool = false) -> [String] {
         var parts = [""]
         var quoted = false
         var escaped = false
@@ -75,7 +75,7 @@ package enum Address {
             escaped = c == "\\" && !escaped
         }
         guard !quoted else { return [] }
-        return parts.compactMap { raw in
+        let result: [String] = parts.compactMap { raw in
             var value = raw.trimmed
             if let start = value.lastIndex(of: "<"), value.last == ">" {
                 guard !value[..<start].contains("<") else { return nil }
@@ -83,6 +83,7 @@ package enum Address {
             }
             return try? email(value)
         }
+        return strict && parts.count != result.count ? [] : result
     }
 }
 
@@ -115,6 +116,8 @@ package struct Envelope: Codable, Equatable, Sendable {
     package var deliveryID: UUID?
     package var record: RequestRecord?
     package var authenticated: Bool?
+    package var teamReference: String?
+    package var uncertainAudience: Bool?
 }
 
 package struct MailFile: Identifiable, Codable, Equatable, Sendable {
@@ -135,6 +138,8 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     package var cc = ""
     package var subject = ""
     package var text = ""
+    package var intent: MailIntent?
+    package var bcc: [String] { intent?.blindCopies ?? [] }
     package var requestRecord: RequestRecord?
     package var files: [MailFile] = []
     package var thread: String?
@@ -187,7 +192,13 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         guard from.isEmpty || from == copy.from else { throw Problem("This draft belongs to another account.") }
         let targets = try Address.resolve(to, people: people)
         let copies = try Address.resolve(cc, people: people).filter { !targets.contains($0) }
-        guard !targets.isEmpty, targets.count + copies.count <= 100 else {
+        if !bcc.isEmpty {
+            guard case .customer = intent?.audience, intent?.teamReference == nil,
+                Set(bcc).count == bcc.count, Set(bcc).isDisjoint(with: targets + copies + [copy.from]),
+                try bcc.allSatisfy({ try Address.email($0) == $0 })
+            else { throw Problem("Check the blind copy recipients.") }
+        }
+        guard !targets.isEmpty, targets.count + copies.count + bcc.count <= 100 else {
             throw Problem("Choose at least one To recipient and at most 100 recipients.")
         }
         copy.to = targets.joined(separator: ", ")
@@ -227,11 +238,16 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         func wrap(_ field: String) -> String { field.replacingOccurrences(of: ", ", with: ",\r\n ") }
         var headers = ["From: \(from)", "To: \(wrap(to))"]
         if !cc.isEmpty { headers.append("Cc: \(wrap(cc))") }
+        if !bcc.isEmpty { headers.append("Bcc: " + wrap(bcc.joined(separator: ", "))) }
         headers += [
             "Subject: \(Self.encoded(subject))", "Message-ID: \(messageID)", "X-Daybreak-Delivery: \(id.uuidString)",
         ]
         if let parent {
             headers += ["In-Reply-To: \(parent)", "References: " + references.suffix(32).joined(separator: "\r\n ")]
+        }
+        if let tag = intent?.teamReference {
+            guard tag.matches("^[0-9a-f]{64}$") else { throw Problem("Invalid team reference.") }
+            headers.append("X-Daybreak-Team-V1: " + tag)
         }
         if !record.empty { headers.append(try record.header()) }
         headers.append("MIME-Version: 1.0")

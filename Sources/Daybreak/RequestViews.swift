@@ -19,11 +19,6 @@ extension Model {
         } catch { self.error = error.localizedDescription }
     }
 
-    var openRequests: Int {
-        db.items.filter { $0.source == .gmail && (db.preferences.showSample || !$0.sample) }.reduce(0) { total, item in
-            total + item.requests.filter { $0.open && $0.outgoing }.count
-        }
-    }
 }
 
 struct AskField: View {
@@ -111,7 +106,9 @@ struct ThreadRequests: View {
                     VStack(alignment: .trailing, spacing: 7) {
                         Text(request.status.rawValue).font(.callout).foregroundStyle(
                             request.status == .review ? Color.sun : Color.dim)
-                        if request.open && !item.sample {
+                        if request.open && item.sample && request.outgoing {
+                            SampleResolution(m: m, itemID: item.id, request: request)
+                        } else if request.open && !item.sample {
                             if request.privateOnly {
                                 Button("Stop tracking") {
                                     m.edit(item.id) { $0.stopTracking(request.id) }
@@ -135,98 +132,5 @@ struct ThreadRequests: View {
                 }
             }
         }.padding(16).background(Color.shell, in: .rect(cornerRadius: 12))
-    }
-}
-
-struct RequestBoard: View {
-    let m: Model
-    @State private var query = ""
-    private struct Entry: Identifiable {
-        var item: Item
-        var request: TrackedRequest
-        var id: String { item.id + request.id.uuidString }
-    }
-    var body: some View {
-        let outcomes = m.route.page == .decisions
-        let entries = m.allRows.flatMap { item in
-            item.requests.map { Entry(item: item, request: $0) }
-        }.filter { entry in
-            let req = entry.request
-            let text = [entry.item.title, req.ask.title, req.ask.owner, req.requester, req.outcome ?? ""].joined(
-                separator: " ")
-            return (outcomes ? req.status == .resolved : req.open && req.outgoing)
-                && (query.isEmpty || text.localizedCaseInsensitiveContains(query))
-        }.sorted { ($0.request.event?.date ?? $0.item.date) > ($1.request.event?.date ?? $1.item.date) }
-        VStack(spacing: 0) {
-            Header(m: m) { Button("New Message") { m.compose() } }
-            Divider()
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(Color.dim)
-                TextField(outcomes ? "Find a decision, person or topic" : "Find a request or owner", text: $query)
-                    .textFieldStyle(.plain)
-            }.padding(18)
-            Divider()
-            if entries.isEmpty {
-                ContentUnavailableView(
-                    query.isEmpty ? outcomes ? "No decisions yet" : "Nothing outstanding" : "No results",
-                    systemImage: outcomes ? "checkmark.seal" : "clock",
-                    description: Text(
-                        outcomes
-                            ? "Published resolutions appear here with their original conversations."
-                            : "Add a request to a message to track its answer."))
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(outcomes ? [TrackedRequest.Status.resolved] : [.review, .waiting], id: \.self) {
-                            section in
-                            let rows = entries.filter { $0.request.status == section }
-                            if !rows.isEmpty {
-                                Text("\(section.rawValue)  ·  \(rows.count)").foregroundStyle(Color.dim).font(
-                                    .callout.weight(.medium)
-                                ).padding(.top, 21).padding(.bottom, 8)
-                                ForEach(rows) { entry in
-                                    let request = entry.request
-                                    Button {
-                                        m.open(entry.item.id)
-                                    } label: {
-                                        HStack(spacing: 14) {
-                                            Image(
-                                                systemName: outcomes
-                                                    ? "checkmark.seal" : section == .review ? "envelope.open" : "clock"
-                                            )
-                                            .foregroundStyle(section == .review ? Color.sun : Color.dim)
-                                            VStack(alignment: .leading, spacing: 5) {
-                                                Text((entry.item.sample ? "Sample · " : "") + request.ask.title)
-                                                    .fontWeight(.medium)
-                                                Text(
-                                                    (request.privateOnly ? "Private  ·  " : "") + request.ask.owner
-                                                        + "  ·  " + entry.item.title
-                                                ).foregroundStyle(
-                                                    Color.dim
-                                                ).lineLimit(1)
-                                                if let outcome = request.outcome {
-                                                    Text(outcome).lineLimit(3).textSelection(.disabled)
-                                                }
-                                            }
-                                            Spacer()
-                                            if outcomes, let event = request.event {
-                                                Text(event.date.formatted(date: .abbreviated, time: .omitted))
-                                                    .foregroundStyle(Color.dim)
-                                            } else if let due = request.ask.due {
-                                                Text("Due " + due).foregroundStyle(
-                                                    due < Ask.day.string(from: .now) ? Color.sun : Color.dim)
-                                            }
-                                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(
-                                                Color.faint)
-                                        }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
-                                    }.buttonStyle(Hover())
-                                    Divider()
-                                }
-                            }
-                        }
-                    }.padding(.horizontal, 23)
-                }
-            }
-        }.onChange(of: m.route.page) { query = "" }
     }
 }

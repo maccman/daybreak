@@ -1,6 +1,6 @@
 # Connecting your accounts
 
-Open **Connections** with ⌘4. Each connection first imports recent results to validate read access. Credentials are saved in Keychain on success. A successful import does not establish write access. If a send fails, check the original conversation before retrying.
+Open **Settings → Connections** with ⌘4. The Settings window opens alongside the inbox. Each connection first imports recent results to validate read access. Credentials are saved in Keychain on success. A successful import does not establish write access. If a send fails, check the original conversation before retrying.
 
 ## Gmail
 
@@ -31,7 +31,7 @@ See Google’s [desktop flow](https://developers.google.com/identity/protocols/o
 
 Install a [Slack app](https://api.slack.com/apps) in your workspace with **user token** scopes `search:read` and, to reply, `chat:write`. Reinstall after changing scopes. Paste the user token in Connections. A bot token won’t work for user search.
 
-The default query is `to:me`. Use a Slack search such as `in:launch` to change the imported messages. The app groups up to 40 recent matching messages by channel and parent timestamp. Results may show only part of a conversation. Replies use `chat.postMessage` with the original channel and thread timestamp. See [Slack search](https://docs.slack.dev/reference/methods/search.messages/) and [threaded replies](https://docs.slack.dev/reference/methods/chat.postMessage/).
+The default query is `to:me`. Edit it when connecting or under **Settings → Connections → Slack search** after connecting. Use a Slack search such as `in:launch` to change the imported messages. The app groups up to 40 recent matching messages by channel and parent timestamp. Results may show only part of a conversation. Replies use `chat.postMessage` with the original channel and thread timestamp. See [Slack search](https://docs.slack.dev/reference/methods/search.messages/) and [threaded replies](https://docs.slack.dev/reference/methods/chat.postMessage/).
 
 ## GitHub
 
@@ -47,9 +47,9 @@ Daybreak queries the 40 most recently updated assignments, skips completed or ca
 
 ## Claude Code and Codex
 
-Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/DaybreakCore/Agent.swift) are required. In Settings, select the writing assistant and optionally enter an absolute executable path. Detection checks for a binary only. It doesn’t verify login or quota.
+Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/DaybreakCore/Agent.swift) are required. Choose the writing assistant in **Settings → Agents**. Expand a tool to choose its executable in Finder or enter an absolute path. Choose **Use Automatic Detection** to clear an override. Detection checks for a binary only. It doesn’t verify login or quota.
 
-A request includes up to 20 recent messages and side-chat entries, the current reply draft and your writing preferences. Style matching may add up to three previous replies to the same correspondent in that service. Automatic drafting submits up to three changed priority threads per service per sync, excluding the initial Gmail sync. Both options default off. Your CLI may contact its model provider and use your plan or API quota.
+A request includes up to 20 recent messages and your writing preferences. Private notes from earlier versions stay out of the prompt. Drafting can include the current reply draft. Style matching may add up to three previous replies to the same correspondent in that service. Automatic drafting submits up to three changed priority threads per service per sync, excluding the initial Gmail sync. Both options default off. Your CLI may contact its model provider and use your plan or API quota.
 
 ## Disconnecting
 

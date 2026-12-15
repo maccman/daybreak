@@ -27,19 +27,35 @@ package enum Samples {
             item.draft = draft
             item.draftedBy = draft.isEmpty ? nil : "Daybreak"
             item.unread = !read
+            if source == .gmail, let last = posts.last {
+                let sender = from == "Dana Ruiz" ? "dana@larkspur.example" : "billing@figma.example"
+                let account = "support@studio.example"
+                item.mailAccount = account
+                item.teamTo = ["maya@studio.example", "finance@studio.example"]
+                item.revision = last.id
+                item.posts = posts.map { message in
+                    var post = message
+                    post.mail = Envelope(
+                        from: sender, to: [account], cc: from == "Dana Ruiz" ? ["maya@studio.example"] : [],
+                        replyTo: [sender],
+                        messageID: "<\(post.id)@sample.example>", references: [], attachments: [], authenticated: true)
+                    return post
+                }
+                item.write(draft, for: .customer(postID: last.id))
+                item.draft = ""
+                item.draftedBy = nil
+            }
             items.append(item)
         }
-        add(
-            .gmail, "Priya Shah", "Charged twice this month",
-            "Hi, I was charged twice this month. Can I get a refund for the second charge?", 2, 4, "",
-            "Hi Priya, I’m sorry about the duplicate charge. Could you send me the dates and amounts of both payments? I’ll check our records and follow up about the refund."
-        )
+        items.append(support(now: now))
         add(
             .claude, "Claude", "Crash on launch", "Fixed the crash and added a regression test. Ready for a review?", 6,
             4,
             previous:
                 "Opening two windows at startup triggered the crash. The patch makes startup wait for the first window before restoring the second. All 48 tests passed."
         )
+        items[items.count - 1].decision = InboxDecision(
+            attention: .action, category: .review, confidence: 0.96, categoryConfidence: 0.95)
         add(
             .slack, "Sam Ortiz", "Launch email for Thursday",
             "Can you read it before 3? It goes out to 4,000 people tomorrow.", 14, 4, "#launch",
@@ -131,7 +147,7 @@ package enum Samples {
             at: now.addingTimeInterval(-5100))
         answer.mail = Envelope(
             from: finance, to: [me], cc: [], replyTo: [finance], messageID: "<sample-reply@example.org>",
-            references: [origin], attachments: [])
+            references: [origin], attachments: [], authenticated: true)
         var item = Item(
             id: "sample-budget", source: .gmail, sender: answer.author, title: "Marketing budget",
             context: "Finance and Marketing", posts: [first, answer], destination: .sample)
@@ -142,5 +158,69 @@ package enum Samples {
         item.unread = false
         item.revision = answer.id
         return item
+    }
+}
+
+extension Samples {
+    package static let members = [
+        Identity(name: "Maya Chen", handle: "maya", email: "maya@studio.example"),
+        Identity(name: "Finance", handle: "finance", email: "finance@studio.example", kind: .agent),
+        Identity(name: "Finance", handle: "cfo", email: "cfo@example.org", kind: .agent),
+        Identity(name: "Marketing", handle: "cmo", email: "cmo@example.org"),
+    ]
+    package static func support(now: Date = .now) -> Item {
+        let support = "support@studio.example"
+        let customer = "anna@pine.example"
+        let recipients = ["maya@studio.example", "finance@studio.example"]
+        func message(_ sender: String, _ name: String, _ minutes: Double, _ body: String) -> Post {
+            let id = "example-\(Int(minutes))"
+            var post = Post(name, body, at: now.addingTimeInterval(-60 * minutes), mine: sender == support, id: id)
+            let to = sender == customer ? [support] : ([support] + recipients).filter { $0 != sender }
+            post.mail = Envelope(
+                from: sender, to: to, cc: [], replyTo: [sender], messageID: "<\(id)@studio.example>", references: [],
+                attachments: [], authenticated: true)
+            return post
+        }
+        let posts = [
+            message(
+                customer, "Anna Park", 39,
+                "Hi, could you reissue our November invoice under Pine Studio LLC? Our finance team needs the full legal name. Thanks!"
+            ),
+            message(
+                recipients[0], "Maya Chen", 32,
+                "The customer profile is updated. Does that also change the old invoice?"),
+            message(
+                recipients[1], "Finance", 27,
+                "The PDF still says Pine Studio. I can prepare a corrected copy and keep the same invoice number."),
+            message(
+                customer, "Anna Park", 9, "One more thing — can you keep the original invoice number for our records?"),
+            message(support, "You", 1, "Yes, let’s keep the number. Maya, can you check the new PDF before I reply?"),
+        ]
+        var item = Item(
+            id: "sample-support", source: .gmail, sender: "Anna Park", title: "November invoice", context: support,
+            posts: posts, destination: .sample, revision: posts.last!.id)
+        item.mailAccount = support
+        item.teamTo = recipients
+        item.priority = 4
+        item.reason = "Customer email"
+        return item
+    }
+}
+
+extension Item {
+    package mutating func simulate(_ draft: MailDraft) throws {
+        guard sample, let intent = draft.intent, intent.root == id, intent.revision == revision,
+            try Conversation(item: self, linked: [], team: []).draft(for: intent.audience, id: draft.id) == draft
+        else {
+            throw Problem("Review the current sample message.")
+        }
+        var post = Post("You", draft.text, mine: true)
+        post.mail = Envelope(
+            from: draft.from, to: try Address.resolve(draft.to, people: []),
+            cc: try Address.resolve(draft.cc, people: []), replyTo: [draft.from],
+            messageID: draft.messageID, references: draft.references, attachments: [], authenticated: true)
+        posts.append(post)
+        revision = post.id
+        write("", for: intent.audience)
     }
 }

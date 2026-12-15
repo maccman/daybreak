@@ -1,0 +1,45 @@
+# One conversation, two audiences
+
+Open **November invoice** in the sample inbox to try switching between chat and email in one composer. Use **Settings → General → Reset Samples** if your samples predate this layout. Resetting replaces your sample edits.
+
+## Connect a mailbox
+
+Use the account button at the bottom of the sidebar or press **⌘4** to connect Gmail. Daybreak sends from the connected primary address. For a support inbox use the Gmail account that owns that address. This version does not send as an alias.
+
+In **People**, add a colleague or agent, verify the exact email address and select **On my team**. Imported contacts require an explicit selection. A shared domain alone never adds a person. Group contacts cannot be chosen for team posts. Check who can read any role address or mailbox before adding it.
+
+## Reading a conversation
+
+Email appears with an envelope, sender and recipient addresses. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Click **Reply to Anna** on the specific email you want to answer.
+
+## Write to the right audience
+
+- **Team only** is the default in the composer pinned below the conversation. Select the people who should receive the post and check their addresses at review. On a connected account a post sends a separate email to those people. It does not attach the original customer mail. A teammate can respond from an ordinary email client.
+- **Reply to Anna** on an incoming message switches the composer to email and targets that specific message. Use **Back to team** to return to chat or **Edit reply** to resume an email. Check From, To, Cc, Bcc and the message body before sending. A different Reply-To or unclear recipients require checking the original.
+- **⌘Return** acts on the focused draft. All live sends require review. For attachments or additional recipients, choose **Open Full Email Editor** in the conversation menu. That editor has its own draft and addressing rules.
+
+Daybreak saves the team draft and each customer reply separately on this Mac. Daybreak checks the account, message, recipients and reviewed text again before sending. If Gmail delivery is uncertain, open **Drafts & saved → Check Sent** before retrying.
+
+### Who gets a copy
+
+Daybreak copies the teammates selected for this conversation. If you haven’t chosen anyone yet, it uses the latest linked team discussion and approved teammates on the email you’re answering. Click the copy list in the composer to check who will receive the message.
+
+A teammate goes on **Cc** when their address already appears in From, To or Cc on a message with this customer in the thread. Everyone else on the selected team goes on **Bcc**. Team chat, mail with a different customer and ambiguous headers do not count as evidence that an address was visible. The rest of the directory is excluded.
+
+[Gmail delivers to To, Cc and Bcc](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send). A blind recipient can [reveal their own address by replying to all](https://www.rfc-editor.org/rfc/rfc5322.html#section-5).
+
+## How the timeline is assembled
+
+The first team post starts a separate email with a distinct subject. Its `X-Daybreak-Team-V1` header carries the SHA-256 digest of a customer email’s Message-ID. The link header identifies the conversation and grants no permissions. Team replies use only team mail as their parent. A customer reply references only the chosen customer message. The composer never copies a thread transcript, files, private notes or another draft into a reply.
+
+Daybreak joins the threads locally when it finds a unique matching conversation in that mailbox. It checks the visible addresses of each team email against the account and approved team list. Incoming team mail must also pass the app’s Gmail domain authentication check. This check cannot prove who controls a mailbox. Ambiguous links, missing headers, unknown participants and mismatched accounts can leave a discussion as a separate thread.
+
+Each teammate sees only the emails their own account received or sent. A teammate with only the team email can participate without receiving the customer’s conversation. Daybreak has no central copy, organization-wide roster or shared read status.
+
+## Follow-ups
+
+**Your turn** collects requests for you and responses ready for your review. **Waiting on others** collects questions still with another person or agent. Open any entry to see the original conversation. **History** keeps resolved and cancelled requests. Archiving a conversation leaves its requests intact.
+
+If you enable [OpenAI triage](TRIAGE.md), **Suggested by AI** can surface likely decisions, reviews and requests using the existing classification. Dismissing a suggestion hides it for the current revision on this Mac. Suggestions do not create obligations or send email. The sample inbox uses a built-in example and needs no API key.
+
+See [Requests over email](REQUESTS.md) for private tracking, recipient-specific questions and shared resolutions.

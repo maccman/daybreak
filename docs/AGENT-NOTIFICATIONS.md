@@ -4,10 +4,10 @@ A scheduled check can leave a message in Daybreak even if the app is closed. Any
 
 ## Set up a local agent
 
-1. Drag Daybreak into Applications. Open **Settings → Skills** with ⌘, and choose Skills.
+1. Drag Daybreak into Applications. Press **⌘,** in Daybreak and choose **Skills**.
 2. Select **Claude Code**, **Codex**, or **Other folder**. Click **Sync All**, or install just one skill. Repeat for each agent you want to use. The default folders are [`~/.claude/skills`](https://code.claude.com/docs/en/skills) and [`~/.agents/skills`](https://developers.openai.com/codex/skills/). For a custom location choose the parent directory that should contain each named skill folder.
 3. Click **Install CLI** for a link in `~/.local/bin/daybreak`. The short command works when that directory is on your PATH. **Copy Example** copies an absolute path that also works in a scheduler with a limited PATH. The app bundle includes `/Applications/Daybreak.app/Contents/Resources/daybreak`.
-4. Choose **Send Test Notification** to check the inbox. Open **Notifications** with ⌘5. The sample can be marked Done.
+4. Choose **Send Test Notification** to check the inbox. Open **Inbox** with **⌘1**. The test report appears alongside other conversations. Press **E** to archive it.
 
 ### Choose the appropriate skill
 
@@ -40,7 +40,7 @@ printf '%s\n' 'The checkout test timed out. Please review the log.' | \
 - Use a different `--id` per event and reuse it only on retries. Its scope is the source, agent and optional thread. Omitting it creates a fresh ID.
 - A successful exit means the message is queued. Daybreak saves the thread before removing the queue file. It checks on launch, on activation, on ⌘R and every 30 seconds while open. The CLI also signals an open app immediately. Existing `daybreak-report` jobs continue to work.
 
-The sidebar and Dock show the number of unread notification threads in Needs you while Daybreak runs. Reading clears the unread indicator. A thread stays in the inbox until you take action. Use **Done** to close it or **Later** to snooze it. Daybreak stores messages locally and never executes them. Asking an assistant about a notification starts a separate CLI interaction.
+Use **View options → Agent reports only** in Inbox to focus on local reports. You can combine this with **Unread only**, source and category filters. The sidebar counts all unread conversations in Inbox. The Dock badge counts unread agent reports in Needs you. Reading clears the unread indicator. A thread stays in the inbox until you take action. Use **Archive** to close it or **Later** to snooze it. Daybreak stores messages locally and never executes them. A new run adds to the original report history.
 
 ## Optional priority and categories
 
@@ -48,7 +48,7 @@ Enable **Agent notifications** in **Settings → Triage** to send new notificati
 
 ## Keep skills current
 
-Settings compares each bundled file to the selected local copy when you open Skills, return to the app or click refresh. **Update available** means the last installed file is intact and the bundled content changed. **Locally edited** means the installed file changed. **Different copy** indicates an existing file with no matching installation record.
+Settings compares each bundled file to the selected local copy when you open Skills, return to the app or click **Check Again**. **Update available** means the last installed file is intact and the bundled content changed. **Locally edited** means the installed file changed. **Different copy** indicates an existing file with no matching installation record.
 
 Choose **Resync…** for one file or **Resync All…** to update changed files and install missing ones. Review the listed files, then choose **Back Up and Overwrite**. Daybreak backs up replaced files under `~/Library/Application Support/Daybreak/Skill Backups`. Click **Show Backups** to recover the original. A file changed during review requires a fresh check. Daybreak skips linked skill folders and files and leaves unrelated files alone.
 

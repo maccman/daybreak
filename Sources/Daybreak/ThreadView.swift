@@ -18,16 +18,10 @@ struct ThreadView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            controls
-            Color.rule.frame(height: 1)
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 17) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(item.title).font(.system(size: 23, weight: .medium)).tracking(-0.5).textSelection(
-                                .enabled)
-                            metadata
-                        }.padding(.bottom, 4)
+                        metadata
                         if !item.requests.isEmpty { ThreadRequests(m: m, item: item, requests: item.requests) }
                         ForEach(item.posts) { post in
                             postView(post, agent: item.source.agent && !post.mine)
@@ -68,14 +62,6 @@ struct ThreadView: View {
                                     Button("View delivery") { m.navigate(Route(page: .workspace)) }
                                 }
                             }.padding(15).background(Color.shell, in: .rect(cornerRadius: 12))
-                        } else if !item.source.agent {
-                            composer
-                        }
-                        if !item.notes.isEmpty {
-                            Label("Private agent chat", systemImage: "lock").font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Color.faint)
-                                .padding(.top, 10)
-                            ForEach(item.notes) { post in postView(post, agent: !post.mine) }
                         }
                         if busy {
                             HStack {
@@ -86,16 +72,24 @@ struct ThreadView: View {
                             }.padding(.vertical, 8)
                         }
                         Color.clear.frame(height: 1).id("end")
-                    }.frame(maxWidth: 690, alignment: .leading).padding(.horizontal, 52).padding(.vertical, 30)
+                    }.frame(maxWidth: 750, alignment: .leading).padding(.horizontal, 32).padding(.vertical, 20)
                         .frame(maxWidth: .infinity)
                 }
                 .onAppear { if item.isNotification && item.posts.count > 1 { reader.scrollTo("end", anchor: .bottom) } }
-                .onChange(of: item.posts.count + item.notes.count) { _, _ in reader.scrollTo("end") }
-                .onChange(of: focus) { _, new in if new == .reply { reader.scrollTo("reply", anchor: .bottom) } }
+                .onChange(of: item.posts.count) { _, _ in reader.scrollTo("end") }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if item.source.agent && !item.isNotification {
+                        agentBar
+                    } else if !item.source.agent && m.db.replyDraft(for: item) == nil {
+                        composer
+                    }
+                }
             }
-            agentBar
         }
-        .onChange(of: m.focusCompose) { _, _ in focus = item.source.agent ? .question : .reply }
+        .toolbar { ToolbarItemGroup(placement: .automatic) { controls } }
+        .onChange(of: m.focusCompose) { _, _ in
+            if !item.isNotification { focus = item.source.agent ? .question : .reply }
+        }
         .sheet(isPresented: $showDocument) { DocumentEditor(m: m, item: item) }
         .sheet(item: $pending) { frozen in
             VStack(alignment: .leading, spacing: 15) {
@@ -145,82 +139,87 @@ struct ThreadView: View {
     var metadata: some View {
         HStack(spacing: 7) {
             Mark(source: item.source, size: 15)
-            Text(item.source.rawValue)
             if !item.context.isEmpty { Text(item.context).lineLimit(1) }
             if let category = item.decision?.category {
                 Label(category.rawValue, systemImage: "tag").help("Category assigned by OpenAI")
             }
-            Text(item.reason).padding(.horizontal, 9).frame(height: 23).overlay { Capsule().strokeBorder(Color.edge) }
-            if item.sample { Text("Sample").foregroundStyle(Color.faint) }
+            Text(item.reason).fontWeight(.medium)
             if let link = item.link, link.scheme == "https" {
                 Link(destination: link) { Image(systemName: "arrow.up.right.square") }.help("Open original")
             }
         }.font(.system(size: 12.5)).foregroundStyle(Color.dim)
     }
 
+    @ViewBuilder
     var controls: some View {
-        HStack(spacing: 7) {
-            Tool("arrow.left", "Back  Esc") { m.back() }
-            Button(m.route.page.rawValue) { m.back() }.buttonStyle(.plain)
-            Text("/").foregroundStyle(Color.faint)
-            Text(item.title).lineLimit(1).foregroundStyle(Color.dim)
-            Spacer()
-            Priority(item: item).padding(.trailing, 6)
-            Tool("chevron.up", "Previous thread") { m.step(-1) }
-            Tool("chevron.down", "Next thread") { m.step(1) }
-            Divider().frame(height: 18).padding(.horizontal, 3)
-            Tool(item.saved ? "bookmark.fill" : "bookmark", "Save to Workspace  S") {
-                m.edit(item.id) { $0.saved.toggle() }
+        Menu {
+            Button("In an hour") { m.move(item, to: .later, until: .now.addingTimeInterval(3600)) }
+            Button("Tomorrow at 9 AM") { m.move(item, to: .later, until: m.tomorrow()) }
+            Button("In a week") {
+                m.move(item, to: .later, until: Calendar.current.date(byAdding: .day, value: 7, to: .now))
             }
-            Menu {
-                Button("In an hour") { m.move(item, to: .later, until: .now.addingTimeInterval(3600)) }
-                Button("Tomorrow at 9 AM") { m.move(item, to: .later, until: m.tomorrow()) }
-                Button("In a week") {
-                    m.move(item, to: .later, until: Calendar.current.date(byAdding: .day, value: 7, to: .now))
-                }
-            } label: {
-                Image(systemName: "clock").frame(width: 24)
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Later")
-            Menu {
-                MoveOptions(m: m, item: item)
-                Divider()
-                if !item.source.agent {
-                    Button("Create Sorting Rule…") { showRule = true }
-                }
-                Button(item.document == nil ? "New Workspace Document…" : "Edit Workspace Document…") {
-                    showDocument = true
-                }
-                Button("Export Thread & Draft…") { m.export(item) }
-                Button("Copy Thread & Draft") { copy(item.markdown) }
-                ShareLink(item: item.markdown) { Label("Share Thread & Draft", systemImage: "square.and.arrow.up") }
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 26, height: 26)
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More actions")
-            Button {
-                m.move(item, to: item.bucket == .closed ? .needs : .closed)
-            } label: {
-                Label(
-                    item.bucket == .closed ? "Reopen" : "Done",
-                    systemImage: item.bucket == .closed ? "arrow.uturn.backward" : "checkmark"
-                )
-                .font(.system(size: 13, weight: .medium)).padding(.horizontal, 12).frame(height: 30)
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
-            }.buttonStyle(Hover()).help("Done  E")
-        }.font(.system(size: 13)).padding(.horizontal, 18).frame(height: 59)
+        } label: {
+            Label("Later", systemImage: "clock")
+        }.menuIndicator(.hidden).help("Later")
+        Menu {
+            Button(item.saved ? "Remove Bookmark" : "Bookmark") { m.edit(item.id) { $0.saved.toggle() } }
+            MoveOptions(m: m, item: item)
+            Divider()
+            if !item.source.agent {
+                Button("Create Sorting Rule…") { showRule = true }
+            }
+            Button(item.document == nil ? "New Workspace Document…" : "Edit Workspace Document…") {
+                showDocument = true
+            }
+            Button("Export Thread & Draft…") { m.export(item) }
+            Button("Copy Thread & Draft") { copy(item.markdown) }
+            ShareLink(item: item.markdown) { Label("Share Thread & Draft", systemImage: "square.and.arrow.up") }
+        } label: {
+            Label("More actions", systemImage: "ellipsis")
+        }.menuIndicator(.hidden).help("More actions")
+        Button {
+            m.move(item, to: item.bucket == .closed ? .needs : .closed)
+        } label: {
+            Label(
+                item.bucket == .closed ? "Reopen" : "Archive",
+                systemImage: item.bucket == .closed ? "arrow.uturn.backward" : "archivebox"
+            )
+        }.help("Archive or reopen  E")
     }
 
+    @ViewBuilder
     func postView(_ post: Post, agent: Bool) -> some View {
+        if (item.source == .slack || item.source.agent) && !item.isNotification && post.subject == nil {
+            ChatBubble(
+                post: post, showDate: !Calendar.current.isDateInToday(post.date), name: post.author, agent: agent
+            )
+            .contextMenu {
+                Button("Copy message", systemImage: "doc.on.doc") { copy(post.text) }
+                if agent && item.document == nil {
+                    Button("Save as document", systemImage: "doc") { saveDocument(post) }
+                }
+            }
+            if agent && item.document == nil {
+                Button("Save as document", systemImage: "doc") { saveDocument(post) }
+                    .controlSize(.small).padding(.leading, 48)
+            }
+        } else {
+            messageCard(post, agent: agent)
+        }
+    }
+
+    private func saveDocument(_ post: Post) {
+        m.edit(item.id) { $0.document = post.text }
+        showDocument = true
+    }
+
+    private func messageCard(_ post: Post, agent: Bool) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 9) {
                 if agent, let src = Source(rawValue: post.author) {
                     Mark(source: src, size: 21)
                 } else {
-                    Text(
-                        post.author.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
-                            .uppercased()
-                    )
-                    .font(.system(size: 10, weight: .medium)).foregroundStyle(post.mine ? Color.paper : Color.dim)
-                    .frame(width: 25, height: 25).background(post.mine ? Color.dim : Color.highlight, in: .circle)
+                    ContactAvatar(name: post.author, agent: agent, size: 30)
                 }
                 Text(post.author).fontWeight(.medium)
                 Text(
@@ -230,23 +229,14 @@ struct ThreadView: View {
                 .font(.system(size: 12)).foregroundStyle(Color.faint)
                 Spacer()
                 if agent && item.document == nil {
-                    Button("Save as document") {
-                        m.edit(item.id) { $0.document = post.text }
-                        showDocument = true
-                    }
-                }
-                if agent && !item.source.agent {
-                    Button("Use as draft") {
-                        m.write(post.text, for: item.id)
-                        focus = .reply
-                    }.disabled(sending)
+                    Button("Save as document") { saveDocument(post) }
                 }
                 Tool("doc.on.doc", "Copy message") { copy(post.text) }
             }
             if let subject = post.subject, item.posts.count > 1 {
                 Text(subject).fontWeight(.semibold).textSelection(.enabled)
             }
-            Text(post.messageText).font(.system(size: 14.5)).lineSpacing(5).textSelection(.enabled)
+            Text(post.messageText).font(.system(size: 15)).lineSpacing(2).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 17).padding(.top, 12).padding(.bottom, 18)
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule) }
@@ -270,9 +260,8 @@ struct ThreadView: View {
                     get: { m.db.items.first(where: { $0.id == item.id })?.draft ?? "" },
                     set: { m.write($0, for: item.id) }), axis: .vertical
             )
-            .textFieldStyle(.plain).lineLimit(3...15).font(.system(size: 14.5)).lineSpacing(5)
+            .textFieldStyle(.plain).lineLimit(2...7).font(.system(size: 15)).lineSpacing(2)
             .padding(.horizontal, 18).padding(.bottom, 16).focused($focus, equals: .reply).disabled(sending)
-            Color.rule.frame(height: 1)
             HStack(spacing: 11) {
                 Menu {
                     if item.document == nil {
@@ -281,18 +270,20 @@ struct ThreadView: View {
                                 item,
                                 instruction:
                                     "Prepare the written deliverable requested in the thread as an editable Markdown document. If the ask is ambiguous, prepare a brief with open questions and a proposed next step. Begin with a heading. Return the document only.",
-                                draft: false, document: true)
+                                purpose: .document)
                         }
                         Divider()
                     }
-                    Button("Draft a reply") { m.ask(item, instruction: "Draft a reply.", draft: true) }
+                    Button("Draft a reply") { m.ask(item, instruction: "Draft a reply.", purpose: .draft) }
                     if !item.draft.isEmpty {
-                        Button("Make shorter") { m.ask(item, instruction: "Shorten the existing draft.", draft: true) }
+                        Button("Make shorter") {
+                            m.ask(item, instruction: "Shorten the existing draft.", purpose: .draft)
+                        }
                         Button("Make warmer") {
-                            m.ask(item, instruction: "Make the existing draft warmer.", draft: true)
+                            m.ask(item, instruction: "Make the existing draft warmer.", purpose: .draft)
                         }
                         Button("Fix spelling and grammar") {
-                            m.ask(item, instruction: "Correct spelling and grammar only.", draft: true)
+                            m.ask(item, instruction: "Correct spelling and grammar only.", purpose: .draft)
                         }
                     }
                 } label: {
@@ -309,10 +300,6 @@ struct ThreadView: View {
                 Button("Discard") { m.write("", for: item.id) }.buttonStyle(.plain).foregroundStyle(Color.dim).disabled(
                     item.draft.isEmpty || sending)
                 Button {
-                    if focus == .question {
-                        submit()
-                        return
-                    }
                     guard let current = m.item, current.id == item.id, !current.draft.trimmed.isEmpty else { return }
                     if current.source == .gmail && !current.sample {
                         m.compose(reply: current)
@@ -322,49 +309,41 @@ struct ThreadView: View {
                         pending = current
                     }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "paperplane").font(.system(size: 12))
-                        Text(sending ? "Sending…" : item.source == .gmail && !item.sample ? "Review" : "Send")
-                            .fontWeight(.medium)
-                        Text("⌘↵").foregroundStyle(Color.faint)
-                    }.padding(.horizontal, 12).frame(height: 30).background(Color.paper, in: .rect(cornerRadius: 8))
-                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
-                }.buttonStyle(.plain).keyboardShortcut(.return, modifiers: .command)
+                    Label(
+                        sending ? "Sending…" : item.source == .gmail && !item.sample ? "Review" : "Send",
+                        systemImage: "paperplane.fill")
+                }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                     .disabled(item.draft.trimmed.isEmpty || busy || sending).help(
                         item.sample ? "Save sample reply locally" : "Review before sending")
-            }.font(.system(size: 12.5)).padding(.leading, 16).padding(.trailing, 9).frame(height: 47).background(
-                Color.shell.opacity(0.8))
-        }.background(Color.paper).clipShape(.rect(cornerRadius: 13))
-            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(focus == .reply ? Color.faint : Color.edge) }
-            .shadow(color: .black.opacity(0.045), radius: 9, y: 4).id("reply")
+            }.font(.callout).padding(.horizontal, 16).padding(.bottom, 12)
+        }.frame(maxWidth: 750)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .composerMargins()
     }
     var agentBar: some View {
         HStack(spacing: 10) {
             Mark(source: agent, size: 17)
-            TextField("Ask \(agent.rawValue) about this thread…", text: $question, axis: .vertical)
+            TextField("Message \(agent.rawValue)…", text: $question, axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 14)).focused($focus, equals: .question)
                 .onKeyPress(.return) {
                     submit()
                     return .handled
                 }
-            if question.isEmpty && item.source.agent {
-                Key("R")
-            } else {
-                Button {
-                    submit()
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 23)).foregroundStyle(
-                        question.trimmed.isEmpty ? Color.faint : Color.ink)
-                }.buttonStyle(.plain).disabled(busy || question.trimmed.isEmpty).help(
-                    "Send thread and question to \(agent.rawValue)")
-            }
-        }.padding(.horizontal, 14).padding(.vertical, 11).background(Color.shell, in: .rect(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.edge) }
-            .frame(maxWidth: 690).padding(.horizontal, 52).padding(.vertical, 17)
+            Button {
+                submit()
+            } label: {
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 27)).symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, question.trimmed.isEmpty ? Color.secondary : .blue)
+            }.buttonStyle(.plain).disabled(busy || question.trimmed.isEmpty)
+                .help("Send thread and question to \(agent.rawValue)")
+                .accessibilityLabel("Send to \(agent.rawValue)")
+        }.padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .frame(maxWidth: 750).composerMargins()
     }
     private func submit() {
         guard !busy, !question.trimmed.isEmpty else { return }
-        m.ask(item, instruction: question, draft: false)
+        m.ask(item, instruction: question, purpose: .chat)
         question = ""
     }
     private func copy(_ text: String) {
@@ -374,7 +353,7 @@ struct ThreadView: View {
     }
 }
 
-private struct DocumentEditor: View {
+struct DocumentEditor: View {
     var m: Model
     let item: Item
     @Environment(\.dismiss) private var dismiss
