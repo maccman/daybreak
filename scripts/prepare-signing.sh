@@ -1,0 +1,44 @@
+#!/bin/bash
+# Check the build on the clean signing Mac before importing the Apple identity.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${VERSION:?}" "${BUILD_NUMBER:?}"
+[[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 2
+
+# Only Sparkle's standard in-bundle symlinks may appear in the build artifact.
+/usr/bin/python3 -I - <<'PY'
+from pathlib import PurePosixPath
+from stat import S_ISLNK
+from zipfile import ZipFile
+
+base = "Daybreak.app/Contents/Frameworks/Sparkle.framework/"
+links = {base + name: "Versions/Current/" + name for name in (
+    "Autoupdate", "Headers", "Modules", "PrivateHeaders", "Resources",
+    "Sparkle", "Updater.app", "XPCServices")}
+links[base + "Versions/Current"] = "B"
+with ZipFile("incoming/input.zip") as archive:
+    for item in archive.infolist():
+        path = PurePosixPath(item.filename)
+        if (not item.filename.startswith("Daybreak.app/") or ".." in path.parts
+                or "\\" in item.filename or any(str(p) in links for p in path.parents)):
+            raise SystemExit("Unexpected archive path")
+        if S_ISLNK(item.external_attr >> 16) and archive.read(item).decode() != links.get(item.filename):
+            raise SystemExit("Unexpected symbolic link")
+PY
+
+mkdir build
+ditto -x -k incoming/input.zip build
+app=build/Daybreak.app
+codesign --verify --strict --deep "$app"
+plist="$app/Contents/Info.plist"
+check() { test "$(plutil -extract "$1" raw "$plist")" = "$2" || { echo "Unexpected $1" >&2; exit 1; }; }
+check CFBundleIdentifier org.daybreak.inbox
+check CFBundleExecutable Daybreak
+check CFBundleShortVersionString "$VERSION"
+check CFBundleVersion "$BUILD_NUMBER"
+check SUFeedURL https://github.com/maccman/daybreak/releases/latest/download/appcast.xml
+check SUPublicEDKey "$(cat Resources/UpdatePublicKey.txt)"
+for key in SURequireSignedFeed SURequireFeedBundleIdentifier SUVerifyUpdateBeforeExtraction; do
+  check "$key" true
+done
+plutil -insert DaybreakSourceRevision -string "$GITHUB_SHA" "$plist"

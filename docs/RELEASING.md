@@ -1,25 +1,36 @@
 # Releasing Daybreak
 
-## Publish a version
+## Automatic releases
 
-The [build workflow](https://github.com/maccman/daybreak/actions/workflows/ci.yml) tests and packages every push to main and every pull request on Apple Silicon. The **Daybreak-macOS** artifact contains a zipped test app and checksums for 14 days. Test builds do not subscribe to the production update feed.
+Merging a pull request into `maccman/daybreak` on `main` schedules a patch release once [Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml) passes on the merged commit. The workflow also runs on PRs and direct pushes. Its 14-day test builds have automatic updates turned off.
 
-After CI passes, the owner can publish from a clean checkout of main with GitHub CLI 2.87 or newer. Choose a higher version than the last release.
+[Schedule release](https://github.com/maccman/daybreak/actions/workflows/schedule-release.yml) checks the successful main push against GitHub's merged PR record. It ignores direct pushes, PR test builds, stale commits and previously tagged commits. If several PRs land before CI finishes, the newest passing main build includes the earlier merges. Once a tag exists, its version is reserved even while signing is in progress.
+
+The scheduler increments the highest stable tag by one patch, for example `v0.8.0` to `v0.8.1`. Each component ranges from 0 to 999. Patch 999 rolls over to the next minor version. `scripts/version.sh` computes the Sparkle build number as `major × 1,000,000 + minor × 1,000 + patch + 1`. Run `./scripts/next-release.sh` from an up-to-date checkout with all tags to preview the decision without writing to GitHub.
+
+[Release](https://github.com/maccman/daybreak/actions/workflows/release.yml) runs entirely in Daybreak. Three GitHub-hosted Macs handle the build, Apple signing and publication separately.
+
+1. The build job checks the tag, main history, exact commit's CI result and version order. It runs the tests and builds an app without signing secrets.
+2. The signing job validates the archive and app settings, stamps the source revision, and signs, notarizes and staples the app and DMG. Official builds require the configured Apple team.
+3. The publishing job verifies both packages, signs and verifies the Sparkle update and compares all four asset digests with GitHub before publishing the draft as latest.
+
+### Scheduling credentials
+
+Restrict the `release-scheduler` GitHub environment to the `main` branch. Its `RELEASE_TAG_KEY` secret is the private half of a write deploy key registered only with Daybreak. A push with GitHub’s built-in workflow token would not start Release. The [creation rule](https://github.com/maccman/daybreak/rules/29568165) allows administrators and deploy keys to create `v*` tags. GitHub applies that permission to **all** write deploy keys on this repository. Keep the scheduler as the sole write key. A [separate rule](https://github.com/maccman/daybreak/rules/29513763) restricts tag updates and deletions to administrators.
+
+### Manual releases and recovery
+
+For an explicit version, run the following from a clean checkout after a direct push to main passes CI. The command uses the owner's GitHub CLI login and creates a new protected tag.
 
 ```sh
 git switch main
 git pull --ff-only
-./scripts/publish.sh v0.3.1
+./scripts/publish.sh v0.9.0
 ```
 
-1. The command requests a build from [Sign Daybreak in Cue](https://github.com/maccman/cue/actions/workflows/sign-daybreak.yml). Only the owner can run it on Cue's main branch. It requires the current commit from Daybreak main and passing CI. The build job has no Apple credentials.
-2. A separate Mac validates the app, writes the source revision into the app bundle, then signs, notarizes and staples the app and DMG. Only Cue's signing script receives the Apple secrets. The output is a GitHub Actions artifact containing a ZIP and DMG.
-3. Keep the command running while it waits for signing, downloads those packages and uploads them to a Daybreak draft using your existing GitHub CLI session. Each repository's workflow token stays in its own repository.
-4. The command creates a protected version tag. [Release](https://github.com/maccman/daybreak/actions/workflows/release.yml) tests the tagged commit, checks both packages, signs the Sparkle feed and ZIP and compares all four asset digests with GitHub before publishing. GitHub supplies source archives. A bare tag without a prepared draft cannot publish an unsigned release.
+If scheduling failed before a tag was created, rerun **Schedule release** for the current passing main commit. If the tag exists, rerun **Release** on that tag. A retry can reuse an unpublished workflow draft targeting that exact commit. Inspect any other draft manually. Never move a published tag or rerun an older version after a newer release has shipped.
 
-If interrupted before staging, run `./scripts/publish.sh v0.3.1 RUN_ID` with the successful Cue signing run ID printed by the command. Artifacts expire after 14 days. For a failure after staging, inspect the draft and the release log. If the draft and tag are correct, rerun the failed release job or dispatch Release with that tag as the ref. If tag creation was interrupted, push the matching tag at the exact commit in the draft. Never move a published tag.
-
-Versions have three numeric components from 0 to 999. `scripts/version.sh` maps them to an increasing Sparkle build number using `major × 1,000,000 + minor × 1,000 + patch + 1`.
+Run `./scripts/test-release.sh` to exercise scheduling and draft checks against a temporary local repository and stubbed GitHub calls.
 
 ## Update signing
 
@@ -40,11 +51,7 @@ Use Keychain Access to securely back up the generated private key and set its va
 
 ## Apple signing and notarization
 
-The official release uses the existing Apple credentials in Cue. Daybreak stores the expected public `APPLE_TEAM_ID` as a variable in its protected release environment. It verifies the Developer ID certificate, team, bundle identifier, source revision, versions, update settings, embedded public key and notarization tickets. Apple signing and Sparkle signing use separate keys.
-
-### Independent forks
-
-Forks run `scripts/release.sh` on version tags and use their own signing configuration. Replace the original bundle ID and update settings before distributing a fork. Without Apple credentials the fork builds with ad hoc signatures and warns about Gatekeeper. For notarized builds, add these secrets to the fork's release environment.
+Daybreak's protected `release` environment holds the public `APPLE_TEAM_ID` variable and the secrets below. Keep the team, bundle identifier and update key stable across releases. The workflow checks the certificate, team, bundle identifier, source revision, versions, update settings, embedded public key and notarization tickets. Missing credentials stop an official release.
 
 | Secret | Value |
 | --- | --- |
@@ -55,9 +62,11 @@ Forks run `scripts/release.sh` on version tags and use their own signing configu
 | ASC_ISSUER_ID | Team issuer UUID |
 | ASC_PRIVATE_KEY_BASE64 | Base64-encoded contents of the .p8 key |
 
-Set the environment variable `REQUIRE_NOTARIZATION` to `true` when enabling Apple signing. This prevents publication if all credentials are later removed. Partial configuration always stops publication. Keep the bundle ID and Apple team stable.
+The signing runner uses a temporary keychain. It signs nested framework components and the app with the hardened runtime before submitting to Apple. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
-The fork workflow creates an ephemeral keychain on a GitHub-hosted Mac, signs nested framework components and the app with the hardened runtime, then notarizes and staples the app before archiving. It also signs, notarizes and staples the DMG. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+### Independent forks
+
+The automatic scheduler runs only for `maccman/daybreak`. Forks can push version tags to run `scripts/release.sh` with their own bundle ID, update settings and signing credentials. Set the environment variable `REQUIRE_NOTARIZATION` to `true` to prevent publication if all Apple credentials are removed. Otherwise a fork without Apple credentials builds with ad hoc signatures and warns about Gatekeeper. Partial credentials always stop publication.
 
 ## Local packaging and verification
 

@@ -1,0 +1,61 @@
+name: Schedule release
+on:
+  workflow_run:
+    workflows: ["Build and test"]
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  schedule:
+    if: >-
+      github.repository == 'maccman/daybreak' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_sha == github.sha
+    concurrency:
+      group: daybreak-schedule-release
+      cancel-in-progress: false
+    environment: release-scheduler
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Find the next version for a merged PR
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/next-release.sh >> "$GITHUB_OUTPUT"
+      # The deploy key can create protected tags. A push with the built-in
+      # GITHUB_TOKEN would not trigger Release.
+      - name: Schedule the tagged build
+        if: steps.plan.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG_KEY: ${{ secrets.RELEASE_TAG_KEY }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          : "${RELEASE_TAG_KEY:?Configure RELEASE_TAG_KEY in release-scheduler}"
+          ./scripts/version.sh "$TAG" >/dev/null
+          eval "$(ssh-agent -s)"
+          trap 'ssh-agent -k >/dev/null' EXIT
+          ssh-add - <<< "$RELEASE_TAG_KEY"
+          unset RELEASE_TAG_KEY
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/github_hosts"
+          export GIT_SSH_COMMAND="ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/github_hosts"
+          main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo "Superseded by a newer push."
+            exit 0
+          fi
+          git push "git@github.com:$GITHUB_REPOSITORY.git" "$GITHUB_SHA:refs/tags/$TAG"
+          echo "Scheduled $TAG at $GITHUB_SHA"
