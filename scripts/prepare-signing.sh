@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 : "${VERSION:?}" "${BUILD_NUMBER:?}"
 [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 2
 
-# Only Sparkle's standard in-bundle symlinks may appear in the build artifact.
+# Allow only the standard in-bundle links for the two pinned frameworks.
 /usr/bin/python3 -I - <<'PY'
 from pathlib import PurePosixPath
 from stat import S_ISLNK
@@ -16,6 +16,9 @@ links = {base + name: "Versions/Current/" + name for name in (
     "Autoupdate", "Headers", "Modules", "PrivateHeaders", "Resources",
     "Sparkle", "Updater.app", "XPCServices")}
 links[base + "Versions/Current"] = "B"
+llama = "Daybreak.app/Contents/Frameworks/llama.framework/"
+links.update({llama + name: "Versions/Current/" + name for name in ("Headers", "Modules", "Resources", "llama")})
+links[llama + "Versions/Current"] = "A"
 with ZipFile("incoming/input.zip") as archive:
     for item in archive.infolist():
         path = PurePosixPath(item.filename)

@@ -49,9 +49,15 @@ struct ExistingMailTriage: View {
             Button(inputs.count > 25 ? "Triage All \(inputs.count)" : "Triage \(inputs.count)") { start(inputs) }
             Button("Cancel", role: .cancel) {}
         } message: { inputs in
-            Text(
-                "Daybreak will send subject and message excerpts to \(provider), newest first. This uses your plan or API quota. You can stop at any time. Your Gmail inbox stays unchanged."
-            )
+            if m.db.preferences.triage == .onDevice {
+                Text(
+                    "d3 will sort these conversations on this Mac, newest first. You can stop at any time. Your Gmail inbox stays unchanged."
+                )
+            } else {
+                Text(
+                    "Daybreak will send subject and message excerpts to \(provider), newest first. This uses your plan or API quota. You can stop at any time. Your Gmail inbox stays unchanged."
+                )
+            }
         }
     }
 

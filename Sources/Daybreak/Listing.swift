@@ -271,11 +271,14 @@ struct Row: View {
                 Mark(source: item.source, size: 21)
                     .frame(width: 36, height: 36).background(Color.secondary.opacity(0.09), in: .circle)
             } else {
-                ContactAvatar(name: item.sender, email: item.avatarEmail, size: 36)
-                    .overlay(alignment: .bottomTrailing) {
-                        Mark(source: item.source, size: 12).padding(3)
-                            .background(Color.paper, in: .circle).offset(x: 3, y: 3)
-                    }
+                ContactAvatar(
+                    name: item.sender, email: item.avatarEmail, brandDomain: item.brandDomain(for: item.posts.last),
+                    size: 36
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    Mark(source: item.source, size: 12).padding(3)
+                        .background(Color.paper, in: .circle).offset(x: 3, y: 3)
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {

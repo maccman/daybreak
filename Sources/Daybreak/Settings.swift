@@ -132,6 +132,12 @@ struct Connections: View {
 
             Section {
                 Toggle("Use photos from Apple Contacts", isOn: $m.useMacPhotos)
+                if m.db.mailbox != nil && !m.photos.hasOtherContactsAccess && !m.paused(.gmail)
+                    && !m.restoringGmail && !m.keychainRequired.contains(.gmail)
+                {
+                    Text("For photos of unsaved senders, choose Gmail → Manage → Reconnect and allow Other contacts.")
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Contact photos")
             } footer: {
@@ -139,6 +145,16 @@ struct Connections: View {
                     Text("Allow Daybreak to access Contacts in System Settings → Privacy & Security → Contacts.")
                 } else {
                     Text("Daybreak matches photos by email address on this Mac. Custom photos in People take priority.")
+                }
+            }
+
+            if m.db.mailbox != nil {
+                Section {
+                    Toggle("Show BIMI brand logos", isOn: $m.useBrandLogos)
+                } footer: {
+                    Text(
+                        "When a photo is missing, Daybreak can look up authenticated sender domains with Google Public DNS. Brand certificate hosts can see your IP address and when you view mail."
+                    )
                 }
             }
 
@@ -216,7 +232,7 @@ struct AccountSheet: View {
             if source == .gmail {
                 if google {
                     Text(
-                        "Daybreak can read and send Gmail and update read status. You have five seconds to undo a send. Google Contacts is read-only and supplies names, photos and address suggestions."
+                        "Daybreak can read and send Gmail and update read status. You have five seconds to undo a send. Google Contacts provides names, photos and address suggestions. Other contacts adds photos of unsaved senders. Both contact permissions are optional and read-only."
                     )
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }

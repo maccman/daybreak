@@ -9,7 +9,10 @@ extension Model {
     // Render the local inbox before attempting any Keychain or network access.
     func restoreGmail(read: @Sendable (Source, Bool) async throws -> Credential = Vault.read) async {
         guard restoringGmail else { return }
-        defer { restoringGmail = false }
+        defer {
+            restoringGmail = false
+            updateBrandAccess()
+        }
         guard let account = db.mailbox?.email, !paused(.gmail) else { return }
         do {
             let credential = try await read(.gmail, false)
@@ -25,6 +28,7 @@ extension Model {
 
     private func requireKeychain(_ source: Source) {
         keychainRequired.insert(source)
+        if source == .gmail { updateBrandAccess() }
         issues[source] = Vault.InteractionRequired().localizedDescription
         retries[source] = nil
     }
@@ -121,6 +125,7 @@ extension Model {
             if mailbox.cursor.isEmpty { db.synced[source.rawValue] = nil }
             save()
             photos.forgetGoogle()
+            updateBrandAccess()
             photos.refresh(account: mailbox.email, credential: credential)
             notify("Connected Gmail")
             // Start after this method releases the connection lock.
@@ -144,6 +149,7 @@ extension Model {
             if source == .gmail {
                 route.scope = nil
                 attachments.clear()
+                useBrandLogos = false
                 photos.forgetGoogle()
             }
             db.preferences.pausedSources?.remove(source)
@@ -163,6 +169,7 @@ extension Model {
         var paused = db.preferences.pausedSources ?? []
         if !paused.insert(source).inserted { paused.remove(source) }
         db.preferences.pausedSources = paused
+        if source == .gmail { updateBrandAccess() }
         if paused.contains(source) {
             decisions.cancel(source: source)
         } else {
@@ -233,6 +240,7 @@ extension Model {
                 guard db.accounts.contains(source), !paused(source) else { return }
                 if keychainRequired.remove(source) != nil, source == .gmail, let email = db.mailbox?.email {
                     photos.refresh(account: email, credential: credential)
+                    updateBrandAccess()
                 }
                 let token = try await credential.access()
                 let (incoming, batch) = try await collect(source, token: token, older: older)

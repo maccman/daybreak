@@ -125,7 +125,7 @@ struct ConversationView: View {
                                 || !c.groups(post, with: posts[i + 1])
                             ChatBubble(
                                 post: post, name: person?.name ?? post.author, agent: person?.kind == .agent,
-                                first: first, last: last
+                                brandDomain: item.brandDomain(for: post), first: first, last: last
                             )
                             .padding(.top, first ? 16 : 3)
                             if let mail = post.mail, !mail.attachments.isEmpty {

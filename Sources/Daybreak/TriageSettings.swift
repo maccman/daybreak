@@ -1,4 +1,5 @@
 import DaybreakCore
+import DaybreakMetal
 import Security
 import SwiftUI
 
@@ -8,9 +9,20 @@ struct TriageSettings: View {
     @State private var saved = false
     @State private var replacing = false
     @State private var removing = false
+    @State private var removingModel = false
     @State private var test: Task<Void, Never>?
     @State private var testResult: String?
     @State private var failure: String?
+
+    private var device: DeviceModel { m.deviceModel }
+    private var ready: Bool {
+        switch engine {
+        case .local: false
+        case .onDevice: device.installed && !device.busy && DeviceClassifier.supported
+        case .api: saved
+        case .codex, .claude: installed
+        }
+    }
 
     private var enabled: Set<Source> { m.db.preferences.triageSources ?? [] }
     private var status: String {
@@ -33,6 +45,7 @@ struct TriageSettings: View {
             Section {
                 Picker("Sort with", selection: Binding(get: { engine }, set: { select($0) })) {
                     Text("Local Rules Only").tag(TriageEngine.local)
+                    Text("On-device AI · d3").tag(TriageEngine.onDevice)
                     Text("OpenAI Decisions · API Key").tag(TriageEngine.api)
                     Divider()
                     Text("Codex CLI · ChatGPT").tag(TriageEngine.codex)
@@ -50,6 +63,8 @@ struct TriageSettings: View {
                             Button("Set Up in Agents…") { m.settingsSection = .agents }
                         }
                     }
+                } else if engine == .onDevice {
+                    deviceControls
                 } else if engine == .api {
                     LabeledContent("Status", value: status)
                     apiKey
@@ -59,7 +74,7 @@ struct TriageSettings: View {
                         ProgressView().controlSize(.small)
                         Text("Testing with a sample message…")
                     }
-                } else if let problem = failure ?? m.decisions.issue {
+                } else if let problem = failure ?? (engine == .onDevice ? device.issue : nil) ?? m.decisions.issue {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange).textSelection(.enabled)
                 } else if let testResult {
@@ -74,6 +89,10 @@ struct TriageSettings: View {
                         "Sign in from Terminal with \(command). Test sends a fictional message using your plan. Usage limits and any extra usage charges apply."
                     )
                     .textSelection(.enabled)
+                } else if engine == .onDevice {
+                    Text(
+                        "Classification runs on this Mac. The one-time model download connects to Hugging Face. If the model is unavailable, Daybreak uses local rules only."
+                    )
                 } else if engine == .api {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Testing sends one example to GPT-6 Luna. OpenAI bills API usage separately from ChatGPT.")
@@ -82,9 +101,11 @@ struct TriageSettings: View {
                         }
                     }
                 } else {
-                    Text("For fast AI triage, we recommend OpenAI Decisions. Choose a CLI to use your subscription.")
+                    Text(
+                        "Choose On-device AI to classify messages privately on an Apple silicon Mac. You can also use a cloud provider."
+                    )
                 }
-                if m.db.accounts.contains(.gmail) {
+                if engine != .onDevice && m.db.accounts.contains(.gmail) {
                     Text(
                         "Daybreak sorts Gmail locally first. Find routine updates and promotions in View options → Hidden. Your Gmail inbox stays unchanged."
                     )
@@ -98,9 +119,8 @@ struct TriageSettings: View {
                         m.classify(Set(current.map(\.id)))
                     }
                 } footer: {
-                    Text(
-                        "Only unchanged messages with the same provider and permission will be retried. This uses your plan or API quota."
-                    )
+                    Text("Only unchanged messages with the same provider and permission will be retried.")
+                    if engine != .onDevice { Text("This uses your plan or API quota.") }
                 }
             }
 
@@ -122,7 +142,25 @@ struct TriageSettings: View {
             }
 
         }
-        .onAppear { if engine == .api { loadKeyStatus() } }
+        .onAppear {
+            if engine == .api { loadKeyStatus() }
+            if engine == .onDevice { device.refresh() }
+        }
+        .alert("Remove d3 from this Mac?", isPresented: $removingModel) {
+            Button("Remove Model", role: .destructive) {
+                m.decisions.reset()
+                m.db.preferences.triageSources = nil
+                m.save()
+                failure = nil
+                testResult = nil
+                device.remove()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "This frees 3.7 GB and turns off on-device sorting for every source. Existing results stay in your inbox."
+            )
+        }
         .onDisappear {
             test?.cancel()
             key = ""
@@ -133,6 +171,43 @@ struct TriageSettings: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Daybreak will remove the key from Keychain and switch all sources to local sorting.")
+        }
+    }
+
+    @ViewBuilder private var deviceControls: some View {
+        if !DeviceClassifier.supported {
+            Label("On-device triage requires an Apple silicon Mac with Metal.", systemImage: "cpu")
+        } else if let progress = device.progress {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(progress == 1 ? "Verifying d3…" : "Downloading d3 · \(progress, format: .percent)")
+                    ProgressView(value: progress)
+                }
+                Button("Cancel") { device.cancel() }
+            }
+        } else {
+            HStack(spacing: 10) {
+                Image(systemName: "cpu").foregroundStyle(.secondary)
+                VStack(alignment: .leading) {
+                    Text("d3 mini · 4B")
+                    Text(device.installed ? (enabled.isEmpty ? "Installed on this Mac" : status) : "3.7 GB download")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if m.decisions.count > 0 { ProgressView().controlSize(.small) }
+                if device.installed {
+                    Button("Test") { check(save: false) }
+                } else {
+                    Button("Download Model") {
+                        failure = nil
+                        testResult = nil
+                        device.install()
+                    }
+                }
+                if device.hasFile {
+                    Button("Remove…", role: .destructive) { removingModel = true }
+                }
+            }.disabled(test != nil || device.busy)
         }
     }
 
@@ -150,12 +225,12 @@ struct TriageSettings: View {
                     }
                 }
                 .disabled(
-                    test != nil || replacing || (!enabled.contains(source) && !(engine == .api ? saved : installed)))
+                    test != nil || replacing || (!enabled.contains(source) && !ready))
                 if source == .gmail, enabled.contains(.gmail), m.db.accounts.contains(.gmail) {
                     ExistingMailTriage(m: m)
                         .disabled(
                             m.decisions.existingMail?.running != true
-                                && (test != nil || replacing || !m.writable || !(engine == .api ? saved : installed)))
+                                && (test != nil || replacing || !m.writable || !ready))
                 }
             }
             if enabled.contains(.local) {
@@ -175,12 +250,22 @@ struct TriageSettings: View {
             }
         } header: {
             Text("Messages to classify")
-            Text(
-                "For selected sources, Daybreak sends \(engine == .claude ? "Claude" : "OpenAI") the source type, up to 320 bytes of the subject and up to 1,600 bytes of the latest incoming message. Changing providers turns these sources off."
-            )
+            if engine == .onDevice {
+                Text(
+                    "For each enabled source, d3 reads the subject and an excerpt of the latest message on this Mac. Changing providers turns these sources off."
+                )
+            } else {
+                Text(
+                    "For selected sources, Daybreak sends \(engine == .claude ? "Claude" : "OpenAI") the source type, up to 320 bytes of the subject and up to 1,600 bytes of the latest incoming message. Changing providers turns these sources off."
+                )
+            }
         } footer: {
             VStack(alignment: .leading, spacing: 5) {
-                if m.db.accounts.contains(.gmail) {
+                if engine == .onDevice {
+                    Text(
+                        "d3 checks ambiguous new mail automatically. You can also sort existing mail on this Mac. Only your rules and Daybreak’s local filters can hide mail."
+                    )
+                } else if m.db.accounts.contains(.gmail) {
                     Text(
                         "Gmail triage runs on new mail automatically. You can also sort existing inbox mail that local rules couldn’t classify. Only high-confidence, low-risk automated mail moves to Hidden."
                     )
@@ -201,6 +286,11 @@ struct TriageSettings: View {
     private func select(_ new: TriageEngine) {
         guard engine != new else { return }
         m.decisions.reset()
+        if engine == .onDevice {
+            device.cancel()
+            Task { await device.classifier.unload() }
+        }
+        if new == .onDevice { device.refresh() }
         m.db.preferences.selectTriage(new)
         m.save()
         key = ""
@@ -251,7 +341,10 @@ struct TriageSettings: View {
                     updated.remove(source)
                     m.decisions.cancel(source: source)
                 }
-                if updated.isEmpty { m.decisions.reset() }
+                if updated.isEmpty {
+                    m.decisions.reset()
+                    if engine == .onDevice { Task { await device.classifier.unload() } }
+                }
                 m.db.preferences.triageSources = updated
                 m.save()
             })
@@ -267,7 +360,9 @@ struct TriageSettings: View {
             do {
                 let start = ContinuousClock.now
                 let decision: InboxDecision
-                if let agent = engine.agent {
+                if engine == .onDevice {
+                    decision = try await device.classifier.test()
+                } else if let agent = engine.agent {
                     decision = try await CLITriage(agent: agent, path: cliPath).test()
                 } else {
                     guard engine == .api else { return }

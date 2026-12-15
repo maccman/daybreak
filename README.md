@@ -23,7 +23,7 @@ Use Xcode 26 with Swift 6.2 or newer. In the repository directory, run
 open build/Daybreak.app
 ```
 
-This produces an ad hoc signed app. Swift Package Manager resolves a pinned version of Sparkle. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
+This produces an ad hoc signed app. Swift Package Manager resolves pinned versions of Sparkle and llama.cpp. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
 
 For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./scripts/build-app.sh release --preview`. Both produce **Daybreak Preview** at the same build path with a separate inbox and Keychain service. The first build creates a local signing identity in your login keychain. Subsequent builds reuse it so Keychain can remember your approvals. See [local development](CONTRIBUTING.md#local-preview).
 
@@ -49,7 +49,9 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 ### Mail and people
 
-Connect Gmail in **Settings → Connections**. Sign-in requests read-only Google Contacts access for names, photos and address suggestions. Apple Contacts photos are off by default. Enable **Use photos from Apple Contacts** in the same pane to match photos on this Mac. Set a custom photo in **People**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
+Connect Gmail in **Settings → Connections**. Google Contacts supplies names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
+
+Set a custom photo in **People**. Apple Contacts photos and [BIMI brand logos](docs/CONNECTIONS.md#conversation-photos) are optional under **Settings → Connections**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
 Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Check the recipients and attachments in the editor, then click **Send** or press **⌘Return**. Daybreak holds the message on this Mac for five seconds. Click **Undo** to resume editing. Closing the main window or quitting during the countdown leaves an unsent draft. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 
@@ -75,9 +77,11 @@ Click an attachment or focus it and press **Space** for Quick Look. Drag it to F
 
 Daybreak sorts Gmail locally first. Routine updates and promotions go to **View options → Hidden**. Search includes hidden messages. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.
 
-In **Settings → Triage**, choose **OpenAI Decisions · API Key** for fast, separately billed triage, or **Codex CLI · ChatGPT** or **Claude Code** to use your signed-in plan. Test the provider and enable individual sources. Ambiguous new Gmail messages go to the provider automatically. To catch up, click **Triage Mail** in the Priority introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or the eligible conversations already in your inbox. Daybreak keeps uncertain results visible and can hide high-confidence, low-risk automated mail.
+For private sorting on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and can flag requests as **Needs you**. It never hides mail. No API key or separate app is needed.
 
-Daybreak shows incoming items immediately. For enabled sources, your provider receives the source type, subject and an excerpt of the latest message. Filter by priority and category, spot possible requests and answers in Gmail, or start with agent notifications alone. If the selected provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
+Cloud options include **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources they receive the source type, subject and an excerpt of the latest message. These providers can hide high-confidence, low-risk automated mail.
+
+Daybreak shows incoming items immediately. Only ambiguous new Gmail messages reach the selected model automatically. To sort older mail, click **Triage Mail** in the Priority introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
 ### Notifications from local agents
 
@@ -117,6 +121,6 @@ swift test --disable-keychain -Xswiftc -warnings-as-errors
 ./scripts/build-app.sh debug
 ```
 
-`Sources/DaybreakCore` contains the model, rules, storage, connectors, report import and CLI runner. `Sources/Daybreak` contains SwiftUI views, AppKit integration, Sparkle updates, Keychain and Google sign-in. The Swift Testing suite uses local API fixtures and temporary CLI executables. It needs no service credentials.
+`Sources/DaybreakCore` contains the model, rules, storage, connectors, report import and CLI runner. `Sources/DaybreakMetal` contains the optional model downloader and Metal runtime. `Sources/Daybreak` contains SwiftUI views, AppKit integration, Sparkle updates, Keychain and Google sign-in. The Swift Testing suite uses local API fixtures and temporary CLI executables. It needs no service credentials.
 
 Daybreak is an independent implementation inspired by [Dream Inbox](https://getdreaminbox.com/) and the native stack and release process of [Cue](https://github.com/maccman/cue). See [third-party credits](THIRD_PARTY.md) and [contributing](CONTRIBUTING.md).

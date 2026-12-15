@@ -182,6 +182,7 @@ package struct Preferences: Codable, Sendable {
     package var useMacPhotos: Bool?
     // Inboxes from before automatic summaries default to the on-device experience.
     package var automaticSummaries: Bool?
+    package var useBrandLogos: Bool?
     package var pausedSources: Set<Source>?
     package var voice = ""
     package var autoDraft = false
@@ -195,22 +196,32 @@ package struct Preferences: Codable, Sendable {
     private var decisionEngine: TriageEngine?
     private var cliSources: Set<Source>?
 
+    // A non-nil set selects on-device triage, even before enabling any source.
+    // Older builds see local rules and have no permission to send anything.
+    private var deviceSources: Set<Source>?
+
     // Keep CLI consent out of the legacy field. Older builds interpret it as API consent.
     package var triageSources: Set<Source>? {
-        get { triage.agent == nil ? decisionSources : cliSources }
+        get { deviceSources ?? (triage.agent == nil ? decisionSources : cliSources) }
         set {
-            if triage.agent != nil { cliSources = newValue } else { decisionSources = newValue }
+            switch triage {
+            case .onDevice: deviceSources = newValue ?? []
+            case .codex, .claude: cliSources = newValue
+            case .local, .api: decisionSources = newValue
+            }
         }
     }
 
     package var triage: TriageEngine {
         // The only engine available to older inboxes with enabled sources was Decisions.
-        decisionEngine ?? (decisionSources?.isEmpty == false ? .api : .local)
+        if deviceSources != nil { return .onDevice }
+        return decisionEngine ?? (decisionSources?.isEmpty == false ? .api : .local)
     }
 
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
-        decisionEngine = engine
+        decisionEngine = engine == .onDevice ? .local : engine
+        deviceSources = engine == .onDevice ? [] : nil
         cliSources = nil
         decisionSources = nil
     }

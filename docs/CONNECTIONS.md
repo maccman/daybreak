@@ -12,12 +12,6 @@ Daybreak opens the local inbox before reading credentials. If macOS requires Key
 
 The first import uses Gmail’s unread labels. Opening, archiving and snoozing in Daybreak are local actions. To explicitly change read status for an entire Gmail thread, open **More actions → Gmail Read Status**. Reconnect older read/send-only accounts for that capability.
 
-Daybreak refreshes Google contacts when you connect or open the app. Use **Gmail → Manage → Refresh Contacts** to refresh them manually.
-
-Apple Contacts photos are off by default, even if macOS already allows access. Turn on **Settings → Connections → Use photos from Apple Contacts** to match photos locally. If macOS blocks access, check **System Settings → Privacy & Security → Contacts**. Turning the switch off clears local photo matches and leaves Google Contacts and macOS permissions unchanged.
-
-In **People**, choose **… → Choose Photo** to set a local override for a person or agent. Daybreak prefers a custom photo, then a unique Apple Contacts match when enabled, then a Google photo. Matching is by address. Your team list remains a separate, explicit choice.
-
 Daybreak opens **Priority** as soon as you connect Gmail. It checks for up to 16 recent Primary conversations first, then imports the last 30 days of Inbox and Sent in the background. You can read and reply while the import continues.
 
 To search further back, press ⌘K and choose **Load Earlier Mail**. Each confirmation adds the previous 30 days of Inbox and Sent to local search. Only the date range and folders go into the Gmail query. Older conversations stay out of the inbox, unread counts and AI triage until you move one into the inbox or receive a new reply.
@@ -70,6 +64,16 @@ A request includes up to 20 recent messages and your writing preferences. Privat
 Choose **Manage → Pause Sync** to keep data and stop automatic imports. **Resume Sync** checks for updates. Temporary failures retry with backoff when polling is enabled. Reconnect if access expires.
 
 Choose **Manage → Disconnect and Remove Data** to remove a credential, local imports, pending drafts, workspace documents, private notes and sorting rules associated with that provider. Export any work to keep first. Revoke the app or token in the provider’s own settings to terminate authorization there.
+
+## Conversation photos
+
+Daybreak checks for a custom photo set in **People → … → Choose Photo**, then a unique Apple Contacts match if enabled, then your own Google profile or a saved Google contact. It can also match photos by email address in Google’s **Other contacts**. Those addresses stay out of recipient suggestions, team membership and inbox sorting. Google may have no photo for a sender.
+
+For an existing connection, choose **Settings → Connections → Gmail → Manage → Reconnect** and allow Other contacts. Daybreak refreshes Google contacts when you connect or open the app. Use **Manage → Refresh Contacts** to refresh manually.
+
+Apple Contacts photos are off by default, even if macOS already allows access. Turn on **Settings → Connections → Use photos from Apple Contacts** to match photos locally. If macOS blocks access, check **System Settings → Privacy & Security → Contacts**. Turning the switch off clears local photo matches and leaves Google Contacts and macOS permissions unchanged.
+
+Enable **Show BIMI brand logos** in Connections to look up logos for incoming Gmail messages that pass DMARC and have no contact photo. Messages imported before this feature need their headers refreshed by Gmail sync before they qualify. This optional lookup can reveal the sender domain and request time to outside services. See [privacy and limitations](../SECURITY.md#brand-logos). Daybreak shows initials when a logo is unavailable.
 
 ## Reading attachments
 

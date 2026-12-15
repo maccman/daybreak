@@ -1,5 +1,6 @@
 import AppKit
 import DaybreakCore
+import DaybreakMetal
 import SwiftUI
 
 @MainActor @Observable final class Model {
@@ -62,7 +63,8 @@ import SwiftUI
     var newest = false
     let updates = Updates()
     let summaries: SummaryQueue
-    let decisions = DecisionQueue { try Vault.get(Vault.decisions).token }
+    let deviceModel: DeviceModel
+    let decisions: DecisionQueue
     var message: String?
     var error: String?
     var reversal: Reversal?
@@ -126,6 +128,10 @@ import SwiftUI
         summaries: SummaryQueue = SummaryQueue()
     ) {
         self.summaries = summaries
+        let classifier = DeviceClassifier(folder: folder)
+        deviceModel = DeviceModel(classifier: classifier)
+        decisions = DecisionQueue(
+            onDevice: { try await classifier.classify($0) }, key: { try Vault.get(Vault.decisions).token })
         photos = Portraits(folder: folder, permission: contactPermission)
         store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
         writer = InboxWriter(url: store.url)
@@ -140,6 +146,19 @@ import SwiftUI
         db.wakeDue(.now)
         photos.updateLocalAccess(enabled: useMacPhotos)
         restoringGmail = db.mailbox != nil && db.accounts.contains(.gmail) && !paused(.gmail)
+        updateBrandAccess()
+    }
+
+    var useBrandLogos: Bool {
+        get { db.preferences.useBrandLogos == true }
+        set {
+            db.preferences.useBrandLogos = newValue
+            updateBrandAccess()
+        }
+    }
+
+    func updateBrandAccess() {
+        photos.useBrandLogos = useBrandLogos && !paused(.gmail) && !restoringGmail && !keychainRequired.contains(.gmail)
     }
 
     var useMacPhotos: Bool {
@@ -174,6 +193,7 @@ import SwiftUI
         summaries.clear()
         attachments.clear()
         decisions.cancel()
+        deviceModel.cancel()
         for job in jobs.values { job.cancel() }
         save()
     }

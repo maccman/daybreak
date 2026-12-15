@@ -156,6 +156,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: folder) }
     let existing = Model(folder: folder)
     existing.db.accounts = [.gmail]
+    existing.useBrandLogos = true
     existing.db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
     existing.db.items = [
         Item(
@@ -170,12 +171,14 @@ import Testing
     let model = Model(folder: folder)
     defer { model.stop() }
     #expect(model.restoringGmail && !model.canCleanUpMail)
+    #expect(model.useBrandLogos && !model.photos.useBrandLogos)
     #expect(model.rows.map(\.id) == ["gmail:cached"])
     await model.restoreGmail { source, interactive in
         #expect(source == .gmail && !interactive)
         throw Vault.InteractionRequired()
     }
     #expect(!model.restoringGmail && !model.canCleanUpMail)
+    #expect(!model.photos.useBrandLogos)
     #expect(model.syncWarning == .gmail)
     #expect(model.syncStatus(.gmail).contains("Keychain"))
     model.refresh(manual: false)

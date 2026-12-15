@@ -43,8 +43,13 @@ extension Item {
         guard posts.last?.mine == false else { return false }
         guard now.timeIntervalSince(date) <= 7 * 86400 else { return false }
         if let decision, decision.confidence >= 0.8 {
-            return decision.attention == .action || decision.attention == .urgent
+            if decision.attention == .action || decision.attention == .urgent
                 || decision.signals?.possibleAnswer == true
+            {
+                return true
+            }
+            // A negative on-device score must not remove mail from the local Priority view.
+            if decision.actionProbability == nil { return false }
         }
         if mailSignals != nil && bucket == .needs { return true }
         if mailRoute == .mixed { return false }

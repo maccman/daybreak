@@ -114,7 +114,10 @@ package struct Service: Sendable {
         self.transport = transport
     }
 
-    func request(_ endpoint: String, parameters: [String: String] = [:], body: [String: Any]? = nil) async throws
+    func request(
+        _ endpoint: String, parameters: [String: String] = [:], additionalQuery: [URLQueryItem] = [],
+        body: [String: Any]? = nil
+    ) async throws
         -> JSON
     {
         guard var url = URLComponents(string: endpoint), url.scheme == "https", let host = url.host,
@@ -122,7 +125,9 @@ package struct Service: Sendable {
                 host),
             !token.isEmpty, !token.contains(where: \.isNewline)
         else { throw Problem("Invalid service or credential.") }
-        if !parameters.isEmpty { url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        if !parameters.isEmpty || !additionalQuery.isEmpty {
+            url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) } + additionalQuery
+        }
         guard let address = url.url else { throw Problem("Invalid service address.") }
         var req = URLRequest(url: address, timeoutInterval: 30)
         req.setValue(host == "api.linear.app" ? token : "Bearer \(token)", forHTTPHeaderField: "Authorization")

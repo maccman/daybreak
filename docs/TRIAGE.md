@@ -12,13 +12,25 @@ Daybreak checks local rules first. A direct request, a payment failure or a dead
 
 Daybreak keeps starred or important messages, existing conversations, attachments, known correspondents and work in progress visible unless you explicitly move them or make a rule. It uses contacts available on this Mac at import and recipients of previous replies in Daybreak. The first launch after upgrading also revisits untouched results from the old keyword sorter on this Mac. It skips manually sorted, saved, edited and snoozed mail.
 
-Daybreak automatically sends only unresolved new mail to an enabled provider. Decisions asks about attention, category, automation, consequences of missing the message, direct requests and substantive answers in one call. The CLI options use the same questions. If the provider is unavailable or returns an incomplete answer, the message stays visible.
+Only unresolved new mail is classified automatically by an enabled provider. Decisions asks about attention, category, automation, consequences of missing the message, direct requests and substantive answers in one call. The CLI options use the same questions. On-device triage skips the two questions used only to hide mail. If the provider is unavailable or returns an incomplete answer, the message stays visible.
 
 **Hidden** is a local view. Sorting leaves Gmail labels and unread status alone. Open **View options → Hidden** or use search. Choose **Move to Inbox** on a hidden conversation to restore it. To apply the correction to future messages, choose **Always sort** for that sender and select **Following** or **Needs you**.
 
 ## Choose how to sort
 
-Open **Settings → Triage → Sort with**. **Local Rules Only** is the default. No account is required for local sorting. For fast classification of ambiguous mail, choose **OpenAI Decisions · API Key** and enable **Gmail** after testing.
+Open **Settings → Triage → Sort with**. **Local Rules Only** is the default. No account is required for local sorting. Choose **On-device AI · d3** for private classification on Apple silicon. Changing providers turns off all sources.
+
+### On-device AI
+
+1. Click **Download Model**. Daybreak downloads the [3.7 GB d3-mini Q4_K_M model](https://huggingface.co/ggml-org/vllm-d3-mini-GGUF/tree/8b29fd3b87373ea85fa59cc2f26251c1591d771a) from Hugging Face. You can close Settings during the download or cancel it. Daybreak verifies the file before installing it.
+2. Click **Test** for a fictional Gmail message. The first run loads the model. Later messages reuse it until five minutes of inactivity.
+3. Enable **Gmail** or other sources individually. To delete the weights, click **Remove…**. This disables all sources for d3 and preserves prior results.
+
+Daybreak calls llama.cpp through Metal in the app. After setup, classification works offline. There is no API key, server or provider fallback. Gmail synchronization and optional drafting are separate. Leave automatic drafting off if you want to avoid sharing mail with a writing assistant.
+
+The on-device model can promote items to **Needs you** when the combined probability of urgent and action reaches 80%. A single label may be uncertain even when both labels lead to the same destination. Existing requests keep their priority. The model also scores the category and, for Gmail, possible requests and answers. Daybreak skips automation and consequence scores because d3 cannot hide or demote messages. Local filters and your own rules can still hide mail.
+
+### Cloud providers
 
 | Option | Setup | Usage |
 | --- | --- | --- |
@@ -46,7 +58,7 @@ Open **Inbox** (⌘1). In **View options**, choose **Agent reports only**. Use t
 
 With Gmail enabled for AI triage, choose **Triage Mail** in the Priority introduction after the initial import, or open **Settings → Triage → Triage Existing Mail**. You can also reach this setting from the inbox’s **View options → Triage Existing Gmail** menu. Daybreak counts eligible conversations on your Mac. Nothing from the existing inbox goes to the provider until you confirm.
 
-Choose **Newest 25** for a smaller pass or triage the full count shown. If there are 25 or fewer, a single option covers them all. The selected provider receives the same excerpts as for new mail and the same quota and billing terms apply. This action only covers the mail already synced when you open the confirmation. If the first import is still running, you can return for the rest later.
+Choose **Newest 25** for a smaller pass or triage the full count shown. If there are 25 or fewer, a single option covers them all. With **On-device AI**, d3 processes the excerpts on this Mac. Cloud providers receive the same excerpts as for new mail and the same quota and billing terms apply. This action only covers the mail already synced when you open the confirmation. If the first import is still running, you can return for the rest later.
 
 Daybreak skips conversations already classified, hidden, archived, snoozed, handled by a rule or manually moved. Contact matches, team conversations, drafts and other work in progress stay protected. New arrivals go ahead of waiting older mail. Progress appears in Settings and at the bottom of the inbox. **Stop** keeps completed results and cancels outstanding work. A provider may already have processed requests in flight. Run the action again to sort remaining eligible messages.
 
@@ -67,7 +79,7 @@ Each eligible new or changed thread gets a priority and category. With Gmail, th
 | For information | 2 | Following | Following |
 | Routine update | 1 | Following, or Hidden for low-risk Gmail | Following |
 
-Daybreak uses a category at 70% confidence or higher and applies priority and routing at 80% or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. A model can move Gmail to Hidden only if all of these checks pass.
+Daybreak uses a category at 70% confidence or higher. For cloud providers it applies priority and routing at 80% confidence or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. Only a cloud provider can move Gmail to Hidden based on these scores. All of these checks must pass.
 
 - Routine and automated each score at least 95%.
 - A consequential miss scores at most 5%. A direct request and a substantive answer each score at most 10%.
@@ -80,7 +92,7 @@ Matching rules, snoozes, sample threads, private agent conversations and your ow
 
 ## Data and failures
 
-- Each classified message contributes the source type, up to 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Daybreak folds recognizable signatures and quotes first. Daybreak strips web links from the Gmail body excerpt. It does not send list headers, contact lists, agent names or account identifiers as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
+- Each cloud classification uses the source type, up to 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Daybreak folds recognizable signatures and quotes first. Daybreak strips web links from the Gmail body excerpt. It does not send list headers, contact lists, agent names or account identifiers as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
 - Turning on a source by itself does not send existing items to a provider. Gmail history is sorted locally during the first import. New inbox arrivals confirmed by message ID during that import can still receive AI triage. Subsequent new imports, including pending agent reports, are eligible. Existing classifications stay visible after switching off a source.
 - Turn a source off to cancel pending work. Changing providers or editing the active CLI path turns off all sources. Switching away from Decisions leaves its saved key in Keychain. Choose Decisions and click **Remove** to delete it. Replacing a key also resets the source selection. Revoke a key at OpenAI if you need to invalidate it.
 - API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. Daybreak retries missing or malformed grouped results once individually. A refusal keeps local sorting. Transport, quota and authentication failures pause the queue for a minute without automatically retrying each message. Daybreak remembers up to 50 skipped automatic inputs in memory. For an interrupted manual pass, use **Triage Existing Mail** again after the cooldown. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
@@ -110,3 +122,14 @@ swiftc -parse-as-library -O -swift-version 6 -package-name daybreak \
 ```
 
 For a billed comparison using the same synthetic inputs, set `OPENAI_API_KEY` in your shell and run `"$work/triage" --live`. This makes 40 individual and four grouped requests, plus possible fallback requests. Neither mode reads your inbox or Keychain. Review the results on representative messages before interpreting any speedup.
+
+## Benchmark the native model
+
+After downloading the model, run this optional test from the repository root. It reads the installed model file and classifies synthetic messages in a fresh in-memory inbox. It reports the first call, warm median, 95th percentile, routing misses and false alarms. These examples are a small regression check. They cannot establish accuracy on your mail.
+
+~~~sh
+DAYBREAK_D3_FOLDER="$HOME/Library/Application Support/Daybreak" \
+  swift test --disable-keychain -c release --filter nativeBenchmark
+~~~
+
+For a Preview installation, use the Daybreak Preview support folder instead.
