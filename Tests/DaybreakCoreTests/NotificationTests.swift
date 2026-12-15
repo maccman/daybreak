@@ -149,7 +149,7 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     #expect(info.reportAttention == .fyi && info.priority == 2)
     #expect(info.bucket == .seeing && info.inInbox && !info.isPriority(at: .now))
     #expect(info.unread && db.candidate(info) == nil)
-    #expect(info.followUps.isEmpty)
+    #expect(!info.awaitingMe && info.trackedEntries.isEmpty)
     let action = try AgentNotice.parse(args + ["--id", "2", "--attention", "action", "Ship?", "Review QA."]) { Data() }
     db.receive([try action.item()])
     #expect(db.items.count == 1 && db.items[0].posts.count == 2)

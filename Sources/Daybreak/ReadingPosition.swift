@@ -67,7 +67,7 @@ struct ReadingPosition: ViewModifier {
 
 extension Model {
     func boundary(for item: Item) -> String? {
-        guard route.page != .followUps, readBoundary?.thread == item.id else { return nil }
+        guard ![.requests, .followUps].contains(route.page), readBoundary?.thread == item.id else { return nil }
         return readBoundary?.post
     }
 }

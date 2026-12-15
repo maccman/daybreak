@@ -64,7 +64,7 @@ package struct CLITriage: Sendable {
         let categories = InboxCategory.allCases.map { "\($0.rawValue): \($0.instruction)" }.joined(separator: "\n")
         let mailInstructions = """
             For signals, estimate each probability from 0 to 1. Ignore quoted text.
-            request: Is there a direct ask for work or a decision?
+            request: \(MailSignals.requestQuestion)
             response: Is this a substantive answer to an earlier request, beyond acknowledgement?
             automated: \(MailSignals.automationQuestion)
             important: \(MailSignals.importanceQuestion)

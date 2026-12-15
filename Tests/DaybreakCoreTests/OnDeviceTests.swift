@@ -20,7 +20,7 @@ private func scores(_ question: Decisions.Question) -> [Double] {
     switch question.name {
     case "attention": [0.31, 0.49, 0.1, 0.1]
     case "category": [1, 0, 0, 0, 0, 0, 0, 0]
-    case "request": [0.01, 0.99]
+    case "request", "priority": [0.01, 0.99]
     case "response": [1, 0]
     default: []
     }
@@ -111,7 +111,7 @@ private func scores(_ question: Decisions.Question) -> [Double] {
         #expect(item.isPriority(at: item.date))
         #expect(db.items[0].isPriority(at: item.date))
         let low = try Decisions.onDevice(input.evidence) { q in
-            q.name == "attention" ? [0, 0.79, 0.2, 0.01] : scores(q)
+            q.name == "attention" ? [0, 0.69, 0.3, 0.01] : scores(q)
         }
         #expect(db.apply(low, for: input) == true)
         #expect(db.items[0].bucket == item.bucket)
@@ -130,4 +130,34 @@ private func scores(_ question: Decisions.Question) -> [Double] {
     for bad: [Double] in [[.nan, 0, 1, 0], [0, 1], [-1, 1, 1, 0], [0.4, 0.5, 0.6, 0.7]] {
         #expect(throws: Problem.self) { try Decisions.onDevice(evidence) { _ in bad } }
     }
+}
+
+@Test @MainActor func automaticHistoryStaysOnDeviceAndStopsAcrossIncomingBatches() async throws {
+    var db = localInbox()
+    let input = try #require(db.candidate(db.items[0]))
+    let device = DecisionQueue(
+        onDevice: { evidence in try Decisions.onDevice(evidence, score: scores) },
+        key: { _ in
+            Issue.record("No cloud credentials for local history")
+            throw DecisionError.noKey
+        })
+    func enqueue(_ input: DecisionInput) throws {
+        try device.submitExistingMail(
+            [input], automatic: true, current: { _ in true },
+            deliver: { _, _ in Issue.record("Stopped pass delivered a result") })
+    }
+    try enqueue(input)
+    db.items[0].id = "different"
+    let second = try #require(db.candidate(db.items[0]))
+    try enqueue(second)
+    #expect(device.existingMail?.remaining == 2)
+    device.stopExistingMail()
+    try enqueue(second)
+    #expect(device.count == 0 && device.existingMail?.stopped == true)
+    device.reset()
+    db.preferences.selectTriage(.api)
+    db.preferences.triageSources = [.gmail]
+    let cloud = try #require(db.candidate(db.items[0]))
+    try enqueue(cloud)
+    #expect(device.count == 0)
 }

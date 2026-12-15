@@ -1,12 +1,12 @@
 import DaybreakCore
 import SwiftUI
 
-struct FollowUpsView: View {
+struct TrackedRequestsView: View {
     @Bindable var m: Model
     @State private var query = ""
 
     var body: some View {
-        let entries = m.overview.followUps.filter { entry in
+        let entries = m.overview.trackedEntries.filter { entry in
             guard (entry.section == .history) == m.route.history else { return false }
             guard !query.isEmpty else { return true }
             let text = [entry.title, entry.detail, entry.person, m.lookup(entry.itemID)?.title ?? ""].joined(
@@ -21,12 +21,12 @@ struct FollowUpsView: View {
                     systemImage: "checkmark.circle",
                     description: Text(
                         m.route.history
-                            ? "Completed follow-ups stay with the original conversation."
+                            ? "Completed requests stay with the original conversation."
                             : "Track an email privately or add a request to a new message."))
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach([FollowUp.Section.yourTurn, .waiting, .suggested, .history], id: \.self) { section in
+                        ForEach([TrackedEntry.Section.yourTurn, .waiting, .history], id: \.self) { section in
                             if let group = groups[section] {
                                 HStack(spacing: 7) {
                                     Text(section.rawValue).font(.system(size: 15, weight: .semibold))
@@ -34,7 +34,7 @@ struct FollowUpsView: View {
                                 }.padding(.leading, 12).padding(.top, 25).padding(.bottom, 8)
                                 ForEach(group) { entry in
                                     if let item = m.lookup(entry.itemID) {
-                                        followUp(entry, item: item)
+                                        trackedRow(entry, item: item)
                                     }
                                 }
                             }
@@ -45,7 +45,7 @@ struct FollowUpsView: View {
         }.toolbar {
             ToolbarItemGroup(placement: .automatic) {
 
-                TextField("Find a follow-up", text: $query).textFieldStyle(.roundedBorder).frame(width: 170)
+                TextField("Find a request", text: $query).textFieldStyle(.roundedBorder).frame(width: 170)
                 Picker("Show", selection: $m.route.history) {
                     Text("Open").tag(false)
                     Text("History").tag(true)
@@ -54,18 +54,16 @@ struct FollowUpsView: View {
         }
     }
 
-    private func followUp(_ entry: FollowUp, item: Item) -> some View {
+    private func trackedRow(_ entry: TrackedEntry, item: Item) -> some View {
         let icon =
             switch entry.section {
             case .yourTurn: "arrowshape.turn.up.left"
             case .waiting: "clock"
-            case .suggested: "sparkles"
             case .history: "checkmark"
             }
         let color: Color =
             switch entry.section {
             case .yourTurn: .discussionInk
-            case .suggested: .letterBlue
             default: .dim
             }
         let contact = (item.sample ? Samples.members : m.db.people).first { $0.email == entry.person }
@@ -79,7 +77,7 @@ struct FollowUpsView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(entry.title).font(.system(size: 14.5, weight: .medium))
                         HStack(spacing: 5) {
-                            if entry.request?.privateOnly == true { Image(systemName: "lock") }
+                            if entry.request.privateOnly { Image(systemName: "lock") }
                             Text(contact?.name ?? entry.person).help(entry.person)
                             if contact?.kind == .agent { Text("· Agent") }
                             if item.title != entry.title { Text("· " + item.title) }
@@ -91,18 +89,13 @@ struct FollowUpsView: View {
                     }
                     Spacer()
                     if entry.section == .history {
-                        Text(entry.request?.status.rawValue ?? "").foregroundStyle(Color.dim)
-                    } else if let due = entry.request?.ask.due {
+                        Text(entry.request.status.rawValue).foregroundStyle(Color.dim)
+                    } else if let due = entry.request.ask.due {
                         Text("Due " + due).foregroundStyle(due < Ask.day.string(from: .now) ? Color.sun : Color.dim)
                     }
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.faint)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }.buttonStyle(Hover())
-            if entry.section == .suggested {
-                Tool("xmark", "Dismiss this suggestion") {
-                    m.edit(item.id) { if $0.revision == item.revision { $0.ignoredSuggestion = item.revision } }
-                }
-            }
         }.background(alignment: .bottom) { Divider().padding(.leading, 60) }
     }
 }

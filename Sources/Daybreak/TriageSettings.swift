@@ -290,7 +290,7 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine == .onDevice {
                     Text(
-                        "d3 checks ambiguous new mail automatically. You can also sort existing mail on this Mac. Only your rules and Daybreak’s local filters can hide mail."
+                        "For Gmail, d3 checks incoming mail and the last 30 days of your inbox on this Mac. It uses the previous email and Gmail delivery hints to find priority messages and outstanding follow-ups. Only local filters and your rules can hide mail."
                     )
                 } else if m.db.accounts.contains(.gmail) {
                     Text(

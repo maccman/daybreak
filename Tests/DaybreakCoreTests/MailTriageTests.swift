@@ -374,3 +374,143 @@ private func existingInbox() throws -> Inbox {
     MailRoute.urgent.apply(to: &shipping)
     #expect(shipping.priorityRank(at: shipping.date) < personal.priorityRank(at: shipping.date))
 }
+
+private func localReview(_ item: Item) -> Inbox {
+    var db = sorted(item)
+    db.accounts = [.gmail]
+    db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+    db.preferences.selectTriage(.onDevice)
+    db.preferences.triageSources = [.gmail]
+    return db
+}
+
+private func prediction(action: Double, waiting: Double, priority: Double) -> InboxDecision {
+    InboxDecision(
+        attention: action >= 0.5 ? .action : .routine, category: .update, confidence: 0.45,
+        categoryConfidence: 0.3, signals: .init(request: waiting, response: 0.01, priority: priority),
+        actionProbability: action)
+}
+
+@Test func importantLabelDoesNotTurnSubscriptionsIntoRequests() async throws {
+    for (label, subject) in [
+        ("CATEGORY_PROMOTIONS", "What do you think?"), ("CATEGORY_UPDATES", "Weekly news"),
+    ] {
+        var mail = try incoming(
+            subject, body: "Please confirm by Friday. How did we do?",
+            labels: ["IMPORTANT", label], list: true)
+        mail.posts.insert(mail.posts[0], at: 0)
+        var db = localReview(mail)
+        #expect(db.items[0].inInbox && db.items[0].bucket == .seeing)
+        #expect(!db.items[0].isPriority(at: mail.date))
+        let candidates = await db.existingMail(contacts: [mail.correspondent], automaticSince: mail.date)
+        let input = try #require(candidates.first)
+        #expect(input.evidence.gmailContext?.contains("mailing list") == true)
+        #expect(input.evidence.previousMessage != nil)
+        let encoded = String(decoding: try JSONEncoder().encode(input.evidence), as: UTF8.self)
+        #expect(!encoded.contains("mailing list") && !encoded.contains("previousMessage"))
+        #expect(db.apply(prediction(action: 0.96, waiting: 0.97, priority: 0.02), for: input) == true)
+        #expect(!db.items[0].awaitingMe && !db.items[0].isPriority(at: mail.date))
+        #expect(db.items[0].inInbox && db.items[0].unread)
+        #expect(await db.existingMail(contacts: []).isEmpty)
+    }
+    let starred = try incoming("Digest", labels: ["STARRED", "CATEGORY_PROMOTIONS"], list: true)
+    let db = localReview(starred)
+    #expect(db.items[0].isPriority(at: starred.date) && !db.items[0].awaitingMe)
+}
+
+@Test func deviceReviewSeparatesPriorityFromWaitingAndCanOverruleLocalPredictions() throws {
+    let question = try incoming("Any ideas?", labels: ["IMPORTANT"])
+    var db = localReview(question)
+    #expect(db.items[0].bucket == .needs && !db.items[0].awaitingMe)
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(prediction(action: 0.04, waiting: 0.03, priority: 0.01), for: input) == true)
+    #expect(db.items[0].bucket == .seeing && !db.items[0].isPriority(at: question.date))
+
+    let unmarked = try incoming("Notes", body: "Here are the revised terms.")
+    db = localReview(unmarked)
+    let info = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(prediction(action: 0.06, waiting: 0.04, priority: 0.92), for: info) == true)
+    #expect(db.items[0].isPriority(at: unmarked.date) && !db.items[0].awaitingMe)
+
+    let alert = try incoming("Account status", labels: ["CATEGORY_UPDATES"])
+    db = localReview(alert)
+    let problem = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(prediction(action: 0.98, waiting: 0.95, priority: 0.89), for: problem) == true)
+    #expect(db.items[0].decision == nil)
+    #expect(db.items[0].isPriority(at: alert.date) && db.items[0].awaitingMe)
+    let loaded = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
+    #expect(loaded.items[0].awaitingMe)
+    var next = alert
+    next.revision = "updated"
+    db.merge([next])
+    #expect(!db.items[0].awaitingMe)
+    #expect(db.apply(prediction(action: 1, waiting: 1, priority: 1), for: problem) == false)
+}
+
+@Test func automaticReviewStartsWithPersonalThreadsWhileManualReviewKeepsDateOrder() async throws {
+    let personal = try incoming("Notes")
+    var update = try incoming("Weekly news", labels: ["IMPORTANT", "CATEGORY_PROMOTIONS"], list: true)
+    update.id = "gmail:newsletter"
+    update.posts[0].date = personal.date.addingTimeInterval(60)
+    var db = localReview(personal)
+    db.merge([update])
+    let automatic = await db.existingMail(contacts: [], automaticSince: personal.date)
+    let manual = await db.existingMail(contacts: [])
+    #expect(automatic.map(\.id) == [personal.id, update.id])
+    #expect(manual.map(\.id) == [update.id, personal.id])
+}
+
+@Test func privateHistoryPassCannotRunOnCloudOrChangeUserChoices() async throws {
+    let mail = try incoming("Review", body: "Please review the agreement.")
+    var db = localReview(mail)
+    db.items[0].lastReadPostID = mail.revision
+    let inputs = await db.existingMail(contacts: [], automaticSince: mail.date)
+    let input = try #require(inputs.first)
+    #expect(await db.existingMail(contacts: [], automaticSince: mail.date.addingTimeInterval(1)).isEmpty)
+    for edit: (inout Item) -> Void in [
+        { $0.saved = true }, { $0.draft = "Started" }, { $0.bucket = .later },
+        { $0.reason = Triage.moved }, { $0.reason = "Team reply" }, { $0.posts[0].mine = true },
+        { $0.historyOnly = true }, { $0.ignoredSuggestion = $0.revision },
+    ] {
+        var changed = db
+        edit(&changed.items[0])
+        #expect(changed.apply(prediction(action: 1, waiting: 1, priority: 1), for: input) == false)
+    }
+    for engine in [TriageEngine.api, .jev, .codex, .claude] {
+        db.preferences.selectTriage(engine)
+        db.preferences.triageSources = [.gmail]
+        #expect(await db.existingMail(contacts: [], automaticSince: mail.date).isEmpty)
+        #expect(!db.isCurrent(input))
+    }
+}
+
+@Test func currentSortRepairsLegacyImportantCampaignsWithoutHidingThem() async throws {
+    var item = try incoming(
+        "December issue", body: "Your thoughts?", labels: ["CATEGORY_UPDATES", "IMPORTANT"], list: true)
+    item.posts.insert(item.posts[0], at: 0)
+    MailRoute.request.apply(to: &item)
+    var db = Inbox()
+    db.items = [item]
+    db.applyMailCleanup(await db.mailCleanup())
+    #expect(db.items[0].bucket == .seeing && !db.items[0].isPriority(at: item.date))
+    #expect(db.items[0].posts == item.posts && db.items[0].unread == item.unread)
+    #expect(await db.mailCleanup().isEmpty)
+}
+
+@Test func unsubscribeLinkInHTMLIsASignalEvenWhenLinkTextIsGeneric() throws {
+    let html = #"<a href="https://example.org/unsubscribe/unique-token">Settings</a>"#
+    let data = Data(html.utf8).base64URL
+    let thread = try JSON(
+        data: Data(
+            """
+            {"messages":[{"id":"sample","labelIds":["INBOX","IMPORTANT"],"payload":{
+              "headers":[{"name":"From","value":"any@example.org"},{"name":"Subject","value":"Curious?"}],
+              "mimeType":"text/html","body":{"data":"\(data)"}}}]}
+            """.utf8))
+    let item = try #require(Service.parseThread(thread, id: "sample", account: "me@example.org"))
+    #expect(item.hasUnsubscribeLink)
+    #expect(!item.preview.contains("unique-token"))
+    let db = localReview(item)
+    #expect(!db.items[0].isPriority(at: item.date))
+    #expect(db.candidate(db.items[0])?.evidence.gmailContext?.contains("unsubscribe link") == true)
+}

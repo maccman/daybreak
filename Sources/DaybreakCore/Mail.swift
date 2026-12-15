@@ -103,8 +103,12 @@ package struct Mailbox: Codable, Equatable, Sendable {
         var arrivals: [String: Set<String>]?
         var needsListing: Bool?
         var older: Bool?
+        var processed: Int?
+        var nextBatch: Date?
     }
     var pending: Pending?
+    package var processed: Int? { pending?.processed }
+    package var nextBatch: Date? { pending?.nextBatch }
     package var remaining: Int { pending?.ids.count ?? 0 }
     package var preparing: Bool { cursor.isEmpty || pending?.initial == true && !loadingOlder }
     package var loadingOlder: Bool { pending?.older == true }

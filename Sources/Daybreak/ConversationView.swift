@@ -30,6 +30,10 @@ struct ConversationView: View {
             }
             .toolbar {
                 ToolbarItemGroup(placement: .automatic) {
+                    if m.route.page == .followUps && item.awaitingMe {
+                        Button("Done", systemImage: "checkmark.circle") { m.dismissFollowUp(item) }
+                            .help("Remove from Follow-ups without archiving")
+                    }
                     Button(
                         item.bucket == .closed ? "Reopen" : "Archive",
                         systemImage: item.bucket == .closed ? "arrow.uturn.backward" : "archivebox"
@@ -66,7 +70,7 @@ struct ConversationView: View {
             }
             .sheet(isPresented: $document) { DocumentEditor(m: m, item: item) }
             .onAppear {
-                expanded = m.route.page == .followUps
+                expanded = m.route.page == .requests
                 if let mode = selection.current(in: conversation), !item.text(for: mode).isEmpty {
                     selection.select(mode)
                 }
@@ -80,7 +84,7 @@ struct ConversationView: View {
             history
             ?? ReaderHistory(
                 posts: posts, unread: m.boundary(for: item),
-                showAll: searching || m.route.page == .followUps || item.hasConversationDraft)
+                showAll: searching || [.requests, .followUps].contains(m.route.page) || item.hasConversationDraft)
         let earlier = window.earlier(in: posts)
         return VStack(spacing: 0) {
             ReaderBar(m: m, conversation: c, earlier: earlier, showingEarlier: $showingEarlier)

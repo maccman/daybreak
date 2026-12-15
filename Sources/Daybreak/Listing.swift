@@ -62,6 +62,10 @@ struct Listing: View {
                             m.route.filters = .init()
                             m.chooseScope(.all)
                         }
+                    } else if m.route.page == .followUps && !triageEnabled {
+                        Button(m.db.mailbox == nil ? "Connect Gmail…" : "Set Up AI Triage…") {
+                            m.showSettings(m.db.mailbox == nil ? .connections : .triage)
+                        }
                     } else if m.db.accounts.isEmpty && m.route.page == .inbox {
                         Button("Connect Accounts") { m.showSettings(.connections) }
                     }
@@ -72,25 +76,33 @@ struct Listing: View {
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(list) { item in
-                                Button {
-                                    m.open(item.id)
-                                } label: {
-                                    let last = index.latest(in: item)
-                                    Row(
-                                        item: item, last: last, now: m.clock, summaries: m.summaries,
-                                        input: m.route.page == .inbox ? m.previewInput(for: item, last: last) : nil)
-                                }.buttonStyle(Hover(active: item.id == m.selection))
-                                    .contextMenu {
-                                        Button("Open") { m.open(item.id) }
-                                        Button(item.unread ? "Mark as Read" : "Mark as Unread") {
-                                            m.edit(item.id) { $0.unread.toggle() }
+                                HStack(spacing: 4) {
+                                    Button {
+                                        m.open(item.id)
+                                    } label: {
+                                        let last = index.latest(in: item)
+                                        Row(
+                                            item: item, last: last, now: m.clock, summaries: m.summaries,
+                                            input: [.inbox, .followUps].contains(m.route.page)
+                                                ? m.previewInput(for: item, last: last) : nil)
+                                    }.buttonStyle(Hover(active: item.id == m.selection))
+                                        .contextMenu {
+                                            Button("Open") { m.open(item.id) }
+                                            Button(item.unread ? "Mark as Read" : "Mark as Unread") {
+                                                m.edit(item.id) { $0.unread.toggle() }
+                                            }
+                                            Button(item.saved ? "Remove Bookmark" : "Save to Workspace") {
+                                                m.edit(item.id) { $0.saved.toggle() }
+                                            }
+                                            Divider()
+                                            MoveOptions(m: m, item: item)
                                         }
-                                        Button(item.saved ? "Remove Bookmark" : "Save to Workspace") {
-                                            m.edit(item.id) { $0.saved.toggle() }
+                                    if m.route.page == .followUps {
+                                        Tool("checkmark.circle", "Remove from Follow-ups without archiving") {
+                                            m.dismissFollowUp(item)
                                         }
-                                        Divider()
-                                        MoveOptions(m: m, item: item)
-                                    }.id(item.id)
+                                    }
+                                }.id(item.id)
                             }
                             if m.priorityRemainder > 0 {
                                 Button("Show \(m.priorityRemainder) more in Priority") {
@@ -110,13 +122,15 @@ struct Listing: View {
             if m.route.page == .search, let mailbox = m.db.mailbox {
                 MailHistoryBar(m: m, mailbox: mailbox)
             }
-            if m.route.page == .inbox, m.priorityRemainder == 0 || m.decisions.existingMail?.running == true {
+            if m.route.page == .inbox || m.route.page == .followUps,
+                m.priorityRemainder == 0 || m.decisions.existingMail?.running == true
+            {
                 HStack {
                     Spacer()
                     if let pass = m.decisions.existingMail, pass.running {
                         ProgressView(value: Double(pass.total - pass.remaining), total: Double(pass.total))
                             .progressViewStyle(.circular).controlSize(.small)
-                        Button("Sorting Gmail · \(pass.remaining) left") { m.showSettings(.triage) }
+                        Button("AI triage · \(pass.remaining) left") { m.showSettings(.triage) }
                             .buttonStyle(.link).font(.callout).help("View progress or stop triage")
                     } else {
                         let unread = list.count(where: \.unread)
@@ -132,12 +146,11 @@ struct Listing: View {
                     }
             }
         }.toolbar {
-            if m.route.page == .inbox {
+            if m.route.page == .inbox, m.db.mailbox != nil {
                 ToolbarItem(placement: .principal) {
                     Picker("Conversations", selection: Binding(get: { m.inboxScope }, set: { m.chooseScope($0) })) {
-                        if m.db.mailbox != nil { Text("Priority").tag(InboxScope.priority) }
+                        Text("Priority").tag(InboxScope.priority)
                         Text("All").tag(InboxScope.all)
-                        Text("Needs you").tag(InboxScope.needs)
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
             }
@@ -187,6 +200,11 @@ struct Listing: View {
         .onChange(of: m.inboxScope) { m.selection = nil }
     }
 
+    private var triageEnabled: Bool {
+        m.db.mailbox != nil && m.db.preferences.triage != .local
+            && m.db.preferences.triageSources?.contains(.gmail) == true
+    }
+
     private var filtered: Bool { m.route.filters != .init() }
 
     private var emptyTitle: String {
@@ -194,8 +212,11 @@ struct Listing: View {
         if m.route.page == .inbox && m.syncWarning != nil { return "No conversations on this Mac" }
         if m.route.page == .inbox && m.db.mailbox?.preparing == true { return "Preparing your inbox…" }
         if m.inboxScope == .priority { return "No priority mail right now" }
-        if m.inboxScope == .needs { return "Nothing needs you right now" }
         return switch m.route.page {
+        case .followUps:
+            triageEnabled
+                ? (m.decisions.count > 0 ? "Checking for follow-ups…" : "No emails waiting on you")
+                : "Find emails waiting on you"
         case .search: "No results"
         case .workspace: "No drafts or saved threads"
         case .inbox: "You’re all caught up"
@@ -209,6 +230,10 @@ struct Listing: View {
         }
         if m.inboxScope != .all { return "Switch to All to see the rest of your inbox." }
         return switch m.route.page {
+        case .followUps:
+            triageEnabled
+                ? "Emails that AI flags for your reply or action appear here."
+                : "Enable AI triage for Gmail to find emails that still need your reply or action."
         case .search: "Try a different name or phrase."
         case .workspace: "Bookmark a thread or write a draft to keep it here."
         case .hidden: "Automated updates and threads you hide appear here."
@@ -245,6 +270,7 @@ struct ConversationFilterMenu: View {
 }
 
 struct Row: View {
+    @Environment(\.pixelLength) private var pixelLength
     let item: Item
     let last: Post?
     private var date: Date { last?.date ?? item.date }
@@ -319,7 +345,10 @@ struct Row: View {
             }.padding(.leading, 4)
         }.lineLimit(1).padding(.horizontal, 10).padding(.vertical, 12)
             .contentShape(Rectangle())
-            .background(alignment: .bottom) { Divider().padding(.leading, 78).padding(.trailing, 8) }
+            .background(alignment: .bottom) {
+                Rectangle().fill(.separator).frame(height: pixelLength)
+                    .padding(.leading, 78).padding(.trailing, 8)
+            }
             .task(id: input) {
                 guard let input else {
                     job = nil
