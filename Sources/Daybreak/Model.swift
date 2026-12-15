@@ -94,8 +94,8 @@ import SwiftUI
     @ObservationIgnored private var cachedOverview: (generation: Int, value: InboxOverview)?
     @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
 
-    init(folder: URL = LocalPaths.support) {
-        photos = Portraits(folder: folder)
+    init(folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init()) {
+        photos = Portraits(folder: folder, permission: contactPermission)
         store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
         writer = InboxWriter(url: store.url)
         do { db = try writer.load() } catch {
@@ -106,8 +106,18 @@ import SwiftUI
         }
         db.normalizeReportRouting()
         db.wakeDue(.now)
+        photos.updateLocalAccess(enabled: useMacPhotos)
         if let email = db.mailbox?.email, !paused(.gmail), let credential = try? Vault.get(.gmail) {
             photos.refresh(account: email, credential: credential)
+        }
+    }
+
+    var useMacPhotos: Bool {
+        get { db.preferences.useMacPhotos == true }
+        set {
+            db.preferences.useMacPhotos = newValue
+            photos.updateLocalAccess(enabled: newValue)
+            if newValue { Task { await photos.requestLocalPhotos() } }
         }
     }
 

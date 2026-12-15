@@ -12,7 +12,7 @@ Daybreak is a native, unsandboxed app that can run local command-line programs. 
 - The local report directory is a text inbox. Other processes running as your user can add reports. An agent label is descriptive and does not authenticate the writer. The importer skips symbolic links, never executes requests and removes a valid report only after saving it.
 
 - Malformed reports remain in `Rejected Reports` until corrected or manually removed.
-- Google sign-in requests read-only Contacts access. When granted, Google profile and contact names and addresses are loaded into memory. Daybreak downloads selected photo thumbnails from allowed Google hosts without the mailbox token or redirects. Disconnecting clears the local Google image cache. User-selected photos under `Photos/Custom` are independent of Google. Daybreak automatically matches Apple Contacts photos locally when macOS allows access. It does not upload Apple Contacts to Google or add them to your team.
+- Google sign-in requests read-only Contacts access. When granted, Google profile and contact names and addresses are loaded into memory. Daybreak downloads selected photo thumbnails from allowed Google hosts without the mailbox token or redirects. Disconnecting clears the local Google image cache. User-selected photos under `Photos/Custom` are independent of Google. Apple Contacts photo matching is off by default. It requires both the Daybreak setting and macOS permission. Turning it off clears cached matches from memory. It does not upload Apple Contacts to Google or add them to your team.
 
 ## Network and model boundaries
 

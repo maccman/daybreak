@@ -1,4 +1,5 @@
 import AppKit
+import Contacts
 import DaybreakCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -124,6 +125,18 @@ struct Connections: View {
                 Text("Accounts")
             } footer: {
                 Text("Daybreak stores credentials in Keychain. You review each reply before sending.")
+            }
+
+            Section {
+                Toggle("Use photos from Apple Contacts", isOn: $m.useMacPhotos)
+            } header: {
+                Text("Contact photos")
+            } footer: {
+                if m.useMacPhotos && m.photos.localAccess != .authorized {
+                    Text("Allow Daybreak to access Contacts in System Settings → Privacy & Security → Contacts.")
+                } else {
+                    Text("Daybreak matches photos by email address on this Mac. Custom photos in People take priority.")
+                }
             }
 
             if m.db.accounts.contains(.slack) {
