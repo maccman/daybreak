@@ -14,3 +14,18 @@ open build/Daybreak.app
 Use fixture data and stub transports in tests. Avoid real credentials, raw inbox files and personal screenshots. For a new connector, cover both imports and outbound requests, verify the exact reply destination, and include at least one failure case. Keep external writes behind the review step.
 
 For interface changes, check both appearances, keyboard navigation, sample reset, an empty list, a long subject and a resized window. Describe the behavior you verified and any remaining limitations.
+
+## Local Preview
+
+For development with a connected mailbox, use a trusted checkout and run
+
+```sh
+./scripts/build-app.sh debug --preview
+open build/Daybreak.app
+```
+
+Quit Preview before replacing it. Keep `--preview` for both debug and release configurations. It uses `org.daybreak.preview` and the existing Daybreak Preview data folder. Changing just the bundle ID or signing the finished app again with `codesign --sign -` loses the stable identity.
+
+On first use, the script creates **Daybreak Preview Local Development**, a self-signed, code-signing-only certificate with a non-extractable private key in the login keychain. The script grants signing access to `/usr/bin/codesign` and leaves system certificate trust and existing account permissions alone. Preview builds cannot be packaged for distribution by this option.
+
+macOS may ask for approval once per existing Preview credential. Check that the request is for the expected app and item. **Always Allow** lets subsequent builds with the same [signing requirement](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/AboutCS/AboutCS.html) retain that approval. Only use this identity for code you trust with those credentials. To retire it, remove the named certificate and its private key in Keychain Access. A new identity will require fresh approvals.

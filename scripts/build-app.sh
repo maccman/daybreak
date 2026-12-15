@@ -9,10 +9,12 @@ build=1
 zip=0
 dmg=0
 sums=0
+preview=0
 while [[ $# -gt 0 ]]; do
   case $1 in
     --version) version=$2; shift;;
     --build-number) build=$2; shift;;
+    --preview) preview=1;;
     --zip) zip=1;;
     --dmg) dmg=1;;
     --checksums) sums=1;;
@@ -22,6 +24,13 @@ while [[ $# -gt 0 ]]; do
 done
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $build =~ ^[0-9]+$ ]] || { echo "Expected x.y.z version and integer build number" >&2; exit 2; }
 identity="${SIGN_IDENTITY:--}"
+if ((preview)); then
+  if ((zip || dmg || sums)) || [[ "$identity" != "-" || -n "${NOTARY_PROFILE:-}${UPDATE_REPOSITORY:-}" ]]; then
+    echo "--preview is for local development only. Distribution and update options are unavailable." >&2
+    exit 2
+  fi
+  BUNDLE_ID=org.daybreak.preview
+fi
 if [[ -n "${NOTARY_PROFILE:-}" && "$identity" == '-' ]]; then echo "Signing identity is required for notarization" >&2; exit 2; fi
 swift build --disable-keychain -c "$config" -Xswiftc -warnings-as-errors
 bin="$(swift build --disable-keychain -c "$config" --show-bin-path)"
@@ -71,7 +80,11 @@ if [[ -n "${UPDATE_REPOSITORY:-}" ]]; then
 fi
 swift scripts/icon.swift
 iconutil --convert icns build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
-if [[ "$identity" == "-" ]]; then
+if ((preview)); then
+  plutil -replace CFBundleName -string "Daybreak Preview" "$plist"
+  plutil -replace CFBundleDisplayName -string "Daybreak Preview" "$plist"
+  ./scripts/sign-preview.sh
+elif [[ "$identity" == "-" ]]; then
   codesign --force --sign - "$app"
 else
   # Sign from the innermost Sparkle services out. Preserve the entitlements set by Sparkle.
