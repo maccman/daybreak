@@ -7,11 +7,19 @@ struct Listing: View {
         let list = m.rows
         let index = m.conversations
         VStack(spacing: 0) {
+            if m.route.page == .inbox, let mailbox = m.db.mailbox, m.inboxScope == .priority,
+                mailbox.welcomeDismissed != true, m.syncWarning == nil, !filtered
+            {
+                GmailWelcome(m: m, mailbox: mailbox)
+            }
             if m.route.page == .inbox, let source = m.syncWarning {
                 HStack {
                     Label(m.syncStatus(source), systemImage: "exclamationmark.triangle")
                     Spacer()
-                    if m.paused(source) || (m.issues[source] != nil && m.retries[source]?.retryAt == nil) {
+                    if m.keychainRequired.contains(source), !m.paused(source) {
+                        Button("Allow Access…") { m.refresh(manual: true, only: source) }
+                            .disabled(m.syncing.contains(source))
+                    } else if m.paused(source) || (m.issues[source] != nil && m.retries[source]?.retryAt == nil) {
                         Button("Connections") { m.showSettings(.connections) }
                     } else {
                         Button("Retry") { m.refresh(manual: true, only: source) }.disabled(
@@ -46,13 +54,13 @@ struct Listing: View {
                 } description: {
                     Text(emptyHint)
                 } actions: {
-                    if filtered || m.route.needsOnly {
+                    if filtered || m.inboxScope != .all {
                         if m.route.filters.reportsOnly && !m.db.items.contains(where: \.isNotification) {
                             Button("Set Up Agents") { m.showSettings(.skills) }
                         }
                         Button("Show All") {
                             m.route.filters = .init()
-                            m.route.needsOnly = false
+                            m.chooseScope(.all)
                         }
                     } else if m.db.accounts.isEmpty && m.route.page == .inbox {
                         Button("Connect Accounts") { m.showSettings(.connections) }
@@ -84,6 +92,11 @@ struct Listing: View {
                                         MoveOptions(m: m, item: item)
                                     }.id(item.id)
                             }
+                            if m.priorityRemainder > 0 {
+                                Button("Show \(m.priorityRemainder) more in Priority") {
+                                    m.route.expandedPriority = true
+                                }.buttonStyle(.link).padding()
+                            }
                             if m.hasMore {
                                 Button("Show More Results") { m.searchLimit += 100 }.padding()
                             }
@@ -94,12 +107,29 @@ struct Listing: View {
                         }
                 }
             }
+            if m.route.page == .search, let mailbox = m.db.mailbox {
+                MailHistoryBar(m: m, mailbox: mailbox)
+            }
             if m.route.page == .inbox {
                 HStack {
                     Spacer()
-                    let unread = list.count(where: \.unread)
-                    Text("\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread")
-                        .font(.callout).foregroundStyle(.secondary)
+                    if let pass = m.decisions.existingMail, pass.running {
+                        ProgressView(value: Double(pass.total - pass.remaining), total: Double(pass.total))
+                            .progressViewStyle(.circular).controlSize(.small)
+                        Button("Sorting Gmail · \(pass.remaining) left") { m.showSettings(.triage) }
+                            .buttonStyle(.link).font(.callout).help("View progress or stop triage")
+                    } else {
+                        let unread = list.count(where: \.unread)
+                        if m.priorityRemainder > 0 {
+                            Text("Showing \(list.count) of \(list.count + m.priorityRemainder) priority conversations")
+                                .font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            Text(
+                                "\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread"
+                            )
+                            .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
                     Spacer()
                 }.frame(height: 32).background(.bar)
                     .overlay(alignment: .trailing) {
@@ -109,9 +139,10 @@ struct Listing: View {
         }.toolbar {
             if m.route.page == .inbox {
                 ToolbarItem(placement: .principal) {
-                    Picker("Conversations", selection: $m.route.needsOnly) {
-                        Text("All").tag(false)
-                        Text("Needs you").tag(true)
+                    Picker("Conversations", selection: Binding(get: { m.inboxScope }, set: { m.chooseScope($0) })) {
+                        if m.db.mailbox != nil { Text("Priority").tag(InboxScope.priority) }
+                        Text("All").tag(InboxScope.all)
+                        Text("Needs you").tag(InboxScope.needs)
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
             }
@@ -129,12 +160,15 @@ struct Listing: View {
                     ConversationFilterMenu(m: m)
                     Divider()
                     Picker("Sort", selection: $m.newest) {
-                        Text("Priority").tag(false)
+                        Text("Importance").tag(false)
                         Text("Most recent").tag(true)
                     }
                     Divider()
                     Button("Following") { m.navigate(Route(page: .seeing)) }
                     Button("Hidden") { m.navigate(Route(page: .hidden)) }
+                    if m.db.preferences.triageSources?.contains(.gmail) == true, m.db.accounts.contains(.gmail) {
+                        Button("Triage Existing Gmail…") { m.showSettings(.triage) }
+                    }
                     Button("Set Up Agents…") { m.showSettings(.skills) }
                     Button("Keyboard Shortcuts") { m.showKeys = true }
                 } label: {
@@ -155,7 +189,7 @@ struct Listing: View {
         .task(id: m.searchRequest) { await m.runSearch() }
         .onChange(of: m.route.query) { m.searchLimit = 100 }
         .onChange(of: m.route.filters) { m.selection = nil }
-        .onChange(of: m.route.needsOnly) { m.selection = nil }
+        .onChange(of: m.inboxScope) { m.selection = nil }
     }
 
     private var filtered: Bool { m.route.filters != .init() }
@@ -163,7 +197,9 @@ struct Listing: View {
     private var emptyTitle: String {
         if filtered { return "No matching conversations" }
         if m.route.page == .inbox && m.syncWarning != nil { return "No conversations on this Mac" }
-        if m.route.needsOnly { return "Nothing needs you right now" }
+        if m.route.page == .inbox && m.db.mailbox?.preparing == true { return "Preparing your inbox…" }
+        if m.inboxScope == .priority { return "No priority mail right now" }
+        if m.inboxScope == .needs { return "Nothing needs you right now" }
         return switch m.route.page {
         case .search: "No results"
         case .workspace: "No drafts or saved threads"
@@ -173,7 +209,10 @@ struct Listing: View {
     }
     private var emptyHint: String {
         if filtered { return "Change your filters or press Esc to clear them." }
-        if m.route.needsOnly { return "Switch to All to see the rest of your inbox." }
+        if m.route.page == .inbox && m.db.mailbox?.preparing == true {
+            return "Recent conversations will appear here as Gmail syncs."
+        }
+        if m.inboxScope != .all { return "Switch to All to see the rest of your inbox." }
         return switch m.route.page {
         case .search: "Try a different name or phrase."
         case .workspace: "Bookmark a thread or write a draft to keep it here."

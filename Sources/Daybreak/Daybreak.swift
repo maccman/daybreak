@@ -161,6 +161,10 @@ struct RootView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let pending = model.pendingSend {
+                        UndoSendBar(pending: pending) { model.undoSend(pending.id) }
+                            .padding(.horizontal, 24).padding(.bottom, 18)
+                    }
                 }.background(Color.paper)
             }
             .navigationTitle(model.item?.title ?? model.route.page.rawValue)
@@ -208,7 +212,7 @@ struct RootView: View {
         .onChange(of: model.route.thread) { _, id in if id != nil { searching = false } }
         .onChange(of: model.route.page) { _, page in if page != .search { searching = false } }
         .overlay(alignment: .bottom) {
-            if let message = model.message {
+            if model.pendingSend == nil, let message = model.message {
                 HStack(spacing: 16) {
                     Text(message).lineLimit(1)
                     if model.reversal != nil {
@@ -251,14 +255,15 @@ struct RootView: View {
             model.importReports()
             model.photos.updateLocalAccess(enabled: model.useMacPhotos)
         }
-        .task(id: model.photos.loading) {
-            guard !model.photos.loading, model.writable else { return }
+        .task(id: model.canCleanUpMail) {
+            guard model.canCleanUpMail else { return }
             let changes = await model.db.mailCleanup(contacts: Set(model.photos.contacts.map(\.email)))
             guard !Task.isCancelled, !changes.isEmpty else { return }
             model.db.applyMailCleanup(changes, contacts: Set(model.photos.contacts.map(\.email)))
         }
         .task {
             model.updates.start()
+            await model.restoreGmail()
             let network = NWPathMonitor()
             network.pathUpdateHandler = { path in
                 guard path.status == .satisfied else { return }
@@ -291,9 +296,15 @@ struct RootView: View {
 
     private func handle(_ event: NSEvent) -> Bool {
         guard event.window == NSApp.mainWindow, NSApp.mainWindow?.attachedSheet == nil,
-            event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-            model.route.page != .people
+            event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         else { return false }
+        if let pending = model.pendingSend, event.charactersIgnoringModifiers?.lowercased() == "z",
+            !(NSApp.keyWindow?.firstResponder is NSText)
+        {
+            model.undoSend(pending.id)
+            return true
+        }
+        guard model.route.page != .people else { return false }
         if NSApp.keyWindow?.firstResponder is NSText {
             if model.route.page == .search && model.item == nil, [36, 76].contains(event.keyCode),
                 let first = model.active, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true

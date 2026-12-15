@@ -10,6 +10,27 @@ extension Model {
             deliver: { [weak self] input, result in self?.db.apply(result, for: input) })
     }
 
+    func triageExistingMail(_ inputs: [DecisionInput]) throws {
+        guard writable else { throw Problem("The inbox must be writable to start triage.") }
+        // Reuse the same protection index for all checks against one inbox snapshot.
+        var generation = -1
+        var photosRevision = -1
+        var protection: MailProtection?
+        try decisions.submitExistingMail(
+            inputs,
+            current: { [weak self] input in
+                guard let self, self.writable, !self.photos.loading else { return false }
+                if generation != self.dbGeneration || photosRevision != self.photos.revision {
+                    protection = MailProtection(self.db, contacts: Set(self.photos.contacts.map(\.email)))
+                    generation = self.dbGeneration
+                    photosRevision = self.photos.revision
+                }
+                guard let protection else { return false }
+                return self.db.canStillTriage(input, protectedBy: protection)
+            },
+            deliver: { [weak self] input, result in self?.db.apply(result, for: input) })
+    }
+
     func chat(_ source: Source, text: String) {
         var item = Item(
             id: UUID().uuidString, source: source, sender: source.rawValue, title: String(text.prefix(65)),

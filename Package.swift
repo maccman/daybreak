@@ -10,9 +10,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "DaybreakCore"),
+        .target(name: "LoginKeychain"),
         .executableTarget(
             name: "Daybreak",
-            dependencies: ["DaybreakCore", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: ["DaybreakCore", "LoginKeychain", .product(name: "Sparkle", package: "Sparkle")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "DaybreakCoreTests", dependencies: ["DaybreakCore"]),

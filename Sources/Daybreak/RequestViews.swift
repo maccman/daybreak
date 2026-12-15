@@ -11,7 +11,9 @@ extension Model {
             if let existing = db.drafts.first(where: {
                 $0.requestRecord?.update == draft.record.update && $0.thread == draft.thread
             }) {
-                guard existing.attempted == nil else { throw Problem("Check the pending delivery in Drafts & saved.") }
+                guard existing.attempted == nil, existing.id != posting else {
+                    throw Problem("Check the pending delivery in Drafts & saved.")
+                }
                 composing = existing
             } else {
                 composing = draft

@@ -29,14 +29,21 @@ extension Service {
     func gmail() async throws -> [Item] {
         try await fetchThreads(ids: Set(list(label: "INBOX", since: nil)), account: "")
     }
-    private func list(label: String, since: Date?) async throws -> [String] {
+    private func list(label: String, since: Date?, before: Date? = nil, primary: Bool = false) async throws -> [String]
+    {
         var params = ["labelIds": label, "maxResults": "100"]
         if let since { params["q"] = "after:\(Int(since.timeIntervalSince1970))" }
+        if let before { params["q", default: ""] += " before:\(Int(before.timeIntervalSince1970))" }
+        if primary {
+            params["maxResults"] = String(Self.mailBatchSize)
+            params["q", default: ""] += " category:primary"
+        }
         var ids: [String] = []
         repeat {
             try Task.checkCancellation()
             let page = try await request(Self.google + "/threads", parameters: params)
             for entry in page["threads"].items { ids.append(try entry.required("id")) }
+            if primary { break }
             params["pageToken"] = page["nextPageToken"].text
         } while params["pageToken"] != ""
         return ids
@@ -95,10 +102,48 @@ extension Service {
     // Leave quota for history, read changes and user-initiated sends between batches.
     static let mailBatchSize = 16
 
-    package func syncMail(previous: Mailbox?, known: Set<String>) async throws -> MailBatch {
+    package func syncMail(previous: Mailbox?, known: Set<String>, quickStart: Bool = false, older: Bool = false)
+        async throws -> MailBatch
+    {
         var mailbox = try await mailProfile(checking: previous)
         let first = previous?.cursor.isEmpty ?? true
-        let initial = first || previous?.pending?.initial == true
+        let discovering = previous?.pending?.needsListing == true
+        let loadingOlder = older || previous?.loadingOlder == true
+        var initial = first || previous?.pending?.initial == true || loadingOlder
+        let since = mailbox.syncedAt.addingTimeInterval(-30 * 86400)
+        mailbox.historyStart = first ? since : previous?.earliest
+        mailbox.welcomeDismissed = previous?.welcomeDismissed
+        mailbox.preferAll = previous?.preferAll
+        // Show the first page of primary mail without waiting for every ID in both folders.
+        // The cursor captured before listing catches deliveries during this first fetch.
+        if quickStart && first && known.isEmpty && !older {
+            let ids = try await list(label: "INBOX", since: since, primary: true)
+            if !ids.isEmpty {
+                let items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), account: mailbox.email)
+                mailbox.pending = .init(ids: [], initial: true, needsListing: true)
+                return MailBatch(mailbox: mailbox, items: items, initial: true)
+            }
+        }
+        if older {
+            guard let previous, !previous.importing else {
+                throw Problem("Wait for the current Gmail import to finish.")
+            }
+            let window = previous.earlierWindow
+            async let incoming = list(label: "INBOX", since: window.start, before: window.end)
+            async let outgoing = list(label: "SENT", since: window.start, before: window.end)
+            var seen = known
+            let ids = try await (incoming + outgoing).filter { seen.insert($0).inserted }
+            // Leave the live cursor untouched until we have actually consumed its changes.
+            mailbox.cursor = previous.cursor
+            mailbox.syncedAt = previous.syncedAt
+            mailbox.historyStart = window.start
+            if ids.count > Self.mailBatchSize {
+                mailbox.pending = .init(ids: Array(ids.dropFirst(Self.mailBatchSize)), initial: true, older: true)
+            }
+            var items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), account: mailbox.email)
+            for i in items.indices { items[i].historyOnly = true }
+            return MailBatch(mailbox: mailbox, items: items, initial: true)
+        }
         var arrivals = previous?.pending?.arrivals ?? [:]
         var queue: [String] = []
         var needsListing = first
@@ -110,28 +155,47 @@ extension Service {
                 // A new arrival should not wait behind a large historical import.
                 queue = changed.sorted()
             } catch MailError.missing {
+                initial = true
                 needsListing = true
             }
         }
-        if needsListing {
+        if needsListing || discovering {
             // Capture history before listing so changes made during the import are replayed.
-            let now = mailbox.syncedAt
-            let since = min(now.addingTimeInterval(-30 * 86400), previous?.syncedAt.addingTimeInterval(-86400) ?? now)
-            async let incoming = list(label: "INBOX", since: since)
-            async let outgoing = list(label: "SENT", since: since)
-            queue = try await incoming + outgoing
-            queue.append(contentsOf: known.sorted())
+            let start =
+                discovering ? mailbox.earliest : min(since, previous?.syncedAt.addingTimeInterval(-86400) ?? since)
+            async let incoming = list(label: "INBOX", since: start)
+            async let outgoing = list(label: "SENT", since: start)
+            let listed = try await incoming + outgoing
+            if discovering && !needsListing {
+                queue.append(contentsOf: listed.filter { !known.contains($0) })
+            } else {
+                queue.append(contentsOf: listed)
+                queue.append(contentsOf: known.sorted())
+            }
         }
         if let pending = previous?.pending { queue.append(contentsOf: pending.ids) }
         var seen = Set<String>()
         queue = queue.filter { seen.insert($0).inserted }
         let batch = Set(queue.prefix(Self.mailBatchSize))
-        let items = try await fetchThreads(ids: batch, account: mailbox.email)
+        var items = try await fetchThreads(ids: batch, account: mailbox.email)
         // During backfill only an exact new INBOX message from history can opt
         // into triage. A label change on an old message never qualifies.
         let fresh = items.filter { item in
             guard case .gmail(let thread, _, _, _) = item.destination else { return false }
             return arrivals[thread]?.contains(item.revision) == true && item.posts.last?.mine == false
+        }
+        if loadingOlder, let pending = previous?.pending {
+            // Live arrivals can span several batches too. Only the exact new
+            // message IDs above can promote an older thread into the inbox.
+            let historical = Set(pending.ids).subtracting(known)
+            let delivered = Set(fresh.map(\.id))
+            for i in items.indices {
+                if case .gmail(let id, _, _, _) = items[i].destination, historical.contains(id),
+                    !delivered.contains(items[i].id)
+                {
+                    items[i].historyOnly = true
+                }
+            }
         }
         // Save pending arrivals alongside their thread IDs and cursor so they
         // survive a quit without treating the rest of the import as new.
@@ -139,7 +203,7 @@ extension Service {
             for thread in batch { arrivals[thread] = nil }
             mailbox.pending = Mailbox.Pending(
                 ids: Array(queue.dropFirst(batch.count)), initial: initial,
-                arrivals: arrivals.isEmpty ? nil : arrivals)
+                arrivals: arrivals.isEmpty ? nil : arrivals, older: loadingOlder ? true : nil)
         }
         return MailBatch(mailbox: mailbox, items: items, initial: initial, arrivals: Set(fresh.map(\.id)))
     }

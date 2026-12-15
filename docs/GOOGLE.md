@@ -12,7 +12,7 @@ Configured builds offer **Sign In with Google** under **Settings → Connections
 
 | OAuth scope | Use in Daybreak |
 | --- | --- |
-| `https://www.googleapis.com/auth/gmail.modify` | Read Inbox and Sent, refresh threads, download attachments, send reviewed messages, and explicitly mark Gmail threads read or unread. |
+| `https://www.googleapis.com/auth/gmail.modify` | Read Inbox and Sent, refresh threads, download attachments, send messages after the Undo countdown, and explicitly mark Gmail threads read or unread. |
 | `https://www.googleapis.com/auth/userinfo.profile` | Read the account holder’s name and profile photo from the People API. |
 | `https://www.googleapis.com/auth/contacts.readonly` | Requested by default. Read saved contacts’ names, addresses and photos for exact matches and recipient suggestions. |
 

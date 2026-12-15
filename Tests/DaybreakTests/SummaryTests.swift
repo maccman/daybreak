@@ -101,7 +101,7 @@ private actor Generator {
 }
 
 @Test @MainActor func summaryEvictionPreservesTheOpenReader() async throws {
-    let queue = SummaryQueue(available: { true }) { _ in "Summary" }
+    let queue = SummaryQueue(available: { true }, generate: { _ in "Summary" })
     defer { queue.clear() }
     let original = try #require(input(message("open")))
     let reader = queue.request(original, reader: true)
@@ -116,12 +116,14 @@ private actor Generator {
     let edited = try #require(input(message("one", body: "Revised")))
     let started = AsyncStream<Void>.makeStream()
     let release = AsyncStream<Void>.makeStream()
-    let queue = SummaryQueue(available: { true }) { text in
-        guard text == old.text else { return "Summary" }
-        started.continuation.finish()
-        for await _ in release.stream {}
-        return "Stale result"
-    }
+    let queue = SummaryQueue(
+        available: { true },
+        generate: { text in
+            guard text == old.text else { return "Summary" }
+            started.continuation.finish()
+            for await _ in release.stream {}
+            return "Stale result"
+        })
     let job = queue.request(old)
     for await _ in started.stream {}
     let updated = queue.request(edited)

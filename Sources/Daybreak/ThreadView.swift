@@ -60,7 +60,9 @@ struct ThreadView: View {
                                 Image(systemName: saved.attempted == nil ? "doc" : "paperplane")
                                 Text(saved.text.isEmpty ? "Saved reply" : saved.text).lineLimit(1)
                                 Spacer()
-                                if saved.attempted == nil {
+                                if m.posting == saved.id {
+                                    Text(m.pendingSend == nil ? "Sending…" : "Queued").foregroundStyle(.secondary)
+                                } else if saved.attempted == nil {
                                     Button("Continue reply") { m.composing = saved }
                                 } else {
                                     Button("View delivery") { m.navigate(Route(page: .workspace)) }
@@ -249,12 +251,18 @@ struct ThreadView: View {
         }.padding(.horizontal, 17).padding(.top, 12).padding(.bottom, 18)
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule) }
     }
+    private var replyTitle: String {
+        guard item.source == .gmail else { return "Reply in thread" }
+        guard !item.sample, let reply = try? MailDraft(reply: item, from: m.db.mailbox?.email ?? "", all: true)
+        else { return "Reply to \(item.sender)" }
+        return "Reply to " + reply.to + (reply.cc.isEmpty ? "" : " · Cc " + reply.cc)
+    }
+
     var composer: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Color.dim)
-                Text(item.source == .gmail ? "Reply to \(item.sender)" : "Reply in thread").fontWeight(.medium)
-                    .lineLimit(1)
+                Text(replyTitle).fontWeight(.medium).lineLimit(1).help(replyTitle)
                 if item.source == .gmail && !item.sample {
                     Button("Reply All") { m.compose(reply: item, all: true) }
                     Tool("paperclip", "Compose with attachments") { m.compose(reply: item) }
@@ -309,20 +317,22 @@ struct ThreadView: View {
                     item.draft.isEmpty || sending)
                 Button {
                     guard let current = m.item, current.id == item.id, !current.draft.trimmed.isEmpty else { return }
-                    if current.source == .gmail && !current.sample {
-                        m.compose(reply: current)
-                    } else if current.sample {
+                    if current.source == .gmail || current.sample {
                         m.send(current)
                     } else {
                         pending = current
                     }
                 } label: {
-                    Label(
-                        sending ? "Sending…" : item.source == .gmail && !item.sample ? "Review" : "Send",
-                        systemImage: "paperplane.fill")
+                    Label(sending ? "Sending…" : "Send", systemImage: "paperplane.fill")
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
-                    .disabled(item.draft.trimmed.isEmpty || busy || sending).help(
-                        item.sample ? "Save sample reply locally" : "Review before sending")
+                    .disabled(
+                        item.draft.trimmed.isEmpty || busy || sending
+                            || (item.source == .gmail && (m.posting != nil || m.checking != nil))
+                    )
+                    .help(
+                        item.sample
+                            ? "Save sample reply locally"
+                            : item.source == .gmail ? "Send with Gmail" : "Review before sending")
             }.font(.callout).padding(.horizontal, 16).padding(.bottom, 12)
         }.frame(maxWidth: 750)
             .glassEffect(.regular, in: .rect(cornerRadius: 24))

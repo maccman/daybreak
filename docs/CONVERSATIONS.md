@@ -25,9 +25,9 @@ The composer opens on the latest incoming email. If the last activity was a team
 - Choose **Reply All** or **Team** to switch audiences. Each has its own draft. A dot marks a draft on the other side of the switch. Outside a text field, press **R** to reply to the latest incoming email or **T** to write to the team.
 - To answer an earlier email, click its reply arrow or the pencil on a saved draft. Choose **Reply to latest** to return. Each email keeps its own reply text.
 - Click the recipient names to check the addresses. Choose **Sender Only** to drop all copies, including Bcc. In **Team**, select who should receive the separate team email. It contains only what you write.
-- Click **Review** or press **⌘Return** in the field. Check the message and recipients before sending. For attachments or additional recipients, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft.
+- Click **Send** or press **⌘Return** in the field. For five seconds, click **Undo** or press **Z** outside a text field to return to the same draft and recipients. For attachments or additional recipients, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft.
 
-Daybreak saves drafts locally. Incoming mail cannot change the target while you write. If the recipient list changes, check the new addresses before reviewing. Daybreak verifies the message and addresses again before sending. An unclear recipient list or a different Reply-To address requires checking the original in Gmail. If delivery is uncertain, open **Drafts & saved → Check Sent** before retrying.
+Daybreak saves drafts locally. Incoming mail cannot change the target while you write. If the recipient list changes, check the new addresses before sending. Daybreak verifies the message and addresses again before sending. An unclear recipient list or a different Reply-To address requires checking the original in Gmail. If delivery is uncertain, open **Drafts & saved → Check Sent** before retrying.
 
 ### Who gets a copy
 
@@ -47,7 +47,7 @@ Each teammate sees only the emails their own account received or sent. A teammat
 
 ## Coordinating replies
 
-With teammates selected and a blank team composer, **I’ll reply** fills in a short team note. Send it through the usual team flow. Daybreak displays the latest volunteer until the next customer exchange. Only recognized team messages count. This indication is advisory and can arrive late. A new team message invalidates an open customer review even if the recipients stayed the same.
+With teammates selected and a blank team composer, **I’ll reply** fills in a short team note. Send it through the usual team flow. Daybreak displays the latest volunteer until the next customer exchange. Only recognized team messages count. This indication is advisory and can arrive late. If a new team message arrives during the countdown, Daybreak stops the customer reply and keeps the draft even if the recipients stayed the same.
 
 The unread divider marks where to resume. New arrivals leave your reading position alone when you are scrolling through earlier messages. Use the new-message button to catch up.
 
