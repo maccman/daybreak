@@ -36,6 +36,11 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
         incoming("Your package has been delivered", body: "How was your delivery?", from: "no-reply@example.org"),
         incoming("This week's picks", body: "https://news.substack.com/redirect/123?code=123", list: true),
         incoming("Activity", labels: ["CATEGORY_SOCIAL"], list: true),
+        incoming("Our newsletter", body: "Store news https://example.org/passcode/info Unsubscribe", list: true),
+        incoming(
+            "Autopay tips", body: "Prevent a failed payment with our new feature.",
+            labels: ["CATEGORY_PROMOTIONS"], list: true),
+        incoming("Help guide", body: "If your payment failed, try again.", labels: ["CATEGORY_PROMOTIONS"], list: true),
     ] {
         let inbox = sorted(item)
         let result = inbox.items[0]
@@ -43,6 +48,44 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
         #expect(inbox.candidate(result) == nil)
         #expect(inbox.filtered(search: item.title).first?.id == item.id)
         #expect(!String(decoding: try JSONEncoder().encode(result), as: UTF8.self).contains("private-token"))
+    }
+}
+
+@Test func accessCodeNoticesStayOutOfCloudTriageEvenWithAnOlderRoute() throws {
+    for item in try [
+        incoming("Your one-time passcode", from: "no-reply@example.org"),
+        incoming("Account update", body: "Here is your one-time code.", from: "no-reply@example.org"),
+        incoming("Welcome", body: "Your one-time\ncode is [example]", from: "no-reply@example.org"),
+        incoming("Account access", body: "Your one‑time code is [example]", from: "no-reply@example.org"),
+    ] {
+        var db = sorted(item)
+        #expect(db.items[0].inInbox && db.items[0].mailRoute == .important)
+        let local = localReview(item)
+        #expect(local.candidate(local.items[0]) != nil)
+        MailRoute.mixed.apply(to: &db.items[0])
+        for provider in [TriageEngine.api, .jev, .codex, .claude] {
+            db.preferences.selectTriage(provider)
+            db.preferences.triageSources = [.gmail]
+            #expect(db.candidate(db.items[0]) == nil)
+        }
+    }
+}
+
+@Test func passcodeInURLDoesNotBlockTriageOfAnUnresolvedThread() throws {
+    var db = sorted(try incoming("Notes", body: "Read more at https://example.org/passcode/info"))
+    MailRoute.mixed.apply(to: &db.items[0])
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(!input.evidence.message.contains("passcode"))
+}
+
+@Test func paymentFailureInBodySurvivesBulkHeaders() throws {
+    for body in ["Your payment failed.", "Your payment was declined. Unsubscribe", "Hi Kim,\nyour payment has failed."]
+    {
+        let mail = try incoming(
+            "Account update", body: body, from: "no-reply@example.org", labels: ["CATEGORY_UPDATES"], list: true)
+        let db = localReview(mail)
+        #expect(db.items[0].inInbox && db.items[0].mailRoute == .urgent)
+        #expect(db.candidate(db.items[0]) != nil)
     }
 }
 

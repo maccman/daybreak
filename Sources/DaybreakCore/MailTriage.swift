@@ -51,7 +51,8 @@ enum MailRoute: String, Codable, Sendable {
         let personal = item.posts.contains(where: \.mine) || (protected && !bulk && !machine && !promotion)
         let keep = protected || item.protectMailFromHiding
 
-        if intervention.matches(subject) { return .urgent }
+        if intervention.matches(subject) || failedPayment.matches(lead) { return .urgent }
+        if accessCode.matches(subject) || accessCode.matches(String(text.prefix(1600))) { return .important }
         if automated && !personal {
             // Only treat an explicit obligation in the subject as a local task.
             // Ignore sales prompts, questions and deadlines in the body.
@@ -93,8 +94,15 @@ enum MailRoute: String, Codable, Sendable {
     private static let intervention = pattern(
         #"\b(?:action (?:required|needed)|payment (?:due|failed|declined)|overdue|(?:deployment|delivery|transfer) failed|failed (?:payment|delivery)|fraud alert|account (?:was )?(?:locked|suspended))\b"#
     )
+    // Require a direct statement. Advice like “if your payment failed” is common in bulk mail.
+    private static let failedPayment = pattern(
+        #"(?:^|[.!?,:] )(?:(?:your|the) (?:last |recent )?)?payment (?:failed|has failed|was declined|declined)\b(?!\?)"#
+    )
+    static let accessCode = pattern(
+        #"\b(?:one[\p{Pd} ]time (?:pass[\p{Pd} ]?code|code|password)|(?:verification|login|sign[\p{Pd} ]?in) code|passcode)\b"#
+    )
     private static let notice = pattern(
-        #"\b(?:security alert|password reset|verification code|outage|flight .{0,40}cancell?ed|assigned to you|mentioned you)\b"#
+        #"\b(?:security alert|password reset|outage|flight .{0,40}cancell?ed|assigned to you|mentioned you)\b"#
     )
     private static let robot = pattern(
         #"^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|notifications?|newsletters?|alerts?|receipts?)@"#)

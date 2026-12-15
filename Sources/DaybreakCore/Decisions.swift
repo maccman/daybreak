@@ -146,6 +146,13 @@ package struct DecisionInput: Equatable, Sendable {
             source: item.isNotification ? "Agent notification" : item.source.rawValue,
             subject: excerpt(item.title, limit: 320),
             message: excerpt(source == .gmail ? post.readableText : post.text, limit: 1600))
+        // Check the actual outgoing excerpts even for mail with a cached, unresolved route.
+        if source == .gmail, engine != .onDevice,
+            MailRoute.accessCode.matches(excerpted.subject.singleLine)
+                || MailRoute.accessCode.matches(excerpted.message.singleLine)
+        {
+            return nil
+        }
         if source == .gmail && engine == .onDevice {
             var hints = [String]()
             if let mail = post.mail?.hints {
