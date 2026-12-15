@@ -31,22 +31,33 @@ struct LetterCard: View {
                         .truncationMode(.middle).help(addresses).textSelection(.enabled)
                 }.padding(.leading, 2)
                 Spacer(minLength: 5)
-                Text(post.date, style: .time).font(.callout).foregroundStyle(.secondary).fixedSize()
-                if canReply {
-                    let who = String(name.split(separator: " ").first ?? "")
-                    let draft = !item.text(for: .customer(postID: post.id)).trimmed.isEmpty
-                    let action = who.isEmpty || who.count > 17 || who.contains("@") ? "Reply" : "Reply to " + who
-                    Button(action: reply) {
-                        Label(draft ? "Edit reply" : action, systemImage: draft ? "pencil" : "arrowshape.turn.up.left")
-                    }.controlSize(.regular).buttonStyle(.bordered).fixedSize()
-                        .help("Email \(post.mail?.from ?? "")")
-                }
-                if !item.sample {
-                    Button {
-                        details.toggle()
-                    } label: {
-                        Image(systemName: "ellipsis").frame(width: 20, height: 22)
-                    }.buttonStyle(.plain).help("Email details and private tracking")
+                HStack(spacing: 2) {
+                    Text(post.date, style: .time).font(.callout).foregroundStyle(.secondary).fixedSize()
+                        .padding(.trailing, 4)
+                    if canReply {
+                        let draft = !item.text(for: .customer(postID: post.id)).trimmed.isEmpty
+                        let first = name.split(separator: " ").first.map(String.init) ?? ""
+                        let recipient = first.contains("@") || first.isEmpty ? name : first
+                        let title = draft ? "Edit reply to \(recipient)" : "Reply to \(recipient)"
+                        Button(action: reply) {
+                            Image(systemName: draft ? "pencil" : "arrowshape.turn.up.left")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(draft ? Color.letterBlue : Color.secondary)
+                                .frame(width: 26, height: 26)
+                        }
+                        .buttonStyle(Hover())
+                        .help(title)
+                        .accessibilityLabel(title)
+                        .accessibilityValue(post.mail?.from ?? name)
+                    }
+                    if !item.sample {
+                        Button {
+                            details.toggle()
+                        } label: {
+                            Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 26, height: 26)
+                        }.buttonStyle(Hover()).help("Email details and private tracking")
+                            .accessibilityLabel("Email details and private tracking")
+                    }
                 }
             }
             Text(post.messageText).font(.system(size: 15)).lineSpacing(2).textSelection(.enabled)

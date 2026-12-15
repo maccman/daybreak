@@ -10,12 +10,12 @@ In **People**, add a colleague or agent, verify the exact email address and sele
 
 ## Reading a conversation
 
-Email appears with an envelope, sender and recipient addresses. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Click **Reply to Anna** on the specific email you want to answer.
+Email appears with an envelope, sender and recipient addresses. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Hover over the reply arrow beside the timestamp to see the recipient’s name.
 
 ## Write to the right audience
 
 - **Team only** is the default in the composer pinned below the conversation. Select the people who should receive the post and check their addresses at review. On a connected account a post sends a separate email to those people. It does not attach the original customer mail. A teammate can respond from an ordinary email client.
-- **Reply to Anna** on an incoming message switches the composer to email and targets that specific message. Use **Back to team** to return to chat or **Edit reply** to resume an email. Check From, To, Cc, Bcc and the message body before sending. A different Reply-To or unclear recipients require checking the original.
+- Click the **reply arrow** on an incoming message to address that email in the composer. Use **Back to team** to return to chat. A blue pencil replaces the arrow while a draft is saved. Click it to resume the draft. Check From, To, Cc, Bcc and the message body before sending. A different Reply-To or unclear recipients require checking the original.
 - **⌘Return** acts on the focused draft. All live sends require review. For attachments or additional recipients, choose **Open Full Email Editor** in the conversation menu. That editor has its own draft and addressing rules.
 
 Daybreak saves the team draft and each customer reply separately on this Mac. Daybreak checks the account, message, recipients and reviewed text again before sending. If Gmail delivery is uncertain, open **Drafts & saved → Check Sent** before retrying.
