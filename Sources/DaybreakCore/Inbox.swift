@@ -199,12 +199,15 @@ package struct Preferences: Codable, Sendable {
     // A non-nil set selects on-device triage, even before enabling any source.
     // Older builds see local rules and have no permission to send anything.
     private var deviceSources: Set<Source>?
+    // Like on-device triage, Jev must look like local rules to builds that predate it.
+    private var jevSources: Set<Source>?
 
     // Keep CLI consent out of the legacy field. Older builds interpret it as API consent.
     package var triageSources: Set<Source>? {
-        get { deviceSources ?? (triage.agent == nil ? decisionSources : cliSources) }
+        get { jevSources ?? deviceSources ?? (triage.agent == nil ? decisionSources : cliSources) }
         set {
             switch triage {
+            case .jev: jevSources = newValue ?? []
             case .onDevice: deviceSources = newValue ?? []
             case .codex, .claude: cliSources = newValue
             case .local, .api: decisionSources = newValue
@@ -214,13 +217,15 @@ package struct Preferences: Codable, Sendable {
 
     package var triage: TriageEngine {
         // The only engine available to older inboxes with enabled sources was Decisions.
+        if jevSources != nil { return .jev }
         if deviceSources != nil { return .onDevice }
         return decisionEngine ?? (decisionSources?.isEmpty == false ? .api : .local)
     }
 
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
-        decisionEngine = engine == .onDevice ? .local : engine
+        decisionEngine = engine == .onDevice || engine == .jev ? .local : engine
+        jevSources = engine == .jev ? [] : nil
         deviceSources = engine == .onDevice ? [] : nil
         cliSources = nil
         decisionSources = nil

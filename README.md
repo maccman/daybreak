@@ -79,7 +79,7 @@ Daybreak sorts Gmail locally first. Routine updates and promotions go to **View 
 
 For private sorting on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and can flag requests as **Needs you**. It never hides mail. No API key or separate app is needed.
 
-Cloud options include **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources they receive the source type, subject and an excerpt of the latest message. These providers can hide high-confidence, low-risk automated mail.
+Cloud options include **Jev · API Key** ([TypeSafe AI](https://docs.typesafe.ai/introduction/quickstart)), **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources they receive the source type, subject and an excerpt of the latest message. These providers can hide high-confidence, low-risk automated mail.
 
 Daybreak shows incoming items immediately. Only ambiguous new Gmail messages reach the selected model automatically. To sort older mail, click **Triage Mail** in the Priority introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 

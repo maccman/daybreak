@@ -3,6 +3,29 @@ import DaybreakMetal
 import Security
 import SwiftUI
 
+extension DecisionAPI {
+    var displayName: String {
+        switch self {
+        case .openAI: "OpenAI Decisions"
+        case .jev: "Jev by TypeSafe AI"
+        }
+    }
+
+    fileprivate var keyPage: URL {
+        switch self {
+        case .openAI: URL(string: "https://platform.openai.com/api-keys")!
+        case .jev: URL(string: "https://console.typesafe.ai/keys")!
+        }
+    }
+
+    fileprivate var testNotice: String {
+        switch self {
+        case .openAI: "Testing sends one example to GPT-6 Luna. OpenAI bills API usage separately from ChatGPT."
+        case .jev: "Testing sends one fictional message to Jev. TypeSafe AI charges for API usage."
+        }
+    }
+}
+
 struct TriageSettings: View {
     let m: Model
     @State private var key = ""
@@ -19,7 +42,7 @@ struct TriageSettings: View {
         switch engine {
         case .local: false
         case .onDevice: device.installed && !device.busy && DeviceClassifier.supported
-        case .api: saved
+        case .api, .jev: saved
         case .codex, .claude: installed
         }
     }
@@ -34,6 +57,9 @@ struct TriageSettings: View {
     }
 
     private var engine: TriageEngine { m.db.preferences.triage }
+    private var recipient: String {
+        engine.decisionAPI?.displayName ?? (engine == .claude ? "Claude" : "OpenAI")
+    }
     private var cliPath: String { engine.agent.flatMap { m.db.preferences.paths[$0.rawValue] } ?? "" }
     private var installed: Bool {
         guard let agent = engine.agent else { return false }
@@ -47,6 +73,7 @@ struct TriageSettings: View {
                     Text("Local Rules Only").tag(TriageEngine.local)
                     Text("On-device AI · d3").tag(TriageEngine.onDevice)
                     Text("OpenAI Decisions · API Key").tag(TriageEngine.api)
+                    Text("Jev · API Key").tag(TriageEngine.jev)
                     Divider()
                     Text("Codex CLI · ChatGPT").tag(TriageEngine.codex)
                     Text("Claude Code").tag(TriageEngine.claude)
@@ -65,9 +92,9 @@ struct TriageSettings: View {
                     }
                 } else if engine == .onDevice {
                     deviceControls
-                } else if engine == .api {
+                } else if let api = engine.decisionAPI {
                     LabeledContent("Status", value: status)
-                    apiKey
+                    apiKey(api)
                 }
                 if test != nil {
                     HStack {
@@ -93,11 +120,11 @@ struct TriageSettings: View {
                     Text(
                         "Classification runs on this Mac. The one-time model download connects to Hugging Face. If the model is unavailable, Daybreak uses local rules only."
                     )
-                } else if engine == .api {
+                } else if let api = engine.decisionAPI {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("Testing sends one example to GPT-6 Luna. OpenAI bills API usage separately from ChatGPT.")
+                        Text(api.testNotice)
                         if !saved || replacing {
-                            Link("Get an API Key", destination: URL(string: "https://platform.openai.com/api-keys")!)
+                            Link("Get an API Key", destination: api.keyPage)
                         }
                     }
                 } else {
@@ -143,7 +170,7 @@ struct TriageSettings: View {
 
         }
         .onAppear {
-            if engine == .api { loadKeyStatus() }
+            if let api = engine.decisionAPI { loadKeyStatus(api) }
             if engine == .onDevice { device.refresh() }
         }
         .alert("Remove d3 from this Mac?", isPresented: $removingModel) {
@@ -166,7 +193,7 @@ struct TriageSettings: View {
             key = ""
             replacing = false
         }
-        .alert("Remove the OpenAI API key?", isPresented: $removing) {
+        .alert("Remove the \(engine.decisionAPI?.rawValue ?? "") API key?", isPresented: $removing) {
             Button("Remove", role: .destructive) { remove() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -256,7 +283,7 @@ struct TriageSettings: View {
                 )
             } else {
                 Text(
-                    "For selected sources, Daybreak sends \(engine == .claude ? "Claude" : "OpenAI") the source type, up to 320 bytes of the subject and up to 1,600 bytes of the latest incoming message. Changing providers turns these sources off."
+                    "For selected sources, \(recipient) receives the source type, up to 320 bytes of the subject and up to 1,600 bytes of the latest incoming message. Changing providers turns these sources off."
                 )
             }
         } footer: {
@@ -279,8 +306,8 @@ struct TriageSettings: View {
         }
     }
 
-    private func loadKeyStatus() {
-        saved = SecItemCopyMatching(Vault.query(Vault.decisions) as CFDictionary, nil) == errSecSuccess
+    private func loadKeyStatus(_ api: DecisionAPI) {
+        saved = SecItemCopyMatching(Vault.query(Vault.account(for: api)) as CFDictionary, nil) == errSecSuccess
     }
 
     private func select(_ new: TriageEngine) {
@@ -297,17 +324,19 @@ struct TriageSettings: View {
         replacing = false
         testResult = nil
         failure = nil
-        if new == .api { loadKeyStatus() }
+        saved = false
+        if let api = new.decisionAPI { loadKeyStatus(api) }
     }
 
-    @ViewBuilder private var apiKey: some View {
+    @ViewBuilder private func apiKey(_ api: DecisionAPI) -> some View {
         if !saved || replacing {
             if replacing && !enabled.isEmpty {
                 Text("After saving a new key, choose the sources to enable for that project.")
                     .foregroundStyle(.secondary)
             }
             HStack {
-                SecureField("OpenAI API key", text: $key, prompt: Text("OpenAI API key"))
+                let label = api == .jev ? "TypeSafe API key" : "OpenAI API key"
+                SecureField(label, text: $key, prompt: Text(label))
                     .labelsHidden().textFieldStyle(.roundedBorder).onSubmit { check(save: true) }
                 if replacing {
                     Button("Cancel") {
@@ -354,9 +383,11 @@ struct TriageSettings: View {
         guard test == nil, !save || !key.trimmed.isEmpty else { return }
         testResult = nil
         failure = nil
+        let selected = engine
         let enteredKey = key.trimmed
         test = Task {
             defer { test = nil }
+            guard !Task.isCancelled, selected == engine else { return }
             do {
                 let start = ContinuousClock.now
                 let decision: InboxDecision
@@ -365,14 +396,15 @@ struct TriageSettings: View {
                 } else if let agent = engine.agent {
                     decision = try await CLITriage(agent: agent, path: cliPath).test()
                 } else {
-                    guard engine == .api else { return }
-                    let token = save ? enteredKey : try Vault.get(Vault.decisions).token
-                    decision = try await Decisions().test(key: token)
+                    guard let api = selected.decisionAPI else { return }
+                    let token = save ? enteredKey : try Vault.get(Vault.account(for: api)).token
+                    decision = try await Decisions().test(api: api, key: token)
                 }
                 let elapsed = Int(start.duration(to: .now) / .milliseconds(1))
                 try Task.checkCancellation()
-                if save, engine == .api {
-                    try Vault.set(Vault.decisions, Credential(token: enteredKey))
+                guard engine == selected else { return }
+                if save, let api = selected.decisionAPI {
+                    try Vault.set(Vault.account(for: api), Credential(token: enteredKey))
                     // A replacement key can belong to a different API project.
                     m.db.preferences.triageSources = nil
                     m.save()
@@ -383,14 +415,23 @@ struct TriageSettings: View {
                 if save || m.decisions.issue != nil { m.decisions.reset() }
                 testResult = "Sample · \(decision.category.rawValue) · \(decision.label) · \(elapsed) ms"
             } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
+                guard !Task.isCancelled, engine == selected else { return }
+                if let api = selected.decisionAPI, let issue = error as? DecisionError {
+                    failure =
+                        save && issue == .noKey
+                        ? "Enter an API key without spaces or line breaks."
+                        : issue.message(for: api)
+                } else {
+                    failure = error.localizedDescription
+                }
             }
         }
     }
 
     private func remove() {
+        guard let api = engine.decisionAPI else { return }
         do {
-            try Vault.remove(Vault.decisions)
+            try Vault.remove(Vault.account(for: api))
             m.decisions.reset()
             m.db.preferences.triageSources = nil
             m.save()

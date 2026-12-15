@@ -53,7 +53,17 @@ struct Credential: Codable, Sendable {
 
 enum Vault {
     private static let backgroundReads = NSLock()
-    static let decisions = "OpenAI Decisions"
+    static func account(for api: DecisionAPI) -> String {
+        switch api {
+        case .openAI: "OpenAI Decisions"
+        case .jev: "TypeSafe Jev"
+        }
+    }
+
+    @concurrent static func decisionKey(_ api: DecisionAPI) async throws -> String {
+        try get(account(for: api), interactive: false).token
+    }
+
     static func query(_ account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,

@@ -12,7 +12,7 @@ Daybreak checks local rules first. A direct request, a payment failure or a dead
 
 Daybreak keeps starred or important messages, existing conversations, attachments, known correspondents and work in progress visible unless you explicitly move them or make a rule. It uses contacts available on this Mac at import and recipients of previous replies in Daybreak. The first launch after upgrading also revisits untouched results from the old keyword sorter on this Mac. It skips manually sorted, saved, edited and snoozed mail.
 
-Only unresolved new mail is classified automatically by an enabled provider. Decisions asks about attention, category, automation, consequences of missing the message, direct requests and substantive answers in one call. The CLI options use the same questions. On-device triage skips the two questions used only to hide mail. If the provider is unavailable or returns an incomplete answer, the message stays visible.
+Only unresolved new mail is classified automatically by an enabled provider. OpenAI Decisions and Jev each ask about attention, category, automation, consequences of missing the message, direct requests and substantive answers in one call. The CLI options use the same questions. On-device triage skips the two questions used only to hide mail. If the provider is unavailable or returns an incomplete answer, the message stays visible.
 
 **Hidden** is a local view. Sorting leaves Gmail labels and unread status alone. Open **View options → Hidden** or use search. Choose **Move to Inbox** on a hidden conversation to restore it. To apply the correction to future messages, choose **Always sort** for that sender and select **Following** or **Needs you**.
 
@@ -36,6 +36,7 @@ The on-device model can promote items to **Needs you** when the combined probabi
 | --- | --- | --- |
 | Codex CLI · ChatGPT | Run `codex login` in Terminal and choose ChatGPT. Check `codex login status`. | [Codex uses your ChatGPT plan](https://learn.chatgpt.com/docs/auth). Triage requires access to GPT-6 Luna. |
 | Claude Code | Run `claude auth login` in Terminal and sign in with your Claude account. Check `claude auth status`. | [Claude print mode uses plan limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan). |
+| Jev · API Key | Enter a [TypeSafe API key](https://console.typesafe.ai/keys), then click **Test and Save**. Daybreak tests a fictional message and saves the key in Keychain on success. | [TypeSafe AI charges for input tokens](https://typesafe.ai/pricing), including the test. |
 | OpenAI Decisions · API Key | Enter a project [OpenAI API key](https://platform.openai.com/api-keys) and click **Test and Save**. The key is saved in macOS Keychain after a successful test. | [API usage is billed separately](https://developers.openai.com/api/docs/quickstart). |
 
 For either CLI, click **Test** to classify a fictional approval request. No API key is needed in Daybreak. Your installed CLI signs in directly with its provider and sends data to its cloud service. Plan limits, workspace policies and any enabled extra usage charges apply. Daybreak checks the login method before each classification. If the CLI is signed out, reports an API key, or fails, sorting stays local. Daybreak never falls back to a different provider.
@@ -69,6 +70,7 @@ The app imports new items immediately using its local rules. A running Daybreak 
 Each eligible new or changed thread gets a priority and category. With Gmail, the classifier also estimates whether a message asks for work or provides a substantive answer. Daybreak shows a hint at 85% or higher. These hints never assign an owner, link a reply or resolve a request. Explicit [email requests](REQUESTS.md), matching replies and authenticated observer updates keep their local routing.
 
 - The CLI queue runs one classification at a time. [Codex exec](https://learn.chatgpt.com/docs/non-interactive-mode) and [Claude print mode](https://code.claude.com/docs/en/headless) return structured JSON. Confidence values are model estimates. Starting a fresh process per message can take several seconds.
+- [Jev](https://docs.typesafe.ai/api/system-one) uses TypeSafe AI’s System One API with the `jev-latest` model and up to four requests in flight. Each request contains a single message excerpt, even when sorting existing Gmail. Two choice questions ask for attention and category. For Gmail, four yes/no questions return probabilities for the additional signals. Daybreak uses the confidence of each selected choice for routing.
 - The optional [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions) uses `gpt-6-luna` with up to four concurrent requests. A single arrival is sent immediately. When several eligible Gmail messages arrive in the same import, Daybreak groups up to ten in a synchronous request. Each gets six named questions. Each question contains only its own message excerpt alongside instructions. The common input contains no email text. This reduces request count and repeats some text, so token use and cost can increase. It does not use the asynchronous Batch API.
 - In either queue, new local notifications go ahead of waiting account imports.
 
@@ -94,10 +96,10 @@ Matching rules, snoozes, sample threads, private agent conversations and your ow
 
 - Each cloud classification uses the source type, up to 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Daybreak folds recognizable signatures and quotes first. Daybreak strips web links from the Gmail body excerpt. It does not send list headers, contact lists, agent names or account identifiers as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
 - Turning on a source by itself does not send existing items to a provider. Gmail history is sorted locally during the first import. New inbox arrivals confirmed by message ID during that import can still receive AI triage. Subsequent new imports, including pending agent reports, are eligible. Existing classifications stay visible after switching off a source.
-- Turn a source off to cancel pending work. Changing providers or editing the active CLI path turns off all sources. Switching away from Decisions leaves its saved key in Keychain. Choose Decisions and click **Remove** to delete it. Replacing a key also resets the source selection. Revoke a key at OpenAI if you need to invalidate it.
-- API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. Daybreak retries missing or malformed grouped results once individually. A refusal keeps local sorting. Transport, quota and authentication failures pause the queue for a minute without automatically retrying each message. Daybreak remembers up to 50 skipped automatic inputs in memory. For an interrupted manual pass, use **Triage Existing Mail** again after the cooldown. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
+- Turn a source off to cancel pending work. Changing providers or editing the active CLI path turns off all sources. OpenAI and Jev have separate Keychain entries and source permissions. Switching providers keeps saved keys. Select the relevant provider and click **Remove** to delete its key. Replacing a key also resets source selection. To revoke a key, use the provider’s console.
+- API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. Daybreak retries missing or malformed grouped OpenAI results once individually. A refusal keeps local sorting. Transport, quota and authentication failures pause the queue for a minute without automatically retrying each message. Daybreak remembers up to 50 skipped automatic inputs in memory. For an interrupted manual pass, use **Triage Existing Mail** again after the cooldown. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
 
-## Test the optional Decisions API in Terminal
+## Test the OpenAI Decisions API in Terminal
 
 The [official OpenAI CLI](https://developers.openai.com/api/reference/cli) is optional. With `OPENAI_API_KEY` configured for your shell, run this from the repository root. It makes one billable request with the sample data. The key saved by Daybreak stays in Keychain.
 
@@ -106,17 +108,19 @@ brew install openai/tools/openai
 openai decisions create < docs/decisions-example.json
 ```
 
-The app’s API test and the example use the same input and questions. A test checks they stay in sync.
+The app’s OpenAI API test and the example use the same input and questions. A test checks they stay in sync.
 
-## Compare grouped and individual requests
+## Compare grouped and individual OpenAI requests
 
 The benchmark uses 40 synthetic messages and a simulated 50 ms transport delay. It checks routing parity and reports wall time, peak requests in flight and encoded request bytes. Simulated timings measure scheduling overhead and request count. They cannot predict model accuracy, latency or billing.
 
 ```sh
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 work="$(mktemp -d)"
+swift build --disable-keychain --target PublicHTTPS
 swiftc -parse-as-library -O -swift-version 6 -package-name daybreak \
-  -module-name DaybreakCore Sources/DaybreakCore/*.swift \
+  -module-name DaybreakCore -I .build/debug/PublicHTTPS.build \
+  .build/debug/PublicHTTPS.build/PublicHTTPS.c.o -lcurl Sources/DaybreakCore/*.swift \
   scripts/benchmark-triage.swift -o "$work/triage"
 "$work/triage"
 ```

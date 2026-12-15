@@ -18,7 +18,8 @@ struct ExistingMailTriage: View {
 
     private var running: Bool { m.decisions.existingMail?.running == true }
     private var provider: String {
-        m.db.preferences.triage.agent?.rawValue ?? "OpenAI Decisions"
+        let engine = m.db.preferences.triage
+        return engine.decisionAPI?.displayName ?? engine.agent?.rawValue ?? "this Mac"
     }
 
     var body: some View {

@@ -69,7 +69,10 @@ private actor Meter {
         for grouped in [false, true] {
             let meter = Meter()
             let client = Decisions(transport: Transport { try await meter.send($0, live: live) })
-            let queue = DecisionQueue(client: client) { key }
+            let queue = DecisionQueue(client: client) { provider in
+                guard provider == .openAI else { throw DecisionError.noKey }
+                return key
+            }
             var result = db
             let start = ContinuousClock.now
             if grouped {
