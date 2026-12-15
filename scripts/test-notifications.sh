@@ -23,3 +23,4 @@ for file in "${files[@]}"; do
   /usr/bin/python3 -I -m json.tool "$file" >/dev/null
 done
 test ! -e "$HOME/Library/Application Support/Daybreak/inbox.json"
+test ! -e "$HOME/Library/Application Support/Daybreak/inbox.sqlite"

@@ -24,6 +24,7 @@ package struct Transport: Sendable {
         switch response.statusCode {
         case 200..<300: return data
         case 401, 403: throw Problem("Access denied. Check your account and permissions in Connections.")
+        case 404 where request.url?.host == "gmail.googleapis.com": throw MailError.missing
         case 429: throw Problem("Rate limit reached. Try syncing again later.")
         default: throw Problem("The service returned HTTP \(response.statusCode). Check your connection settings.")
         }

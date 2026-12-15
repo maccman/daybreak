@@ -42,8 +42,12 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 - **Draft.** Select a signed-in Claude Code or Codex CLI in Settings. Use the writing menu to draft, shorten or revise. Automatic drafting and style matching are separate opt-ins. Review live replies before sending.
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately. A private chat response can also become a document.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Private side conversations and separate workspace documents stay out of this export.
-- **Chat.** Use **⌘N** to start a conversation. Follow-ups use saved context. Agents return text for review. They can’t merge pull requests, issue refunds, edit a remote slide deck or send replies through Daybreak.
+- **Chat.** Use **⇧⌘N** to start a conversation. Follow-ups use saved context. Agents return text for review. They can’t merge pull requests, issue refunds, edit a remote slide deck or send replies through Daybreak.
 - **Sync.** By default, the running app checks connected accounts every ten minutes. Use **⌘R** to refresh immediately. A sync error pauses polling for that provider until a manual retry or restart. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
+
+### Mail and people
+
+Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Choose **Review** to check the resolved recipients, Cc, text and attachments before sending. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 
 ### OpenAI triage
 
@@ -74,7 +78,8 @@ Open **Notifications** with ⌘5. Each recurring task can keep one thread, inclu
 | E / L / Z | Close or reopen / snooze / undo last move |
 | S | Toggle saved status |
 | ⌘1 – ⌘5 | Inbox, Drafts & saved, Chats, Connections, Notifications |
-| ⌘N / ⌘, / ⌘/ | New chat / Settings / keyboard shortcuts |
+| ⌘N / ⇧⌘N | New message / New chat |
+| ⌘, / ⌘/ | Settings / Keyboard shortcuts |
 
 ## Scope of this release
 

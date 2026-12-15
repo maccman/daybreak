@@ -5,23 +5,101 @@ extension Data {
         base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
     }
+    init?(urlEncoded value: String) {
+        var text = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        text += String(repeating: "=", count: (4 - text.count % 4) % 4)
+        self.init(base64Encoded: text)
+    }
+}
+
+enum MailError: LocalizedError {
+    case missing
+    var errorDescription: String? { "This Gmail item is no longer available." }
+}
+
+package struct MailBatch: Sendable {
+    package var mailbox: Mailbox
+    package var items: [Item]
+    package var initial: Bool
 }
 
 extension Service {
     static let google = "https://gmail.googleapis.com/gmail/v1/users/me"
-
     func gmail() async throws -> [Item] {
-        let response = try await request(
-            Self.google + "/threads", parameters: ["labelIds": "INBOX", "maxResults": "25"])
-        return try await withThrowingTaskGroup(of: Item?.self) { group in
-            var items: [Item] = []
-            for (index, entry) in response["threads"].items.enumerated() {
-                if index >= 4, let next = try await group.next(), let item = next { items.append(item) }
-                let id = try entry.required("id")
-                guard id.matches(#"^[a-zA-Z0-9_-]+$"#) else { continue }
+        try await fetchThreads(ids: list(label: "INBOX", since: nil), account: "")
+    }
+    private func list(label: String, since: Date?) async throws -> Set<String> {
+        var params = ["labelIds": label, "maxResults": "100"]
+        if let since { params["q"] = "after:\(Int(since.timeIntervalSince1970))" }
+        var ids = Set<String>()
+        repeat {
+            try Task.checkCancellation()
+            let page = try await request(Self.google + "/threads", parameters: params)
+            for entry in page["threads"].items { ids.insert(try entry.required("id")) }
+            params["pageToken"] = page["nextPageToken"].text
+        } while params["pageToken"] != ""
+        return ids
+    }
+
+    private func changes(_ cursor: String, known: Set<String>) async throws -> (Set<String>, String) {
+        var params = ["startHistoryId": cursor, "maxResults": "500"]
+        var ids = Set<String>()
+        var next = cursor
+        repeat {
+            try Task.checkCancellation()
+            let page = try await request(Self.google + "/history", parameters: params)
+            for event in page["history"].items {
+                for change in event["messagesAdded"].items + event["labelsAdded"].items {
+                    let entry = change["message"]
+                    let labels = (entry["labelIds"].items + change["labelIds"].items).map(\.text)
+                    let id = try entry.required("threadId")
+                    if labels.isEmpty || known.contains(id) || labels.contains("INBOX") || labels.contains("SENT") {
+                        ids.insert(id)
+                    }
+                }
+            }
+            next = try page.required("historyId")
+            params["pageToken"] = page["nextPageToken"].text
+        } while params["pageToken"] != ""
+        return (ids, next)
+    }
+
+    package func syncMail(previous: Mailbox?, known: Set<String>) async throws -> MailBatch {
+        let now = Date()
+        let profile = try await request(Self.google + "/profile")
+        let email = try Address.email(profile.required("emailAddress"))
+        var cursor = try profile.required("historyId")
+        var ids: Set<String>?
+        if let previous {
+            guard previous.email == email else {
+                throw Problem("Disconnect the previous Gmail account before switching.")
+            }
+            do {
+                let result = try await changes(previous.cursor, known: known)
+                ids = result.0
+                cursor = result.1
+            } catch MailError.missing { /* The old cursor has expired. Rebuild the sync window. */  }
+        }
+        if ids == nil {
+            // Take the profile cursor before listing to close the race with new mail.
+            let since = min(now.addingTimeInterval(-30 * 86400), previous?.syncedAt.addingTimeInterval(-86400) ?? now)
+            async let incoming = list(label: "INBOX", since: since)
+            async let outgoing = list(label: "SENT", since: since)
+            ids = try await incoming.union(outgoing).union(known)
+        }
+        let items = try await fetchThreads(ids: ids ?? [], account: email)
+        return MailBatch(
+            mailbox: Mailbox(email: email, cursor: cursor, syncedAt: now), items: items, initial: previous == nil)
+    }
+
+    private func fetchThreads(ids: Set<String>, account: String) async throws -> [Item] {
+        try await withThrowingTaskGroup(of: Item?.self) { group in
+            var items = [Item]()
+            for (i, id) in ids.enumerated() {
+                try Task.checkCancellation()
+                if i >= 4, let next = try await group.next(), let item = next { items.append(item) }
                 group.addTask {
-                    let thread = try await request(Self.google + "/threads/" + id)
-                    return Self.parseThread(thread, id: id)
+                    do { return try await thread(id, account: account) } catch MailError.missing { return nil }
                 }
             }
             for try await item in group { if let item { items.append(item) } }
@@ -29,84 +107,146 @@ extension Service {
         }
     }
 
-    static func parseThread(_ thread: JSON, id: String) -> Item? {
-        var posts = [Post]()
-        var subject = ""
-        var recipient = ""
-        var sender = ""
-        var messageID = ""
-        for message in thread["messages"].items {
-            let labels = message["labelIds"].items.map(\.text)
-            guard !labels.contains("DRAFT") else { continue }
-            let payload = message["payload"]
-            func header(_ field: String) -> String {
-                payload["headers"].items.first { $0["name"].text.lowercased() == field }?["value"].text.trimmed ?? ""
-            }
-            let from = header("from")
-            let mine = labels.contains("SENT")
-            let name = from.components(separatedBy: "<").first?.replacingOccurrences(of: "\"", with: "").trimmed ?? ""
-            if !mine {
-                sender = name.fallback(from)
-                let address = header("reply-to").fallback(from)
-                recipient = address.components(separatedBy: "<").last?.components(separatedBy: ">").first?.trimmed ?? ""
-            }
-            subject = header("subject")
-            messageID = header("message-id")
-            let text = plainText(payload) ?? message["snippet"].text
-            posts.append(
-                Post(
-                    mine ? "You" : name.fallback(from), text,
-                    at: Date(timeIntervalSince1970: (Double(message["internalDate"].text) ?? 0) / 1000),
-                    mine: mine, id: message["id"].text))
-        }
-        guard !posts.isEmpty, !recipient.isEmpty else { return nil }
-        return Item(
-            id: "gmail:\(id)", source: .gmail, sender: sender, title: subject.fallback("(No subject)"),
-            posts: Array(posts.suffix(15)),
-            destination: .gmail(thread: id, to: recipient, messageID: messageID, subject: subject),
-            link: URL(string: "https://mail.google.com/mail/u/0/#inbox/\(id)"), revision: posts.last?.id ?? id)
+    package func thread(_ id: String, account: String) async throws -> Item? {
+        guard id.matches(#"^[a-zA-Z0-9_-]+$"#) else { throw Problem("Invalid thread ID.") }
+        let data = try await request(Self.google + "/threads/" + id)
+        return Self.parseThread(data, id: id, account: account)
     }
 
-    private static func plainText(_ p: JSON) -> String? {
-        if p["mimeType"].text == "text/plain" && p["filename"].text.isEmpty {
-            var encoded = p["body"]["data"].text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(
-                of: "_", with: "/")
-            encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
-            if !encoded.isEmpty, let bytes = Data(base64Encoded: encoded) {
-                return String(data: bytes, encoding: .utf8)?.trimmed
+    package func deliver(_ draft: MailDraft) async throws -> (id: String, thread: String) {
+        var body = ["raw": try draft.raw()]
+        if let thread = draft.thread { body["threadId"] = thread }
+        let response = try await request(Self.google + "/messages/send", body: body)
+        return (try response.required("id"), try response.required("threadId"))
+    }
+
+    package func lookup(_ draft: MailDraft) async throws -> Item? {
+        let result = try await request(
+            Self.google + "/messages", parameters: ["q": "in:sent rfc822msgid:\(draft.messageID)"])
+        for entry in result["messages"].items {
+            if let item = try await thread(entry.required("threadId"), account: draft.from),
+                item.posts.contains(where: { draft.matches($0) })
+            {
+                return item
             }
-        }
-        for part in p["parts"].items {
-            if let text = plainText(part) { return text }
         }
         return nil
     }
 
+    package func download(_ attachment: MailPart, post: String) async throws -> Data {
+        if let bytes = attachment.bytes { return bytes }
+        guard [post, attachment.id].allSatisfy({ $0.matches(#"^[a-zA-Z0-9_-]+$"#) }) else {
+            throw Problem("Invalid attachment.")
+        }
+        let response = try await request(Self.google + "/messages/\(post)/attachments/\(attachment.id)")
+        guard let bytes = Data(urlEncoded: try response.required("data")) else { throw Problem("Invalid file data.") }
+        return bytes
+    }
+
+    static func parseThread(_ thread: JSON, id: String, account: String = "") -> Item? {
+        var posts = [Post]()
+        var subject = ""
+        var sender = ""
+        for message in thread["messages"].items {
+            let labels = message["labelIds"].items.map(\.text)
+            guard !labels.contains(where: { ["DRAFT", "SPAM", "TRASH"].contains($0) }) else { continue }
+            let payload = message["payload"]
+            func header(_ field: String) -> String {
+                payload["headers"].items.filter { $0["name"].text.lowercased() == field }
+                    .map { $0["value"].text.trimmed }.joined(separator: ", ")
+            }
+            let from = header("from")
+            let addresses = Address.parse(from)
+            let email = addresses.count == 1 ? addresses[0] : ""
+            let mine = labels.contains("SENT")
+            let name = from.components(separatedBy: "<").first?.replacingOccurrences(of: "\"", with: "").trimmed ?? ""
+            let to = Address.parse(header("to"))
+            let reply = Address.parse(header("reply-to").fallback(from))
+            sender = mine ? to.joined(separator: ", ") : name.fallback(email)
+            subject = header("subject")
+            let refs = (header("references") + " " + header("in-reply-to")).split(whereSeparator: \.isWhitespace).map(
+                String.init)
+            var files = [MailPart]()
+            var plain = [String]()
+            var html = [String]()
+            func read(_ p: JSON) {
+                let body = p["body"]
+                let data = Data(urlEncoded: body["data"].text)
+                if !p["filename"].text.isEmpty {
+                    let remote = body["attachmentId"].text
+                    let filename = (p["filename"].text as NSString).lastPathComponent
+                    files.append(
+                        MailPart(
+                            id: remote.fallback("part-\(files.count)"), name: filename, size: body["size"].int,
+                            bytes: remote.isEmpty ? data : nil))
+                    return
+                }
+                if let data, !data.isEmpty {
+                    let text = String(decoding: data, as: UTF8.self).trimmed
+                    if p["mimeType"].text == "text/plain" { plain.append(text) }
+                    if p["mimeType"].text == "text/html" { html.append(text) }
+                }
+                for part in p["parts"].items { read(part) }
+            }
+            read(payload)
+            let body = plain.joined(separator: "\n").fallback(Self.htmlText(html.first ?? "")).fallback(
+                message["snippet"].text)
+            let mid = message["id"].text
+            guard !mid.isEmpty else { continue }
+            var post = Post(
+                mine ? "You" : sender.fallback("Unknown sender"), body,
+                at: Date(timeIntervalSince1970: (Double(message["internalDate"].text) ?? 0) / 1000), mine: mine, id: mid
+            )
+            post.mail = Envelope(
+                from: email, to: to, cc: Address.parse(header("cc")), replyTo: reply, messageID: header("message-id"),
+                references: refs, attachments: files, deliveryID: UUID(uuidString: header("x-daybreak-delivery")))
+            posts.append(post)
+        }
+        guard let last = posts.last, let mail = last.mail else { return nil }
+        let recipient = (last.mine ? mail.to : mail.replyTo).first ?? ""
+        var item = Item(
+            id: "gmail:\(id)", source: .gmail, sender: sender.fallback("Unknown sender"),
+            title: subject.fallback("(No subject)"),
+            posts: posts, destination: .gmail(thread: id, to: recipient, messageID: mail.messageID, subject: subject),
+            link: URL(string: "https://mail.google.com/mail/u/0/#all/\(id)"), revision: last.id)
+        item.unread = !last.mine
+        return item
+    }
+
+    static func htmlText(_ html: String) -> String {
+        guard !html.isEmpty else { return "" }
+        var result = html.replacingOccurrences(
+            of: #"(?is)<(script|style|head)\b[^>]*>.*?</\1\s*>"#, with: "", options: .regularExpression
+        )
+        .replacingOccurrences(of: #"(?i)<(?:br\b[^>]*|/p|/div|/li)>"#, with: "\n", options: .regularExpression)
+        .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        for (key, value) in [
+            ("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&"),
+        ] {
+            result = result.replacingOccurrences(of: key, with: value)
+        }
+        return result.trimmed
+    }
+
     static func mail(to: String, id: String, subject: String, text: String) throws -> String {
-        guard to.matches(#"^[^\s<>,;:@"]+@[a-zA-Z0-9.-]+$"#), !to.contains(where: \.isNewline),
-            id.matches(#"^<[^<>\s]+>$"#), !id.contains(where: \.isNewline)
-        else {
-            throw Problem("Can’t verify the reply address or Message-ID. Reply in Gmail instead.")
+        guard MailDraft.validID(id), !subject.contains(where: \.isNewline) else {
+            throw Problem("Invalid reply reference.")
         }
         let title = subject.lowercased().hasPrefix("re:") ? subject : "Re: " + subject
-        var chunks = [String]()
-        var chunk = ""
-        for scalar in title.unicodeScalars {
-            if chunk.utf8.count + scalar.utf8.count > 42 {
-                chunks.append(chunk)
-                chunk = ""
-            }
-            chunk.unicodeScalars.append(scalar)
-        }
-        chunks.append(chunk)
-        let encoded = chunks.map { "=?UTF-8?B?\(Data($0.utf8).base64EncodedString())?=" }.joined(separator: "\r\n ")
-        let body = Data(text.utf8).base64EncodedString(options: [
-            .lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed,
-        ])
         let raw = [
-            "To: \(to)", "Subject: \(encoded)", "In-Reply-To: \(id)", "References: \(id)", "MIME-Version: 1.0",
-            "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", body,
+            "To: \(try Address.email(to))", "Subject: \(MailDraft.encoded(title))", "In-Reply-To: \(id)",
+            "References: \(id)", "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8",
+            "Content-Transfer-Encoding: base64", "",
+            Data(text.utf8).base64EncodedString(options: [
+                .lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed,
+            ]),
         ].joined(separator: "\r\n")
         return Data(raw.utf8).base64URL
+    }
+}
+
+extension MailDraft {
+    package func matches(_ post: Post) -> Bool {
+        post.mine && (post.id == accepted || post.mail?.deliveryID == id || post.mail?.messageID == messageID)
     }
 }

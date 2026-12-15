@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 config=release
 if [[ $# -gt 0 && ( "$1" == debug || "$1" == release ) ]]; then config=$1; shift; fi
-version=0.4.0
+version=0.5.0
 build=1
 zip=0
 dmg=0

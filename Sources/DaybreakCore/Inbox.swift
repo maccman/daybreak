@@ -31,6 +31,7 @@ package struct Post: Identifiable, Codable, Sendable, Equatable {
     package var date: Date
     package var mine: Bool
     package var subject: String?
+    package var mail: Envelope?
     package init(
         _ author: String, _ text: String, at date: Date = .now, mine: Bool = false, id: String = UUID().uuidString
     ) {
@@ -74,6 +75,12 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var saved = false
     package var isNotification: Bool { id.hasPrefix("report:") || id.hasPrefix("notification:") }
     package var sample: Bool { destination == .sample }
+    package var searchText: String {
+        let names =
+            [sender, source.rawValue, title, context, draft, document ?? "", decision?.category.rawValue ?? ""]
+            + posts.compactMap { $0.mail?.from }
+        return (names + posts.flatMap { [$0.subject ?? "", $0.text] } + notes.map(\.text)).joined(separator: " ")
+    }
     package var preview: String {
         (posts.last?.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
@@ -205,6 +212,16 @@ package struct Inbox: Codable, Sendable {
     package var preferences = Preferences()
     package var accounts: [Source] = []
     package var synced: [String: Date] = [:]
+    package var mailbox: Mailbox?
+    package var directory: [Identity]?
+    package var outbox: [MailDraft]?
+    package var people: [Identity] { directory ?? [] }
+    package var drafts: [MailDraft] { outbox ?? [] }
+    package mutating func keep(_ draft: MailDraft) {
+        var pending = drafts.filter { $0.id != draft.id }
+        if !draft.isEmpty { pending.insert(draft, at: 0) }
+        outbox = pending
+    }
     package init() {}
 
     /// Local triage survives polling. Only a new provider revision can reopen an item.
@@ -215,6 +232,14 @@ package struct Inbox: Codable, Sendable {
             Triage.sort(&item, rules: rules)
             if let i = items.firstIndex(where: { $0.id == item.id }) {
                 let old = items[i]
+                if item.source == .gmail, old.revision == item.revision, old.posts.last?.mail == nil,
+                    item.posts.last?.mail != nil
+                {
+                    // Backfill the complete thread without undoing the user's local state.
+                    items[i].posts = item.posts
+                    items[i].destination = item.destination
+                    continue
+                }
                 guard old.revision != item.revision, item.date >= old.date || old.posts.last?.mine == true else {
                     continue
                 }
@@ -223,7 +248,9 @@ package struct Inbox: Codable, Sendable {
                 item.draftedBy = old.draftedBy
                 item.notes = old.notes
                 item.saved = old.saved
-                if let last = old.posts.last, last.mine, item.posts.last?.text == last.text {
+                if let last = old.posts.last, last.mine, item.posts.last?.mail == nil,
+                    item.posts.last?.text == last.text
+                {
                     item.posts[item.posts.count - 1].mine = true
                     item.posts[item.posts.count - 1].author = "You"
                     item.bucket = old.bucket
@@ -253,6 +280,10 @@ package struct Inbox: Codable, Sendable {
     }
 
     package mutating func remove(_ source: Source) {
+        if source == .gmail {
+            mailbox = nil
+            outbox = nil
+        }
         accounts.removeAll { $0 == source }
         items.removeAll { $0.source == source && !$0.sample }
         rules.removeAll { $0.source == source }
@@ -268,37 +299,11 @@ package struct Inbox: Codable, Sendable {
                 source == nil || source == item.source
             else { return false }
             if words.isEmpty { return true }
-            let text =
-                ([
-                    item.sender, item.source.rawValue, item.title, item.context, item.draft, item.document ?? "",
-                    item.decision?.category.rawValue ?? "",
-                ]
-                + item.posts.flatMap { [$0.subject ?? "", $0.text] }
-                + item.notes.map(\.text)).joined(separator: " ")
+            let text = item.searchText
             return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }
         }.sorted {
             if !newest && $0.priority != $1.priority { return $0.priority > $1.priority }
             return $0.date > $1.date
         }
-    }
-}
-
-package struct Persistence {
-    package let url: URL
-    package init(url: URL) { self.url = url }
-    package func load() throws -> Inbox {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            var state = Inbox()
-            state.items = Samples.make()
-            return state
-        }
-        return try JSONDecoder().decode(Inbox.self, from: Data(contentsOf: url))
-    }
-    package func save(_ inbox: Inbox) throws {
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700])
-        try JSONEncoder().encode(inbox).write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }

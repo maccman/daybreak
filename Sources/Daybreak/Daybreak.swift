@@ -31,7 +31,8 @@ struct DaybreakApp: App {
                 Button("Settings…") { model.navigate(Route(page: .settings)) }.keyboardShortcut(",")
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Chat…") { model.showNew = true }.keyboardShortcut("n")
+                Button("New Message…") { model.compose() }.keyboardShortcut("n")
+                Button("New Chat…") { model.showNew = true }.keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Search") { model.startSearch() }.keyboardShortcut("k")
                 Button("Sync Now") { model.refresh(manual: true) }.keyboardShortcut("r")
             }
@@ -61,6 +62,8 @@ struct RootView: View {
             Group {
                 if let item = model.item {
                     ThreadView(m: model, item: item).id(item.id)
+                } else if model.route.page == .people {
+                    PeopleView(m: model)
                 } else if model.route.page == .connections {
                     Connections(m: model)
                 } else if model.route.page == .settings {
@@ -97,6 +100,7 @@ struct RootView: View {
                         .bottom, 44)
             }
         }
+        .sheet(item: $model.composing) { draft in ComposeView(m: model, draft: draft) }
         .sheet(isPresented: $model.showNew) { NewChat(m: model) }
         .sheet(isPresented: $model.showKeys) { KeysView() }
         .alert("Daybreak", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
@@ -142,7 +146,7 @@ struct RootView: View {
     private func handle(_ event: NSEvent) -> Bool {
         guard event.window == NSApp.mainWindow, NSApp.mainWindow?.attachedSheet == nil,
             event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-            model.route.page != .settings, model.route.page != .connections
+            model.route.page != .settings, model.route.page != .connections, model.route.page != .people
         else { return false }
         if NSApp.keyWindow?.firstResponder is NSText {
             if event.keyCode == 53 {
@@ -306,7 +310,7 @@ struct Sidebar: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 28, height: 28)
                 Text("Daybreak").font(.system(size: 16, weight: .semibold)).tracking(-0.3)
                 Spacer()
-                Tool("square.and.pencil", "New chat  ⌘N") { m.showNew = true }
+                Tool("square.and.pencil", "New message  ⌘N") { m.compose() }
             }.padding(.leading, 4).padding(.bottom, 12)
             Button {
                 m.startSearch()
@@ -330,6 +334,7 @@ struct Sidebar: View {
             nav(.workspace, "doc.text", label: "Drafts & saved")
             nav(.chats, "bubble.left.and.bubble.right")
             Spacer()
+            nav(.people, "person.2")
             nav(.connections, "square.grid.2x2", count: m.issues.count)
             nav(.settings, "gearshape")
             Divider().opacity(0.6).padding(.vertical, 9)

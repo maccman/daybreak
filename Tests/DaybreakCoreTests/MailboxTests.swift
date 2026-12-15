@@ -1,0 +1,162 @@
+import Foundation
+import Testing
+
+@testable import DaybreakCore
+
+private let mailboxUser = "alex@example.org"
+private func temp() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
+@Test func migrateAndSearchSQLite() throws {
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let old = dir.appendingPathComponent("inbox.json")
+    var state = Inbox()
+    state.items = Samples.make()
+    state.items[0].notes = [Post("Assistant", "UniquePrivatePhrase")]
+    state.items[0].document = "My work"
+    state.items[0].draft = "Draft"
+    state.items[0].saved = true
+    state.rules = [Rule(.gmail, phrase: "invoice", bucket: .needs)]
+    let original = try JSONEncoder().encode(state)
+    try original.write(to: old)
+    let store = Persistence(url: old)
+    let migrated = try store.load()
+    #expect(migrated.items == state.items)
+    #expect(migrated.rules == state.rules)
+    #expect(try Data(contentsOf: dir.appendingPathComponent("inbox.pre-sqlite.json")) == original)
+    #expect(try store.search("uniquepri") == [state.items[0].id])
+    var pending = MailDraft()
+    pending.to = mailboxUser
+    pending.text = "Work"
+    pending.files = [MailFile(name: "test.txt", data: Data("Ready".utf8))]
+    state.keep(pending)
+    state.items.removeFirst()
+    try store.save(state)
+    #expect(try store.search("uniquepri").isEmpty)
+    let reloaded = try Persistence(url: old).load()
+    #expect(reloaded.drafts == [pending])
+    #expect(reloaded.items == state.items)
+    var invalid = state
+    invalid.items.append(invalid.items[0])
+    #expect(throws: Problem.self) { try store.save(invalid) }
+    #expect(try store.load().items == state.items)
+}
+
+@Test func migrationPreservesBrokenJSON() throws {
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let old = dir.appendingPathComponent("inbox.json")
+    try Data("broken".utf8).write(to: old)
+    let store = Persistence(url: old)
+    #expect(throws: DecodingError.self) { try store.load() }
+    #expect(try Data(contentsOf: old) == Data("broken".utf8))
+    #expect(!FileManager.default.fileExists(atPath: store.url.path))
+}
+
+@Test func addressesAttachmentsAndFrozenMessage() throws {
+    let directory = try Identity.validated([
+        Identity(name: "Finance", handle: "@CFO", email: "finance@example.org", kind: .agent)
+    ])
+    #expect(throws: Problem.self) { try Identity.validated(directory + directory) }
+    #expect(throws: Problem.self) { try Address.resolve("a@example.org\r\nBcc:b@example.org", people: []) }
+    #expect(throws: Problem.self) { try Address.resolve("@unknown", people: directory) }
+    var draft = MailDraft()
+    draft.to = "@cfo, FINANCE@example.org"
+    draft.cc = "finance@example.org, cmo@example.org"
+    draft.subject = "Budget 📊"
+    draft.text = "Please review."
+    draft.files = [MailFile(name: "file résumé.txt", data: Data("hello!".utf8))]
+    let ready = try draft.prepared(people: directory, account: mailboxUser)
+    #expect(ready.to == "finance@example.org" && ready.cc == "cmo@example.org")
+    let bytes = try #require(Data(urlEncoded: ready.raw()))
+    let raw = String(decoding: bytes, as: UTF8.self)
+    #expect(raw.contains("multipart/mixed"))
+    #expect(raw.contains("filename*=UTF-8''file%20r%C3%A9sum%C3%A9.txt"))
+    #expect(raw.contains("aGVsbG8h"))
+    #expect(raw.contains("X-Daybreak-Delivery: \(draft.id.uuidString)"))
+    var injected = ready
+    injected.subject = "Budget\nBcc: stranger@example.org"
+    #expect(throws: Problem.self) { try injected.raw() }
+}
+
+private func fixture(_ id: String, sent: Bool = false) -> String {
+    let labels = sent ? "SENT" : "INBOX"
+    let from = sent ? mailboxUser : "person@example.org"
+    return """
+        {"messages":[{"id":"m\(id)","labelIds":["\(labels)"],"internalDate":"1780000000000","payload":{
+        "headers":[{"name":"From","value":"\(from)"},{"name":"Subject","value":"Budget"},
+        {"name":"To","value":"Alex <alex@example.org>, CFO <cfo@example.org>"},
+        {"name":"Cc","value":"cmo@example.org"},{"name":"Message-ID","value":"<\(id)@example.org>"}],
+        "parts":[{"mimeType":"text/html","body":{"data":"\(Data("<div>Review &amp; sign</div><script>ignored</script>".utf8).base64URL)"}},
+        {"filename":"numbers.csv","body":{"attachmentId":"asset1","size":3}}]}}]}
+        """
+}
+private func service(_ handler: @Sendable @escaping (String, [String: String]) throws -> String) -> Service {
+    Service(
+        token: "fixture",
+        transport: Transport { request in
+            let url = try #require(request.url)
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return try Data(
+                handler(
+                    url.lastPathComponent, Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
+                ).utf8)
+        })
+}
+
+@Test func mailboxInitialPagesAndRecovery() async throws {
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"550"}"#
+        case "history": throw MailError.missing
+        case "threads":
+            if query["labelIds"] == "SENT" { return #"{"threads":[{"id":"out"}]}"# }
+            if query["pageToken"] == "page2" { return #"{"threads":[{"id":"second"}]}"# }
+            return #"{"threads":[{"id":"first"}],"nextPageToken":"page2"}"#
+        case "out": return fixture(path, sent: true)
+        case "first", "second", "old": return fixture(path)
+        default: throw Problem("Unexpected path")
+        }
+    }
+    for cursor in [nil, "stale"] as [String?] {
+        let batch = try await api.syncMail(
+            previous: cursor.map { Mailbox(email: mailboxUser, cursor: $0) }, known: ["old"])
+        #expect(batch.items.count == 4)
+        #expect(batch.mailbox.cursor == "550")
+        let item = try #require(batch.items.first { $0.id == "gmail:out" })
+        #expect(item.posts.last?.mine == true)
+        let incoming = try #require(batch.items.first { $0.id == "gmail:first" })
+        #expect(incoming.preview == "Review & sign")
+        #expect(incoming.posts.last?.mail?.attachments.first?.name == "numbers.csv")
+        let reply = try MailDraft(reply: incoming, from: mailboxUser, all: true)
+        #expect(reply.to == "person@example.org" && reply.cc == "cfo@example.org, cmo@example.org")
+        #expect(reply.parent == "<first@example.org>")
+    }
+}
+
+@Test func incrementalCursorSkipsDuplicatesAndRefusesAccountSwitch() async throws {
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"550"}"#
+        case "history":
+            #expect(query["startHistoryId"] == "88")
+            if query["pageToken"] == "B" {
+                return
+                    #"{"historyId":"99","history":[{"labelsAdded":[{"message":{"threadId":"t"},"labelIds":["INBOX"]}]}]}"#
+            }
+            return
+                #"{"historyId":"95","history":[{"messagesAdded":[{"message":{"threadId":"t","labelIds":["INBOX"]}}]}],"nextPageToken":"B"}"#
+        case "t": return fixture("t")
+        default: throw Problem("Unexpected path")
+        }
+    }
+    let batch = try await api.syncMail(previous: Mailbox(email: mailboxUser, cursor: "88"), known: [])
+    #expect(batch.items.count == 1 && batch.mailbox.cursor == "99")
+    await #expect(throws: Problem.self) {
+        try await api.syncMail(previous: Mailbox(email: "other@example.org", cursor: "88"), known: [])
+    }
+}

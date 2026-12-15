@@ -114,7 +114,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     let permissions = try FileManager.default.attributesOfItem(atPath: store.url.path)[.posixPermissions] as? Int
     #expect(permissions == 0o600)
     try Data("corrupt".utf8).write(to: store.url)
-    #expect(throws: DecodingError.self) { try store.load() }
+    #expect(throws: (any Error).self) { try store.load() }
 }
 
 @Test func shareKeepsNotesPrivate() {

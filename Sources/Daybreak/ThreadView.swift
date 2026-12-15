@@ -30,6 +30,9 @@ struct ThreadView: View {
                         }.padding(.bottom, 4)
                         ForEach(item.posts) { post in
                             postView(post, agent: item.source.agent && !post.mine)
+                            if let mail = post.mail {
+                                MailDetails(m: m, mail: mail, post: post.id)
+                            }
                         }
                         if let document = item.document {
                             Button {
@@ -238,6 +241,11 @@ struct ThreadView: View {
             HStack(spacing: 9) {
                 Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Color.dim)
                 Text(item.source == .gmail ? "Reply to \(item.sender)" : "Reply in thread").fontWeight(.medium)
+                    .lineLimit(1)
+                if item.source == .gmail && !item.sample {
+                    Button("Reply All") { m.compose(reply: item, all: true) }
+                    Tool("paperclip", "Compose with attachments") { m.compose(reply: item) }
+                }
                 Spacer()
                 if !item.draft.isEmpty { Tool("doc.on.doc", "Copy draft") { copy(item.draft) } }
             }.frame(height: 40).padding(.horizontal, 16)
@@ -291,11 +299,18 @@ struct ThreadView: View {
                         return
                     }
                     guard let current = m.item, current.id == item.id, !current.draft.trimmed.isEmpty else { return }
-                    if current.sample { m.send(current) } else { pending = current }
+                    if current.source == .gmail && !current.sample {
+                        m.compose(reply: current)
+                    } else if current.sample {
+                        m.send(current)
+                    } else {
+                        pending = current
+                    }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "paperplane").font(.system(size: 12))
-                        Text(sending ? "Sending…" : "Send").fontWeight(.medium)
+                        Text(sending ? "Sending…" : item.source == .gmail && !item.sample ? "Review" : "Send")
+                            .fontWeight(.medium)
                         Text("⌘↵").foregroundStyle(Color.faint)
                     }.padding(.horizontal, 12).frame(height: 30).background(Color.paper, in: .rect(cornerRadius: 8))
                         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }

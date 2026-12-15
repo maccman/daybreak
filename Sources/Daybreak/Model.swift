@@ -5,7 +5,8 @@ import UniformTypeIdentifiers
 
 enum Page: String, Hashable {
     case inbox = "Inbox"
-    case workspace = "Workspace"
+    case workspace = "Drafts & saved"
+    case people = "People"
     case chats = "Chats"
     case notifications = "Notifications"
     case connections = "Connections"
@@ -56,6 +57,9 @@ struct Reversal {
     var reversal: Reversal?
     var showKeys = false
     var showNew = false
+    var composing: MailDraft?
+    var posting: UUID?
+    var checking: UUID?
     var focusCompose = 0
     var focusSearch = 0
     func startSearch() {
@@ -67,14 +71,14 @@ struct Reversal {
     var sending: Set<String> = []
     var jobs: [String: Task<Void, Never>] = [:]
     var clock = Date()
-    private let store: Persistence
-    private var writable = true
+    let store: Persistence
+    var writable = true
     @ObservationIgnored private var saveJob: Task<Void, Never>?
     @ObservationIgnored private var noticeJob: Task<Void, Never>?
 
     init() {
         let folder = LocalPaths.support
-        store = Persistence(url: folder.appendingPathComponent("inbox.json"))
+        store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
         do { db = try store.load() } catch {
             db = Inbox()
             writable = false
@@ -116,14 +120,20 @@ struct Reversal {
     var allRows: [Item] {
         let items = db.filtered(
             bucket: [.inbox, .notifications].contains(route.page) ? route.bucket : route.page.bucket,
-            search: route.page == .search ? route.query : "",
+            search: "",
             newest: newest || ![.inbox, .notifications].contains(route.page)
         )
         switch route.page {
+        case .search where !route.query.trimmed.isEmpty:
+            let words = route.query.split(whereSeparator: \.isWhitespace)
+            let matches = (try? store.search(route.query)) ?? []
+            return items.filter { item in
+                matches.contains(item.id) || words.allSatisfy { item.searchText.localizedCaseInsensitiveContains($0) }
+            }
         case .workspace: return items.filter { $0.saved || !$0.draft.isEmpty || $0.document != nil }
         case .notifications: return items.filter { $0.isNotification && (!route.unreadOnly || $0.unread) }
         case .chats: return items.filter { ($0.source.agent && !$0.isNotification) || !$0.notes.isEmpty }
-        case .connections, .settings: return []
+        case .connections, .settings, .people: return []
         default: return items
         }
     }
@@ -281,7 +291,7 @@ struct Reversal {
         guard !syncing.contains(source) else { throw Problem("Already syncing.") }
         syncing.insert(source)
         defer { syncing.remove(source) }
-        let incoming = try await Service(token: credential.token).sync(source, slackQuery: db.preferences.slackSearch)
+        let (incoming, batch) = try await collect(source, token: credential.token)
         try Task.checkCancellation()
         try Vault.set(source, credential)
         if !db.accounts.contains(source) { db.accounts.append(source) }
@@ -289,7 +299,7 @@ struct Reversal {
         selection = nil
         db.synced[source.rawValue] = .now
         issues[source] = nil
-        merge(incoming)
+        integrate(incoming, batch: batch)
         save()
         notify("Connected \(source.rawValue) · \(incoming.count) threads")
     }
@@ -334,8 +344,9 @@ struct Reversal {
                 defer { syncing.remove(source) }
                 do {
                     let token = try await Vault.get(source).access()
-                    let incoming = try await Service(token: token).sync(source, slackQuery: db.preferences.slackSearch)
-                    merge(incoming)
+                    let (incoming, batch) = try await collect(source, token: token)
+                    guard db.accounts.contains(source) else { return }
+                    integrate(incoming, batch: batch)
                     db.synced[source.rawValue] = .now
                     issues[source] = nil
                     if manual { notify("\(source.rawValue) is up to date") }
@@ -346,8 +357,9 @@ struct Reversal {
             }
         }
     }
-    func merge(_ items: [Item]) {
+    func merge(_ items: [Item], automate: Bool = true) {
         let changed = db.merge(items)
+        guard automate else { return }
         classify(Set(changed))
         guard db.preferences.autoDraft else { return }
         for item in db.items.filter({ changed.contains($0.id) && $0.bucket == .needs && $0.draft.isEmpty }).prefix(3) {
@@ -371,6 +383,10 @@ struct Reversal {
             current.canSend(reviewed: item)
         else {
             error = "This thread changed. Review the current draft before sending."
+            return
+        }
+        if item.source == .gmail && !item.sample {
+            compose(reply: item)
             return
         }
         sending.insert(item.id)

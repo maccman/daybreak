@@ -67,8 +67,9 @@ struct Listing: View {
                         searching = true
                     }
             }
+            if m.route.page == .workspace && !m.db.drafts.isEmpty { OutboxView(m: m) }
             filters
-            if list.isEmpty {
+            if list.isEmpty && !(m.route.page == .workspace && !m.db.drafts.isEmpty) {
                 Spacer()
                 ContentUnavailableView {
                     Label(emptyTitle, systemImage: m.route.page == .search ? "magnifyingglass" : "tray")

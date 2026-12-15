@@ -28,7 +28,7 @@ extension Source {
     }
     var scope: String {
         switch self {
-        case .gmail: "Recent inbox threads"
+        case .gmail: "Inbox and Sent · recent 30 days, then incremental"
         case .github: "Issue and pull request notifications"
         case .slack: "Direct messages or a custom Slack search"
         case .linear: "Open issues assigned to you"
@@ -77,6 +77,7 @@ struct Connections: View {
                                     if linked { removing = source } else { selected = source }
                                 }.disabled(
                                     m.syncing.contains(source)
+                                        || (source == .gmail && (m.posting != nil || m.checking != nil))
                                         || m.db.items.contains { $0.source == source && m.sending.contains($0.id) })
                             }.padding(15)
                             if source != .linear { Color.rule.frame(height: 1).padding(.leading, 65) }
@@ -335,7 +336,8 @@ struct NewChat: View {
 struct KeysView: View {
     @Environment(\.dismiss) var dismiss
     let keys = [
-        ("Search", "⌘K"), ("Sync", "⌘R"), ("New chat", "⌘N"), ("Navigate", "↑ ↓  or  K J"), ("Open", "↵"),
+        ("Search", "⌘K"), ("Sync", "⌘R"), ("New message", "⌘N"), ("New chat", "⇧⌘N"), ("Navigate", "↑ ↓  or  K J"),
+        ("Open", "↵"),
         ("Back", "Esc"), ("Reply", "R"), ("Review and send", "⌘↵"), ("Save thread", "S"), ("Later until tomorrow", "L"),
         ("Done or reopen", "E"), ("Undo last move", "Z"), ("Settings", "⌘,"),
     ]

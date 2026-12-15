@@ -1,0 +1,262 @@
+import Foundation
+
+package struct Identity: Codable, Equatable, Identifiable, Sendable {
+    package enum Kind: String, CaseIterable, Codable, Sendable {
+        case human = "Human"
+        case agent = "Agent"
+        case role = "Role"
+        case group = "Group"
+    }
+    package var name: String
+    package var handle: String
+    package var email: String
+    package var kind: Kind
+    package var id: String { handle }
+    package init(name: String = "", handle: String = "", email: String = "", kind: Kind = .human) {
+        self.name = name
+        self.handle = handle
+        self.email = email
+        self.kind = kind
+    }
+    package static func validated(_ contacts: [Self]) throws -> [Self] {
+        var handles = Set<String>()
+        return try contacts.map { contact in
+            var result = contact
+            result.name = contact.name.trimmed
+            result.handle = contact.handle.trimmed.lowercased()
+            if result.handle.first == "@" { result.handle.removeFirst() }
+            guard result.handle.matches(#"^[a-z0-9][a-z0-9_.-]{0,47}$"#),
+                !result.name.isEmpty, result.name.count <= 120, !result.name.contains(where: \.isNewline)
+            else {
+                throw Problem("Use a name and a short handle containing letters, numbers, dots, dashes or underscores.")
+            }
+            guard handles.insert(result.handle).inserted else {
+                throw Problem("The handle @\(result.handle) is already in use.")
+            }
+            result.email = try Address.email(contact.email)
+            return result
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+package enum Address {
+    package static func email(_ raw: String) throws -> String {
+        let value = raw.trimmed
+        guard !raw.contains(where: \.isNewline), value.utf8.count <= 254,
+            value.matches(
+                #"^[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+)*@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$"#
+            )
+        else { throw Problem("Check the email address \(String(value.prefix(80))).") }
+        return value.lowercased()
+    }
+    package static func resolve(_ field: String, people: [Identity]) throws -> [String] {
+        guard !field.contains(where: \.isNewline) else { throw Problem("Use commas between recipients.") }
+        var seen = Set<String>()
+        return try field.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }).compactMap { token in
+            var address = String(token)
+            if token.first == "@" {
+                guard let found = people.first(where: { $0.handle == token.dropFirst().lowercased() }) else {
+                    throw Problem("Unknown handle \(token). Add it in People or enter the email address.")
+                }
+                address = found.email
+            }
+            let value = try email(address)
+            return seen.insert(value).inserted ? value : nil
+        }
+    }
+
+    static func parse(_ field: String) -> [String] {
+        var parts = [""]
+        var quoted = false
+        var escaped = false
+        for c in field {
+            if c == "\"" && !escaped { quoted.toggle() }
+            if c == "," && !quoted { parts.append("") } else { parts[parts.count - 1].append(c) }
+            escaped = c == "\\" && !escaped
+        }
+        guard !quoted else { return [] }
+        return parts.compactMap { raw in
+            var value = raw.trimmed
+            if let start = value.lastIndex(of: "<"), value.last == ">" {
+                guard !value[..<start].contains("<") else { return nil }
+                value = String(value[value.index(after: start)...].dropLast())
+            }
+            return try? email(value)
+        }
+    }
+}
+
+package struct Mailbox: Codable, Equatable, Sendable {
+    package var email: String
+    package var cursor: String
+    package var syncedAt: Date
+    package init(email: String, cursor: String, syncedAt: Date = .now) {
+        self.email = email
+        self.cursor = cursor
+        self.syncedAt = syncedAt
+    }
+}
+
+package struct MailPart: Codable, Identifiable, Equatable, Sendable {
+    package var id: String
+    package var name: String
+    package var size: Int
+    package var bytes: Data?
+}
+
+package struct Envelope: Codable, Equatable, Sendable {
+    package let from: String
+    package let to: [String]
+    package let cc: [String]
+    package let replyTo: [String]
+    package let messageID: String
+    package let references: [String]
+    package let attachments: [MailPart]
+    package var deliveryID: UUID?
+}
+
+package struct MailFile: Identifiable, Codable, Equatable, Sendable {
+    package let id: UUID
+    package var name: String
+    package var data: Data
+    package init(name: String, data: Data) {
+        self.id = UUID()
+        self.name = name
+        self.data = data
+    }
+}
+
+package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
+    package var id = UUID()
+    package var from = ""
+    package var to = ""
+    package var cc = ""
+    package var subject = ""
+    package var text = ""
+    package var files: [MailFile] = []
+    package var thread: String?
+    package var revision: String?
+    package var parent: String?
+    package var references: [String] = []
+    package var attempted: Date?
+    package var accepted: String?
+    package var messageID: String { "<\(id.uuidString.lowercased())@daybreak.local>" }
+    package var isEmpty: Bool { to.isEmpty && cc.isEmpty && subject.isEmpty && text.isEmpty && files.isEmpty }
+    package init() {}
+
+    package init(reply item: Item, from: String, all: Bool) throws {
+        guard case .gmail(let thread, let to, let messageID, let subject) = item.destination,
+            let latest = item.posts.last, Self.validID(messageID)
+        else {
+            throw Problem("Can’t verify the original Message-ID. Open this thread in Gmail.")
+        }
+        self.from = from
+        self.thread = thread
+        self.revision = item.revision
+        self.parent = messageID
+        self.references = (latest.mail?.references ?? []).filter(Self.validID)
+        if !references.contains(messageID) { references.append(messageID) }
+        self.subject = subject.lowercased().hasPrefix("re:") ? subject : "Re: " + subject
+        self.text = item.draft
+        if let mail = latest.mail {
+            let targets = latest.mine ? mail.to : mail.replyTo
+            guard !targets.isEmpty else { throw Problem("No verified reply address. Open the message in Gmail.") }
+            self.to = targets.filter { $0 != from }.joined(separator: ", ")
+            if all {
+                var seen = Set(targets + [from])
+                self.cc = (mail.to + mail.cc).filter { seen.insert($0).inserted }.joined(separator: ", ")
+            }
+        } else {
+            self.to = try Address.email(to)
+        }
+    }
+
+    static func validID(_ id: String) -> Bool {
+        id.matches(#"^<[!-~]+>$"#) && !id.contains(where: \.isNewline) && id.utf8.count < 900
+            && !id.dropFirst().dropLast().contains { $0 == ">" || $0 == "<" }
+    }
+
+    package func prepared(people: [Identity], account: String) throws -> Self {
+        var copy = self
+        copy.from = try Address.email(account)
+        guard from.isEmpty || from == copy.from else { throw Problem("This draft belongs to another account.") }
+        let targets = try Address.resolve(to, people: people)
+        let copies = try Address.resolve(cc, people: people).filter { !targets.contains($0) }
+        guard !targets.isEmpty, targets.count + copies.count <= 100 else {
+            throw Problem("Choose at least one To recipient and at most 100 recipients.")
+        }
+        copy.to = targets.joined(separator: ", ")
+        copy.cc = copies.joined(separator: ", ")
+        copy.subject = subject.trimmed
+        guard !copy.subject.isEmpty, !subject.contains(where: \.isNewline), !text.trimmed.isEmpty else {
+            throw Problem("Enter a single-line subject and a message.")
+        }
+        guard text.utf8.count <= 1_000_000, files.reduce(0, { $0 + $1.data.count }) <= 18_000_000 else {
+            throw Problem("Keep message text under 1 MB and attachments under 18 MB combined.")
+        }
+        if let thread {
+            guard thread.matches(#"^[A-Za-z0-9_-]+$"#), let parent, Self.validID(parent),
+                references.allSatisfy(Self.validID)
+            else { throw Problem("Invalid reply reference.") }
+        }
+        return copy
+    }
+
+    static func encoded(_ s: String) -> String {
+        var chunks = [String]()
+        var current = ""
+        for scalar in s.unicodeScalars {
+            if current.utf8.count + scalar.utf8.count > 42 {
+                chunks.append(current)
+                current = ""
+            }
+            current.unicodeScalars.append(scalar)
+        }
+        chunks.append(current)
+        return chunks.map { "=?UTF-8?B?\(Data($0.utf8).base64EncodedString())?=" }.joined(separator: "\r\n ")
+    }
+
+    package func raw() throws -> String {
+        guard try prepared(people: [], account: from) == self else { throw Problem("Review the updated draft.") }
+        func wrap(_ field: String) -> String { field.replacingOccurrences(of: ", ", with: ",\r\n ") }
+        var headers = ["From: \(from)", "To: \(wrap(to))"]
+        if !cc.isEmpty { headers.append("Cc: \(wrap(cc))") }
+        headers += [
+            "Subject: \(Self.encoded(subject))", "Message-ID: \(messageID)", "X-Daybreak-Delivery: \(id.uuidString)",
+        ]
+        if let parent {
+            headers += ["In-Reply-To: \(parent)", "References: " + references.suffix(32).joined(separator: "\r\n ")]
+        }
+        headers.append("MIME-Version: 1.0")
+        func encodedBody(_ data: Data) -> String {
+            data.base64EncodedString(options: [
+                .lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed,
+            ])
+        }
+        let plain = [
+            "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
+            encodedBody(Data(text.utf8)),
+        ]
+        if files.isEmpty {
+            headers += plain
+        } else {
+            let boundary = "Daybreak-" + id.uuidString
+            headers += ["Content-Type: multipart/mixed; boundary=\"\(boundary)\"", "", "--\(boundary)"] + plain
+            for file in files {
+                guard !file.name.isEmpty, file.name.utf8.count <= 255, !file.name.contains(where: \.isNewline),
+                    let name = file.name.addingPercentEncoding(
+                        withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-")))
+                else {
+                    throw Problem("Invalid attachment name.")
+                }
+                headers += [
+                    "--\(boundary)", "Content-Type: application/octet-stream",
+                    "Content-Disposition: attachment; filename*=UTF-8''\(name)", "Content-Transfer-Encoding: base64",
+                    "", encodedBody(file.data),
+                ]
+            }
+            headers.append("--\(boundary)--")
+        }
+        return Data(headers.joined(separator: "\r\n").utf8).base64URL
+    }
+}

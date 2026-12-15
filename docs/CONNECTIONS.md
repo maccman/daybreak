@@ -8,7 +8,22 @@ Open **Connections** with ⌘4. Each connection first imports recent results to 
 2. [Create an OAuth client](https://console.cloud.google.com/apis/credentials) of type **Desktop app**. Paste its client ID and client secret in **Connections → Gmail**.
 3. Choose **Sign In with Google**. Complete Google’s browser flow and return to the app. The redirect uses an ephemeral loopback port, PKCE and a random state value. The app requests offline access to `gmail.readonly` and `gmail.send`. For a temporary connection you may paste an existing access token instead. It cannot refresh itself.
 
-Daybreak fetches up to 25 inbox threads and keeps up to 15 messages from each. It reads the plain-text MIME part or falls back to the Gmail snippet. It skips remote drafts, attachments and threads without an incoming message. Replies go to a single Reply-To or From mailbox, using the Gmail thread ID and message reference headers. Review the address displayed before sending. For an unrecognized address, missing Message-ID, HTML, attachments or reply-all, open Gmail.
+Daybreak pages through the last 30 days of Inbox and Sent and refreshes previously known threads. It stores full returned conversations including sent-only messages. Later syncs use Gmail history. If the cursor expires, the app reloads the window, extending it back to the previous sync, and checks known conversations. Local history survives upstream archival. The first import skips automatic model calls. [Gmail synchronization](https://developers.google.com/workspace/gmail/api/guides/sync)
+
+Compose with ⌘N. Use simple email addresses or @handles separated by commas. Daybreak sends from the connected primary account. Check the recipients and attachment names on the review screen. Reply All includes visible To and Cc recipients and excludes your primary address. Check aliases manually. View plain text or a text rendering of HTML. Download attachments explicitly. New drafts and attachment copies stay on this Mac. The outgoing file limit is 18 MB combined. Encrypted content, complex address formats and remote Gmail drafts should be handled in Gmail.
+
+If a delivery is uncertain, use **Drafts & saved → Check Sent**. Daybreak checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. Disconnecting Gmail also removes its local drafts and delivery records.
+
+**People** stores local handles. The directory menu imports or exports a JSON array like the one below. Choose Human, Agent, Role or Group for each entry. Duplicate handles are rejected. Review address changes before sending and only import directories you trust.
+
+```json
+[
+  {"name":"Finance","handle":"cfo","email":"finance@example.org","kind":"Agent"},
+  {"name":"Marketing","handle":"cmo","email":"marketing@example.org","kind":"Human"}
+]
+```
+
+On first launch, Daybreak imports the existing JSON inbox into SQLite. It retains the original as `inbox.pre-sqlite.json` in Application Support. Keep that file private. The backup is a snapshot and will not reflect later changes.
 
 See Google’s [desktop flow](https://developers.google.com/identity/protocols/oauth2/native-app) and [thread guide](https://developers.google.com/workspace/gmail/api/guides/threads).
 

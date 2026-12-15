@@ -36,7 +36,7 @@ Matching rules, snoozes, sample threads, private agent conversations and your ow
 ## Data and failures
 
 - Each request includes the source type, up to the first 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Agent names and account identifiers are omitted as separate fields. The excerpt itself can contain private information, including quoted text. Review [OpenAI’s API data controls](https://developers.openai.com/api/docs/guides/your-data) before enabling sensitive sources.
-- Turning on a source does not scan previously stored items. Newly imported items, including those from the first account sync or a pending agent queue, are eligible. Existing classifications stay visible after switching off a source.
+- Turning on a source does not scan previously stored items. Initial Gmail backfill skips automation. Subsequent new imports, including pending agent reports, are eligible. Existing classifications stay visible after switching off a source.
 - Turn a source off to cancel pending work. **Remove** deletes the saved key from this Mac and disables all sources. Replacing the key resets the source selection. Revoke a key at OpenAI if you need to invalidate it.
 - Requests have a five-second network timeout. If a request fails, Daybreak keeps local sorting, cancels queued requests and pauses new requests for a minute. It does not replay that backlog. Open **Settings → Triage** to inspect the issue or test the connection again.
 
