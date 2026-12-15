@@ -150,3 +150,35 @@ import Testing
         #expect(model.rows.count == 12)
     }
 }
+
+@Test @MainActor func launchShowsLocalGmailBeforeKeychainAndPausesOnAccessChallenge() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let existing = Model(folder: folder)
+    existing.db.accounts = [.gmail]
+    existing.db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+    existing.db.items = [
+        Item(
+            id: "gmail:cached", source: .gmail, sender: "Jamie", title: "Lunch",
+            posts: [Post("Jamie", "Lunch at noon?", at: .now)],
+            destination: .gmail(
+                thread: "cached", to: "jamie@example.org", messageID: "<lunch@example.org>", subject: "Lunch"),
+            revision: "1")
+    ]
+    existing.stop()
+
+    let model = Model(folder: folder)
+    defer { model.stop() }
+    #expect(model.restoringGmail && !model.canCleanUpMail)
+    #expect(model.rows.map(\.id) == ["gmail:cached"])
+    await model.restoreGmail { source, interactive in
+        #expect(source == .gmail && !interactive)
+        throw Vault.InteractionRequired()
+    }
+    #expect(!model.restoringGmail && !model.canCleanUpMail)
+    #expect(model.syncWarning == .gmail)
+    #expect(model.syncStatus(.gmail).contains("Keychain"))
+    model.refresh(manual: false)
+    #expect(model.syncing.isEmpty)
+    #expect(model.rows.map(\.id) == ["gmail:cached"])
+}

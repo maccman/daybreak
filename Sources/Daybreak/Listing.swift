@@ -16,7 +16,10 @@ struct Listing: View {
                 HStack {
                     Label(m.syncStatus(source), systemImage: "exclamationmark.triangle")
                     Spacer()
-                    if m.paused(source) || (m.issues[source] != nil && m.retries[source]?.retryAt == nil) {
+                    if m.keychainRequired.contains(source), !m.paused(source) {
+                        Button("Allow Access…") { m.refresh(manual: true, only: source) }
+                            .disabled(m.syncing.contains(source))
+                    } else if m.paused(source) || (m.issues[source] != nil && m.retries[source]?.retryAt == nil) {
                         Button("Connections") { m.showSettings(.connections) }
                     } else {
                         Button("Retry") { m.refresh(manual: true, only: source) }.disabled(

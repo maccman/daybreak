@@ -94,6 +94,8 @@ import SwiftUI
         focusCompose = ComposeFocus(thread: item.id, audience: audience)
     }
     var focusSearch = 0
+    var restoringGmail = false
+    var keychainRequired: Set<Source> = []
     var syncing: Set<Source> = []
     var issues: [Source: String] = [:]
     var retries: [Source: SyncRetry] = [:]
@@ -130,9 +132,7 @@ import SwiftUI
         db.protectExistingReplyDrafts()
         db.wakeDue(.now)
         photos.updateLocalAccess(enabled: useMacPhotos)
-        if let email = db.mailbox?.email, !paused(.gmail), let credential = try? Vault.get(.gmail) {
-            photos.refresh(account: email, credential: credential)
-        }
+        restoringGmail = db.mailbox != nil && db.accounts.contains(.gmail) && !paused(.gmail)
     }
 
     var useMacPhotos: Bool {

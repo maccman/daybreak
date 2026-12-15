@@ -2,6 +2,33 @@ import DaybreakCore
 import Foundation
 
 extension Model {
+    var canCleanUpMail: Bool {
+        writable && !restoringGmail && !photos.loading && !keychainRequired.contains(.gmail)
+    }
+
+    // Render the local inbox before attempting any Keychain or network access.
+    func restoreGmail(read: @Sendable (Source, Bool) async throws -> Credential = Vault.read) async {
+        guard restoringGmail else { return }
+        defer { restoringGmail = false }
+        guard let account = db.mailbox?.email, !paused(.gmail) else { return }
+        do {
+            let credential = try await read(.gmail, false)
+            guard !Task.isCancelled, account == db.mailbox?.email, !paused(.gmail) else { return }
+            photos.refresh(account: account, credential: credential)
+        } catch is Vault.InteractionRequired {
+            guard !Task.isCancelled, account == db.mailbox?.email, !paused(.gmail) else { return }
+            requireKeychain(.gmail)
+        } catch {
+            // Regular sync handles a missing or invalid account.
+        }
+    }
+
+    private func requireKeychain(_ source: Source) {
+        keychainRequired.insert(source)
+        issues[source] = Vault.InteractionRequired().localizedDescription
+        retries[source] = nil
+    }
+
     var syncWarning: Source? {
         db.accounts.first { source in
             issues[source] != nil || paused(source)
@@ -15,6 +42,7 @@ extension Model {
             db.synced[source.rawValue].map { "Last synced " + $0.formatted(.relative(presentation: .named)) }
             ?? "No successful sync"
         if paused(source) { return "\(source.rawValue) paused · \(last)" }
+        if keychainRequired.contains(source) { return "\(source.rawValue) needs Keychain access" }
         if issues[source] == nil { return "\(source.rawValue) out of date · \(last)" }
         if retries[source]?.retryAt == nil { return "\(source.rawValue) needs attention · \(last)" }
         let reason = retries[source]?.offline == true ? "offline" : "will retry"
@@ -77,6 +105,7 @@ extension Model {
         db.preferences.showSample = false
         selection = nil
         issues[source] = nil
+        keychainRequired.remove(source)
         retries[source] = nil
         if let mailbox {
             let firstConnection = db.mailbox == nil
@@ -103,6 +132,7 @@ extension Model {
     func disconnect(_ source: Source) {
         do {
             try Vault.remove(source)
+            keychainRequired.remove(source)
             decisions.cancel(source: source)
             db.preferences.triageSources?.remove(source)
             for item in db.items where item.source == source { jobs[item.id]?.cancel() }
@@ -151,7 +181,7 @@ extension Model {
         }
         for source in db.accounts where only == nil || only == source {
             if !manual {
-                guard db.preferences.refreshMinutes > 0 else { continue }
+                guard db.preferences.refreshMinutes > 0, !keychainRequired.contains(source) else { continue }
                 if let retry = retries[source] {
                     guard let next = retry.retryAt, next <= clock else { continue }
                 } else {
@@ -186,7 +216,20 @@ extension Model {
             defer { syncing.remove(source) }
             do {
                 let credential: Credential
-                do { credential = try Vault.get(source) } catch { throw SyncFailure.signIn }
+                do {
+                    credential = try await Vault.read(source, interactive: manual)
+                } catch is Vault.InteractionRequired {
+                    if db.accounts.contains(source), !paused(source) { requireKeychain(source) }
+                    return
+                } catch {
+                    guard db.accounts.contains(source), !paused(source) else { return }
+                    keychainRequired.remove(source)
+                    throw SyncFailure.signIn
+                }
+                guard db.accounts.contains(source), !paused(source) else { return }
+                if keychainRequired.remove(source) != nil, source == .gmail, let email = db.mailbox?.email {
+                    photos.refresh(account: email, credential: credential)
+                }
                 let token = try await credential.access()
                 let (incoming, batch) = try await collect(source, token: token, older: older)
                 guard db.accounts.contains(source), !paused(source) else { return }
@@ -207,6 +250,7 @@ extension Model {
                     }
                 }
             } catch {
+                guard db.accounts.contains(source), !paused(source) else { return }
                 retries[source, default: SyncRetry()].failed(error, now: .now)
                 issues[source] = error.localizedDescription
                 if manual { self.error = "\(source.rawValue) · \(error.localizedDescription)" }
