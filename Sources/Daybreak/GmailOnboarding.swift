@@ -25,8 +25,8 @@ struct GmailWelcome: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(mailbox.preparing ? mailbox.importDescription : "Your priority inbox")
                     .fontWeight(.medium).monospacedDigit()
-                Text("Recent conversations, requests and alerts. Switch to All for the rest of your inbox.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("Recent conversations, requests and alerts. Choose All for the full inbox.")
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
             }
             Spacer(minLength: 0)
             if mailbox.preparing && m.db.preferences.refreshMinutes == 0 {
@@ -43,7 +43,7 @@ struct GmailWelcome: View {
                 .buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(.tertiary).help("Dismiss introduction")
         }
         .padding(.horizontal, 22).padding(.vertical, 13)
-        Divider()
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 
