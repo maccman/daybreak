@@ -8,6 +8,7 @@ dmg=${3:?}
 sums=${4:?}
 app=build/Daybreak.app
 framework="$app/Contents/Frameworks/Sparkle.framework"
+llama="$app/Contents/Frameworks/llama.framework"
 bundle=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")
 stem="Daybreak-$version-macOS"
 identity="${SIGN_IDENTITY:--}"
@@ -18,8 +19,10 @@ notarize() {
   xcrun stapler staple "$2"
 }
 if [[ "$identity" == "-" ]]; then
+  codesign --force --sign - "$llama"
   codesign --force --sign - "$app"
 else
+  codesign --force --timestamp --options runtime --sign "$identity" "$llama"
   # Sign from the innermost Sparkle services out. Preserve the entitlements set by Sparkle.
   nested="$framework/Versions/B"
   for component in "$nested"/XPCServices/*.xpc "$nested/Autoupdate" "$nested/Updater.app" "$framework"; do
