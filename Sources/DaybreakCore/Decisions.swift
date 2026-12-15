@@ -98,7 +98,7 @@ extension Inbox {
         var item = items[index]
         // Category and attention have independent confidence estimates.
         if result.categoryConfidence >= 0.7 { item.decision = result }
-        if result.confidence >= 0.8 {
+        if result.confidence >= 0.8 && !item.directAsk {
             switch result.attention {
             case .urgent, .action:
                 item.bucket = .needs

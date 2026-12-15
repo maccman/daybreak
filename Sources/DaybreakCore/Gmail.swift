@@ -200,6 +200,14 @@ extension Service {
             post.mail = Envelope(
                 from: email, to: to, cc: Address.parse(header("cc")), replyTo: reply, messageID: header("message-id"),
                 references: refs, attachments: files, deliveryID: UUID(uuidString: header("x-daybreak-delivery")))
+            post.mail?.record = RequestRecord.read(header("x-daybreak-requests-v1"), body: body, recipients: to)
+            let auth =
+                payload["headers"].items.first { $0["name"].text.lowercased() == "authentication-results" }?["value"]
+                .text.lowercased() ?? ""
+            let domain = NSRegularExpression.escapedPattern(for: String(email.split(separator: "@").last ?? ""))
+            post.mail?.authenticated =
+                auth.hasPrefix("mx.google.com;")
+                && auth.matches(#"(?s)\bdmarc=pass\b[^;]*\bheader\.from="# + domain + #"(?=[;\s]|$)"#)
             posts.append(post)
         }
         guard let last = posts.last, let mail = last.mail else { return nil }
@@ -209,6 +217,7 @@ extension Service {
             title: subject.fallback("(No subject)"),
             posts: posts, destination: .gmail(thread: id, to: recipient, messageID: mail.messageID, subject: subject),
             link: URL(string: "https://mail.google.com/mail/u/0/#all/\(id)"), revision: last.id)
+        item.mailAccount = account
         item.unread = !last.mine
         return item
     }

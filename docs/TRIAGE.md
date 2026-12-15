@@ -26,8 +26,8 @@ For each eligible new or changed thread, Daybreak asks two independent multiple-
 | --- | --- | --- | --- |
 | Time-sensitive | 4 | Needs you | Needs you |
 | Action needed | 3 | Needs you | Needs you |
-| For information | 2 | Worth seeing | Needs you |
-| Routine update | 1 | Worth seeing | Needs you |
+| For information | 2 | Following | Needs you |
+| Routine update | 1 | Following | Needs you |
 
 Daybreak uses a category at 70% confidence or higher and applies priority and routing at 80% or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. A classification never closes a thread, hides it, clears unread status, grants approval, starts another agent or sends a reply. Automatic drafting is a separate setting that uses the initial local sorting.
 

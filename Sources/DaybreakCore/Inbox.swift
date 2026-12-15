@@ -22,6 +22,7 @@ package enum Bucket: String, Codable, CaseIterable, Sendable {
     case seeing = "Worth seeing"
     case hidden = "Hidden"
     case later = "Later"
+    package var label: String { self == .seeing ? "Following" : rawValue }
 }
 
 package struct Post: Identifiable, Codable, Sendable, Equatable {
@@ -66,6 +67,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var reason: String = ""
     package var priority: Int = 3
     package var decision: InboxDecision?
+    package var mailAccount: String?
+    package var linkedResponses: [String: UUID]?
     package var unread = true
     package var wake: Date?
     package var draft: String = ""
@@ -156,6 +159,12 @@ package enum Triage {
     package static let moved = "Moved by you"
     static let automated = "Looks like an automated update"
     package static func sort(_ item: inout Item, rules: [Rule]) {
+        if item.directAsk {
+            item.bucket = .needs
+            item.reason = "Request for you"
+            item.priority = 4
+            return
+        }
         let text = (item.title + " " + item.preview).lowercased()
         if let rule = rules.last(where: { $0.matches(item) }) {
             item.bucket = rule.bucket
@@ -238,11 +247,13 @@ package struct Inbox: Codable, Sendable {
                     // Backfill the complete thread without undoing the user's local state.
                     items[i].posts = item.posts
                     items[i].destination = item.destination
+                    items[i].mailAccount = item.mailAccount
                     continue
                 }
                 guard old.revision != item.revision, item.date >= old.date || old.posts.last?.mine == true else {
                     continue
                 }
+                item.linkedResponses = old.linkedResponses
                 item.document = old.document
                 item.draft = old.draft
                 item.draftedBy = old.draftedBy

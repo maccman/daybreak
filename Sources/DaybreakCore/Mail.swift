@@ -113,6 +113,8 @@ package struct Envelope: Codable, Equatable, Sendable {
     package let references: [String]
     package let attachments: [MailPart]
     package var deliveryID: UUID?
+    package var record: RequestRecord?
+    package var authenticated: Bool?
 }
 
 package struct MailFile: Identifiable, Codable, Equatable, Sendable {
@@ -133,6 +135,7 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     package var cc = ""
     package var subject = ""
     package var text = ""
+    package var requestRecord: RequestRecord?
     package var files: [MailFile] = []
     package var thread: String?
     package var revision: String?
@@ -141,7 +144,9 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     package var attempted: Date?
     package var accepted: String?
     package var messageID: String { "<\(id.uuidString.lowercased())@daybreak.local>" }
-    package var isEmpty: Bool { to.isEmpty && cc.isEmpty && subject.isEmpty && text.isEmpty && files.isEmpty }
+    package var isEmpty: Bool {
+        to.isEmpty && cc.isEmpty && subject.isEmpty && text.isEmpty && files.isEmpty && record.empty
+    }
     package init() {}
 
     package init(reply item: Item, from: String, all: Bool) throws {
@@ -187,6 +192,7 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         }
         copy.to = targets.joined(separator: ", ")
         copy.cc = copies.joined(separator: ", ")
+        try copy.normalizeRequests(people, targets: targets)
         copy.subject = subject.trimmed
         guard !copy.subject.isEmpty, !subject.contains(where: \.isNewline), !text.trimmed.isEmpty else {
             throw Problem("Enter a single-line subject and a message.")
@@ -227,6 +233,7 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         if let parent {
             headers += ["In-Reply-To: \(parent)", "References: " + references.suffix(32).joined(separator: "\r\n ")]
         }
+        if !record.empty { headers.append(try record.header()) }
         headers.append("MIME-Version: 1.0")
         func encodedBody(_ data: Data) -> String {
             data.base64EncodedString(options: [
@@ -235,7 +242,7 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         }
         let plain = [
             "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
-            encodedBody(Data(text.utf8)),
+            encodedBody(Data(body.utf8)),
         ]
         if files.isEmpty {
             headers += plain

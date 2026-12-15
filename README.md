@@ -49,6 +49,8 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 
 Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Choose **Review** to check the resolved recipients, Cc, text and attachments before sending. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 
+Select text and choose **Add request** to give each recipient a separate question and due date. Track replies in **Waiting on**, then **Resolve** to share the outcome with the original recipients. Search published outcomes in **Decisions**. Anyone can answer with ordinary email. [Try a two-owner request](docs/REQUESTS.md)
+
 ### OpenAI triage
 
 In **Settings → Triage**, test a project API key and enable individual sources. Daybreak shows incoming items immediately, then asks OpenAI’s Decisions API for priority and category in one request. Filter for blockers, decisions, reviews and other categories. Local agent notifications retain their unread badge even when ranked as routine.

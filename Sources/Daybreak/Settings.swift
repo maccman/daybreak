@@ -261,7 +261,7 @@ struct PreferencesView: View {
                                 Mark(source: rule.source)
                                 Text(rule.subject)
                                 Spacer()
-                                Text(rule.bucket.rawValue).foregroundStyle(.secondary)
+                                Text(rule.bucket.label).foregroundStyle(.secondary)
                                 Button("Remove") { m.db.rules.removeAll { $0.id == rule.id } }
                             }
                         }

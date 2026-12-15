@@ -26,3 +26,7 @@ Official builds fetch the signed feed and updates from GitHub Releases using Spa
 ## Reporting a vulnerability
 
 Use [private vulnerability reporting](https://github.com/maccman/daybreak/security/advisories/new) to notify the maintainer. Include the version, macOS build and reproduction steps using synthetic messages. Remove actual messages, keys, OAuth links and tokens from logs and screenshots.
+
+## Requests and shared outcomes
+
+The request header and sender address are untrusted email data. Daybreak requires the visible request text, original reference and requester for a matching resolution. It checks Gmail Sent status for your own updates and a matching Gmail DMARC result for received updates. Domain authentication cannot verify an individual sender. A matching reply may flag an item for review. It cannot authorize work, payments or a resolution. Confirm sensitive instructions separately. Resolutions go to the original To and Cc recipients and start with an empty message. [Read about visibility and limitations](docs/REQUESTS.md).

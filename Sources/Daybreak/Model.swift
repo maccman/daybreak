@@ -13,13 +13,17 @@ enum Page: String, Hashable {
     case settings = "Settings"
     case later = "Later"
     case hidden = "Hidden"
-    case seeing = "Worth seeing"
+    case seeing = "Following"
+    case waiting = "Waiting on"
+    case decisions = "Decisions"
+    case archive = "Archive"
     case search = "Search"
     var bucket: Bucket? {
         switch self {
         case .later: .later
         case .hidden: .hidden
         case .seeing: .seeing
+        case .archive: .closed
         default: nil
         }
     }
@@ -133,6 +137,7 @@ struct Reversal {
         case .workspace: return items.filter { $0.saved || !$0.draft.isEmpty || $0.document != nil }
         case .notifications: return items.filter { $0.isNotification && (!route.unreadOnly || $0.unread) }
         case .chats: return items.filter { ($0.source.agent && !$0.isNotification) || !$0.notes.isEmpty }
+        case .waiting, .decisions: return items.filter { $0.source == .gmail && !$0.requests.isEmpty }
         case .connections, .settings, .people: return []
         default: return items
         }
@@ -223,7 +228,7 @@ struct Reversal {
         if route.thread == item.id { back() }
         let remaining = rows
         selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id
-        notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(bucket.rawValue)", undo: undo)
+        notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(bucket.label)", undo: undo)
     }
     func undo() {
         guard let previous = reversal else { return }

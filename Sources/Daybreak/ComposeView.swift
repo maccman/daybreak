@@ -7,6 +7,18 @@ struct ComposeView: View {
     @State var draft: MailDraft
     @State var warning: String?
     @State private var review: MailDraft?
+    @State private var selection: TextSelection?
+    private var recipients: [String] { (try? Address.resolve(draft.to, people: m.db.people)) ?? [] }
+    private func addRequest() {
+        var title = ""
+        if let selection, case .selection(let range) = selection.indices {
+            title = String(draft.text[range]).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let owner =
+            recipients.first(where: { candidate in !draft.record.asks.contains { $0.owner == candidate } })
+            ?? recipients.first ?? ""
+        draft.record.asks.append(Ask(owner: owner, title: title))
+    }
     @Environment(\.dismiss) private var dismiss
     @FocusState var focus: Field?
     enum Field { case to, cc, subject, body }
@@ -23,8 +35,10 @@ struct ComposeView: View {
             if let review {
                 MailReview(draft: review)
             } else {
-                addressRow("To", text: $draft.to, field: .to)
-                addressRow("Cc", text: $draft.cc, field: .cc)
+                Group {
+                    addressRow("To", text: $draft.to, field: .to)
+                    addressRow("Cc", text: $draft.cc, field: .cc)
+                }.disabled(draft.record.update != nil)
                 HStack {
                     Text("Subject").foregroundStyle(Color.dim).frame(width: 56, alignment: .leading)
                     TextField("Subject", text: $draft.subject).textFieldStyle(.plain).font(.body.weight(.medium))
@@ -32,10 +46,28 @@ struct ComposeView: View {
                         .onSubmit { focus = .body }
                 }.frame(height: 38)
                 Divider()
-                TextEditor(text: $draft.text)
+                if let change = draft.record.update {
+                    Text(change.action.label + " · " + change.ask.title).font(.callout.weight(.medium)).foregroundStyle(
+                        Color.sun
+                    ).padding(.top, 10)
+                }
+                TextEditor(text: $draft.text, selection: $selection)
                     .focused($focus, equals: .body).scrollContentBackground(.hidden)
                     .font(.system(size: 15)).lineSpacing(4).padding(.vertical, 12)
                     .frame(minHeight: 88)
+                if !draft.record.asks.isEmpty {
+                    Divider()
+                    ScrollView {
+                        VStack(spacing: 4) {
+                            ForEach($draft.record.asks) { $ask in
+                                let id = ask.id
+                                AskField(ask: $ask, addresses: recipients) {
+                                    draft.record.asks.removeAll { $0.id == id }
+                                }
+                            }
+                        }
+                    }.frame(height: min(112, CGFloat(draft.record.asks.count) * 36)).padding(.vertical, 8)
+                }
                 if !draft.files.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack {
@@ -63,8 +95,10 @@ struct ComposeView: View {
                     Button("Use latest reply") {
                         do {
                             let fresh = try MailDraft(reply: current, from: draft.from, all: false)
-                            draft.parent = fresh.parent
-                            draft.references = fresh.references
+                            if draft.record.update == nil {
+                                draft.parent = fresh.parent
+                                draft.references = fresh.references
+                            }
                             draft.revision = fresh.revision
                             draft.subject = fresh.subject
                             review = nil
@@ -101,6 +135,15 @@ struct ComposeView: View {
                     } label: {
                         Label("Attach", systemImage: "paperclip")
                     }
+                    if draft.record.update == nil {
+                        Button {
+                            addRequest()
+                        } label: {
+                            Label("Add request", systemImage: "plus.circle")
+                        }
+                        .help("Select message text first to use it as the request")
+                        .disabled(draft.record.asks.count >= 12)
+                    }
                     Spacer()
                     if !m.db.accounts.contains(.gmail) {
                         Button("Connect Gmail") {
@@ -118,7 +161,7 @@ struct ComposeView: View {
                     }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                 }
             }.padding(.top, 15)
-        }.padding(22).frame(width: 680, height: 524).background(Color.paper)
+        }.padding(22).frame(width: 740, height: 536).background(Color.paper)
             .interactiveDismissDisabled()
             .onAppear { focus = draft.to.isEmpty ? .to : (draft.subject.isEmpty ? .subject : .body) }
             .onChange(of: draft) { _, value in
@@ -197,7 +240,7 @@ struct MailReview: View {
                 LabeledContent("To", value: draft.to)
                 if !draft.cc.isEmpty { LabeledContent("Cc", value: draft.cc) }
                 Divider()
-                Text(draft.text).frame(maxWidth: .infinity, alignment: .leading).lineSpacing(3)
+                Text(draft.body).frame(maxWidth: .infinity, alignment: .leading).lineSpacing(3)
                 ForEach(draft.files) { file in
                     Label(
                         file.name + " · "

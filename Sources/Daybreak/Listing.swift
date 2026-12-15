@@ -44,6 +44,7 @@ struct Listing: View {
                         Text("Most recent").tag(true)
                     }.pickerStyle(.inline)
                     Divider()
+                    Button("Hidden messages") { m.navigate(Route(page: .hidden)) }
                     Button("Triage Settings…") { m.navigate(Route(page: .settings, section: .triage)) }
                     Button("Keyboard shortcuts") { m.showKeys = true }
                 } label: {
@@ -181,7 +182,7 @@ struct Listing: View {
                                 category: m.route.category))
                     } label: {
                         HStack(spacing: 6) {
-                            Text(bucket.rawValue).font(.system(size: 13.5, weight: selected ? .medium : .regular))
+                            Text(bucket.label).font(.system(size: 13.5, weight: selected ? .medium : .regular))
                                 .foregroundStyle(selected ? Color.ink : Color.dim)
                             let n = m.tabCount(bucket)
                             if n > 0 { Text("\(n)").font(.system(size: 11.5)).foregroundStyle(Color.faint) }
@@ -289,13 +290,13 @@ struct MoveOptions: View {
     let item: Item
     var body: some View {
         ForEach(Bucket.allCases.filter { $0 != item.bucket && $0 != .later }, id: \.self) { bucket in
-            Button("Move to \(bucket.rawValue)") { m.move(item, to: bucket) }
+            Button("Move to \(bucket.label)") { m.move(item, to: bucket) }
         }
         Button("Later · Tomorrow at 9 AM") { m.move(item, to: .later, until: m.tomorrow()) }
         if !item.source.agent && !item.sample {
             Menu("Always sort \(item.correspondent) into") {
                 ForEach([Bucket.needs, .seeing, .hidden], id: \.self) { bucket in
-                    Button(bucket.rawValue) {
+                    Button(bucket.label) {
                         m.move(item, to: bucket, rule: Rule(item.source, sender: item.correspondent, bucket: bucket))
                     }
                 }

@@ -62,6 +62,8 @@ struct RootView: View {
             Group {
                 if let item = model.item {
                     ThreadView(m: model, item: item).id(item.id)
+                } else if model.route.page == .waiting || model.route.page == .decisions {
+                    RequestBoard(m: model)
                 } else if model.route.page == .people {
                     PeopleView(m: model)
                 } else if model.route.page == .connections {
@@ -159,6 +161,7 @@ struct RootView: View {
             if model.route.thread != nil || model.route.page != .inbox { model.back() }
             return true
         }
+        if [.waiting, .decisions].contains(model.route.page) && model.item == nil { return false }
         if model.route.page == .search && model.item == nil && ![125, 126, 36].contains(event.keyCode) { return false }
         if event.charactersIgnoringModifiers?.lowercased() == "z", model.reversal != nil {
             model.undo()
@@ -323,16 +326,22 @@ struct Sidebar: View {
                 }.foregroundStyle(Color.faint).padding(.horizontal, 10).frame(height: 32)
                     .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
             }.buttonStyle(Hover(active: m.route.page == .search)).padding(.bottom, 10)
-            nav(.inbox, "tray", count: m.count(.needs))
-            nav(.notifications, "bell", count: m.db.unreadNotifications)
-            nav(.seeing, "eye", count: m.count(.seeing))
-            nav(.later, "clock", count: m.count(.later))
-            nav(.hidden, "archivebox", count: m.count(.hidden))
-            Text("Workspace").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.faint).padding(
-                .leading, 10
-            ).padding(.top, 21).padding(.bottom, 4)
-            nav(.workspace, "doc.text", label: "Drafts & saved")
-            nav(.chats, "bubble.left.and.bubble.right")
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 3) {
+                    nav(.inbox, "tray", count: m.count(.needs))
+                    nav(.waiting, "clock.arrow.circlepath", count: m.openRequests)
+                    nav(.seeing, "eye", count: m.count(.seeing))
+                    nav(.decisions, "checkmark.seal")
+                    nav(.later, "clock", count: m.count(.later))
+                    nav(.archive, "archivebox")
+                    Text("Workspace").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.faint).padding(
+                        .leading, 10
+                    ).padding(.top, 14).padding(.bottom, 4)
+                    nav(.notifications, "bell", count: m.db.unreadNotifications)
+                    nav(.workspace, "doc.text", label: "Drafts & saved")
+                    nav(.chats, "bubble.left.and.bubble.right")
+                }
+            }
             Spacer()
             nav(.people, "person.2")
             nav(.connections, "square.grid.2x2", count: m.issues.count)

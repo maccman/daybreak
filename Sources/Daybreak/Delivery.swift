@@ -46,7 +46,7 @@ extension Model {
             draft.to = address
             if let reply {
                 draft = try MailDraft(reply: reply, from: draft.from, all: all)
-                if let existing = db.drafts.first(where: { $0.thread == draft.thread }) {
+                if let existing = db.drafts.first(where: { $0.thread == draft.thread && $0.record.update == nil }) {
                     guard existing.attempted == nil else {
                         throw Problem("Check delivery in Drafts & saved before replying again.")
                     }
@@ -56,6 +56,7 @@ extension Model {
                         draft.text = existing.text
                         draft.id = existing.id
                         draft.files = existing.files
+                        draft.requestRecord = existing.requestRecord
                     }
                 }
             }
@@ -71,6 +72,17 @@ extension Model {
             guard let item = db.items.first(where: { $0.id == "gmail:" + thread }), item.revision == draft.revision
             else {
                 throw Problem("This conversation changed. Review the latest messages before composing a new reply.")
+            }
+            if let change = draft.record.update {
+                guard let request = item.requests.first(where: { $0.ask == change.ask && $0.open }) else {
+                    throw Problem("This request is no longer open.")
+                }
+                let expected = try MailDraft(action: change.action, request: request, item: item, from: mailbox.email)
+                guard draft.to == expected.to, draft.cc == expected.cc, draft.parent == expected.parent,
+                    draft.references == expected.references
+                else {
+                    throw Problem("Keep the original recipients for this request update.")
+                }
             }
         }
         return try draft.prepared(people: db.people, account: mailbox.email)

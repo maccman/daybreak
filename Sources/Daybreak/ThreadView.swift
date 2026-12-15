@@ -28,6 +28,7 @@ struct ThreadView: View {
                                 .enabled)
                             metadata
                         }.padding(.bottom, 4)
+                        if !item.requests.isEmpty { ThreadRequests(m: m, item: item, requests: item.requests) }
                         ForEach(item.posts) { post in
                             postView(post, agent: item.source.agent && !post.mine)
                             if let mail = post.mail {
@@ -112,7 +113,7 @@ struct ThreadView: View {
                 ).foregroundStyle(Color.dim)
                 TextField("e.g. launch email", text: $rulePhrase)
                 Picker("Move to", selection: $ruleBucket) {
-                    ForEach([Bucket.needs, .seeing, .hidden], id: \.self) { Text($0.rawValue).tag($0) }
+                    ForEach([Bucket.needs, .seeing, .hidden], id: \.self) { Text($0.label).tag($0) }
                 }
                 HStack {
                     Spacer()
@@ -231,7 +232,7 @@ struct ThreadView: View {
             if let subject = post.subject, item.posts.count > 1 {
                 Text(subject).fontWeight(.semibold).textSelection(.enabled)
             }
-            Text(post.text).font(.system(size: 14.5)).lineSpacing(5).textSelection(.enabled)
+            Text(post.messageText).font(.system(size: 14.5)).lineSpacing(5).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 17).padding(.top, 12).padding(.bottom, 18)
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule) }
