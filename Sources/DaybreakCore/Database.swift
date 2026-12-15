@@ -7,6 +7,7 @@ package final class Persistence {
     package let url: URL
     private let legacy: URL
     private var previous: [String: Item] = [:]
+    private var hasBaseline = false
 
     package init(url: URL) {
         let base = url.deletingPathExtension()
@@ -19,13 +20,15 @@ package final class Persistence {
         if fm.fileExists(atPath: url.path) {
             let db = try Database(url)
             guard let packed = try db.query("SELECT data FROM state WHERE id=1").first else {
-                throw Problem("Missing database state. Restore your inbox backup.")
+                throw Problem("Missing inbox database state. The original database has been preserved.")
             }
-            var state = try JSONDecoder().decode(Inbox.self, from: packed)
+            let decoder = JSONDecoder()
+            var state = try decoder.decode(Inbox.self, from: packed)
             state.items = try db.query("SELECT data FROM threads ORDER BY rowid").map {
-                try JSONDecoder().decode(Item.self, from: $0)
+                try decoder.decode(Item.self, from: $0)
             }
             previous = try index(state.items)
+            hasBaseline = true
             return state
         }
         if fm.fileExists(atPath: legacy.path) {
@@ -42,7 +45,7 @@ package final class Persistence {
     }
 
     private func index(_ items: [Item]) throws -> [String: Item] {
-        var result: [String: Item] = [:]
+        var result = [String: Item](minimumCapacity: items.count)
         for item in items {
             guard result.updateValue(item, forKey: item.id) == nil else { throw Problem("Duplicate inbox ID.") }
         }
@@ -59,40 +62,30 @@ package final class Persistence {
         if fresh && !fm.createFile(atPath: target.path, contents: nil, attributes: [.posixPermissions: 0o600]) {
             throw Problem("Couldn’t initialize a private database.")
         }
-        let current = try index(state.items)
+        if !fresh && !hasBaseline { _ = try load() }
+        let changes = try Changes(items: state.items, previous: fresh ? [:] : previous)
         let db = try Database(target)
         try db.write("PRAGMA secure_delete=ON")
-        try db.write("BEGIN IMMEDIATE")
-        do {
-            if fresh {
-                try db.write("CREATE TABLE state(id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
-                try db.write("CREATE TABLE threads(id TEXT PRIMARY KEY, data BLOB NOT NULL)")
-                try db.write("CREATE VIRTUAL TABLE search USING fts5(id UNINDEXED, words)")
-                try db.write("PRAGMA user_version=1")
-            }
+        try db.transaction {
+            if fresh { try db.createSchema() }
             var meta = state
             meta.items = []
-            try db.write("INSERT OR REPLACE INTO state VALUES(1,?)", blob: JSONEncoder().encode(meta))
-            for id in previous.keys where current[id] == nil {
-                try db.write("DELETE FROM threads WHERE id=?", [id])
-                try db.write("DELETE FROM search WHERE id=?", [id])
-            }
-            for item in state.items where fresh || previous[item.id] != item {
-                try db.write(
-                    "INSERT INTO threads VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-                    [item.id], blob: JSONEncoder().encode(item))
-                if !fresh && previous[item.id] != nil {
-                    try db.write("DELETE FROM search WHERE id=?", [item.id])
-                }
-                try db.write("INSERT INTO search(id,words) VALUES(?,?)", [item.id, item.searchText])
-            }
-            try db.write("COMMIT")
-        } catch {
-            try? db.write("ROLLBACK")
-            throw error
+            let encoder = JSONEncoder()
+            try db.write("INSERT OR REPLACE INTO state VALUES(1,?)", blob: encoder.encode(meta))
+            try db.apply(changes, to: state.items, encoder: encoder)
         }
-        if fresh { try fm.moveItem(at: target, to: url) }
-        previous = current
+        if fresh {
+            try fm.moveItem(at: target, to: url)
+            previous.removeAll(keepingCapacity: true)
+        }
+        // Publish the in-memory baseline only after the whole transaction succeeds.
+        hasBaseline = true
+        for id in changes.removed { previous[id] = nil }
+        previous.reserveCapacity(state.items.count)
+        for offset in changes.updated {
+            let item = state.items[offset]
+            previous[item.id] = item
+        }
     }
 
     package func search(_ text: String) throws -> Set<String> {
@@ -104,8 +97,69 @@ package final class Persistence {
     }
 }
 
+/// Changes to read status, priority or bookmarks update a thread without reindexing its text.
+private struct Changes {
+    var updated: [Int] = []
+    var removed: [String] = []
+    var obsoleteIDs: [String] = []
+    var searchable: [Int] = []
+
+    init(items: [Item], previous: [String: Item]) throws {
+        var ids = Set<String>(minimumCapacity: items.count)
+        var inserted = 0
+        for (offset, item) in items.enumerated() {
+            guard ids.insert(item.id).inserted else { throw Problem("Duplicate inbox ID.") }
+            if let old = previous[item.id] {
+                guard old != item else { continue }
+                updated.append(offset)
+                guard old.searchText != item.searchText else { continue }
+                obsoleteIDs.append(item.id)
+            } else {
+                inserted += 1
+                updated.append(offset)
+            }
+            searchable.append(offset)
+        }
+        if ids.count < previous.count + inserted {
+            removed = previous.keys.filter { !ids.contains($0) }
+            obsoleteIDs.append(contentsOf: removed)
+        }
+    }
+}
+
+extension Database {
+    fileprivate func createSchema() throws {
+        try write("CREATE TABLE state(id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
+        try write("CREATE TABLE threads(id TEXT PRIMARY KEY, data BLOB NOT NULL)")
+        try write("CREATE VIRTUAL TABLE search USING fts5(id UNINDEXED, words)")
+        try write("PRAGMA user_version=1")
+    }
+
+    fileprivate func apply(_ changes: Changes, to items: [Item], encoder: JSONEncoder) throws {
+        for id in changes.removed { try write("DELETE FROM threads WHERE id=?", [id]) }
+        for offset in changes.updated {
+            let item = items[offset]
+            try write(
+                "INSERT INTO threads VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+                [item.id], blob: encoder.encode(item))
+        }
+
+        // FTS5 stores the thread ID as an unindexed column. Remove a whole batch in one scan.
+        if !changes.obsoleteIDs.isEmpty {
+            try write("CREATE TEMP TABLE obsolete(id TEXT PRIMARY KEY) WITHOUT ROWID")
+            for id in changes.obsoleteIDs { try write("INSERT INTO obsolete VALUES(?)", [id]) }
+            try write("DELETE FROM search WHERE id IN (SELECT id FROM obsolete)")
+        }
+        for offset in changes.searchable {
+            let item = items[offset]
+            try write("INSERT INTO search(id,words) VALUES(?,?)", [item.id, item.searchText])
+        }
+    }
+}
+
 private final class Database {
     private let handle: OpaquePointer
+    private var statements: [String: OpaquePointer] = [:]
     init(_ url: URL) throws {
         var connection: OpaquePointer?
         guard let base = realpath(url.deletingLastPathComponent().path, nil) else {
@@ -122,7 +176,29 @@ private final class Database {
         handle = connection
         sqlite3_busy_timeout(handle, 1500)
     }
-    deinit { sqlite3_close(handle) }
+    deinit {
+        for statement in statements.values { sqlite3_finalize(statement) }
+        sqlite3_close(handle)
+    }
+
+    func transaction(_ body: () throws -> Void) throws {
+        try write("BEGIN IMMEDIATE")
+        do {
+            try body()
+            try write("COMMIT")
+        } catch {
+            try? write("ROLLBACK")
+            throw error
+        }
+    }
+
+    private func prepare(_ sql: String) throws -> OpaquePointer {
+        if let cached = statements[sql] { return cached }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { throw failure }
+        statements[sql] = statement
+        return statement
+    }
 
     private var failure: Problem { Problem("Inbox database error. " + String(cString: sqlite3_errmsg(handle))) }
 
@@ -130,12 +206,15 @@ private final class Database {
         _ = try query(sql, values, blob: blob)
     }
     func query(_ sql: String, _ values: [String] = [], blob: Data? = nil) throws -> [Data] {
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { throw failure }
-        defer { sqlite3_finalize(statement) }
+        let statement = try prepare(sql)
+        defer {
+            sqlite3_reset(statement)
+            sqlite3_clear_bindings(statement)
+        }
         let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         for (index, value) in values.enumerated() {
-            guard sqlite3_bind_text(statement, Int32(index + 1), value, -1, copy) == SQLITE_OK else { throw failure }
+            guard sqlite3_bind_text(statement, Int32(index + 1), value, Int32(value.utf8.count), copy) == SQLITE_OK
+            else { throw failure }
         }
         if let blob {
             let code = blob.withUnsafeBytes {

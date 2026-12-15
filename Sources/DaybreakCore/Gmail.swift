@@ -26,16 +26,16 @@ package struct MailBatch: Sendable {
 extension Service {
     static let google = "https://gmail.googleapis.com/gmail/v1/users/me"
     func gmail() async throws -> [Item] {
-        try await fetchThreads(ids: list(label: "INBOX", since: nil), account: "")
+        try await fetchThreads(ids: Set(list(label: "INBOX", since: nil)), account: "")
     }
-    private func list(label: String, since: Date?) async throws -> Set<String> {
+    private func list(label: String, since: Date?) async throws -> [String] {
         var params = ["labelIds": label, "maxResults": "100"]
         if let since { params["q"] = "after:\(Int(since.timeIntervalSince1970))" }
-        var ids = Set<String>()
+        var ids: [String] = []
         repeat {
             try Task.checkCancellation()
             let page = try await request(Self.google + "/threads", parameters: params)
-            for entry in page["threads"].items { ids.insert(try entry.required("id")) }
+            for entry in page["threads"].items { ids.append(try entry.required("id")) }
             params["pageToken"] = page["nextPageToken"].text
         } while params["pageToken"] != ""
         return ids
@@ -64,34 +64,61 @@ extension Service {
         return (ids, next)
     }
 
-    package func syncMail(previous: Mailbox?, known: Set<String>) async throws -> MailBatch {
-        let now = Date()
+    private func mailProfile(checking previous: Mailbox?) async throws -> Mailbox {
         let profile = try await request(Self.google + "/profile")
         let email = try Address.email(profile.required("emailAddress"))
-        var cursor = try profile.required("historyId")
-        var ids: Set<String>?
-        if let previous {
-            guard previous.email == email else {
-                throw Problem("Disconnect the previous Gmail account before switching.")
-            }
+        if let previous, previous.email != email {
+            throw Problem("Disconnect the previous Gmail account before switching.")
+        }
+        return try Mailbox(email: email, cursor: profile.required("historyId"))
+    }
+
+    /// Verify the account before saving credentials. Listing and downloading mail
+    /// can then retry without sending the user through OAuth again.
+    package func verifiedMailbox(previous: Mailbox?) async throws -> Mailbox {
+        let profile = try await mailProfile(checking: previous)
+        return previous ?? Mailbox(email: profile.email, cursor: "")
+    }
+
+    // Leave quota for history, read changes and user-initiated sends between batches.
+    static let mailBatchSize = 16
+
+    package func syncMail(previous: Mailbox?, known: Set<String>) async throws -> MailBatch {
+        var mailbox = try await mailProfile(checking: previous)
+        let first = previous?.cursor.isEmpty ?? true
+        let initial = first || previous?.pending?.initial == true
+        var queue: [String] = []
+        var needsListing = first
+        if let previous, !first {
             do {
-                let result = try await changes(previous.cursor, known: known)
-                ids = result.0
-                cursor = result.1
+                let (changed, cursor) = try await changes(previous.cursor, known: known)
+                mailbox.cursor = cursor
+                // A new arrival should not wait behind a large historical import.
+                queue = changed.sorted()
             } catch MailError.missing {
-                // The old cursor has expired. Rebuild the sync window.
+                needsListing = true
             }
         }
-        if ids == nil {
-            // Take the profile cursor before listing to close the race with new mail.
+        if needsListing {
+            // Capture history before listing so changes made during the import are replayed.
+            let now = mailbox.syncedAt
             let since = min(now.addingTimeInterval(-30 * 86400), previous?.syncedAt.addingTimeInterval(-86400) ?? now)
             async let incoming = list(label: "INBOX", since: since)
             async let outgoing = list(label: "SENT", since: since)
-            ids = try await incoming.union(outgoing).union(known)
+            queue = try await incoming + outgoing
+            queue.append(contentsOf: known.sorted())
         }
-        let items = try await fetchThreads(ids: ids ?? [], account: email)
-        return MailBatch(
-            mailbox: Mailbox(email: email, cursor: cursor, syncedAt: now), items: items, initial: previous == nil)
+        if let pending = previous?.pending { queue.append(contentsOf: pending.ids) }
+        var seen = Set<String>()
+        queue = queue.filter { seen.insert($0).inserted }
+        let batch = Set(queue.prefix(Self.mailBatchSize))
+        let items = try await fetchThreads(ids: batch, account: mailbox.email)
+        // Persist the cursor, remaining IDs and downloaded threads in one SQLite transaction.
+        // If a request fails, the caller still owns the previous checkpoint.
+        if queue.count > batch.count {
+            mailbox.pending = Mailbox.Pending(ids: Array(queue.dropFirst(batch.count)), initial: initial)
+        }
+        return MailBatch(mailbox: mailbox, items: items, initial: initial)
     }
 
     private func fetchThreads(ids: Set<String>, account: String) async throws -> [Item] {
@@ -147,6 +174,7 @@ extension Service {
 
     static func parseThread(_ thread: JSON, id: String, account: String = "") -> Item? {
         var posts = [Post]()
+        var firstUnread: String?
         var subject = ""
         var sender = ""
         for message in thread["messages"].items {
@@ -216,6 +244,7 @@ extension Service {
             post.mail?.authenticated =
                 auth.hasPrefix("mx.google.com;")
                 && auth.matches(#"(?s)\bdmarc=pass\b[^;]*\bheader\.from="# + domain + #"(?=[;\s]|$)"#)
+            if firstUnread == nil && !mine && labels.contains("UNREAD") { firstUnread = mid }
             posts.append(post)
         }
         guard let last = posts.last, let mail = last.mail else { return nil }
@@ -226,7 +255,8 @@ extension Service {
             posts: posts, destination: .gmail(thread: id, to: recipient, messageID: mail.messageID, subject: subject),
             link: URL(string: "https://mail.google.com/mail/u/0/#all/\(id)"), revision: last.id)
         item.mailAccount = account
-        item.unread = !last.mine
+        item.initialUnreadPostID = firstUnread
+        item.unread = firstUnread != nil
         return item
     }
 

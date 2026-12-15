@@ -43,7 +43,30 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     let inputs = [a, b, try event("1"), try event("1", agent: "Different")]
     #expect(db.receive(inputs) == 4)
     #expect(db.unreadNotifications == 4)
-    #expect(db.items.allSatisfy { $0.bucket == .needs && $0.priority == 4 && $0.destination == .agent })
+    #expect(db.items.allSatisfy { $0.bucket == .needs && $0.priority == 3 && $0.destination == .agent })
+}
+
+@Test func conversationFiltersCombineIndependentlyOfScope() throws {
+    var inbox = Inbox()
+    var blocker = try event("1")
+    blocker.decision = InboxDecision(attention: .urgent, category: .blocker, confidence: 1, categoryConfidence: 1)
+    var read = try event("2", agent: "Pipeline")
+    read.unread = false
+    var update = try event("3", agent: "QA")
+    update.bucket = .seeing
+    inbox.items = [blocker, read, update] + Samples.make()
+    var filters = InboxFilters()
+    filters.reportsOnly = true
+    #expect(inbox.filtered(filters: filters).count == 3)
+    filters.unreadOnly = true
+    #expect(inbox.filtered(filters: filters).count == 2)
+    #expect(inbox.filtered(bucket: .needs, filters: filters).map(\.id) == [blocker.id])
+    filters.category = .blocker
+    #expect(inbox.filtered(filters: filters).map(\.id) == [blocker.id])
+    filters.source = .gmail
+    #expect(inbox.filtered(filters: filters).isEmpty)
+    filters = .init()
+    #expect(inbox.filtered(filters: filters).count == inbox.items.count)
 }
 
 @Test func respectSnoozeAndHide() throws {
@@ -90,4 +113,21 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     }
     #expect(throws: Problem.self) { try AgentNotice.parse(args) { Data([0xff]) } }
     #expect(throws: Problem.self) { try AgentNotice.parse(args) { Data(repeating: 65, count: 1_000_001) } }
+}
+
+@Test func noticeBatchesHandleLateAndDuplicateEventsWithoutReopeningOldWork() throws {
+    var inbox = Inbox()
+    let first = try event("1", time: 1)
+    let second = try event("2", time: 2)
+    let third = try event("3", time: 3)
+    let other = try event("4", agent: "Other", time: 4)
+    #expect(inbox.receive([third, first, third]) == 2)
+    inbox.items[0].bucket = .closed
+    inbox.items[0].unread = false
+    var changed = Set<String>()
+    #expect(inbox.receive([other, second, second, first], changed: &changed) == 2)
+    #expect(changed == [other.id])
+    #expect(inbox.items[0].posts.map(\.text) == ["Review 1", "Review 2", "Review 3"])
+    #expect(inbox.items[0].revision == third.revision)
+    #expect(inbox.items[0].bucket == .closed && !inbox.items[0].unread)
 }

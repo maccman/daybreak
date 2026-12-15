@@ -1,0 +1,187 @@
+import DaybreakCore
+import Foundation
+
+enum Page: String, Hashable {
+    case inbox = "Inbox"
+    case workspace = "Drafts & saved"
+    case people = "People"
+    case later = "Later"
+    case hidden = "Hidden"
+    case seeing = "Following"
+    case followUps = "Follow-ups"
+    case archive = "Archive"
+    case search = "Search"
+    var bucket: Bucket? {
+        switch self {
+        case .later: .later
+        case .hidden: .hidden
+        case .seeing: .seeing
+        case .archive: .closed
+        default: nil
+        }
+    }
+}
+enum SettingsSection: Hashable { case general, connections, agents, triage, skills }
+
+struct Route: Equatable {
+    var page: Page = .inbox
+    var needsOnly = false
+    var history = false
+    var thread: String?
+    var query = ""
+    var filters = InboxFilters()
+}
+
+extension InboxFilters {
+    var labels: [String] {
+        [reportsOnly ? "Agent reports" : nil, unreadOnly ? "Unread" : nil, source?.rawValue, category?.rawValue]
+            .compactMap { $0 }
+    }
+}
+
+struct Reversal {
+    var item: Item
+    var route: Route
+    var rule: UUID?
+}
+
+/// The selected thread and keyboard focus do not change the list behind a conversation.
+struct ListRequest: Equatable {
+    let page: Page
+    let needsOnly: Bool
+    let history: Bool
+    let filters: InboxFilters
+    let newest: Bool
+
+    init(_ route: Route, newest: Bool) {
+        page = route.page
+        needsOnly = route.needsOnly
+        history = route.history
+        filters = route.filters
+        self.newest = newest || route.page != .inbox
+    }
+
+    func includes(_ item: Item) -> Bool {
+        switch page {
+        case .inbox: item.inInbox
+        case .workspace: item.hasConversationDraft || item.saved || !item.draft.isEmpty || item.document != nil
+        case .followUps: item.followUps.contains { ($0.section == .history) == history }
+        case .people: false
+        default: true
+        }
+    }
+}
+
+extension Model {
+    func startSearch() {
+        navigate(Route(page: .search))
+        focusSearch += 1
+    }
+    // The main window can still be showing a sample when Settings hides or resets it.
+    func clearSampleNavigation() {
+        let ids = Set(db.items.lazy.filter(\.sample).map(\.id))
+        if let thread = route.thread, ids.contains(thread) { route.thread = nil }
+        if let selection, ids.contains(selection) { self.selection = nil }
+        backStack.removeAll { $0.thread.map(ids.contains) == true }
+        forwardStack.removeAll { $0.thread.map(ids.contains) == true }
+        if backStack.last == route { backStack.removeLast() }
+        if reversal?.item.sample == true {
+            reversal = nil
+            message = nil
+        }
+    }
+
+    func navigate(_ next: Route) {
+        guard route != next else { return }
+        backStack.append(route)
+        if backStack.count > 60 { backStack.removeFirst() }
+        forwardStack = []
+        route = next
+        selection = nil
+    }
+    func back() {
+        if let last = backStack.popLast() {
+            forwardStack.append(route)
+            selection = route.thread
+            route = last
+            if let selection, !rows.contains(where: { $0.id == selection }) { self.selection = nil }
+        } else {
+            route = Route()
+            selection = nil
+        }
+    }
+    func forward() {
+        if let next = forwardStack.popLast() {
+            backStack.append(route)
+            route = next
+            selection = nil
+        }
+    }
+    func open(_ id: String) {
+        guard let root = lookup(id) else { return }
+        let timeline =
+            root.usesTimeline
+            ? Conversation(item: root, linked: conversations.discussions[id] ?? [], team: db.team).posts : root.posts
+        readBoundary = root.firstUnread(in: timeline).map { (id, $0) }
+        edit(id) {
+            $0.unread = false
+            $0.lastReadPostID = timeline.last?.id
+        }
+        if route.thread != nil {
+            route.thread = id
+        } else {
+            var next = route
+            next.thread = id
+            navigate(next)
+        }
+    }
+    func step(_ delta: Int) {
+        let list = rows
+        guard !list.isEmpty else { return }
+        let index = list.firstIndex { $0.id == (route.thread ?? selection) } ?? (delta > 0 ? -1 : list.count)
+        let id = list[min(max(index + delta, 0), list.count - 1)].id
+        if route.thread != nil { open(id) } else { selection = id }
+    }
+    func move(_ item: Item, to bucket: Bucket, until: Date? = nil, rule: Rule? = nil) {
+        decisions.cancel(id: item.id)
+        let undo = Reversal(item: item, route: route, rule: rule?.id)
+        let list = rows
+        let pos = list.firstIndex { $0.id == item.id } ?? 0
+        if let rule { db.rules.append(rule) }
+        edit(item.id) {
+            $0.bucket = bucket
+            $0.wake = until
+            if bucket != .needs && bucket != .seeing { $0.unread = false }
+            if bucket == .needs { $0.priority = 3 }
+            if bucket == .seeing { $0.priority = 1 }
+            $0.reason = until.map { "Snoozed until " + $0.formatted() } ?? Triage.moved
+        }
+        if route.thread == item.id { back() }
+        let remaining = rows
+        selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id
+        notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(bucket.label)", undo: undo)
+    }
+    func undo() {
+        guard let previous = reversal else { return }
+        guard lookup(previous.item.id)?.revision == previous.item.revision else {
+            notify("This conversation changed. Review the latest message.")
+            return
+        }
+        if let id = previous.rule { db.rules.removeAll { $0.id == id } }
+        edit(previous.item.id) {
+            $0.priority = previous.item.priority
+            $0.bucket = previous.item.bucket
+            $0.reason = previous.item.reason
+            $0.wake = previous.item.wake
+            $0.unread = previous.item.unread
+        }
+        route = previous.route
+        selection = previous.item.id
+        reversal = nil
+        message = nil
+    }
+    func tomorrow() -> Date {
+        let date = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+        return Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: date)!
+    }
+}

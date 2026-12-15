@@ -89,8 +89,15 @@ package enum Address {
 
 package struct Mailbox: Codable, Equatable, Sendable {
     package var email: String
+    // An empty cursor denotes a verified account still awaiting its first listing.
     package var cursor: String
     package var syncedAt: Date
+    struct Pending: Codable, Equatable, Sendable {
+        let ids: [String]
+        let initial: Bool
+    }
+    var pending: Pending?
+    package var remaining: Int { pending?.ids.count ?? 0 }
     package init(email: String, cursor: String, syncedAt: Date = .now) {
         self.email = email
         self.cursor = cursor
@@ -147,6 +154,17 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     package var parent: String?
     package var references: [String] = []
     package var attempted: Date?
+    package var missingFromSentAt: Date?
+
+    package func retryCopy() throws -> Self {
+        guard let attempted, let checked = missingFromSentAt, checked >= attempted, accepted == nil else {
+            throw Problem("Check Sent before reviewing this message again.")
+        }
+        var editable = self
+        editable.attempted = nil
+        editable.missingFromSentAt = nil
+        return editable
+    }
     package var accepted: String?
     package var messageID: String { "<\(id.uuidString.lowercased())@daybreak.local>" }
     package var isEmpty: Bool {

@@ -14,7 +14,7 @@ struct ComposeView: View {
     private func addRequest() {
         var title = ""
         if let selection, case .selection(let range) = selection.indices {
-            title = String(draft.text[range]).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            title = String(draft.text[range]).singleLine
         }
         let owner =
             recipients.first(where: { candidate in !draft.record.asks.contains { $0.owner == candidate } })
@@ -84,7 +84,7 @@ struct ComposeView: View {
                     }.padding(.bottom, 10)
                 }
             }
-            if let thread = draft.thread, let current = m.db.items.first(where: { $0.id == "gmail:" + thread }),
+            if let thread = draft.thread, let current = m.lookup("gmail:" + thread),
                 current.revision != draft.revision
             {
                 HStack {
@@ -226,6 +226,24 @@ struct ComposeView: View {
                     Image(systemName: "person.crop.circle.badge.plus")
                 }.fixedSize()
             }.frame(height: 38)
+            if focus == field && needle.count > 1 && !needle.hasPrefix("@") && text.wrappedValue.hasSuffix(needle) {
+                let results = m.photos.contacts.lazy.filter {
+                    $0.name.localizedCaseInsensitiveContains(needle)
+                        || $0.email.localizedCaseInsensitiveContains(needle)
+                }
+                ForEach(Array(results.prefix(4))) { person in
+                    Button {
+                        text.wrappedValue = String(text.wrappedValue.dropLast(needle.count)) + person.email + ", "
+                    } label: {
+                        HStack {
+                            ContactAvatar(name: person.name, email: person.email, size: 22)
+                            Text(person.name)
+                            Spacer()
+                            Text(person.email).foregroundStyle(.secondary)
+                        }.padding(.horizontal, 9).frame(height: 29)
+                    }.buttonStyle(Hover()).padding(.leading, 56)
+                }
+            }
             if focus == field && needle.hasPrefix("@") && text.wrappedValue.hasSuffix(needle) {
                 ForEach(matches.prefix(4)) { person in
                     Button {

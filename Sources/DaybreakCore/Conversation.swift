@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// A customer reply names an actual received message. A team post never uses
@@ -20,6 +19,7 @@ package struct MailIntent: Codable, Equatable, Sendable {
     package let revision: String
     package let audience: Audience
     package let teamReference: String?
+    var linkedRevisions: [String: String]?
     // Kept only in the sender’s reviewed draft, never in team linkage or the public envelope.
     package let blindCopies: [String]?
 }
@@ -32,7 +32,7 @@ package struct ReplyCopies: Equatable {
 extension Envelope {
     static func reference(_ messageID: String) -> String? {
         guard MailDraft.validID(messageID) else { return nil }
-        return SHA256.hash(data: Data(messageID.utf8)).map { String(format: "%02x", $0) }.joined()
+        return Data(messageID.utf8).sha256Hex
     }
     var participants: Set<String> {
         Set([from] + to + cc)
@@ -88,25 +88,62 @@ extension Inbox {
 /// Only combine separate threads on an exact, unique Message-ID match within
 /// this mailbox. A subject match or a sender-provided display name is insufficient.
 package struct ConversationIndex {
-    package var discussions = [String: [Item]]()
-    package var parent = [String: String]()
+    // A local edit can change a discussion's searchable text without changing its
+    // Gmail revision. Reuse only the links, and always read the current discussions.
+    private struct Transport: Equatable {
+        let id: String
+        let account: String
+        let posts: [Post]
+        let tagged: Bool
+    }
+
+    private var transport: [Transport] = []
+    private let teamAddresses: Set<String>
+    package private(set) var discussions = [String: [Item]]()
+    package private(set) var parent = [String: String]()
+    private var latestPost = [String: Post]()
+
+    func latestDate(in item: Item) -> Date {
+        max(item.date, latestPost[item.id]?.date ?? .distantPast)
+    }
+
     package func latest(in item: Item) -> Post? {
-        guard let last = discussions[item.id]?.max(by: { $0.date < $1.date })?.posts.last, last.date > item.date else {
-            return item.posts.last
-        }
+        guard let last = latestPost[item.id], last.date > item.date else { return item.posts.last }
         return last
     }
-    package init(items: [Item], team: [Identity]) {
-        let teamAddresses = Set(team.map(\.email))
+
+    package init(items: [Item], team: [Identity], reusing previous: Self? = nil) {
+        teamAddresses = Set(team.map(\.email))
         guard !teamAddresses.isEmpty else { return }
-        let tagged = items.filter {
-            !$0.sample && $0.usesTimeline && $0.posts.contains { $0.mail?.teamReference != nil }
-        }
-        guard !tagged.isEmpty else { return }
-        var owner = [String: Set<String>]()
-        for item in items
-        where !item.sample && item.usesTimeline && item.posts.allSatisfy({ $0.mail?.teamReference == nil }) {
+        var tagged: [Item] = []
+        for item in items where !item.sample && item.usesTimeline {
             guard let account = item.mailAccount else { continue }
+            let hasTag = item.posts.contains { $0.mail?.teamReference != nil }
+            if hasTag { tagged.append(item) }
+            transport.append(Transport(id: item.id, account: account, posts: item.posts, tagged: hasTag))
+        }
+        guard !tagged.isEmpty else {
+            transport = []
+            return
+        }
+        if let previous, teamAddresses == previous.teamAddresses, transport == previous.transport {
+            parent = previous.parent
+        } else {
+            link(tagged)
+        }
+        for thread in tagged {
+            guard let id = parent[thread.id] else { continue }
+            discussions[id, default: []].append(thread)
+            if let last = thread.posts.last, last.date > (latestPost[id]?.date ?? .distantPast) {
+                latestPost[id] = last
+            }
+        }
+    }
+
+    private mutating func link(_ tagged: [Item]) {
+        var owner = [String: Set<String>]()
+        for item in transport where !item.tagged {
+            let account = item.account
             let internalAddresses = teamAddresses.union([account])
             for post in item.posts {
                 guard let mail = post.mail, !mail.participants.isSubset(of: internalAddresses),
@@ -122,7 +159,6 @@ package struct ConversationIndex {
                 thread.posts.allSatisfy({ Conversation.internalPost($0, account: account, members: teamAddresses) })
             else { continue }
             parent[thread.id] = id
-            discussions[id, default: []].append(thread)
         }
     }
 }
@@ -141,10 +177,10 @@ package struct Conversation {
         let directory = item.sample ? Samples.members : team
         members = directory.filter { $0.email != item.mailAccount && $0.kind != .group }
         teamAddresses = Set(members.map(\.email))
+        posts = (item.posts + linked.flatMap(\.posts)).sorted { $0.date < $1.date }
     }
-    package var posts: [Post] {
-        (item.posts + linked.flatMap(\.posts)).sorted { $0.date < $1.date }
-    }
+
+    package let posts: [Post]
     static func internalPost(_ post: Post, account: String, members: Set<String>) -> Bool {
         guard let mail = post.mail, mail.uncertainAudience != true, !mail.from.isEmpty,
             !mail.to.isEmpty, mail.participants.isSubset(of: members.union([account])),
@@ -168,6 +204,17 @@ package struct Conversation {
 
     package func contact(_ post: Post) -> Identity? {
         members.first { $0.email == post.mail?.from }
+    }
+    package static let ownershipNote = "I’ll reply to the customer."
+    // An ordinary team-only message. A reply to/from the customer ends the claim.
+    package var replyOwner: String? {
+        for post in posts.reversed() {
+            guard internalPost(post) else { break }
+            if post.text.trimmed == Self.ownershipNote {
+                return post.mine ? "You" : contact(post)?.name
+            }
+        }
+        return nil
     }
     package var internalOnly: Bool { !item.posts.isEmpty && item.posts.allSatisfy(internalPost) }
 
@@ -303,6 +350,8 @@ package struct Conversation {
         }
         draft.intent = MailIntent(
             root: item.id, revision: item.revision, audience: audience, teamReference: tag,
+            linkedRevisions: linked.isEmpty
+                ? nil : Dictionary(uniqueKeysWithValues: linked.map { ($0.id, $0.revision) }),
             blindCopies: blindCopies)
         return try draft.prepared(people: [], account: account)
     }

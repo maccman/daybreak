@@ -36,6 +36,12 @@ Daybreak joins the threads locally when it finds a unique matching conversation 
 
 Each teammate sees only the emails their own account received or sent. A teammate with only the team email can participate without receiving the customer’s conversation. Daybreak has no central copy, organization-wide roster or shared read status.
 
+## Coordinating replies
+
+With teammates selected and a blank team composer, **I’ll reply** fills in a short team note. Send it through the usual team flow. Daybreak displays the latest volunteer until the next customer exchange. Only recognized team messages count. This indication is advisory and can arrive late. A new team message invalidates an open customer review even if the recipients stayed the same.
+
+The unread divider marks where to resume. New arrivals leave your reading position alone when you are scrolling through earlier messages. Use the new-message button to catch up.
+
 ## Follow-ups
 
 **Your turn** collects requests for you and responses ready for your review. **Waiting on others** collects questions still with another person or agent. Open any entry to see the original conversation. **History** keeps resolved and cancelled requests. Archiving a conversation leaves its requests intact.

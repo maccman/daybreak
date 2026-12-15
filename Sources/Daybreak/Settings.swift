@@ -1,11 +1,13 @@
+import AppKit
 import DaybreakCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension Source {
     var guidance: String {
         switch self {
         case .gmail:
-            "Use a desktop OAuth client with the Gmail API enabled, or paste a temporary OAuth token. Reading requires gmail.readonly. Sending requires gmail.send."
+            "Daybreak can read and send Gmail and update read status. It imports 30 days of Inbox and Sent. You review mail before sending. Gmail triage is a separate opt-in."
         case .slack:
             "Paste a Slack user OAuth token (xoxp) with search:read. Add chat:write to reply. The search query controls which messages you import."
         case .github:
@@ -47,28 +49,68 @@ struct Connections: View {
             Section {
                 ForEach(Source.services) { source in
                     let linked = m.db.accounts.contains(source)
+                    let account = source == .gmail ? m.db.mailbox?.email : nil
                     HStack(spacing: 12) {
-                        Mark(source: source, size: 23).frame(width: 29)
+                        if let account {
+                            ContactAvatar(name: m.photos.profile?.name ?? account, email: account, size: 29)
+                        } else {
+                            Mark(source: source, size: 23).frame(width: 29)
+                        }
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(source.rawValue).fontWeight(.medium)
-                            if let problem = m.issues[source] {
+                            HStack(spacing: 6) {
+                                Text(source.rawValue).fontWeight(.medium)
+                                if let account {
+                                    Text(account).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                }
+                            }
+                            if m.paused(source) {
+                                Text("Sync paused").foregroundStyle(.secondary).font(.callout)
+                            } else if let problem = m.issues[source] {
+                                if let next = m.retries[source]?.retryAt, m.db.preferences.refreshMinutes > 0 {
+                                    Text("Retrying \(next.formatted(.relative(presentation:.named)))").font(.caption)
+                                }
                                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                                     .font(.callout).textSelection(.enabled)
+                            } else if source == .gmail, let mailbox = m.db.mailbox, mailbox.remaining > 0 {
+                                Text("Importing mail · \(mailbox.remaining) threads remaining")
+                                    .foregroundStyle(.secondary).font(.callout)
+                            } else if source == .gmail, linked, m.db.mailbox?.cursor.isEmpty == true {
+                                Text("Connected · Preparing inbox…").foregroundStyle(.secondary).font(.callout)
                             } else {
                                 Text(m.db.synced[source.rawValue].map { "Synced \($0.formatted())" } ?? source.scope)
                                     .foregroundStyle(.secondary).font(.callout)
                             }
+                            if account != nil, let issue = m.photos.issue {
+                                Text(issue).foregroundStyle(.secondary).font(.callout)
+                            }
                         }
                         Spacer()
-                        if m.syncing.contains(source) { ProgressView().controlSize(.small) }
-                        Button(linked ? "Disconnect…" : "Connect…") {
-                            if linked { removing = source } else { selected = source }
+                        if m.syncing.contains(source) || (account != nil && m.photos.loading) {
+                            ProgressView().controlSize(.small)
+                        }
+                        Group {
+                            if linked {
+                                Menu("Manage") {
+                                    Button(m.paused(source) ? "Resume Sync" : "Pause Sync") { m.toggleSync(source) }
+                                    if let account {
+                                        Button("Refresh Contacts") {
+                                            do {
+                                                m.photos.refresh(account: account, credential: try Vault.get(.gmail))
+                                            } catch { m.error = error.localizedDescription }
+                                        }.disabled(m.photos.loading || m.paused(.gmail))
+                                    }
+                                    Button("Reconnect…") { selected = source }
+                                    Button("Disconnect and Remove Data…", role: .destructive) { removing = source }
+                                }.fixedSize()
+                            } else {
+                                Button("Connect…") { selected = source }
+                            }
                         }.disabled(
                             m.syncing.contains(source)
                                 || (source == .gmail && (m.posting != nil || m.checking != nil))
                                 || m.db.items.contains { $0.source == source && m.sending.contains($0.id) }
                         )
-                        .accessibilityLabel((linked ? "Disconnect " : "Connect ") + source.rawValue)
+                        .accessibilityLabel((linked ? "Manage " : "Connect ") + source.rawValue)
                     }.padding(.vertical, 3)
                 }
                 if !m.db.accounts.isEmpty {
@@ -127,7 +169,10 @@ struct AccountSheet: View {
     @State private var task: Task<Void, Never>?
     @State private var login: GoogleLogin?
     @State private var issue: String?
+    @State private var advanced = false
+    private let desktop = Credential.desktopClient
     private var google: Bool { source == .gmail && oauth }
+    private var builtIn: Bool { source == .gmail && !advanced && desktop != nil }
     private var credentialLabel: String {
         switch source {
         case .gmail where google: "Client secret"
@@ -143,41 +188,72 @@ struct AccountSheet: View {
                 Mark(source: source, size: 24)
                 Text("Connect \(source.rawValue)").font(.title2.weight(.semibold))
                 Spacer()
-                Link("Account Setup", destination: URL(string: source.setup)!)
+                if !builtIn { Link("Account Setup", destination: URL(string: source.setup)!) }
             }
             Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
-                if source == .gmail {
-                    GridRow {
-                        Text("Sign in with")
-                        Picker("Sign in with", selection: $oauth) {
-                            Text("Google OAuth").tag(true)
-                            Text("Access token").tag(false)
-                        }.pickerStyle(.segmented).labelsHidden().onChange(of: oauth) {
-                            secret = ""
-                            issue = nil
-                        }
-                    }
-                    if google {
+            if source == .gmail {
+                if google {
+                    Text("Google Contacts is read-only. Daybreak uses it for names, photos and address suggestions.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if desktop != nil {
+                    Button(advanced ? "Use Daybreak sign-in" : "Use a custom client or token…") {
+                        advanced.toggle()
+                        secret = ""
+                        oauth = true
+                        issue = nil
+                    }.buttonStyle(.link).disabled(task != nil)
+                }
+            }
+            if !builtIn {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
+                    if source == .gmail {
                         GridRow {
-                            Text("Client ID")
-                            TextField("Desktop client ID", text: $client).labelsHidden()
+                            Text("Sign in with")
+                            Picker("Sign in with", selection: $oauth) {
+                                Text("Google OAuth").tag(true)
+                                Text("Access token").tag(false)
+                            }.pickerStyle(.segmented).labelsHidden().onChange(of: oauth) {
+                                secret = ""
+                                issue = nil
+                            }
+                        }
+                        if google {
+                            GridRow {
+                                Color.clear.frame(width: 1, height: 1)
+                                Button("Import Desktop Client…") {
+                                    let panel = NSOpenPanel()
+                                    panel.allowedContentTypes = [.json]
+                                    guard panel.runModal() == .OK, let file = panel.url else { return }
+                                    do {
+                                        let imported = try DesktopClient.read(Data(contentsOf: file))
+                                        client = imported.id
+                                        secret = imported.secret
+                                        issue = nil
+                                    } catch { issue = error.localizedDescription }
+                                }
+                            }
+                            GridRow {
+                                Text("Client ID")
+                                TextField("Desktop client ID", text: $client).labelsHidden()
+                            }
                         }
                     }
-                }
-                GridRow {
-                    Text(credentialLabel).gridColumnAlignment(.trailing)
-                    SecureField(
-                        credentialLabel, text: $secret, prompt: Text(google ? "Desktop client secret" : credentialLabel)
-                    ).labelsHidden()
-                }
-                if source == .slack {
                     GridRow {
-                        Text("Search query")
-                        TextField("Search query", text: $slackSearch, prompt: Text("to:me")).labelsHidden()
+                        Text(credentialLabel).gridColumnAlignment(.trailing)
+                        SecureField(
+                            credentialLabel, text: $secret,
+                            prompt: Text(google ? "Desktop client secret" : credentialLabel)
+                        ).labelsHidden()
                     }
-                }
-            }.disabled(task != nil).textFieldStyle(.roundedBorder)
+                    if source == .slack {
+                        GridRow {
+                            Text("Search query")
+                            TextField("Search query", text: $slackSearch, prompt: Text("to:me")).labelsHidden()
+                        }
+                    }
+                }.disabled(task != nil).textFieldStyle(.roundedBorder)
+            }
             if let issue {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -194,6 +270,7 @@ struct AccountSheet: View {
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
                 Button(google ? "Sign In with Google" : "Connect") {
+                    issue = nil
                     task = Task {
                         defer { task = nil }
                         do {
@@ -201,7 +278,10 @@ struct AccountSheet: View {
                             if google {
                                 let auth = GoogleLogin()
                                 login = auth
-                                credential = try await auth.signIn(id: client.trimmed, secret: secret.trimmed)
+                                let selectedClient = builtIn ? desktop : nil
+                                credential = try await auth.signIn(
+                                    id: selectedClient?.id ?? client.trimmed,
+                                    secret: selectedClient?.secret ?? secret.trimmed)
                             }
                             try Task.checkCancellation()
                             try await m.connect(
@@ -210,7 +290,7 @@ struct AccountSheet: View {
                         } catch { issue = error.localizedDescription }
                     }
                 }.keyboardShortcut(.defaultAction).disabled(
-                    task != nil || secret.trimmed.isEmpty || (google && client.trimmed.isEmpty))
+                    task != nil || (!builtIn && (secret.trimmed.isEmpty || (google && client.trimmed.isEmpty))))
             }
         }.padding(24).frame(width: 480).interactiveDismissDisabled(task != nil)
     }
@@ -354,7 +434,7 @@ struct KeysView: View {
         ("Search", "⌘K"), ("Sync", "⌘R"), ("New message", "⌘N"), ("New agent conversation", "⇧⌘N"),
         ("Navigate", "↑ ↓  or  K J"),
         ("Open", "↵"), ("Connections", "⌘4"), ("Follow-ups", "⌘6"),
-        ("Back", "Esc"), ("Reply", "R"), ("Review focused reply", "⌘↵"), ("Save thread", "S"),
+        ("Clear filters or go back", "Esc"), ("Reply", "R"), ("Review focused reply", "⌘↵"), ("Save thread", "S"),
         ("Later until tomorrow", "L"),
         ("Archive or reopen", "E"), ("Undo last move", "Z"), ("Settings", "⌘,"),
     ]

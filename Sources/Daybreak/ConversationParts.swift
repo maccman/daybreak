@@ -17,14 +17,17 @@ struct LetterCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                ContactAvatar(name: name, size: 36)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "envelope.fill")
-                            .font(.system(size: 9, weight: .medium)).foregroundStyle(.white)
-                            .frame(width: 17, height: 17).background(.blue, in: .circle)
-                            .overlay { Circle().stroke(Color.paper, lineWidth: 1.5) }
-                            .offset(x: 3, y: 2).accessibilityLabel("Email")
-                    }
+                ContactAvatar(
+                    name: post.mine ? m.photos.profile?.name ?? item.mailAccount ?? name : name,
+                    email: post.mine ? item.mailAccount : post.mail?.from, size: 36
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "envelope.fill")
+                        .font(.system(size: 9, weight: .medium)).foregroundStyle(.white)
+                        .frame(width: 17, height: 17).background(.blue, in: .circle)
+                        .overlay { Circle().stroke(Color.paper, lineWidth: 1.5) }
+                        .offset(x: 3, y: 2).accessibilityLabel("Email")
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                     Text(addresses).font(.callout).foregroundStyle(.secondary).lineLimit(1)

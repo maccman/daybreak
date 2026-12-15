@@ -66,6 +66,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var bucket: Bucket = .needs
     package var reason: String = ""
     package var priority: Int = 3
+    package var reportStatus: RunStatus?
+    package var changesOnly: Bool?
     package var decision: InboxDecision?
     package var ignoredSuggestion: String?
     package var mailAccount: String?
@@ -75,6 +77,16 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var teamTo: [String]?
     package var linkedResponses: [String: UUID]?
     package var unread = true
+    package var lastReadPostID: String?
+    package var initialUnreadPostID: String?
+
+    package func firstUnread(in timeline: [Post]) -> String? {
+        guard unread, timeline.count > 1 else { return nil }
+        if let lastReadPostID, let last = timeline.firstIndex(where: { $0.id == lastReadPostID }) {
+            return timeline.dropFirst(last + 1).first(where: { !$0.mine })?.id
+        }
+        return initialUnreadPostID ?? timeline.last(where: { !$0.mine })?.id
+    }
     package var wake: Date?
     package var draft: String = ""
     package var draftedBy: String?
@@ -85,18 +97,33 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var isNotification: Bool { id.hasPrefix("report:") || id.hasPrefix("notification:") }
     package var sample: Bool { destination == .sample }
     package var searchText: String {
-        let names =
-            [sender, source.rawValue, title, context, draft, document ?? "", decision?.category.rawValue ?? ""]
-            + posts.compactMap { $0.mail?.from }
-        let drafts = (conversationDrafts ?? [:]).values.sorted()
-        let tracked = privateAsks?.values.flatMap { $0.map(\.line) }.sorted() ?? []
-        return (names + drafts + tracked + posts.flatMap { [$0.subject ?? "", $0.text] } + notes.map(\.text)).joined(
-            separator: " ")
+        var text =
+            "\(sender) \(source.rawValue) \(title) \(context) \(draft) \(document ?? "") \(decision?.category.rawValue ?? "")"
+        for post in posts {
+            if let from = post.mail?.from { text += " \(from)" }
+        }
+        if let conversationDrafts {
+            for value in conversationDrafts.values.sorted() { text += " \(value)" }
+        }
+        if let privateAsks {
+            for line in privateAsks.values.flatMap({ $0.map(\.line) }).sorted() { text += " \(line)" }
+        }
+        for post in posts {
+            text += " \(post.subject ?? "") "
+            text += post.text
+        }
+        for note in notes { text += " \(note.text)" }
+        return text
     }
     package var preview: String {
-        (posts.last?.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        (posts.last?.text ?? "").singleLine
     }
     package var date: Date { posts.last?.date ?? .distantPast }
+    package var avatarEmail: String? {
+        guard let last = posts.last, let mail = last.mail else { return nil }
+        if last.mine { return mail.to.count == 1 ? mail.to.first : nil }
+        return mail.from.isEmpty ? nil : mail.from
+    }
     package var correspondent: String {
         if case .gmail(_, let email, _, _) = destination { return email }
         return sender
@@ -144,84 +171,10 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
-package struct Rule: Codable, Sendable, Identifiable, Equatable {
-    package var id: UUID = UUID()
-    package var source: Source
-    package var sender: String
-    package var phrase: String
-    package var bucket: Bucket
-    package init(_ source: Source, sender: String = "", phrase: String = "", bucket: Bucket) {
-        self.source = source
-        self.sender = sender
-        self.phrase = phrase
-        self.bucket = bucket
-    }
-    package func matches(_ item: Item) -> Bool {
-        source == item.source && (!phrase.isEmpty || !sender.isEmpty)
-            && (sender.isEmpty || item.correspondent.caseInsensitiveCompare(sender) == .orderedSame)
-            && (phrase.isEmpty || (item.title + " " + item.preview).localizedCaseInsensitiveContains(phrase))
-    }
-    package var subject: String { phrase.isEmpty ? sender : "“\(phrase)”" }
-}
-
-package enum Triage {
-    package static let moved = "Moved by you"
-    static let automated = "Looks like an automated update"
-    package static func sort(_ item: inout Item, rules: [Rule]) {
-        let routing = item.requestRouting
-        if routing == .assigned {
-            item.bucket = .needs
-            item.reason = "Request for you"
-            item.priority = 4
-            return
-        }
-        let text = (item.title + " " + item.preview).lowercased()
-        if let rule = rules.last(where: { $0.matches(item) }) {
-            item.bucket = rule.bucket
-            item.reason = "Your rule for \(rule.subject)"
-            item.priority = rule.bucket == .needs ? 4 : 1
-        } else if routing == .following {
-            item.bucket = .seeing
-            item.priority = 2
-            item.reason = "Following a team request"
-        } else if routing == .review {
-            item.bucket = .needs
-            item.priority = 3
-            item.reason = "Reply ready for review"
-        } else if item.posts.last?.mine == true {
-            item.bucket = .active
-            item.priority = 2
-            item.reason = "You replied last"
-        } else if ["urgent", "asap", "by today", "blocked", "deadline", "today?", "before ", "review requested"]
-            .contains(where: text.contains)
-        {
-            item.bucket = .needs
-            item.priority = 4
-            item.reason = "Time-sensitive request"
-        } else if [
-            "receipt for", "unsubscribe", "newsletter", "weekly digest", "build passed", "successfully deployed",
-        ].contains(where: text.contains) {
-            item.bucket = .hidden
-            item.priority = 1
-            item.reason = automated
-        } else if text.contains("?") || text.contains("please ") || item.source.agent || item.source == .linear
-            || item.source == .slack || item.priority == 4
-        {
-            item.bucket = .needs
-            item.priority = max(3, item.priority)
-            item.reason =
-                item.source == .linear ? "Assigned to you" : (item.source.agent ? "Waiting for you" : "Asks you")
-        } else {
-            item.bucket = .seeing
-            item.reason = "No direct request detected"
-            item.priority = 2
-        }
-    }
-}
-
 package struct Preferences: Codable, Sendable {
     package var agent: Source = .claude
     package var paths: [String: String] = [:]
+    package var pausedSources: Set<Source>?
     package var voice = ""
     package var autoDraft = false
     package var learnVoice = false
@@ -262,6 +215,23 @@ package struct Preferences: Codable, Sendable {
     }
 }
 
+package struct InboxFilters: Equatable, Sendable {
+    package var source: Source?
+    package var category: InboxCategory?
+    package var unreadOnly = false
+    package var reportsOnly = false
+
+    package init(source: Source? = nil) {
+        self.source = source
+    }
+
+    func matches(_ item: Item) -> Bool {
+        (!unreadOnly || item.unread) && (!reportsOnly || item.isNotification)
+            && (source == nil || source == item.source)
+            && (category == nil || category == item.decision?.category)
+    }
+}
+
 package struct Inbox: Codable, Sendable {
     package var items: [Item] = []
     package var rules: [Rule] = []
@@ -294,28 +264,25 @@ package struct Inbox: Codable, Sendable {
     }
     package init() {}
 
+    package var itemPositions: [String: Int] {
+        var positions = [String: Int](minimumCapacity: items.count)
+        for i in items.indices { positions[items[i].id] = i }
+        return positions
+    }
+
     /// Local triage survives polling. Only a new provider revision can reopen an item.
     @discardableResult
     package mutating func merge(_ incoming: [Item]) -> [String] {
         var changed: [String] = []
         guard !incoming.isEmpty else { return [] }
-        var positions = [String: Int]()
-        for i in items.indices { positions[items[i].id] = i }
+        var positions = itemPositions
         for var item in incoming {
-            let previous = positions[item.id]
-            if let previous {
-                item.linkedResponses = items[previous].linkedResponses
-                item.privateAsks = items[previous].privateAsks
-                item.conversationDrafts = items[previous].conversationDrafts
-                item.teamTo = items[previous].teamTo
-            }
-            Triage.sort(&item, rules: rules)
-            if let i = previous {
+            if let i = positions[item.id] {
                 let old = items[i]
                 if item.source == .gmail, old.revision == item.revision, old.posts.last?.mail == nil,
                     item.posts.last?.mail != nil
                 {
-                    // Backfill the complete thread without undoing the user's local state.
+                    // A header-only backfill must preserve all local state.
                     items[i].posts = item.posts
                     items[i].destination = item.destination
                     items[i].mailAccount = item.mailAccount
@@ -323,29 +290,11 @@ package struct Inbox: Codable, Sendable {
                 }
                 guard old.revision != item.revision,
                     item.date >= old.date || (old.posts.last?.mine == true && old.posts.last?.mail == nil)
-                else {
-                    continue
-                }
-                item.document = old.document
-                item.draft = old.draft
-                item.draftedBy = old.draftedBy
-                item.notes = old.notes
-                item.saved = old.saved
-                if let last = old.posts.last, last.mine, item.posts.last?.mail == nil,
-                    item.posts.last?.text == last.text
-                {
-                    item.posts[item.posts.count - 1].mine = true
-                    item.posts[item.posts.count - 1].author = "You"
-                    item.bucket = old.bucket
-                    item.unread = false
-                    item.reason = old.reason
-                }
-                if old.bucket == .later {
-                    item.bucket = .later
-                    item.wake = old.wake
-                }
+                else { continue }
+                item.mergeLocalState(from: old, rules: rules)
                 items[i] = item
             } else {
+                Triage.sort(&item, rules: rules)
                 positions[item.id] = items.count
                 items.append(item)
             }
@@ -374,20 +323,60 @@ package struct Inbox: Codable, Sendable {
         synced.removeValue(forKey: source.rawValue)
     }
 
-    package func filtered(bucket: Bucket? = nil, source: Source? = nil, search: String = "", newest: Bool = false)
-        -> [Item]
-    {
+    func isVisible(_ item: Item, index: ConversationIndex?) -> Bool {
+        (preferences.showSample || !item.sample) && index?.parent[item.id] == nil
+    }
+
+    package func filtered(
+        bucket: Bucket? = nil, filters: InboxFilters = .init(), search: String = "", newest: Bool = false,
+        index: ConversationIndex? = nil, including: (Item) -> Bool = { _ in true }
+    ) -> [Item] {
+        // Sort lightweight keys, avoiding repeated timeline lookups and copies of full items.
+        var matches: [(position: Int, priority: Int, date: Date)] = []
         let words = search.split(whereSeparator: \.isWhitespace)
-        return items.filter { item in
-            guard preferences.showSample || !item.sample, bucket == nil || bucket == item.bucket,
-                source == nil || source == item.source
-            else { return false }
-            if words.isEmpty { return true }
-            let text = item.searchText
-            return words.allSatisfy { text.localizedCaseInsensitiveContains($0) }
-        }.sorted {
+        for (position, item) in items.enumerated() {
+            guard isVisible(item, index: index), bucket == nil || bucket == item.bucket,
+                filters.matches(item), including(item)
+            else { continue }
+            if !words.isEmpty {
+                let text = item.searchText
+                guard words.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { continue }
+            }
+            matches.append((position, item.priority, index?.latestDate(in: item) ?? item.date))
+        }
+        matches.sort {
             if !newest && $0.priority != $1.priority { return $0.priority > $1.priority }
             return $0.date > $1.date
+        }
+        return matches.map { items[$0.position] }
+    }
+}
+
+extension Item {
+    /// Run routing only on a new revision, after restoring local request links.
+    fileprivate mutating func mergeLocalState(from old: Item, rules: [Rule]) {
+        linkedResponses = old.linkedResponses
+        privateAsks = old.privateAsks
+        conversationDrafts = old.conversationDrafts
+        teamTo = old.teamTo
+        lastReadPostID = old.lastReadPostID
+        document = old.document
+        draft = old.draft
+        draftedBy = old.draftedBy
+        notes = old.notes
+        saved = old.saved
+        Triage.sort(&self, rules: rules)
+
+        if let last = old.posts.last, last.mine, posts.last?.mail == nil, posts.last?.text == last.text {
+            posts[posts.count - 1].mine = true
+            posts[posts.count - 1].author = "You"
+            bucket = old.bucket
+            unread = false
+            reason = old.reason
+        }
+        if old.bucket == .later {
+            bucket = .later
+            wake = old.wake
         }
     }
 }

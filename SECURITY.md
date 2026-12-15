@@ -11,6 +11,9 @@ Daybreak is a native, unsandboxed app that can run local command-line programs. 
 - Skills sync is opt-in. Daybreak compares SHA-256 digests and manages only the four named `SKILL.md` files. It asks before replacing existing content and stores backups under `~/Library/Application Support/Daybreak/Skill Backups`. A custom folder may be shared by your file sync provider. The optional CLI link lives at `~/.local/bin/daybreak`.
 - The local report directory is a text inbox. Other processes running as your user can add reports. An agent label is descriptive and does not authenticate the writer. The importer skips symbolic links, never executes requests and removes a valid report only after saving it.
 
+- Malformed reports remain in `Rejected Reports` until corrected or manually removed.
+- Google sign-in requests read-only Contacts access. When granted, Google profile and contact names and addresses are loaded into memory. Daybreak downloads selected photo thumbnails from allowed Google hosts without the mailbox token or redirects. Disconnecting clears the local Google image cache. User-selected photos under `Photos/Custom` are independent of Google. Daybreak automatically matches Apple Contacts photos locally when macOS allows access. It does not upload Apple Contacts to Google or add them to your team.
+
 ## Network and model boundaries
 
 Optional [automatic triage](docs/TRIAGE.md) is off by default. CLI triage checks the installed CLI's reported login method, passes the prompt through standard input and omits API keys and custom endpoints from the child environment. The provider still receives the text and may charge for extra usage. Daybreak never reads the CLI's stored credentials. Changing providers or the active executable path disables the selected sources. Keep the CLI installation and its account secure. Changing the signed-in account within that CLI can change which account receives future messages.

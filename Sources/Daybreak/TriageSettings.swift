@@ -86,6 +86,18 @@ struct TriageSettings: View {
                 }
             }
             if engine != .local { sources }
+            if m.decisions.skippedCount > 0 {
+                Section {
+                    Button("Retry skipped classifications (\(m.decisions.skippedCount))") {
+                        let current = m.decisions.takeSkipped().filter { m.db.isCurrent($0) }
+                        m.classify(Set(current.map(\.id)))
+                    }
+                } footer: {
+                    Text(
+                        "Only unchanged messages with the same provider and permission will be retried. This uses your plan or API quota."
+                    )
+                }
+            }
 
             Section("Sorting rules") {
                 if m.db.rules.isEmpty {
@@ -135,10 +147,25 @@ struct TriageSettings: View {
                 .disabled(
                     test != nil || replacing || (!enabled.contains(source) && !(engine == .api ? saved : installed)))
             }
+            if enabled.contains(.local) {
+                Button("Send Test Report to Inbox") {
+                    do {
+                        let report = try AgentNotice.parse([
+                            "notify", "Backup completed", "Verification passed. No action needed.", "--agent",
+                            "Daybreak Test",
+                        ]) { Data() }
+                        try report.enqueue(in: LocalPaths.support)
+                        if m.importReports() {
+                            testResult = "Test report added to Inbox."
+                            m.navigate(Route(page: .inbox))
+                        }
+                    } catch { failure = error.localizedDescription }
+                }.disabled(test != nil || !m.writable)
+            }
         } header: {
             Text("Messages to classify")
             Text(
-                "For selected sources, Daybreak sends \(engine == .claude ? "Claude" : "OpenAI") the source type, subject and an excerpt of the latest incoming message. Changing providers turns these sources off."
+                "For selected sources, Daybreak sends \(engine == .claude ? "Claude" : "OpenAI") the source type, up to 320 bytes of the subject and up to 1,600 bytes of the latest incoming message. Changing providers turns these sources off."
             )
         } footer: {
             VStack(alignment: .leading, spacing: 5) {

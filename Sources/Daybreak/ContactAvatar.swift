@@ -1,9 +1,15 @@
 import SwiftUI
 
-/// The same initials and colors identify a person in the inbox and a conversation.
+/// Match by address only. Names are for fallback initials, never identity.
 struct ContactAvatar: View {
     let name: String
+    var email: String?
     var agent = false
+    @Environment(Portraits.self) private var portraits
+    @State private var image: NSImage?
+    @State private var loadedKey: String?
+    private var key: String { (email ?? "") + "/" + String(portraits.revision) }
+
     var size: CGFloat = 34
 
     private var initials: String {
@@ -22,14 +28,16 @@ struct ContactAvatar: View {
     ]
 
     private var color: Color {
-        let hash = name.utf8.reduce(0) { ($0 * 31 + Int($1)) % 997 }
+        let hash = (email ?? name).utf8.reduce(0) { ($0 * 31 + Int($1)) % 997 }
         return agent ? Color(red: 0.46, green: 0.39, blue: 0.79) : Self.colors[hash % Self.colors.count]
     }
 
     var body: some View {
         ZStack {
             Circle().fill(color.gradient)
-            if agent {
+            if loadedKey == key, let image {
+                Image(nsImage: image).resizable().scaledToFill().frame(width: size, height: size).clipShape(Circle())
+            } else if agent {
                 Image(systemName: "sparkles").font(.system(size: size * 0.49, weight: .medium))
             } else if initials.isEmpty {
                 Image(systemName: "person.fill")
@@ -40,5 +48,17 @@ struct ContactAvatar: View {
         }
         .foregroundStyle(.white).frame(width: size, height: size)
         .accessibilityHidden(true)
+        .task(id: key) {
+            guard let email, !email.isEmpty else {
+                image = nil
+                return
+            }
+            let requestKey = key
+            let found = await portraits.image(email)
+            if !Task.isCancelled {
+                loadedKey = requestKey
+                image = found
+            }
+        }
     }
 }

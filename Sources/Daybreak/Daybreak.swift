@@ -1,5 +1,6 @@
 import Combine
 import DaybreakCore
+import Network
 import SwiftUI
 
 struct DaybreakApp: App {
@@ -14,7 +15,7 @@ struct DaybreakApp: App {
 
     var body: some Scene {
         Window("Daybreak", id: "main") {
-            RootView(model: model)
+            RootView(model: model).environment(model.photos)
                 .preferredColorScheme(appearance)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     model.stop()
@@ -41,6 +42,9 @@ struct DaybreakApp: App {
             }
             CommandGroup(after: .sidebar) {
                 SidebarPicker().pickerStyle(.menu)
+                if model.route.thread == nil && ![.people, .followUps].contains(model.route.page) {
+                    Menu("Filter") { ConversationFilterMenu(m: model) }
+                }
             }
             CommandMenu("Go") {
                 Button("Back") { model.back() }.keyboardShortcut("[").disabled(model.backStack.isEmpty)
@@ -60,7 +64,7 @@ struct DaybreakApp: App {
         }
 
         Settings {
-            PreferencesView(m: model)
+            PreferencesView(m: model).environment(model.photos)
                 .preferredColorScheme(appearance)
                 .onDisappear { model.save() }
         }
@@ -240,11 +244,29 @@ struct RootView: View {
             _ in
             model.importReports()
         }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            model.wake()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.importReports()
+            model.photos.updateLocalAccess()
+        }
+        .task(id: model.db.mailbox != nil || !model.db.people.isEmpty) {
+            if model.db.mailbox != nil || !model.db.people.isEmpty {
+                await model.photos.requestLocalPhotos()
+            }
         }
         .task {
             model.updates.start()
+            let network = NWPathMonitor()
+            network.pathUpdateHandler = { path in
+                guard path.status == .satisfied else { return }
+                Task { @MainActor in
+                    if model.retries.values.contains(where: \.offline) { model.wake() }
+                }
+            }
+            network.start(queue: .main)
+            defer { network.cancel() }
             while !Task.isCancelled {
                 model.tick()
                 model.refresh(manual: false)
@@ -254,7 +276,10 @@ struct RootView: View {
     }
 
     private var subtitle: String {
-        guard let item = model.item else { return "" }
+        guard let item = model.item else {
+            let labels = model.route.filters.labels
+            return labels.count > 2 ? "\(labels.count) filters" : labels.joined(separator: " · ")
+        }
         let mailbox =
             item.usesTimeline
             ? (Conversation(item: item, linked: [], team: model.db.team).internalOnly && !item.context.isEmpty
@@ -287,7 +312,11 @@ struct RootView: View {
             return false
         }
         if event.keyCode == 53 {
-            if model.route.thread != nil || model.route.page != .inbox { model.back() }
+            if model.route.thread == nil && model.route.filters != .init() {
+                model.route.filters = .init()
+            } else if model.route.thread != nil || model.route.page != .inbox {
+                model.back()
+            }
             return true
         }
         if model.route.page == .followUps && model.item == nil { return false }
@@ -306,7 +335,9 @@ struct RootView: View {
         case 126: model.step(-1)
         case 36 where model.item == nil: model.open(item.id)
         default:
-            switch event.charactersIgnoringModifiers?.lowercased() {
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            if let key, ["e", "l", "s"].contains(key), model.item == nil, model.selection != item.id { return false }
+            switch key {
             case "j": model.step(1)
             case "k": model.step(-1)
             case "r":

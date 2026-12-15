@@ -182,3 +182,170 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
     #expect(found?.id == "gmail:out")
     #expect(found?.posts.first?.mine == true)
 }
+
+private actor DelayedSent {
+    private(set) var attempts = 0
+    private var searches = 0
+    func fetch(_ request: URLRequest, draft: MailDraft) throws -> Data {
+        switch request.url?.lastPathComponent {
+        case "send":
+            attempts += 1
+            let body = try JSONDecoder().decode([String: String].self, from: #require(request.httpBody))
+            let encoded = try #require(body["raw"])
+            let raw = String(decoding: try #require(Data(urlEncoded: encoded)), as: UTF8.self)
+            #expect(raw.contains("Message-ID: " + draft.messageID))
+            // The simulated service accepted the message but the connection dropped.
+            throw URLError(.networkConnectionLost)
+        case "messages":
+            searches += 1
+            let response = searches == 1 ? "{}" : #"{"messages":[{"threadId":"out"}]}"#
+            return Data(response.utf8)
+        case "out":
+            return Data(
+                fixture("out", sent: true).replacingOccurrences(of: "<out@example.org>", with: draft.messageID).utf8)
+        default: throw Problem("Unexpected request.")
+        }
+    }
+}
+
+@Test func lostDeliveryResponseAndLateSentIndexDoNotCauseAnotherSend() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("inbox.sqlite")
+    var value = MailDraft()
+    value.to = "contact@example.org"
+    value.subject = "Budget"
+    value.text = "Please review."
+    value.attempted = Date()
+    let draft = try value.prepared(people: [], account: mailboxUser)
+    var db = Inbox()
+    db.keep(draft)
+    try InboxWriter(url: file).save(db)
+    let delayed = DelayedSent()
+    let api = Service(
+        token: "fixture", transport: Transport { request in try await delayed.fetch(request, draft: draft) })
+    await #expect(throws: URLError.self) { try await api.deliver(draft) }
+    let restarted = InboxWriter(url: file)
+    var stored = try #require(restarted.load().drafts.first)
+    #expect(stored.attempted != nil)
+    #expect(try await api.lookup(stored) == nil)
+    stored.missingFromSentAt = .now
+    db.keep(stored)
+    try restarted.save(db)
+    let found = try await api.lookup(stored)
+    #expect(found?.id == "gmail:out" && stored.attempted != nil)
+    #expect(await delayed.attempts == 1)
+}
+
+@Test func incrementalSavesKeepMetadataSearchAndRemovalsInSync() throws {
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("inbox.sqlite")
+    var inbox = Inbox()
+    inbox.items = Array(Samples.make().prefix(3))
+    inbox.items[0].draft = "persistedtoken"
+    inbox.items[1].draft = "outdatedtoken"
+    inbox.items[2].draft = "removedtoken"
+    try Persistence(url: file).save(inbox)
+
+    // A new writer has to establish its baseline even if save precedes load.
+    let writer = Persistence(url: file)
+    inbox.items[0].unread.toggle()
+    inbox.items[0].saved.toggle()
+    inbox.items[1].draft = "replacementtoken"
+    inbox.items[2].id = "new-id"
+    inbox.items[2].draft = "insertedtoken"
+    try writer.save(inbox)
+    #expect(try writer.search("persistedtoken") == [inbox.items[0].id])
+    #expect(try writer.search("replacementtoken") == [inbox.items[1].id])
+    #expect(try writer.search("insertedtoken") == ["new-id"])
+    #expect(try writer.search("removedtoken").isEmpty)
+    #expect(try writer.search("outdatedtoken").isEmpty)
+    #expect(try Persistence(url: file).load().items == inbox.items)
+    inbox.items = []
+    try writer.save(inbox)
+    #expect(try writer.search("persistedtoken").isEmpty)
+    #expect(try writer.load().items.isEmpty)
+}
+
+@Test func failedEncodingRollsBackTheBatchAndItsBaseline() throws {
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
+    var inbox = Inbox()
+    inbox.items = Array(Samples.make().prefix(3))
+    try store.save(inbox)
+    var changed = inbox
+    changed.items.removeLast()
+    changed.items[0].draft = "rollbacktoken"
+    changed.items[1].wake = Date(timeIntervalSince1970: .infinity)
+    #expect(throws: EncodingError.self) { try store.save(changed) }
+    #expect(try Persistence(url: store.url).load().items == inbox.items)
+    #expect(try store.search("rollbacktoken").isEmpty)
+    changed.items[1].wake = nil
+    try store.save(changed)
+    #expect(try store.search("rollbacktoken") == [changed.items[0].id])
+    #expect(try store.load().items == changed.items)
+}
+
+@Test func gmailProfileValidationIsIndependentOfTheFirstImport() async throws {
+    let api = service { path, _ in
+        if path == "profile" { return #"{"emailAddress":"alex@example.org","historyId":"500"}"# }
+        throw SyncFailure.throttle(60)
+    }
+    let verified = try await api.verifiedMailbox(previous: nil)
+    #expect(verified.email == mailboxUser && verified.cursor.isEmpty)
+    await #expect(throws: SyncFailure.self) { try await api.syncMail(previous: verified, known: []) }
+    var previous = Mailbox(email: mailboxUser, cursor: "42")
+    previous.pending = .init(ids: ["to-download"], initial: true)
+    let reconnected = try await api.verifiedMailbox(previous: previous)
+    #expect(reconnected == previous)
+    await #expect(throws: Problem.self) {
+        try await api.verifiedMailbox(previous: Mailbox(email: "someone@example.org", cursor: "42"))
+    }
+}
+
+@Test func largeGmailImportsResumeFromDiskAndPrioritizeNewMail() async throws {
+    let count = Service.mailBatchSize + 2
+    let ids = (0..<count).map { #"{"id":"t\#($0)"}"# }.joined(separator: ",")
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"500"}"#
+        case "threads":
+            if query["labelIds"] == "SENT" { return #"{"threads":[{"id":"t0"}]}"# }
+            return #"{"threads":[\#(ids)]}"#
+        case "history":
+            #expect(query["startHistoryId"] == "500")
+            return
+                #"{"historyId":"501","history":[{"messagesAdded":[{"message":{"threadId":"arrival","labelIds":["INBOX"]}}]}]}"#
+        default: return fixture(path)
+        }
+    }
+    let verified = try await api.verifiedMailbox(previous: nil)
+    let first = try await api.syncMail(previous: verified, known: [])
+    #expect(first.initial && first.items.count == Service.mailBatchSize)
+    #expect(first.mailbox.remaining == 2 && first.mailbox.cursor == "500")
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
+    var inbox = Inbox()
+    inbox.items = first.items
+    inbox.mailbox = first.mailbox
+    try store.save(inbox)
+    let paused = try #require(try store.load().mailbox)
+    let slow = service { path, _ in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"502"}"#
+        case "history": return #"{"historyId":"502"}"#
+        default: throw SyncFailure.throttle(60)
+        }
+    }
+    await #expect(throws: SyncFailure.self) { try await slow.syncMail(previous: paused, known: []) }
+    let checkpoint = try #require(try store.load().mailbox)
+    #expect(checkpoint == first.mailbox)
+    let last = try await api.syncMail(previous: checkpoint, known: [])
+    #expect(last.initial && last.mailbox.remaining == 0)
+    #expect(last.mailbox.cursor == "501")
+    #expect(last.items.count == 3 && last.items.contains { $0.id == "gmail:arrival" })
+    #expect(Set((first.items + last.items).map(\.id)).count == count + 1)
+}

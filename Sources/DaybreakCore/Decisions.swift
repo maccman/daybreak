@@ -68,7 +68,7 @@ package struct DecisionInput: Equatable, Sendable {
     let path: String
 
     init?(_ item: Item, rules: [Rule], preferences: Preferences) {
-        guard !item.sample, item.isNotification || !item.source.agent,
+        guard !item.sample, item.reportStatus == nil, item.isNotification || !item.source.agent,
             let post = item.posts.last, !post.mine,
             !item.isNotification || post.id == item.revision || item.id.hasPrefix("report:"),
             item.bucket == .needs || item.bucket == .seeing
@@ -91,6 +91,20 @@ package struct DecisionInput: Equatable, Sendable {
 }
 
 extension Inbox {
+    /// Re-route only untouched results from older builds. No new model requests.
+    package mutating func normalizeReportRouting() {
+        for i in items.indices {
+            let item = items[i]
+            guard item.isNotification, item.bucket == .needs, item.priority <= 2,
+                let decision = item.decision, decision.confidence >= 0.8,
+                decision.attention == .routine || decision.attention == .information,
+                ["Codex", "Claude", "OpenAI"].contains(where: { item.reason == $0 + " · " + decision.label }),
+                !rules.contains(where: { $0.matches(item) })
+            else { continue }
+            items[i].bucket = .seeing
+        }
+    }
+
     package func candidate(_ item: Item) -> DecisionInput? {
         guard preferences.triage != .local,
             preferences.triageSources?.contains(item.source.agent ? .local : item.source) == true
@@ -118,8 +132,7 @@ extension Inbox {
                 item.bucket = .needs
                 item.priority = result.attention == .urgent ? 4 : 3
             case .information, .routine:
-                // Even a low-priority local alert must keep its unread badge.
-                item.bucket = item.isNotification ? .needs : .seeing
+                item.bucket = .seeing
                 item.priority = result.attention == .information ? 2 : 1
             }
             item.reason = "\(input.engine.agent?.rawValue ?? "OpenAI") · \(result.label)"

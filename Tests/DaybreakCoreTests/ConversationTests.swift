@@ -374,3 +374,89 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     first.date = next.date.addingTimeInterval(-20)
     #expect(!c.groups(first, with: next))
 }
+
+@Test func volunteeringIsPrivateAndNewTeamMailInvalidatesCustomerReview() throws {
+    var db = mailbox(linked: true)
+    let original = db.items[0].posts[1]
+    let audience = Audience.customer(postID: original.id)
+    db.items[0].write("Here is the invoice.", for: audience)
+    let reviewed = try db.conversation(for: db.items[0]).draft(for: audience)
+    var volunteer = db.items[1].posts[0]
+    volunteer.date = .now
+    volunteer.id = "claim"
+    volunteer.text = Conversation.ownershipNote
+    db.items[1].posts.append(volunteer)
+    db.items[1].revision = volunteer.id
+    let updated = db.conversation(for: db.items[0])
+    #expect(updated.replyOwner == "Maya Chen")
+    #expect(!updated.visible(to: anna).contains(volunteer))
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(reviewed) }
+    var external = original
+    external.date = volunteer.date.addingTimeInterval(1)
+    external.id = "follow-up"
+    external.text = Conversation.ownershipNote
+    db.items[0].posts.append(external)
+    #expect(db.conversation(for: db.items[0]).replyOwner == nil)
+}
+
+@Test func readingPositionSurvivesNewRootAndTeamRevisions() {
+    var db = mailbox(linked: true)
+    let original = db.conversation(for: db.items[0]).posts
+    db.items[0].lastReadPostID = original[0].id
+    var update = db.items[0]
+    update.lastReadPostID = nil
+    update.revision = "new"
+    update.posts.append(Post("Anna", "More detail", id: "new"))
+    db.merge([update])
+    let posts = db.conversation(for: db.items[0]).posts
+    #expect(db.items[0].firstUnread(in: posts) == original[1].id)
+}
+
+@Test func linkedSearchUsesLiveTextAndTheRootFilters() async throws {
+    var db = mailbox(linked: true)
+    db.items[0].unread = false
+    db.items[1].unread = true
+    db.items[0].draft = "rootonly sharedterm"
+    db.items[1].draft = "teamonly sharedterm"
+    let search = InboxSearch()
+    let first = ConversationIndex(items: db.items, team: db.team)
+    let results = try await search.find("sharedterm", in: db, generation: 0, index: first)
+    #expect(results.map(\.id) == ["gmail:customer"])
+    let mixed = try await search.find("teamonly rootonly", in: db, generation: 0, index: first)
+    #expect(mixed.isEmpty)
+    var unread = InboxFilters()
+    unread.unreadOnly = true
+    let excluded = try await search.find("teamonly", in: db, generation: 0, filters: unread, index: first)
+    #expect(excluded.isEmpty)
+    db.items[1].draft = "Changed in café"
+    let refreshed = ConversationIndex(items: db.items, team: db.team, reusing: first)
+    let changed = try await search.find("CAFE\u{301}", in: db, generation: 1, index: refreshed)
+    #expect(changed.map(\.id) == ["gmail:customer"])
+    let stale = try await search.find("teamonly", in: db, generation: 1, index: refreshed)
+    #expect(stale.isEmpty)
+}
+
+@Test func linksRevalidateHeadersAndMembershipEvenAtTheSameRevision() {
+    var db = mailbox(linked: true)
+    let first = ConversationIndex(items: db.items, team: db.team)
+    #expect(first.parent["gmail:team"] == "gmail:customer")
+    let changed = ConversationIndex(items: db.items, team: [], reusing: first)
+    #expect(changed.parent.isEmpty)
+    db.items[1].posts[0].mail?.uncertainAudience = true
+    let updated = ConversationIndex(items: db.items, team: db.team, reusing: first)
+    #expect(updated.parent.isEmpty && updated.discussions.isEmpty)
+}
+
+@Test func linkedActivityOrdersOnlyVisibleRootConversations() throws {
+    var db = mailbox(linked: true)
+    let root = db.items[0]
+    let team = db.items[1]
+    var other = try AgentNotice.parse(["notify", "Batch", "Complete"]) { Data() }.item()
+    other.posts[0].date = root.date.addingTimeInterval(team.date.timeIntervalSince(root.date) / 2)
+    db.items.append(other)
+    for i in db.items.indices { db.items[i].unread = true }
+    let index = ConversationIndex(items: db.items, team: db.team)
+    #expect(db.filtered(newest: true, index: index).map(\.id) == [root.id, other.id])
+    #expect(db.filtered(index: index, including: \.isNotification).map(\.id) == [other.id])
+    #expect(InboxOverview(inbox: db, index: index).unread == 2)
+}

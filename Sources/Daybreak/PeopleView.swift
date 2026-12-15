@@ -30,7 +30,7 @@ struct PeopleView: View {
                             }
                         ) { person in
                             HStack(spacing: 12) {
-                                ContactAvatar(name: person.name, agent: person.kind == .agent)
+                                ContactAvatar(name: person.name, email: person.email, agent: person.kind == .agent)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(person.name).fontWeight(.medium)
                                     Text("@" + person.handle).foregroundStyle(Color.dim)
@@ -44,12 +44,18 @@ struct PeopleView: View {
                                 Spacer()
                                 Button("Message") { m.compose(address: person.email) }
                                 Menu {
-                                    Button("Edit…") { selected = person }
-                                    Button("Remove…", role: .destructive) { removing = person }
+                                    contactActions(person)
                                 } label: {
-                                    Image(systemName: "ellipsis")
-                                }.fixedSize()
+                                    Label("Actions for " + person.name, systemImage: "ellipsis").labelStyle(.iconOnly)
+                                        .frame(width: 20, height: 18)
+                                }
+                                .id(m.photos.revision)
+                                .accessibilityLabel("Actions for \(person.name)")
+                                .menuIndicator(.hidden)
+                                .fixedSize()
                             }.padding(.horizontal, 22).padding(.vertical, 12)
+                                .accessibilityElement(children: .contain)
+                                .accessibilityActions { contactActions(person) }
                             Divider()
                         }
                     }
@@ -95,6 +101,23 @@ struct PeopleView: View {
             Button("Cancel", role: .cancel) {}
         }
     }
+    @ViewBuilder private func contactActions(_ person: Identity) -> some View {
+        Button("Choose Photo…") {
+            do { try m.photos.customize(person.email) } catch {
+                m.error = error.localizedDescription
+            }
+        }
+        if m.photos.hasCustom(person.email) {
+            Button("Remove Custom Photo") {
+                do { try m.photos.customize(person.email, remove: true) } catch {
+                    m.error = error.localizedDescription
+                }
+            }
+        }
+        Button("Edit…") { selected = person }
+        Button("Remove…", role: .destructive) { removing = person }
+    }
+
     func load() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]

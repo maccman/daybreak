@@ -36,6 +36,17 @@ ditto "$bin/Sparkle.framework" "$framework"
 cp .build/artifacts/sparkle/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
 cp -R Resources/Marks "$app/Contents/Resources/"
 cp Resources/Sidebar.png "$app/Contents/Resources/"
+# Optional public desktop client for an official distributor or a fork.
+if [[ -n "${DAYBREAK_GOOGLE_CLIENT:-}" ]]; then
+  python3 - "$DAYBREAK_GOOGLE_CLIENT" "$app/Contents/Resources/GoogleDesktopClient.json" <<'PYCLIENT'
+import json, sys
+with open(sys.argv[1]) as handle:
+    spec = json.load(handle)['installed']
+assert spec['client_id'].endswith('.apps.googleusercontent.com') and spec['client_secret']
+with open(sys.argv[2], 'w') as handle:
+    json.dump({'installed': {k: spec[k] for k in ('client_id', 'client_secret')}}, handle)
+PYCLIENT
+fi
 cp scripts/daybreak-report scripts/daybreak "$app/Contents/Resources/"
 cp -R Resources/Skills "$app/Contents/Resources/"
 cp LICENSE THIRD_PARTY.md "$app/Contents/Resources/"

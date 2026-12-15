@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// Only these single-file skills belong to Daybreak. A sync never mirrors or deletes a directory.
@@ -44,7 +43,7 @@ package struct SkillLibrary: Sendable {
     private var manager: FileManager { .default }
     package var backups: URL { support.appendingPathComponent("Skill Backups", isDirectory: true) }
     private func digest(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        data.sha256Hex
     }
 
     private func receipt(_ target: URL) -> URL {

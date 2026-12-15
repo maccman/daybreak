@@ -50,7 +50,7 @@ struct ChatBubble: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
             if !post.mine {
-                ContactAvatar(name: name, agent: agent, size: 30).opacity(last ? 1 : 0)
+                ContactAvatar(name: name, email: post.mail?.from, agent: agent, size: 30).opacity(last ? 1 : 0)
             }
             VStack(alignment: post.mine ? .trailing : .leading, spacing: 3) {
                 if first && !post.mine {

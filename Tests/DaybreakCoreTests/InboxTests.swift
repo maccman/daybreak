@@ -17,7 +17,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     inbox.items = Samples.make()
     #expect(inbox.filtered(bucket: .needs).count == 9)
     #expect(inbox.filtered(bucket: .active).count == 3)
-    #expect(inbox.filtered(bucket: .needs, source: .gmail).count == 2)
+    #expect(inbox.filtered(bucket: .needs, filters: .init(source: .gmail)).count == 2)
     #expect(inbox.filtered(search: "dana ANNUAL").count == 1)
     #expect(inbox.filtered(search: "invoice").count == 2)
     #expect(inbox.filtered(search: "invoice subscription").first?.bucket == .hidden)
@@ -205,4 +205,25 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     item = reviewed
     item.destination = .sample
     #expect(!item.canSend(reviewed: reviewed))
+}
+
+@Test func previewsPreserveWhitespaceAndUnicodeRules() {
+    for text in ["", "  \r\n ", " \tHello\u{B}\u{C}world\n", "Hi\u{2003}Éva 👋🏽", "a\r\nb", "a\0b"] {
+        #expect(text.singleLine == text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+    }
+    #expect(FoldedText("prefix\0Suffix").contains(FoldedText("SUFFix")))
+    #expect(Data("abc".utf8).sha256Hex == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+}
+
+@Test func textTriageKeepsRuleAndUrgencyPrecedence() {
+    var item = Samples.support()
+    item.title = "Updates"
+    item.posts = [Post("Chris", "Newsletter \n review\t REQUESTED")]
+    Triage.sort(&item, rules: [])
+    #expect(item.bucket == .needs && item.priority == 4)
+    Triage.sort(&item, rules: [Rule(.gmail, phrase: "Newsletter", bucket: .hidden)])
+    #expect(item.bucket == .hidden)
+    item.posts[0].mine = true
+    Triage.sort(&item, rules: [])
+    #expect(item.bucket == .active)
 }

@@ -19,4 +19,6 @@ DAYBREAK_REPORT
 
 Replace the example with the actual run. Use the current host as the source (`claude`, `codex` or `local`). For `--id`, use a unique run ID that stays the same on retry. Omit the option if none exists. Never reuse a fixed example ID.
 
+When the user wants a record of every check with alerts only on changes, keep the same `--thread` and send `--status success` or `--status failure` with each run. Use the actual check result. Omit status for ordinary digests or uncertain outcomes.
+
 Quote shell arguments and use a quoted, unique here-document delimiter for the body. A successful exit means queued, not read. Report delivery errors in the task result. If the task runs in the cloud, explain that it needs a local runner with access to Daybreak. Do not add a second notification channel unless requested.
