@@ -41,74 +41,67 @@ struct Connections: View {
     @Bindable var m: Model
     @State private var selected: Source?
     @State private var removing: Source?
+
     var body: some View {
-        VStack(spacing: 0) {
-            Header(m: m) {
-                if !m.syncing.isEmpty { ProgressView().controlSize(.small) }
-                Button("Sync Now") { m.refresh(manual: true) }.disabled(m.db.accounts.isEmpty || !m.syncing.isEmpty)
-            }
-            Color.rule.frame(height: 1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 17) {
-                    Text("Accounts").font(.title3.weight(.medium))
-                    Text(
-                        "Choose what reaches your inbox. Credentials stay in macOS Keychain. You review every reply before it leaves Daybreak."
-                    )
-                    .foregroundStyle(Color.dim).lineSpacing(3)
-                    VStack(spacing: 0) {
-                        ForEach(Source.services) { source in
-                            let linked = m.db.accounts.contains(source)
-                            HStack(spacing: 14) {
-                                Mark(source: source, size: 23).frame(width: 36, height: 36)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(source.rawValue).font(.system(size: 14, weight: .medium))
-                                    if let problem = m.issues[source] {
-                                        Text(problem).foregroundStyle(Color.sun).font(.callout)
-                                    } else {
-                                        Text(
-                                            m.db.synced[source.rawValue].map { "Synced \($0.formatted())" }
-                                                ?? source.scope
-                                        )
-                                        .font(.callout).foregroundStyle(Color.faint)
-                                    }
-                                }
-                                Spacer()
-                                Button(linked ? "Disconnect" : "Connect") {
-                                    if linked { removing = source } else { selected = source }
-                                }.disabled(
-                                    m.syncing.contains(source)
-                                        || (source == .gmail && (m.posting != nil || m.checking != nil))
-                                        || m.db.items.contains { $0.source == source && m.sending.contains($0.id) })
-                            }.padding(15)
-                            if source != .linear { Color.rule.frame(height: 1).padding(.leading, 65) }
-                        }
-                    }.overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color.edge) }
-                    HStack {
-                        Text("Agents").font(.title3.weight(.medium))
-                        Spacer()
-                        Button("Configure") { m.navigate(Route(page: .settings)) }
-                    }.padding(.top, 8)
-                    ForEach(Source.agents) { src in
-                        let found = Agent.executable(src, path: m.db.preferences.paths[src.rawValue] ?? "") != nil
-                        HStack(spacing: 12) {
-                            Mark(source: src, size: 19)
-                            Text(src.rawValue)
-                            Spacer()
-                            if found {
-                                Text("CLI detected").foregroundStyle(Color.dim)
+        Form {
+            Section {
+                ForEach(Source.services) { source in
+                    let linked = m.db.accounts.contains(source)
+                    HStack(spacing: 12) {
+                        Mark(source: source, size: 23).frame(width: 29)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(source.rawValue).fontWeight(.medium)
+                            if let problem = m.issues[source] {
+                                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                                    .font(.callout).textSelection(.enabled)
                             } else {
-                                Link("Install", destination: URL(string: src.setup)!)
+                                Text(m.db.synced[source.rawValue].map { "Synced \($0.formatted())" } ?? source.scope)
+                                    .foregroundStyle(.secondary).font(.callout)
                             }
-                        }.padding(.horizontal, 8)
+                        }
+                        Spacer()
+                        if m.syncing.contains(source) { ProgressView().controlSize(.small) }
+                        Button(linked ? "Disconnect…" : "Connect…") {
+                            if linked { removing = source } else { selected = source }
+                        }.disabled(
+                            m.syncing.contains(source)
+                                || (source == .gmail && (m.posting != nil || m.checking != nil))
+                                || m.db.items.contains { $0.source == source && m.sending.contains($0.id) }
+                        )
+                        .accessibilityLabel((linked ? "Disconnect " : "Connect ") + source.rawValue)
+                    }.padding(.vertical, 3)
+                }
+                if !m.db.accounts.isEmpty {
+                    LabeledContent("Connected accounts") {
+                        Text("\(m.db.accounts.count)").foregroundStyle(.secondary)
+                        Button("Sync Now", systemImage: "arrow.clockwise") { m.refresh(manual: true) }
+                            .disabled(!m.syncing.isEmpty)
                     }
-                    Divider()
-                    Toggle("Show sample inbox", isOn: $m.db.preferences.showSample).toggleStyle(.switch)
-                    Text(
-                        "Samples are labeled in each thread. Sample replies stay on your Mac. Asking an agent sends that conversation to the selected CLI."
-                    ).font(.callout).foregroundStyle(Color.dim)
-                }.frame(maxWidth: 600).padding(.horizontal, 38).padding(.vertical, 27)
+                }
+            } header: {
+                Text("Accounts")
+            } footer: {
+                Text("Daybreak stores credentials in Keychain. You review each reply before sending.")
             }
-        }.sheet(item: $selected) { src in AccountSheet(m: m, source: src) }
+
+            if m.db.accounts.contains(.slack) {
+                Section {
+                    TextField("Slack search", text: $m.db.preferences.slackSearch, prompt: Text("to:me"))
+                        .textFieldStyle(.roundedBorder)
+                } footer: {
+                    Text("This query controls which Slack messages appear in your inbox.")
+                }
+            }
+            if m.db.preferences.showSample {
+                Section {
+                    LabeledContent("Sample inbox") {
+                        Button("Manage Samples…") { m.settingsSection = .general }
+                    }
+                } footer: {
+                    Text("Connecting an account hides sample conversations. You can show them again in General.")
+                }
+            }
+        }.sheet(item: $selected) { src in AccountSheet(m: m, source: src, slackSearch: m.db.preferences.slackSearch) }
             .alert(
                 "Disconnect \(removing?.rawValue ?? "account")?",
                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing
@@ -127,32 +120,68 @@ struct AccountSheet: View {
     @Bindable var m: Model
     var source: Source
     @Environment(\.dismiss) var dismiss
+    @State var slackSearch: String
     @State private var secret = ""
     @State private var client = ""
     @State private var oauth = true
     @State private var task: Task<Void, Never>?
     @State private var login: GoogleLogin?
     @State private var issue: String?
-    var google: Bool { source == .gmail && oauth }
+    private var google: Bool { source == .gmail && oauth }
+    private var credentialLabel: String {
+        switch source {
+        case .gmail where google: "Client secret"
+        case .linear: "API key"
+        case .slack: "User token"
+        default: "Access token"
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Mark(source: source, size: 23)
-                Text("Connect \(source.rawValue)").font(.title2.weight(.medium))
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 10) {
+                Mark(source: source, size: 24)
+                Text("Connect \(source.rawValue)").font(.title2.weight(.semibold))
                 Spacer()
-                Link("Account setup ↗", destination: URL(string: source.setup)!)
+                Link("Account Setup", destination: URL(string: source.setup)!)
             }
-            Text(source.guidance).foregroundStyle(Color.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-            if source == .gmail {
-                Picker("Sign in", selection: $oauth) {
-                    Text("Google OAuth").tag(true)
-                    Text("Access token").tag(false)
-                }.pickerStyle(.segmented).labelsHidden().onChange(of: oauth) { secret = "" }
-                if google { TextField("Desktop client ID", text: $client) }
+            Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
+                if source == .gmail {
+                    GridRow {
+                        Text("Sign in with")
+                        Picker("Sign in with", selection: $oauth) {
+                            Text("Google OAuth").tag(true)
+                            Text("Access token").tag(false)
+                        }.pickerStyle(.segmented).labelsHidden().onChange(of: oauth) {
+                            secret = ""
+                            issue = nil
+                        }
+                    }
+                    if google {
+                        GridRow {
+                            Text("Client ID")
+                            TextField("Desktop client ID", text: $client).labelsHidden()
+                        }
+                    }
+                }
+                GridRow {
+                    Text(credentialLabel).gridColumnAlignment(.trailing)
+                    SecureField(
+                        credentialLabel, text: $secret, prompt: Text(google ? "Desktop client secret" : credentialLabel)
+                    ).labelsHidden()
+                }
+                if source == .slack {
+                    GridRow {
+                        Text("Search query")
+                        TextField("Search query", text: $slackSearch, prompt: Text("to:me")).labelsHidden()
+                    }
+                }
+            }.disabled(task != nil).textFieldStyle(.roundedBorder)
+            if let issue {
+                Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
-            SecureField(google ? "Desktop client secret" : "Access token or API key", text: $secret)
-            if source == .slack { TextField("Search query", text: $m.db.preferences.slackSearch) }
-            if let issue { Text(issue).foregroundStyle(Color.sun).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 if task != nil {
                     ProgressView().controlSize(.small)
@@ -175,124 +204,110 @@ struct AccountSheet: View {
                                 credential = try await auth.signIn(id: client.trimmed, secret: secret.trimmed)
                             }
                             try Task.checkCancellation()
-                            try await m.connect(source, credential: credential)
+                            try await m.connect(
+                                source, credential: credential, slackQuery: source == .slack ? slackSearch : nil)
                             dismiss()
                         } catch { issue = error.localizedDescription }
                     }
                 }.keyboardShortcut(.defaultAction).disabled(
                     task != nil || secret.trimmed.isEmpty || (google && client.trimmed.isEmpty))
             }
-        }.padding(26).frame(width: 470).interactiveDismissDisabled(task != nil)
+        }.padding(24).frame(width: 480).interactiveDismissDisabled(task != nil)
     }
 }
 
 struct PreferencesView: View {
     @Bindable var m: Model
-    @State private var reset = false
+
     var body: some View {
-        VStack(spacing: 0) {
-            Header(m: m) {
-                Picker("Settings section", selection: $m.route.section) {
-                    Text("General").tag(SettingsSection.general)
-                    Text("Triage").tag(SettingsSection.triage)
-                    Text("Skills").tag(SettingsSection.skills)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 246)
-                Button("Shortcuts") { m.showKeys = true }.padding(.leading, 8)
+        TabView(selection: $m.settingsSection) {
+            Tab("General", systemImage: "gearshape", value: SettingsSection.general) {
+                GeneralSettings(m: m)
             }
-            Color.rule.frame(height: 1)
-            if m.route.section == .skills {
-                SkillsView(m: m)
-            } else if m.route.section == .triage {
+            Tab("Connections", systemImage: "person.crop.circle", value: SettingsSection.connections) {
+                Connections(m: m)
+            }
+            Tab("Agents", systemImage: "sparkles", value: SettingsSection.agents) {
+                AgentSettings(m: m)
+            }
+            Tab("Triage", systemImage: "tray.2", value: SettingsSection.triage) {
                 TriageSettings(m: m)
-            } else {
-                Form {
-                    Section("General") {
-                        Picker("Appearance", selection: $m.db.preferences.appearance) {
-                            ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) }
-                        }
-                        Picker("Check for messages", selection: $m.db.preferences.refreshMinutes) {
-                            Text("Manually").tag(0)
-                            Text("Every minute").tag(1)
-                            ForEach([5, 10, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
-                        }
-                        TextField("Slack search", text: $m.db.preferences.slackSearch).textFieldStyle(.roundedBorder)
-                    }
-                    Section {
-                        Picker("Writing assistant", selection: $m.db.preferences.agent) {
-                            ForEach(Source.agents) { src in Text(src.rawValue).tag(src) }
-                        }
-                        ForEach(Source.agents) { src in
-                            HStack {
-                                Mark(source: src)
-                                Text(src.rawValue).frame(width: 60, alignment: .leading)
-                                TextField(
-                                    Agent.executable(src) ?? "Absolute CLI path",
-                                    text: Binding(
-                                        get: { m.db.preferences.paths[src.rawValue] ?? "" },
-                                        set: { m.db.preferences.paths[src.rawValue] = $0 })
-                                ).textFieldStyle(.roundedBorder)
-                                Link("Setup", destination: URL(string: src.setup)!)
-                            }
-                        }
-                        TextField(
-                            "Writing preferences", text: $m.db.preferences.voice,
-                            prompt: Text("e.g. Keep it brief and skip the sign-off"), axis: .vertical
-                        )
-                        .lineLimit(2...5).textFieldStyle(.roundedBorder)
-                        Toggle(
-                            "Use my recent replies to the same person as style examples",
-                            isOn: $m.db.preferences.learnVoice
-                        )
-                        Toggle("Automatically draft priority replies on sync", isOn: $m.db.preferences.autoDraft)
-                    } header: {
-                        Text("Agents")
-                    } footer: {
-                        Text(
-                            "When you ask for help, Daybreak passes the thread, draft, private chat and writing preferences to your local CLI. It may use a cloud service and your plan’s quota. Auto-drafting does this for up to three new priority threads per service per sync. Sending always requires approval."
-                        )
-                    }
-                    Section("Sorting rules") {
-                        if m.db.rules.isEmpty {
-                            Text("Use the ••• menu in a thread to teach Daybreak how to sort similar messages.")
-                                .foregroundStyle(.secondary)
-                        }
-                        ForEach(m.db.rules) { rule in
-                            HStack {
-                                Mark(source: rule.source)
-                                Text(rule.subject)
-                                Spacer()
-                                Text(rule.bucket.label).foregroundStyle(.secondary)
-                                Button("Remove") { m.db.rules.removeAll { $0.id == rule.id } }
-                            }
-                        }
-                    }
-                    if m.updates.configured { UpdateSettings(updates: m.updates) }
-                    Section("Local data") {
-                        LabeledContent("Sample threads") { Button("Reset Samples…") { reset = true } }
-                        LabeledContent(
-                            "Daybreak "
-                                + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Development")
-                        ) {
-                            if let repo = Bundle.main.object(forInfoDictionaryKey: "DaybreakRepository") as? String,
-                                !repo.isEmpty, let url = URL(string: "https://github.com/\(repo)/releases/latest")
-                            {
-                                Link("Latest Release ↗", destination: url)
-                            }
-                            Button("Reveal Data") {
-                                m.save()
-                                NSWorkspace.shared.open(LocalPaths.support)
-                            }
-                        }
-                    }
-                }.formStyle(.grouped).scrollContentBackground(.hidden)
             }
-        }.alert("Reset sample threads?", isPresented: $reset) {
+            Tab("Skills", systemImage: "puzzlepiece.extension", value: SettingsSection.skills) {
+                SkillsView(m: m)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 620, height: 560)
+    }
+}
+
+private struct GeneralSettings: View {
+    @Bindable var m: Model
+    @State private var reset = false
+    @State private var shortcuts = false
+    private var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Development"
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                AppearancePicker(selection: $m.db.preferences.appearance)
+                SidebarPicker()
+                LabeledContent("Keyboard shortcuts") {
+                    Button("View Shortcuts…") { shortcuts = true }
+                }
+            }
+            Section {
+                Picker("Check for messages", selection: $m.db.preferences.refreshMinutes) {
+                    Text("Manually").tag(0)
+                    Text("Every minute").tag(1)
+                    ForEach([5, 10, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
+                }
+                Toggle("Show sample inbox", isOn: $m.db.preferences.showSample)
+                LabeledContent("Sample conversations") {
+                    Button("Reset Samples…") { reset = true }
+                }
+            } header: {
+                Text("Inbox")
+            } footer: {
+                Text(
+                    "Sample replies stay on this Mac. Asking an agent shares the conversation with its command-line tool."
+                )
+            }
+            if m.updates.configured { UpdateSettings(updates: m.updates) }
+            Section {
+                HStack(spacing: 10) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Daybreak").font(.headline)
+                        Text("Version \(version)").font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let repo = Bundle.main.object(forInfoDictionaryKey: "DaybreakRepository") as? String,
+                        !repo.isEmpty, let url = URL(string: "https://github.com/\(repo)/releases/latest")
+                    {
+                        Link("Latest Release", destination: url)
+                    }
+                }
+                LabeledContent("Local data") {
+                    Button("Show in Finder") {
+                        m.save()
+                        NSWorkspace.shared.open(LocalPaths.support)
+                    }.help(LocalPaths.support.path)
+                }
+            }
+        }
+        .sheet(isPresented: $shortcuts) { KeysView() }
+        .alert("Reset sample threads?", isPresented: $reset) {
             Button("Reset", role: .destructive) {
+                m.clearSampleNavigation()
                 for item in m.db.items where item.sample { m.jobs[item.id]?.cancel() }
                 m.db.items.removeAll { $0.sample }
                 m.db.items += Samples.make()
                 m.db.preferences.showSample = true
-                m.navigate(Route())
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -309,7 +324,7 @@ struct NewChat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack {
-                Text("New chat").font(.title2.weight(.medium))
+                Text("New agent conversation").font(.title2.weight(.medium))
                 Spacer()
                 Picker("", selection: $agent) { ForEach(Source.agents) { Text($0.rawValue).tag($0) } }.frame(width: 140)
             }
@@ -336,10 +351,12 @@ struct NewChat: View {
 struct KeysView: View {
     @Environment(\.dismiss) var dismiss
     let keys = [
-        ("Search", "⌘K"), ("Sync", "⌘R"), ("New message", "⌘N"), ("New chat", "⇧⌘N"), ("Navigate", "↑ ↓  or  K J"),
-        ("Open", "↵"),
-        ("Back", "Esc"), ("Reply", "R"), ("Review and send", "⌘↵"), ("Save thread", "S"), ("Later until tomorrow", "L"),
-        ("Done or reopen", "E"), ("Undo last move", "Z"), ("Settings", "⌘,"),
+        ("Search", "⌘K"), ("Sync", "⌘R"), ("New message", "⌘N"), ("New agent conversation", "⇧⌘N"),
+        ("Navigate", "↑ ↓  or  K J"),
+        ("Open", "↵"), ("Connections", "⌘4"), ("Follow-ups", "⌘6"),
+        ("Back", "Esc"), ("Reply", "R"), ("Review focused reply", "⌘↵"), ("Save thread", "S"),
+        ("Later until tomorrow", "L"),
+        ("Archive or reopen", "E"), ("Undo last move", "Z"), ("Settings", "⌘,"),
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

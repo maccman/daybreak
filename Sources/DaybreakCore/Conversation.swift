@@ -1,0 +1,309 @@
+import CryptoKit
+import Foundation
+
+/// A customer reply names an actual received message. A team post never uses
+/// that message as an email parent, even when it appears next to it onscreen.
+package enum Audience: Codable, Hashable, Sendable {
+    case team
+    case customer(postID: String)
+
+    package var key: String {
+        switch self {
+        case .team: "team"
+        case .customer(let id): "customer-" + id
+        }
+    }
+}
+
+package struct MailIntent: Codable, Equatable, Sendable {
+    package let root: String
+    package let revision: String
+    package let audience: Audience
+    package let teamReference: String?
+    // Kept only in the sender’s reviewed draft, never in team linkage or the public envelope.
+    package let blindCopies: [String]?
+}
+
+package struct ReplyCopies: Equatable {
+    package let cc: [String]
+    package let bcc: [String]
+}
+
+extension Envelope {
+    static func reference(_ messageID: String) -> String? {
+        guard MailDraft.validID(messageID) else { return nil }
+        return SHA256.hash(data: Data(messageID.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+    var participants: Set<String> {
+        Set([from] + to + cc)
+    }
+}
+
+extension Item {
+    package var hasConversationDraft: Bool {
+        conversationDrafts?.values.contains(where: { !$0.trimmed.isEmpty }) == true
+    }
+    package mutating func write(_ value: String, for audience: Audience) {
+        var drafts = conversationDrafts ?? [:]
+        drafts[audience.key] = value.isEmpty ? nil : value
+        conversationDrafts = drafts.isEmpty ? nil : drafts
+    }
+    package func text(for audience: Audience) -> String { conversationDrafts?[audience.key] ?? "" }
+
+    package var usesTimeline: Bool {
+        source == .gmail && mailAccount?.isEmpty == false && posts.contains { $0.mail != nil }
+    }
+}
+
+extension Inbox {
+    package var team: [Identity] {
+        var seen = Set<String>()
+        return people.filter {
+            $0.kind != .group && teammates?.contains($0.email) == true && seen.insert($0.email).inserted
+        }
+    }
+    package func conversation(for item: Item) -> Conversation {
+        let index = ConversationIndex(items: items, team: team)
+        return Conversation(item: item, linked: index.discussions[item.id] ?? [], team: team)
+    }
+
+    /// Rebuild transport fields at confirmation time, including after credentials refresh.
+    package func verifiedConversationDraft(_ draft: MailDraft) throws -> MailDraft {
+        guard let intent = draft.intent, let root = items.first(where: { $0.id == intent.root }),
+            !root.sample, let email = mailbox?.email, root.mailAccount == email, accounts.contains(.gmail),
+            draft.attempted == nil, draft.accepted == nil
+        else { throw Problem("Check the connected mailbox.") }
+        let conversation = conversation(for: root)
+        guard !draft.text.trimmed.isEmpty, root.text(for: intent.audience) == draft.text else {
+            throw Problem("The draft changed. Review the message again.")
+        }
+        let expected = try conversation.draft(for: intent.audience, id: draft.id)
+        guard draft == expected else {
+            throw Problem("The conversation or recipients changed. Review again before sending.")
+        }
+        return expected
+    }
+}
+
+/// Only combine separate threads on an exact, unique Message-ID match within
+/// this mailbox. A subject match or a sender-provided display name is insufficient.
+package struct ConversationIndex {
+    package var discussions = [String: [Item]]()
+    package var parent = [String: String]()
+    package func latest(in item: Item) -> Post? {
+        guard let last = discussions[item.id]?.max(by: { $0.date < $1.date })?.posts.last, last.date > item.date else {
+            return item.posts.last
+        }
+        return last
+    }
+    package init(items: [Item], team: [Identity]) {
+        let teamAddresses = Set(team.map(\.email))
+        guard !teamAddresses.isEmpty else { return }
+        let tagged = items.filter {
+            !$0.sample && $0.usesTimeline && $0.posts.contains { $0.mail?.teamReference != nil }
+        }
+        guard !tagged.isEmpty else { return }
+        var owner = [String: Set<String>]()
+        for item in items
+        where !item.sample && item.usesTimeline && item.posts.allSatisfy({ $0.mail?.teamReference == nil }) {
+            guard let account = item.mailAccount else { continue }
+            let internalAddresses = teamAddresses.union([account])
+            for post in item.posts {
+                guard let mail = post.mail, !mail.participants.isSubset(of: internalAddresses),
+                    let hash = Envelope.reference(mail.messageID)
+                else { continue }
+                owner[account + hash, default: []].insert(item.id)
+            }
+        }
+        for thread in tagged {
+            let tags = Set(thread.posts.compactMap { $0.mail?.teamReference })
+            guard let account = thread.mailAccount, tags.count == 1, let hash = tags.first,
+                let matches = owner[account + hash], matches.count == 1, let id = matches.first,
+                thread.posts.allSatisfy({ Conversation.internalPost($0, account: account, members: teamAddresses) })
+            else { continue }
+            parent[thread.id] = id
+            discussions[id, default: []].append(thread)
+        }
+    }
+}
+
+package struct Conversation {
+    package let item: Item
+    package let linked: [Item]
+    package let members: [Identity]
+    package let account: String
+    private let teamAddresses: Set<String>
+
+    package init(item: Item, linked: [Item], team: [Identity]) {
+        self.item = item
+        self.linked = linked
+        account = item.mailAccount ?? ""
+        let directory = item.sample ? Samples.members : team
+        members = directory.filter { $0.email != item.mailAccount && $0.kind != .group }
+        teamAddresses = Set(members.map(\.email))
+    }
+    package var posts: [Post] {
+        (item.posts + linked.flatMap(\.posts)).sorted { $0.date < $1.date }
+    }
+    static func internalPost(_ post: Post, account: String, members: Set<String>) -> Bool {
+        guard let mail = post.mail, mail.uncertainAudience != true, !mail.from.isEmpty,
+            !mail.to.isEmpty, mail.participants.isSubset(of: members.union([account])),
+            mail.participants.contains(account), mail.participants.count >= 2
+        else { return false }
+        return post.mine ? mail.from == account : mail.authenticated == true && members.contains(mail.from)
+    }
+    package func internalPost(_ post: Post) -> Bool {
+        Self.internalPost(post, account: account, members: teamAddresses)
+    }
+    /// Adjacent messages can share their sender label only within the same discussion.
+    package func groups(_ earlier: Post, with later: Post) -> Bool {
+        guard let first = earlier.mail, let next = later.mail else { return false }
+        return first.teamReference == next.teamReference && first.from == next.from
+            && first.participants == next.participants
+            && earlier.mine == later.mine && (0..<300).contains(later.date.timeIntervalSince(earlier.date))
+            && first.attachments.isEmpty && next.attachments.isEmpty
+            && Calendar.current.isDate(earlier.date, inSameDayAs: later.date)
+            && internalPost(earlier) && internalPost(later)
+    }
+
+    package func contact(_ post: Post) -> Identity? {
+        members.first { $0.email == post.mail?.from }
+    }
+    package var internalOnly: Bool { !item.posts.isEmpty && item.posts.allSatisfy(internalPost) }
+
+    package var customers: [String] {
+        guard item.posts.allSatisfy({ $0.mail?.teamReference == nil }) else { return [] }
+        var seen = Set<String>()
+        var result = [String]()
+        for post in item.posts.reversed() {
+            guard let mail = post.mail, mail.teamReference == nil, !internalPost(post) else { continue }
+            for email in [mail.from] + mail.to + mail.cc
+            where !email.isEmpty && email != account && !teamAddresses.contains(email) {
+                if seen.insert(email).inserted { result.append(email) }
+            }
+        }
+        return result
+    }
+
+    package func visible(to customer: String) -> [Post] {
+        guard customers.contains(customer) else { return [] }
+        // Never include local notes, unsent drafts or any linked team mail.
+        return item.posts.filter {
+            guard let mail = $0.mail, mail.teamReference == nil, !internalPost($0) else { return false }
+            return mail.participants.contains(customer)
+        }.sorted { $0.date < $1.date }
+    }
+
+    package var teamRecipients: [String] {
+        if let chosen = item.teamTo { return Set(chosen).sorted() }
+        let known = internalOnly ? item.posts : linked.flatMap(\.posts)
+        guard let latest = known.max(by: { $0.date < $1.date }), let mail = latest.mail else { return [] }
+        return mail.participants.intersection(teamAddresses).sorted()
+    }
+
+    package func customer(for audience: Audience) -> String? {
+        guard case .customer(let id) = audience, let post = item.posts.first(where: { $0.id == id }),
+            !post.mine, let mail = post.mail, mail.teamReference == nil,
+            customers.contains(mail.from)
+        else { return nil }
+        return mail.from
+    }
+
+    /// Decide visibility per customer, never from an unrelated customer’s mail or a team-only post.
+    /// An explicit selection (including an empty one) overrides the thread’s inferred participants.
+    package func copies(for audience: Audience) -> ReplyCopies? {
+        guard let target = customer(for: audience), case .customer(let id) = audience,
+            let original = item.posts.first(where: { $0.id == id })?.mail,
+            original.replyTo == [target], original.uncertainAudience != true
+        else { return nil }
+        var selected = Set(teamRecipients)
+        guard selected.isSubset(of: teamAddresses) else { return nil }
+        if item.teamTo == nil {
+            selected.formUnion(original.participants.intersection(teamAddresses))
+        }
+        var shared = Set<String>()
+        for post in visible(to: target) {
+            guard let mail = post.mail, mail.uncertainAudience != true else { continue }
+            shared.formUnion(mail.participants)
+        }
+        return ReplyCopies(cc: selected.intersection(shared).sorted(), bcc: selected.subtracting(shared).sorted())
+    }
+
+    private func replying(to post: Post, in thread: Item, draft: inout MailDraft) throws {
+        guard let mail = post.mail, MailDraft.validID(mail.messageID) else {
+            throw Problem("Missing message ID. Open this conversation in Gmail.")
+        }
+        if case .gmail(let id, _, _, _) = thread.destination {
+            draft.thread = id
+        } else if thread.sample {
+            draft.thread = "sample"
+        } else {
+            throw Problem("This thread cannot receive email.")
+        }
+        draft.parent = mail.messageID
+        draft.references = [mail.messageID]
+        draft.revision = thread.revision
+        draft.subject = thread.title.lowercased().hasPrefix("re:") ? thread.title : "Re: " + thread.title
+    }
+
+    package func draft(for audience: Audience, id: UUID = UUID()) throws -> MailDraft {
+        guard item.usesTimeline, !account.isEmpty else { throw Problem("Open a mail conversation first.") }
+        var draft = MailDraft()
+        draft.id = id
+        draft.from = account
+        draft.text = item.text(for: audience)
+        var tag: String?
+        var blindCopies: [String]?
+        switch audience {
+        case .customer(let postID):
+            guard let target = customer(for: audience),
+                let origin = item.posts.first(where: { $0.id == postID }), let mail = origin.mail,
+                mail.replyTo == [target], mail.uncertainAudience != true
+            else {
+                throw Problem(
+                    "This message has a different Reply-To or unclear recipients. Check the original in Gmail.")
+            }
+            guard let copies = copies(for: audience) else {
+                throw Problem("The team changed. Check the selected teammates before replying.")
+            }
+            draft.to = target
+            draft.cc = copies.cc.joined(separator: ", ")
+            blindCopies = copies.bcc.isEmpty ? nil : copies.bcc
+            try replying(to: origin, in: item, draft: &draft)
+        case .team:
+            let chosen = Set(teamRecipients)
+            guard !chosen.isEmpty, chosen.isSubset(of: teamAddresses), !chosen.contains(account) else {
+                throw Problem("Select current team members before posting.")
+            }
+            draft.to = teamRecipients.joined(separator: ", ")
+            if internalOnly {
+                guard let last = item.posts.last else { throw Problem("Open the latest message.") }
+                try replying(to: last, in: item, draft: &draft)
+                tag = item.posts.compactMap { $0.mail?.teamReference }.first
+            } else {
+                guard item.posts.allSatisfy({ $0.mail?.teamReference == nil }),
+                    let anchor = item.posts.first(where: { !internalPost($0) && $0.mail != nil })?.mail,
+                    let hash = Envelope.reference(anchor.messageID)
+                else {
+                    throw Problem("Can’t identify the original email. Check People and the original in Gmail.")
+                }
+                tag = hash
+                // A change of participants starts fresh. No mail history or
+                // attachment from either audience is copied into this body.
+                if let thread = linked.filter({ thread in
+                    guard let last = thread.posts.last?.mail else { return false }
+                    return last.participants.subtracting([account]) == chosen
+                        && thread.posts.allSatisfy(internalPost)
+                }).max(by: { $0.date < $1.date }), let last = thread.posts.last {
+                    try replying(to: last, in: thread, draft: &draft)
+                } else {
+                    draft.subject = "Team · " + item.title + " [" + String(hash.prefix(8)) + "]"
+                }
+            }
+        }
+        draft.intent = MailIntent(
+            root: item.id, revision: item.revision, audience: audience, teamReference: tag,
+            blindCopies: blindCopies)
+        return try draft.prepared(people: [], account: account)
+    }
+}

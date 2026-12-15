@@ -14,7 +14,7 @@ Daybreak can classify incoming agent notifications and messages from Gmail, Slac
   --source claude --agent "Morning CI" --thread main-ci
 ```
 
-Select **Notifications** (⌘5). Use the category menu to focus on a single type of message. It appears when the list has categorized messages. You can also search by category with ⌘K. The categories are Decision, Blocker, Review, Task, Scheduling, Finance, Update and Other.
+Open **Inbox** (⌘1). In **View options**, choose **Agent reports only**. Use the category menu to focus on a single type of message. You can also search by category with ⌘K. The categories are Decision, Blocker, Review, Task, Scheduling, Finance, Update and Other.
 
 ## Timing and routing
 

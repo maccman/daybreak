@@ -30,7 +30,7 @@ enum Entry {
             let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
             guard home.hasPrefix("/") else { throw Problem("HOME must be an absolute path.") }
             let root = URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent(
-                "Library/Application Support/Daybreak")
+                "Library/Application Support/" + LocalPaths.folderName)
             try notice.enqueue(in: root)
             DistributedNotificationCenter.default().postNotificationName(
                 AgentNotice.wake, object: nil, userInfo: nil, deliverImmediately: true)
@@ -54,5 +54,11 @@ enum LocalPaths {
         return FileManager.default.homeDirectoryForCurrentUser
     }
 
-    static var support: URL { home.appendingPathComponent("Library/Application Support/Daybreak") }
+    static var folderName: String {
+        Bundle.main.bundleIdentifier == "org.daybreak.preview" ? "Daybreak Preview" : "Daybreak"
+    }
+
+    static var support: URL {
+        home.appendingPathComponent("Library/Application Support/" + folderName)
+    }
 }

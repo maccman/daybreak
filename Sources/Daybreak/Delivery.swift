@@ -3,10 +3,10 @@ import DaybreakCore
 import SwiftUI
 
 extension Model {
-    func collect(_ source: Source, token: String) async throws -> ([Item], MailBatch?) {
+    func collect(_ source: Source, token: String, slackQuery: String? = nil) async throws -> ([Item], MailBatch?) {
         let service = Service(token: token)
         guard source == .gmail else {
-            return (try await service.sync(source, slackQuery: db.preferences.slackSearch), nil)
+            return (try await service.sync(source, slackQuery: slackQuery ?? db.preferences.slackSearch), nil)
         }
         let ids = Set(
             db.items.compactMap { item -> String? in
@@ -29,6 +29,12 @@ extension Model {
         for draft in db.drafts where draft.attempted != nil {
             if let matched = items.first(where: { $0.posts.contains(where: draft.matches) }) {
                 db.outbox?.removeAll { $0.id == draft.id }
+                if let intent = draft.intent {
+                    edit(intent.root) { root in
+                        if root.text(for: intent.audience) == draft.text { root.write("", for: intent.audience) }
+                    }
+                    continue
+                }
                 edit(matched.id) {
                     if draft.record.update == nil && $0.draft == draft.text {
                         $0.draft = ""
@@ -68,6 +74,7 @@ extension Model {
         guard writable, let mailbox = db.mailbox, db.accounts.contains(.gmail) else {
             throw Problem("Save the draft and connect Gmail in Connections to send mail.")
         }
+        if draft.intent != nil { return try db.verifiedConversationDraft(draft) }
         if let thread = draft.thread {
             guard let item = db.items.first(where: { $0.id == "gmail:" + thread }), item.revision == draft.revision
             else {
@@ -91,7 +98,13 @@ extension Model {
     // Persist an immutable, reviewed copy before handing it to the network.
     func post(_ draft: MailDraft, reviewed: MailDraft) throws {
         guard posting == nil, checking == nil, try prepare(draft) == reviewed, reviewed.attempted == nil,
-            !db.drafts.contains(where: { $0.id == draft.id && $0.attempted != nil })
+            !db.drafts.contains(where: { candidate in
+                guard candidate.attempted != nil else { return false }
+                if let scope = reviewed.intent, let other = candidate.intent {
+                    return scope.root == other.root && scope.audience == other.audience
+                }
+                return candidate.id == draft.id
+            })
         else { throw Problem("Review this message again before sending.") }
         _ = try reviewed.raw()
         var frozen = reviewed
@@ -143,9 +156,16 @@ extension Model {
                     guard draft.accepted == nil else {
                         throw Problem("Gmail confirmed sending. Open Sent in Gmail to verify delivery.")
                     }
-                    var editable = draft
-                    editable.attempted = nil
-                    db.keep(editable)
+                    if let intent = draft.intent {
+                        db.outbox?.removeAll { $0.id == draft.id }
+                        edit(intent.root) { root in
+                            if root.text(for: intent.audience).isEmpty { root.write(draft.text, for: intent.audience) }
+                        }
+                    } else {
+                        var editable = draft
+                        editable.attempted = nil
+                        db.keep(editable)
+                    }
                     notify("No match in Sent. Check Gmail before resending.")
                 } else {
                     notify("Found in Sent")
@@ -223,6 +243,11 @@ struct OutboxView: View {
                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing
             ) { draft in
                 Button("Discard", role: .destructive) {
+                    if let intent = draft.intent {
+                        m.edit(intent.root) { root in
+                            if root.text(for: intent.audience) == draft.text { root.write("", for: intent.audience) }
+                        }
+                    }
                     m.db.outbox?.removeAll { $0.id == draft.id }
                     m.save()
                 }

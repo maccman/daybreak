@@ -1,0 +1,44 @@
+import SwiftUI
+
+/// The same initials and colors identify a person in the inbox and a conversation.
+struct ContactAvatar: View {
+    let name: String
+    var agent = false
+    var size: CGFloat = 34
+
+    private var initials: String {
+        let words = name.split(whereSeparator: \.isWhitespace)
+        return String(words.prefix(2).compactMap(\.first)).uppercased()
+    }
+
+    private static let colors: [Color] = [
+        Color(red: 0.18, green: 0.57, blue: 0.55),
+        Color(red: 0.29, green: 0.53, blue: 0.75),
+        Color(red: 0.64, green: 0.41, blue: 0.54),
+        Color(red: 0.47, green: 0.48, blue: 0.63),
+        Color(red: 0.39, green: 0.50, blue: 0.64),
+        Color(red: 0.66, green: 0.45, blue: 0.29),
+        Color(red: 0.41, green: 0.55, blue: 0.36),
+    ]
+
+    private var color: Color {
+        let hash = name.utf8.reduce(0) { ($0 * 31 + Int($1)) % 997 }
+        return agent ? Color(red: 0.46, green: 0.39, blue: 0.79) : Self.colors[hash % Self.colors.count]
+    }
+
+    var body: some View {
+        ZStack {
+            Circle().fill(color.gradient)
+            if agent {
+                Image(systemName: "sparkles").font(.system(size: size * 0.49, weight: .medium))
+            } else if initials.isEmpty {
+                Image(systemName: "person.fill")
+            } else {
+                Text(initials).font(.system(size: size * 0.41, weight: .medium, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.55).padding(3)
+            }
+        }
+        .foregroundStyle(.white).frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}

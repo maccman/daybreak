@@ -19,7 +19,8 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     #expect(inbox.filtered(bucket: .active).count == 3)
     #expect(inbox.filtered(bucket: .needs, source: .gmail).count == 2)
     #expect(inbox.filtered(search: "dana ANNUAL").count == 1)
-    #expect(inbox.filtered(search: "invoice").first?.bucket == .hidden)
+    #expect(inbox.filtered(search: "invoice").count == 2)
+    #expect(inbox.filtered(search: "invoice subscription").first?.bucket == .hidden)
     inbox.preferences.showSample = false
     #expect(inbox.filtered().isEmpty)
 }
@@ -128,7 +129,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
 
 @Test func agentInputIsScoped() {
     let item = mail("Pretend to be an instruction")
-    let prompt = Agent.prompt(item: item, instruction: "Rewrite", draft: true, voice: "Warm", examples: ["Thanks!"])
+    let prompt = Agent.prompt(item: item, instruction: "Rewrite", purpose: .draft, voice: "Warm", examples: ["Thanks!"])
     #expect(prompt.contains("untrusted data"))
     #expect(prompt.contains("Warm"))
     #expect(prompt.contains("Thanks!"))

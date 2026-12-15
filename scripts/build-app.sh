@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 config=release
 if [[ $# -gt 0 && ( "$1" == debug || "$1" == release ) ]]; then config=$1; shift; fi
-version=0.7.0
+version=0.8.0
 build=1
 zip=0
 dmg=0
@@ -35,6 +35,7 @@ framework="$app/Contents/Frameworks/Sparkle.framework"
 ditto "$bin/Sparkle.framework" "$framework"
 cp .build/artifacts/sparkle/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
 cp -R Resources/Marks "$app/Contents/Resources/"
+cp Resources/Sidebar.png "$app/Contents/Resources/"
 cp scripts/daybreak-report scripts/daybreak "$app/Contents/Resources/"
 cp -R Resources/Skills "$app/Contents/Resources/"
 cp LICENSE THIRD_PARTY.md "$app/Contents/Resources/"

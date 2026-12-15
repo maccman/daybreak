@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 resources="$PWD/build/Daybreak.app/Contents/Resources"
+cmp Resources/Sidebar.png "$resources/Sidebar.png"
 for skill in daybreak-notify daybreak-scheduled-report daybreak-decision daybreak-mail; do
   cmp "Resources/Skills/$skill/SKILL.md" "$resources/Skills/$skill/SKILL.md"
 done
@@ -15,12 +16,19 @@ export PATH="$HOME/.local/bin:$PATH"
 daybreak notify "Ready" "Please review." --agent "Build monitor"
 printf '%s\n' 'One test failed.' | daybreak notify --source claude --agent CI --title "CI result" --thread main --id test-1
 if daybreak notify "Blank" "" 2>/dev/null; then exit 1; fi
-reports="$HOME/Library/Application Support/Daybreak/Reports"
+name=Daybreak
+if [[ "$(plutil -extract CFBundleIdentifier raw "$resources/../Info.plist")" = org.daybreak.preview ]]; then
+  name="Daybreak Preview"
+fi
+reports="$HOME/Library/Application Support/$name/Reports"
+printf '%s\n' 'Legacy report' | "$resources/daybreak-report" codex "Build report"
+legacy=("$reports"/codex-*.txt)
+test -f "$legacy"
 files=("$reports"/notice-*.json)
 test "${#files[@]}" -eq 2
 for file in "${files[@]}"; do
   test "$(stat -f%OLp "$file")" = 600
   /usr/bin/python3 -I -m json.tool "$file" >/dev/null
 done
-test ! -e "$HOME/Library/Application Support/Daybreak/inbox.json"
-test ! -e "$HOME/Library/Application Support/Daybreak/inbox.sqlite"
+test ! -e "$HOME/Library/Application Support/$name/inbox.json"
+test ! -e "$HOME/Library/Application Support/$name/inbox.sqlite"

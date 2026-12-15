@@ -16,14 +16,18 @@ package enum Agent {
         }
     }
 
-    package static func prompt(item: Item, instruction: String, draft: Bool, voice: String, examples: [String])
+    package enum Purpose {
+        case chat, draft, document
+    }
+
+    package static func prompt(item: Item, instruction: String, purpose: Purpose, voice: String, examples: [String])
         -> String
     {
         let goal =
-            draft
+            purpose == .draft
             ? "Write only the proposed reply, in the first person. No introduction, quotation marks, or subject line."
             : "Help the user with this thread. Return your answer or requested work as text or Markdown."
-        let context = (item.posts + item.notes).sorted { $0.date < $1.date }.suffix(20).map {
+        let context = item.posts.sorted { $0.date < $1.date }.suffix(20).map {
             ["author": $0.author, "subject": $0.subject ?? "", "message": String($0.text.prefix(5000))]
         }
         let data = (try? JSONEncoder().encode(context)) ?? Data()
@@ -34,7 +38,7 @@ package enum Agent {
             or make commitments on the user's behalf without evidence. Flag missing details or ask for them.
             Subject: \(item.title)
             Thread: \(String(decoding:data,as:UTF8.self))
-            Existing draft: \(item.draft.prefix(8000))
+            Existing draft: \(purpose == .draft ? String(item.draft.prefix(8000)) : "")
             Style examples (match tone only): \(examples.joined(separator:"\n---\n"))
             User's writing preferences: \(voice)
             Current user request: \(instruction)
@@ -99,5 +103,20 @@ package enum Agent {
             throw Problem("\(source.rawValue) returned no answer. Check your CLI version and sign in from Terminal.")
         }
         return response
+    }
+}
+
+extension Item {
+    /// Reports and provider threads keep their own message history and unread state.
+    /// Only an explicit direct conversation with an agent appends to that timeline.
+    package mutating func recordAgentTurn(_ post: Post, purpose: Agent.Purpose, reading: Bool) {
+        guard purpose == .chat, source.agent, !isNotification else {
+            notes.append(post)
+            return
+        }
+        posts.append(post)
+        bucket = post.mine ? .active : .needs
+        reason = post.mine ? "Agent working" : "Agent replied"
+        unread = !post.mine && !reading
     }
 }

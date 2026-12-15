@@ -1,0 +1,376 @@
+import Foundation
+import Testing
+
+@testable import DaybreakCore
+
+private let support = "support@studio.example"
+private let anna = "anna@pine.example"
+private let maya = "maya@studio.example"
+private let finance = "finance@studio.example"
+
+private func mailbox(linked: Bool = false) -> Inbox {
+    var inbox = Inbox()
+    inbox.accounts = [.gmail]
+    inbox.mailbox = Mailbox(email: support, cursor: "7")
+    inbox.directory = Array(Samples.members.prefix(2))
+    inbox.teammates = [maya, finance]
+    var root = Samples.support()
+    let posts = root.posts
+    root.id = "gmail:customer"
+    root.posts = [posts[0], posts[3]]
+    root.revision = posts[3].id
+    root.destination = .gmail(thread: "customer", to: anna, messageID: posts[3].mail!.messageID, subject: root.title)
+    inbox.items = [root]
+    if linked {
+        var team = root
+        team.id = "gmail:team"
+        team.title = "Team · November invoice"
+        team.posts = [posts[1], posts[2], posts[4]]
+        team.posts[0].mail?.teamReference = Envelope.reference(posts[0].mail!.messageID)
+        team.revision = posts[4].id
+        team.destination = .gmail(thread: "team", to: maya, messageID: posts[4].mail!.messageID, subject: team.title)
+        inbox.items.append(team)
+    }
+    return inbox
+}
+
+private func decoded(_ draft: MailDraft) throws -> String {
+    let data = try #require(Data(urlEncoded: draft.raw()))
+    return String(decoding: data, as: UTF8.self)
+}
+
+@Test func teamAndEmailHaveSeparateTransportAndText() throws {
+    var db = mailbox()
+    let original = db.items[0].posts[0]
+    let reply = Audience.customer(postID: original.id)
+    db.items[0].write("For Maya only", for: .team)
+    db.items[0].write("Hello Anna", for: reply)
+    db.items[0].write("Different question", for: .customer(postID: db.items[0].posts[1].id))
+    let c = db.conversation(for: db.items[0])
+    let team = try c.draft(for: .team)
+    #expect(try db.verifiedConversationDraft(team) == team)
+    #expect(team.thread == nil && team.parent == nil && team.references.isEmpty)
+    #expect(team.to == [finance, maya].joined(separator: ", "))
+    #expect(team.body == "For Maya only")
+    let privateWire = try decoded(team)
+    #expect(privateWire.contains("X-Daybreak-Team-V1: "))
+    #expect(!privateWire.contains("In-Reply-To") && !privateWire.contains(anna))
+    let customer = try c.draft(for: reply)
+    #expect(try db.verifiedConversationDraft(customer) == customer)
+    #expect(customer.to == anna && customer.cc.isEmpty && customer.files.isEmpty)
+    #expect(customer.thread == "customer" && customer.parent == original.mail?.messageID)
+    #expect(customer.references == [original.mail!.messageID])
+    #expect(customer.body == "Hello Anna")
+    let publicWire = try decoded(customer)
+    #expect(!publicWire.contains("X-Daybreak-Team"))
+    #expect(customer.bcc == [finance, maya])
+    #expect(publicWire.contains("Bcc: " + finance + ",\r\n " + maya))
+    #expect(!publicWire.contains("Cc: "))
+}
+
+@Test func mixedTimelineLinksOnlyTheCorrectMessages() throws {
+    var db = mailbox(linked: true)
+    db.items[0].write("Sure", for: .team)
+    let c = db.conversation(for: db.items[0])
+    #expect(c.posts.map(\.id) == Samples.support().posts.map(\.id))
+    #expect(c.posts.filter(c.internalPost).count == 3)
+    #expect(c.visible(to: anna) == db.items[0].posts)
+    #expect(c.visible(to: maya).isEmpty && c.visible(to: support).isEmpty)
+    #expect(c.contact(c.posts[2])?.kind == .agent)
+    #expect(ConversationIndex(items: db.items, team: db.team).latest(in: c.item)?.id == c.posts.last?.id)
+    let next = try c.draft(for: .team)
+    #expect(next.thread == "team" && next.parent == c.posts.last?.mail?.messageID)
+    db.items[0].teamTo = [maya]
+    let narrower = try db.conversation(for: db.items[0]).draft(for: .team)
+    #expect(narrower.thread == nil && narrower.parent == nil && narrower.to == maya)
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(next) }
+}
+
+@Test func forgedAmbiguousOrUntrustedTeamMailStaysSeparate() {
+    let db = mailbox(linked: true)
+    func linked(_ modified: Inbox) -> Bool { !modified.conversation(for: modified.items[0]).linked.isEmpty }
+    #expect(linked(db))
+    var changed = db
+    changed.items[1].posts[0].mail?.authenticated = false
+    #expect(!linked(changed))
+    changed = db
+    changed.items[1].posts[1].mail?.uncertainAudience = true
+    #expect(!linked(changed))
+    changed = db
+    changed.items[1].posts[2].mail?.teamReference = String(repeating: "0", count: 64)
+    #expect(!linked(changed))
+    changed = db
+    changed.items[1].mailAccount = "sales@studio.example"
+    #expect(!linked(changed))
+    changed = db
+    changed.items[1].posts.append(db.items[0].posts[0])
+    #expect(!linked(changed))
+    changed = db
+    var second = changed.items[0]
+    second.id = "gmail:duplicate"
+    changed.items.append(second)
+    #expect(!linked(changed))
+    changed = db
+    changed.teammates = [maya]
+    #expect(!linked(changed))
+    #expect(changed.conversation(for: changed.items[1]).customers.isEmpty)
+}
+
+@Test func recipientAndDraftRevalidation() throws {
+    var db = mailbox()
+    let target = Audience.customer(postID: db.items[0].posts[0].id)
+    db.items[0].write("Internal", for: .team)
+    db.items[0].write("Thanks", for: target)
+    let c = db.conversation(for: db.items[0])
+    let team = try c.draft(for: .team)
+    let letter = try c.draft(for: target)
+    var injected = letter
+    injected.cc = maya
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(injected) }
+    db.directory?[0].kind = .group
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(team) }
+    db.directory?[0].kind = .human
+    db.teammates?.remove(maya)
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(team) }
+    db.items[0].revision = "changed"
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(letter) }
+    db.items[0].revision = c.item.revision
+    db.items[0].write("Modified", for: target)
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(letter) }
+    db.items[0].write("Thanks", for: target)
+    db.mailbox?.email = "another@studio.example"
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(letter) }
+}
+
+@Test func eachCustomerSeesOnlyMailTheyParticipatedIn() throws {
+    var db = mailbox()
+    let other = "other@example.org"
+    db.items[0].posts[1].mail = Envelope(
+        from: other, to: [support], cc: [], replyTo: [anna],
+        messageID: "<another@example.org>", references: [], attachments: [])
+    db.items[0].notes = [Post("Me", "Not part of the conversation")]
+    let reply = Audience.customer(postID: db.items[0].posts[1].id)
+    db.items[0].write("A reply", for: reply)
+    let c = db.conversation(for: db.items[0])
+    #expect(c.customers == [other, anna])
+    #expect(c.visible(to: anna) == [c.posts[0]])
+    #expect(c.visible(to: other) == [c.posts[1]])
+    #expect(throws: Problem.self) { try c.draft(for: reply) }
+}
+
+@Test func strictGmailAudienceParsing() throws {
+    let tag = String(repeating: "f", count: 64)
+    func parse(_ extra: [String: String]) throws -> Post {
+        var fields = [
+            "From": maya, "To": support, "Subject": "Team", "X-Daybreak-Team-V1": tag,
+            "Message-ID": "<private@studio.example>",
+            "Authentication-Results": "mx.google.com; dmarc=pass header.from=studio.example",
+        ]
+        fields.merge(extra, uniquingKeysWith: { _, new in new })
+        let headers = fields.map { ["name": $0.key, "value": $0.value] }
+        let message: [String: Any] = ["id": "incoming", "payload": ["headers": headers]]
+        return try #require(
+            Service.parseThread(JSON(["messages": [message]]), id: "team", account: support)?.posts.first)
+    }
+    let post = try parse([:])
+    #expect(post.mail?.teamReference == tag)
+    #expect(Conversation.internalPost(post, account: support, members: [maya]))
+    for fields in [["Cc": "unknown, " + finance], ["Bcc": anna], ["Reply-To": maya + ", malformed"], ["Cc": anna]] {
+        let unclear = try parse(fields)
+        #expect(!Conversation.internalPost(unclear, account: support, members: [maya, finance]))
+    }
+}
+
+@Test func scopedDraftPersistenceAndRefresh() throws {
+    var db = mailbox()
+    let target = Audience.customer(postID: db.items[0].posts[0].id)
+    var fresh = db.items[0]
+    fresh.revision = "new"
+    fresh.teamTo = nil
+    db.items[0].write("Private", for: .team)
+    db.items[0].write("Reply", for: target)
+    db.merge([fresh])
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("db.sqlite"))
+    try store.save(db)
+    let loaded = try store.load()
+    #expect(loaded.team == db.team)
+    #expect(loaded.items[0].teamTo == [maya, finance])
+    #expect(loaded.items[0].text(for: .team) == "Private")
+    #expect(loaded.items[0].text(for: target) == "Reply")
+    #expect(loaded.items[0].revision == "new")
+}
+
+@Test func simulationCannotReachDeliveryOrCopyPrivateText() throws {
+    var item = Samples.support()
+    let target = Audience.customer(postID: item.posts[3].id)
+    item.write("Internal note", for: .team)
+    item.write("Public response", for: target)
+    var db = mailbox()
+    db.items = [item]
+    let draft = try db.conversation(for: item).draft(for: target)
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(draft) }
+    try item.simulate(draft)
+    #expect(item.text(for: .team) == "Internal note" && item.text(for: target).isEmpty)
+    let posted = try db.conversation(for: item).draft(for: .team)
+    try item.simulate(posted)
+    let c = db.conversation(for: item)
+    #expect(c.visible(to: anna).last?.text == "Public response")
+    #expect(c.posts.last?.text == "Internal note")
+    #expect(throws: Problem.self) { try item.simulate(posted) }
+}
+
+@Test func followUpsSeparateActionsOutcomesAndSuggestions() throws {
+    let examples = Samples.make()
+    var budget = try #require(examples.first { $0.id == "sample-budget" })
+    #expect(budget.followUps.map(\.section) == [.yourTurn, .waiting])
+    let first = try #require(budget.followUps.first?.request)
+    try budget.resolveSample(first, text: "Approve the smaller increase.")
+    #expect(budget.followUps.map(\.section) == [.history, .waiting])
+    #expect(budget.followUps.first?.detail == "Approve the smaller increase.")
+    #expect(throws: Problem.self) { try budget.resolveSample(first, text: "Duplicate") }
+    var suggested = try #require(examples.first { $0.decision?.category == .review })
+    #expect(suggested.followUps.map(\.section) == [.suggested])
+    suggested.ignoredSuggestion = suggested.revision
+    #expect(suggested.followUps.isEmpty && suggested.bucket == .needs)
+    suggested.revision = "next"
+    #expect(suggested.followUps.count == 1)
+    suggested.bucket = .closed
+    #expect(suggested.followUps.isEmpty)
+}
+
+private func externalPost(_ sender: String, to: [String] = [support], cc: [String] = []) -> Post {
+    var post = Post(sender, "This is the original email.")
+    post.mail = Envelope(
+        from: sender, to: to, cc: cc, replyTo: [sender],
+        messageID: "<\(post.id)@external.example>", references: [], attachments: [])
+    return post
+}
+
+@Test func externalCopyVisibilityIsSpecificToOneCustomer() throws {
+    var db = mailbox(linked: true)
+    let target = Audience.customer(postID: db.items[0].posts[1].id)
+    db.items[0].write("Email body", for: target)
+    db.items[0].posts[0] = externalPost(anna, cc: [maya, "bystander@other.example"])
+    db.items[0].posts.append(externalPost("someone@other.example", cc: [finance]))
+    db.items[0].teamTo = [maya, finance, maya]
+    let conversation = db.conversation(for: db.items[0])
+    let draft = try conversation.draft(for: target)
+    #expect(draft.to == anna && draft.cc == maya && draft.bcc == [finance])
+    #expect(draft.body == "Email body")
+    let frozen = try JSONDecoder().decode(MailDraft.self, from: JSONEncoder().encode(draft))
+    #expect(try db.verifiedConversationDraft(frozen) == draft)
+    #expect(!conversation.visible(to: anna).contains(where: { $0.mail?.participants.contains(finance) == true }))
+    db.items[0].teamTo = []
+    let withoutTeam = try db.conversation(for: db.items[0]).draft(for: target)
+    #expect(withoutTeam.to == anna && withoutTeam.cc.isEmpty && withoutTeam.bcc.isEmpty)
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(draft) }
+}
+
+@Test func externalDeliveryHasExactHeadersAndNoTeamHistory() async throws {
+    var db = mailbox(linked: true)
+    let origin = externalPost(anna, to: [support, maya], cc: ["another@other.example"])
+    db.items[0].posts.append(origin)
+    let target = Audience.customer(postID: origin.id)
+    db.items[0].write("Customer message", for: target)
+    db.items[0].write("Private draft", for: .team)
+    let draft = try db.conversation(for: db.items[0]).draft(for: target)
+    let service = Service(
+        token: "test-only",
+        transport: Transport { request in
+            let payload = try JSON(data: #require(request.httpBody))
+            #expect(payload["threadId"].text == "customer")
+            let wire = try #require(Data(urlEncoded: payload["raw"].text))
+            let parts = String(decoding: wire, as: UTF8.self).components(separatedBy: "\r\n\r\n")
+            let headers = parts[0].components(separatedBy: "\r\n")
+            #expect(headers.contains("To: " + anna))
+            #expect(headers.contains("Cc: " + maya))
+            #expect(headers.contains("Bcc: " + finance))
+            #expect(!parts[0].contains("another@other.example"))
+            #expect(!parts[0].contains("X-Daybreak-Team"))
+            #expect(Data(base64Encoded: parts.last ?? "") == Data("Customer message".utf8))
+            return Data(#"{"id":"sent", "threadId":"customer"}"#.utf8)
+        })
+    let sent = try await service.deliver(db.verifiedConversationDraft(draft))
+    #expect(sent.id == "sent")
+}
+
+@Test func copyPlanCannotExpandToDirectoryOrChangeAfterReview() throws {
+    var db = mailbox()
+    let origin = externalPost(anna, cc: [maya])
+    let audience = Audience.customer(postID: origin.id)
+    db.items[0].posts.append(origin)
+    db.items[0].teamTo = nil
+    db.items[0].write("Reviewed reply", for: audience)
+    let existing = try db.conversation(for: db.items[0]).draft(for: audience)
+    #expect(existing.cc == maya && existing.bcc.isEmpty)
+    db.items[0].teamTo = [finance, maya]
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(existing) }
+    let mixed = try db.conversation(for: db.items[0]).draft(for: audience)
+    #expect(mixed.cc == maya && mixed.bcc == [finance])
+    db.teammates?.remove(finance)
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(mixed) }
+    #expect(throws: Problem.self) { try db.conversation(for: db.items[0]).draft(for: audience) }
+}
+
+@Test func blindCopiesRejectOverlapsInjectionAndExcessRecipients() throws {
+    var db = mailbox()
+    let target = Audience.customer(postID: db.items[0].posts[0].id)
+    db.items[0].write("Email", for: target)
+    let reviewed = try db.conversation(for: db.items[0]).draft(for: target)
+    for invalid in [
+        [anna], [support], [maya, maya], ["bad@studio.example\r\nCc: evil@studio.example"],
+        (0..<100).map { "copy\($0)@test.example" },
+    ] {
+        var draft = reviewed
+        draft.intent = MailIntent(
+            root: db.items[0].id, revision: db.items[0].revision, audience: target,
+            teamReference: nil, blindCopies: invalid)
+        #expect(throws: Problem.self) { try draft.raw() }
+    }
+    var promoted = reviewed
+    promoted.cc = maya
+    #expect(throws: Problem.self) { try promoted.raw() }
+}
+
+@Test func simulationKeepsBlindCopiesOutOfCustomerViewAndLaterReplies() throws {
+    var item = try #require(Samples.make().first { $0.sender == "Dana Ruiz" })
+    let target = Audience.customer(postID: item.posts[0].id)
+    let draft = try Conversation(item: item, linked: [], team: []).draft(for: target)
+    #expect(draft.cc == maya && draft.bcc == [finance])
+    try item.simulate(draft)
+    let c = Conversation(item: item, linked: [], team: [])
+    let sent = try #require(c.visible(to: draft.to).last?.mail)
+    #expect(sent.cc == [maya] && !sent.participants.contains(finance))
+    #expect(c.copies(for: target) == ReplyCopies(cc: [maya], bcc: [finance]))
+}
+
+@Test func bubbleGroupsKeepSenderAudienceAndDaySeparate() throws {
+    let item = Samples.support()
+    let c = Conversation(item: item, linked: [], team: [])
+    let calendar = Calendar.current
+    let noon = try #require(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: .now))
+    var first = item.posts[1]
+    first.date = noon
+    var next = first
+    next.id = "another-team-message"
+    next.date = noon.addingTimeInterval(30)
+    #expect(c.groups(first, with: next))
+    #expect(!c.groups(next, with: first))
+    next.date = noon.addingTimeInterval(300)
+    #expect(!c.groups(first, with: next))
+    next = item.posts[2]
+    next.date = noon.addingTimeInterval(30)
+    #expect(!c.groups(first, with: next))
+    next = first
+    next.mail?.teamReference = "different-thread"
+    #expect(!c.groups(first, with: next))
+    var external = item.posts[0]
+    external.date = noon
+    #expect(!c.groups(external, with: external))
+    next = first
+    next.date = calendar.startOfDay(for: noon)
+    first.date = next.date.addingTimeInterval(-20)
+    #expect(!c.groups(first, with: next))
+}
