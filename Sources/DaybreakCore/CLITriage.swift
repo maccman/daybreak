@@ -1,13 +1,13 @@
 import Foundation
 
 package enum TriageEngine: String, Codable, CaseIterable, Sendable {
-    case local, codex, claude, api
+    case local, codex, claude, api, onDevice
 
     package var agent: Source? {
         switch self {
         case .codex: .codex
         case .claude: .claude
-        case .local, .api: nil
+        case .local, .api, .onDevice: nil
         }
     }
 }
