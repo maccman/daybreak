@@ -4,7 +4,7 @@ Use fictional messages, accounts approved for the exercise and a separate data d
 
 ## Local checks
 
-- Queue a blocker, an action, an informational update and a routine update. With confident classifications, expect four unread reports across Inbox and two actions in Needs you. Reading an action clears only its unread indicator. Check manual corrections and undo.
+- Queue a blocker, an action, an informational update and a routine update. With confident classifications, expect four unread reports across Inbox and two actions in Inbox. Reading an action clears only its unread indicator. Check manual corrections and undo.
 - Repeat scheduled successes and failures with unique event IDs. Confirm repeated results do not reopen archived threads. Confirm a transition is visible. Correct one malformed queue file and retry.
 - In a compact window, filter to agent reports. Press E before selecting anything, then use Down, E and Z. Check the selected row, available actions, counts and restored row. Test VoiceOver, dark appearance, increased contrast and reduced motion.
 - In the invoice sample, alternate between team chat and email to Anna. Verify draft separation, the visible copy list and the volunteer note. Check unread positioning and new messages while reading history.

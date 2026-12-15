@@ -40,7 +40,7 @@ struct Sidebar: View {
                 .inbox, .inbox,
                 count: m.db.mailbox != nil && m.db.mailbox?.preferAll != true
                     ? overview.priorityUnread : overview.unread)
-            row(.followUps, .followUps, count: overview.yourTurn)
+            row(.followUps, .followUps, count: overview.awaitingMe)
             row(.people, .people)
             row(.workspace, .bookmark)
             row(.later, .later)

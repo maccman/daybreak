@@ -4,22 +4,29 @@ import Foundation
 extension Model {
     func classify(_ ids: Set<String>) {
         guard !ids.isEmpty, db.preferences.triageSources?.isEmpty == false else { return }
-        let inputs = db.items.filter { ids.contains($0.id) }.compactMap { db.candidate($0) }
+        let inputs = db.items.filter { ids.contains($0.id) }.sorted { $0.date > $1.date }.compactMap {
+            db.candidate($0)
+        }
         decisions.submit(
             inputs, current: { [weak self] input in self?.db.isCurrent(input) == true },
             deliver: { [weak self] input, result in self?.db.apply(result, for: input) })
     }
 
-    func triageExistingMail(_ inputs: [DecisionInput]) throws {
+    func triageExistingMail(_ inputs: [DecisionInput], automatic: Bool = false) throws {
         guard writable else { throw Problem("The inbox must be writable to start triage.") }
         // Reuse the same protection index for all checks against one inbox snapshot.
         var generation = -1
         var photosRevision = -1
         var protection: MailProtection?
         try decisions.submitExistingMail(
-            inputs,
+            inputs, automatic: automatic,
             current: { [weak self] input in
-                guard let self, self.writable, !self.photos.loading else { return false }
+                guard let self, self.writable else { return false }
+                if self.db.preferences.triage == .onDevice {
+                    return self.db.isCurrent(input) && self.conversations.discussions[input.id] == nil
+                        && self.conversations.parent[input.id] == nil
+                }
+                guard !self.photos.loading else { return false }
                 if generation != self.dbGeneration || photosRevision != self.photos.revision {
                     protection = MailProtection(self.db, contacts: Set(self.photos.contacts.map(\.email)))
                     generation = self.dbGeneration

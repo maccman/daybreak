@@ -269,7 +269,7 @@ import SwiftUI
         let key = ListRequest(route, newest: newest, scope: inboxScope, now: clock)
         if let cachedList, cachedList.generation == dbGeneration, cachedList.key == key { return cachedList.items }
         let items = db.filtered(
-            bucket: key.scope == .needs ? .needs : key.page.bucket, filters: key.filters,
+            bucket: key.page.bucket, filters: key.filters,
             newest: key.newest, index: conversations, priorityAt: key.scope == .priority && !key.newest ? clock : nil,
             including: key.includes)
         cachedList = (dbGeneration, key, items)

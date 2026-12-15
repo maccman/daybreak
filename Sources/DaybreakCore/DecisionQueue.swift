@@ -19,7 +19,8 @@ import Observation
     }
 
     package struct MailProgress {
-        package let total: Int
+        package fileprivate(set) var total: Int
+        package fileprivate(set) var stopped = false
         package fileprivate(set) var remaining: Int
         package fileprivate(set) var sorted = 0
         package fileprivate(set) var hidden = 0
@@ -85,12 +86,17 @@ import Observation
         startAvailable()
     }
 
-    /// Only user-confirmed snapshots enter this pass. Live jobs stay ahead of it.
+    /// Live jobs stay ahead of history. Only the on-device engine can append
+    /// automatic batches. Cloud passes stay limited to the confirmed snapshot.
     package func submitExistingMail(
-        _ inputs: [DecisionInput], current: @escaping @MainActor (DecisionInput) -> Bool,
+        _ inputs: [DecisionInput], automatic: Bool = false, current: @escaping @MainActor (DecisionInput) -> Bool,
         deliver: @escaping @MainActor (DecisionInput, InboxDecision) -> Void
     ) throws {
-        guard existingMail?.running != true else { return }
+        if automatic {
+            guard existingMail?.stopped != true, inputs.allSatisfy({ $0.engine == .onDevice }) else { return }
+        } else if existingMail?.running == true {
+            return
+        }
         guard Date.now >= retryAfter else { throw Problem("Wait a minute before trying triage again.") }
         let group = UUID()
         var occupied = Set(active.keys)
@@ -104,12 +110,20 @@ import Observation
                     current: { current(input) }, deliver: { deliver(input, $0) }))
         }
         let total = pending.count - start
-        guard total > 0 else { throw Problem("These conversations are already queued for triage.") }
-        existingMail = MailProgress(total: total, remaining: total)
+        guard total > 0 else {
+            if automatic { return }
+            throw Problem("These conversations are already queued for triage.")
+        }
+        if automatic && existingMail?.running == true {
+            existingMail?.total += total
+        } else {
+            existingMail = MailProgress(total: total, remaining: total)
+        }
         startAvailable()
     }
 
     package func stopExistingMail() {
+        existingMail?.stopped = true
         pending.removeAll { $0.existing }
         for (id, job) in active where job.existing {
             active.removeValue(forKey: id)?.task.cancel()

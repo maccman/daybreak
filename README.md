@@ -4,7 +4,7 @@
 
 [![Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml/badge.svg)](https://github.com/maccman/daybreak/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/maccman/daybreak)](https://github.com/maccman/daybreak/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Follow-ups keeps track of open questions. Daybreak also collects local agent notifications, Slack, GitHub and Linear.
+A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Follow-ups shows email that AI thinks is still waiting on you. Daybreak also collects local agent notifications, Slack, GitHub and Linear.
 
 [Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Agent notifications](docs/AGENT-NOTIFICATIONS.md) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
@@ -31,8 +31,8 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team** and click **Simulate send**. You have five seconds to click **Undo** before it appears alongside the replies from Maya and Finance.
 2. Choose **Reply All** in the composer. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply and choose **Simulate send**. Both sample actions stay on this Mac.
-3. Open **Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
-4. Gmail opens in **Priority** with up to 12 recent conversations, requests and alerts. Choose **Show more** to expand the list, **All** for the full inbox or **Needs you** for requests. Daybreak remembers your choice of Priority or All. Open **View → Filter** or the toolbar’s **View options** menu to filter by source, category, unread status or agent reports. Active filters appear under the window title. Press **Esc** in the list to clear them without changing the selected view. Press **L** to snooze a thread until tomorrow, **E** to archive and **Z** to undo.
+3. Open **Go → Tracked Requests** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Tracked Requests. Marketing’s question remains open.
+4. Gmail opens in **Priority** with up to 12 recent conversations, requests and alerts. Choose **Show more** to expand the list or **All** for the full inbox. Open **Follow-ups** (⌘6) to see emails that AI thinks still need your reply, decision or action. Daybreak remembers your choice of Priority or All. Open **View → Filter** or the toolbar’s **View options** menu to filter by source, category, unread status or agent reports. Active filters appear under the window title. Press **Esc** in the list to clear them without changing the selected view. Press **L** to snooze a thread until tomorrow, **E** to archive and **Z** to undo.
 5. Use **View → Sidebar** to choose **Icons Only**, **Icons and Text** or **Automatic**. Automatic switches to a narrow rail below 1,000 points. Hover over an icon to see its name and any count. Click the gear or press **⌘,** for Settings. You can also change the sidebar in General. The account button at the bottom of the sidebar and **⌘4** open Connections directly. Connecting an account hides the samples. Show or reset them in **Settings → General**.
 
 [How team discussions and customer replies travel over Gmail](docs/CONVERSATIONS.md)
@@ -55,7 +55,7 @@ Set a custom photo in **People**. Apple Contacts photos and [BIMI brand logos](d
 
 Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Check the recipients and attachments in the editor, then click **Send** or press **⌘Return**. Daybreak holds the message on this Mac for five seconds. Click **Undo** to resume editing. Closing the main window or quitting during the countdown leaves an unsent draft. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 
-Select text and choose **More → Add request** to give each recipient a separate question and due date. Track replies in **Follow-ups**, then **Resolve** to share the outcome with the original recipients. Search published outcomes in **Follow-ups → History**. Anyone can answer with ordinary email. [Try a two-owner request](docs/REQUESTS.md)
+Select text and choose **More → Add request** to give each recipient a separate question and due date. Track replies in **Go → Tracked Requests**, then **Resolve** to share the outcome with the original recipients. Search published outcomes in **Go → Tracked Requests → History**. Anyone can answer with ordinary email. [Try a two-owner request](docs/REQUESTS.md)
 
 Use **More → Suggest requests** to extract questions from a draft with Claude Code or Codex. Check the owners and dates before adding them. On ordinary mail, **Track privately** keeps a reminder on this Mac.
 
@@ -77,11 +77,11 @@ Click an attachment or focus it and press **Space** for Quick Look. Drag it to F
 
 Daybreak sorts Gmail locally first. Routine updates and promotions go to **View options → Hidden**. Search includes hidden messages. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.
 
-For private sorting on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and can flag requests as **Needs you**. It never hides mail. No API key or separate app is needed.
+For private sorting on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews the last 30 days of eligible Gmail conversations for Priority and Follow-ups when Gmail is enabled. It never hides mail. No API key or separate app is needed.
 
 Cloud options include **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources they receive the source type, subject and an excerpt of the latest message. These providers can hide high-confidence, low-risk automated mail.
 
-Daybreak shows incoming items immediately. Only ambiguous new Gmail messages reach the selected model automatically. To sort older mail, click **Triage Mail** in the Priority introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
+Daybreak shows incoming items immediately. Cloud providers automatically receive only ambiguous new Gmail messages. To have a cloud provider sort older mail, click **Triage Mail** in the Priority introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
 ### Notifications from local agents
 
@@ -91,7 +91,7 @@ In **Settings → Skills**, select Claude Code, Codex or a custom directory. Use
 daybreak notify "Review the failed checkout test" "The log is ready." --agent "Morning CI" --source claude --thread main-ci
 ```
 
-Open **Inbox** with **⌘1**. Reports from agents appear among your other conversations. Use **View options → Agent reports only** to focus on them. Each recurring task can keep one thread, including its history. The sidebar counts all unread Inbox conversations. The Dock badge counts all unread agent reports in Inbox, including routine updates. **Needs you** tracks actions independently of unread status. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
+Open **Inbox** with **⌘1**. Reports from agents appear among your other conversations. Use **View options → Agent reports only** to focus on them. Each recurring task can keep one thread, including its history. The sidebar counts all unread Inbox conversations. The Dock badge counts all unread agent reports in Inbox, including routine updates. Reading an action leaves its priority intact. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
 
 [Set up a scheduled task, prevent duplicate posts and resync stale skills](docs/AGENT-NOTIFICATIONS.md)
 

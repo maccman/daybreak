@@ -57,7 +57,9 @@ package enum Triage {
             item.priority = 2
             item.reason = "You replied last"
         } else if item.source == .gmail && !item.sample {
-            MailRoute.classify(item, protected: protectedMail).apply(to: &item)
+            let route = MailRoute.classify(item, protected: protectedMail)
+            let keep = protectedMail || item.protectMailFromHiding
+            route.apply(to: &item, keepVisible: keep)
         } else {
             classify(&item)
         }

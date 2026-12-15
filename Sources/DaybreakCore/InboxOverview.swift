@@ -4,8 +4,8 @@ import Foundation
 package struct InboxOverview {
     package private(set) var unread = 0
     package private(set) var priorityUnread = 0
-    package private(set) var yourTurn = 0
-    package private(set) var followUps: [FollowUp] = []
+    package private(set) var awaitingMe = 0
+    package private(set) var trackedEntries: [TrackedEntry] = []
 
     package init(inbox: Inbox, index: ConversationIndex, now: Date = .now) {
         for item in inbox.items where inbox.isVisible(item, index: index) {
@@ -14,11 +14,9 @@ package struct InboxOverview {
                 unread += 1
                 if item.isPriority(at: now) { priorityUnread += 1 }
             }
-            for entry in item.followUps {
-                if entry.section == .yourTurn { yourTurn += 1 }
-                followUps.append(entry)
-            }
+            if item.awaitingMe { awaitingMe += 1 }
+            trackedEntries.append(contentsOf: item.trackedEntries)
         }
-        followUps.sort { $0.date > $1.date }
+        trackedEntries.sort { $0.date > $1.date }
     }
 }

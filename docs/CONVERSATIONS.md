@@ -53,8 +53,8 @@ The unread divider marks where to resume. New arrivals leave your reading positi
 
 ## Follow-ups
 
-**Your turn** collects requests for you and responses ready for your review. **Waiting on others** collects questions still with another person or agent. Open any entry to see the original conversation. **History** keeps resolved and cancelled requests. Archiving a conversation leaves its requests intact.
+Open **Follow-ups** (⌘6) for a list of Gmail conversations that [AI triage](TRIAGE.md) identifies as still waiting on you. Each thread appears once. Reading an email leaves it on the list. Replying or archiving clears it. Choose **Done** to remove the current message from the list and leave it in the inbox. A new message can bring the thread back after AI reviews it.
 
-If you enable [automatic triage](TRIAGE.md), **Suggested by AI** can surface likely decisions, reviews and requests using the existing classification. Dismissing a suggestion hides it for the current revision on this Mac. Suggestions do not create obligations or send email. The sample inbox uses a built-in example and needs no API key.
+Use **Go → Tracked Requests** for questions you explicitly track, replies ready for review and the history of resolved and cancelled requests. Archiving a conversation leaves its tracked requests intact.
 
 See [Requests over email](REQUESTS.md) for private tracking, recipient-specific questions and shared resolutions.

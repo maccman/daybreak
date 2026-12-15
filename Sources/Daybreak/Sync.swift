@@ -6,6 +6,25 @@ extension Model {
         writable && !restoringGmail && !photos.loading && !keychainRequired.contains(.gmail)
     }
 
+    enum MailPreparation { case waiting, local, device }
+    var mailPreparation: MailPreparation {
+        guard canCleanUpMail, db.mailbox != nil else { return .waiting }
+        return db.preferences.triage == .onDevice && db.preferences.triageSources?.contains(.gmail) == true
+            && !paused(.gmail) ? .device : .local
+    }
+
+    func prepareMail() async {
+        guard mailPreparation != .waiting else { return }
+        let changes = await db.mailCleanup(contacts: Set(photos.contacts.map(\.email)))
+        guard !Task.isCancelled else { return }
+        if !changes.isEmpty { db.applyMailCleanup(changes, contacts: Set(photos.contacts.map(\.email))) }
+        // Resume only on this Mac. A stopped pass stays stopped for this session.
+        guard mailPreparation == .device, decisions.existingMail?.stopped != true else { return }
+        let inputs = await db.existingMail(contacts: [], automaticSince: clock.addingTimeInterval(-30 * 86400))
+        guard !Task.isCancelled, mailPreparation == .device, !inputs.isEmpty else { return }
+        try? triageExistingMail(inputs, automatic: true)
+    }
+
     // Render the local inbox before attempting any Keychain or network access.
     func restoreGmail(read: @Sendable (Source, Bool) async throws -> Credential = Vault.read) async {
         guard restoringGmail else { return }
@@ -178,6 +197,25 @@ extension Model {
         save()
     }
     func paused(_ source: Source) -> Bool { db.preferences.pausedSources?.contains(source) == true }
+    // Continue pending imports independently of the general 30-second poll.
+    // Retry, pause, Keychain and manual-only states still own their own timing.
+    var nextImport: Date? {
+        guard db.preferences.refreshMinutes > 0, db.accounts.contains(.gmail),
+            !syncing.contains(.gmail), !paused(.gmail), !keychainRequired.contains(.gmail),
+            retries[.gmail] == nil, db.mailbox?.importing == true
+        else { return nil }
+        return db.mailbox?.nextBatch ?? db.synced[Source.gmail.rawValue]?.addingTimeInterval(22) ?? .distantPast
+    }
+
+    func continueImport() async {
+        guard let nextImport else { return }
+        if nextImport > .now {
+            do { try await Task.sleep(for: .seconds(max(0, nextImport.timeIntervalSinceNow))) } catch { return }
+        }
+        guard !Task.isCancelled, self.nextImport == nextImport else { return }
+        refresh(manual: false, only: .gmail)
+    }
+
     func refresh(manual: Bool, only: Source? = nil) {
         let imported = importReports()
         if db.accounts.isEmpty {
@@ -195,10 +233,12 @@ extension Model {
                 guard db.preferences.refreshMinutes > 0, !keychainRequired.contains(source) else { continue }
                 if let retry = retries[source] {
                     guard let next = retry.retryAt, next <= clock else { continue }
-                } else {
-                    let pending = source == .gmail && db.mailbox?.importing == true
-                    let delay = pending ? 25.0 : Double(db.preferences.refreshMinutes * 60)
-                    if clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast) < delay { continue }
+                } else if source == .gmail, db.mailbox?.importing == true {
+                    guard let nextImport, nextImport <= .now else { continue }
+                } else if clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast)
+                    < Double(db.preferences.refreshMinutes * 60)
+                {
+                    continue
                 }
             }
             startSync(source, manual: manual)
@@ -336,6 +376,13 @@ extension Model {
         summarizeArrivals(arrivals.map { roots.intersection($0) } ?? roots)
         let eligible = roots.filter { index.discussions[$0] == nil }
         classify(arrivals.map { eligible.intersection($0) } ?? eligible)
+        if let arrivals, db.preferences.triage == .onDevice,
+            db.preferences.triageSources?.contains(.gmail) == true
+        {
+            let history = eligible.subtracting(arrivals).compactMap(lookup).sorted { $0.date > $1.date }
+            let inputs = history.compactMap { db.candidate($0) }
+            if !inputs.isEmpty { try? triageExistingMail(inputs, automatic: true) }
+        }
         guard arrivals == nil, db.preferences.autoDraft else { return }
         var remaining = 3
         for item in db.items where roots.contains(item.id) && item.bucket == .needs && item.draft.isEmpty {

@@ -69,6 +69,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var reportStatus: RunStatus?
     package var changesOnly: Bool?
     package var decision: InboxDecision?
+    var followUpRevision: String?
     package var ignoredSuggestion: String?
     package var mailAccount: String?
     package var mailSignals: MailSignals?

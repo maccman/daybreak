@@ -1,33 +1,38 @@
 import Foundation
 
-/// A local view over the existing mail record and optional triage result.
-/// Suggestions are disposable, and never change the state of a request.
-package struct FollowUp: Identifiable {
+/// Explicitly tracked requests have their own owners and lifecycle.
+package struct TrackedEntry: Identifiable {
     package enum Section: String {
         case yourTurn = "Your turn"
         case waiting = "Waiting on others"
-        case suggested = "Suggested by AI"
         case history = "History"
     }
 
     package let itemID: String
     package let section: Section
-    package let request: TrackedRequest?
+    package let request: TrackedRequest
     package let title: String
     package let detail: String
     package let person: String
     package let date: Date
-    package var id: String { itemID + ":" + (request?.id.uuidString ?? "suggestion") }
+    package var id: String { itemID + ":" + request.id.uuidString }
 }
 
 extension Item {
-    package var followUps: [FollowUp] {
-        let tracked = requests
-        let entries = tracked.compactMap { request -> FollowUp? in
+    /// One row per incoming email thread. A reply or newer revision invalidates
+    /// the prediction, while simply reading the message leaves it outstanding.
+    package var awaitingMe: Bool {
+        source == .gmail && !sample && inInbox && bucket == .needs && posts.last?.mine == false
+            && followUpRevision == revision && ignoredSuggestion != revision
+            && reason != Triage.moved && reason != "Team reply"
+    }
+
+    package var trackedEntries: [TrackedEntry] {
+        requests.compactMap { request -> TrackedEntry? in
             guard request.outgoing || request.ask.owner == mailAccount || request.status == .resolved else {
                 return nil
             }
-            let section: FollowUp.Section
+            let section: TrackedEntry.Section
             if !request.open {
                 section = .history
             } else if request.outgoing {
@@ -35,23 +40,12 @@ extension Item {
             } else {
                 section = request.status == .waiting ? .yourTurn : .waiting
             }
-            return FollowUp(
+            return TrackedEntry(
                 itemID: id, section: section, request: request, title: request.ask.title,
                 detail: request.outcome ?? request.response?.messageText ?? "",
                 person: request.outgoing ? request.ask.owner : request.requester,
                 date: request.event?.date ?? request.response?.date ?? date)
         }
-        guard tracked.isEmpty, bucket == .needs, posts.last?.mine == false,
-            ignoredSuggestion != revision, let decision,
-            [.urgent, .action].contains(decision.attention), decision.confidence >= 0.85,
-            (decision.categoryConfidence >= 0.85 && [.decision, .review].contains(decision.category))
-                || mailSignals?.possibleRequest == true
-        else { return entries }
-        return [
-            FollowUp(
-                itemID: id, section: .suggested, request: nil, title: title, detail: preview,
-                person: sender, date: date)
-        ]
     }
 
     package mutating func resolveSample(_ request: TrackedRequest, text: String) throws {

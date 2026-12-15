@@ -5,8 +5,13 @@ extension Mailbox {
     var importDescription: String {
         if loadingOlder { return "Loading earlier mail · \(remaining) left" }
         if !preparing { return "Updating Gmail · \(remaining) left" }
-        if remaining > 0 { return "Sorting the last 30 days · \(remaining) left" }
-        return cursor.isEmpty ? "Finding recent conversations…" : "Preparing the last 30 days…"
+        if remaining > 0 {
+            if let processed {
+                return "Importing Gmail · \(processed.formatted()) of \((processed + remaining).formatted())"
+            }
+            return "Importing Gmail · \(remaining.formatted()) left"
+        }
+        return cursor.isEmpty ? "Finding recent conversations…" : "Checking Inbox and Sent…"
     }
 }
 
@@ -17,7 +22,10 @@ struct GmailWelcome: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if mailbox.preparing {
+            if mailbox.preparing, let processed = mailbox.processed, mailbox.remaining > 0 {
+                ProgressView(value: Double(processed), total: Double(processed + mailbox.remaining))
+                    .progressViewStyle(.circular).controlSize(.small).frame(width: 24)
+            } else if mailbox.preparing && m.syncing.contains(.gmail) {
                 ProgressView().controlSize(.small).frame(width: 24)
             } else {
                 Image(systemName: "tray.full").font(.title2).foregroundStyle(.secondary).frame(width: 24)
@@ -25,8 +33,14 @@ struct GmailWelcome: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(mailbox.preparing ? mailbox.importDescription : "Your priority inbox")
                     .fontWeight(.medium).monospacedDigit()
-                Text("Recent conversations, requests and alerts. Choose All for the full inbox.")
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                Text(
+                    mailbox.preparing
+                        ? (m.db.preferences.refreshMinutes == 0
+                            ? "Automatic sync is off. Continue to import the next batch."
+                            : "You can use your inbox while the last 30 days download in the background.")
+                        : "Recent conversations, requests and alerts. Choose All for the full inbox."
+                )
+                .font(.callout).foregroundStyle(.secondary).lineLimit(3)
             }
             Spacer(minLength: 0)
             if mailbox.preparing && m.db.preferences.refreshMinutes == 0 {

@@ -101,6 +101,22 @@ extension Service {
 
     // Leave quota for history, read changes and user-initiated sends between batches.
     static let mailBatchSize = 16
+    // Gmail charges 120 units per full thread against 6,000 per user/minute.
+    // Pace eight at a time after the first page, leaving room for live traffic.
+    static let continuationSize = 8
+    static let continuationInterval: TimeInterval = 11
+
+    private func importCheckpoint(
+        _ ids: [String], processed: Int, batchSize: Int, initial: Bool,
+        arrivals: [String: Set<String>]? = nil, discovering: Bool = false, older: Bool = false,
+        started: Date = .now
+    ) -> Mailbox.Pending {
+        let interval = Self.continuationInterval * (batchSize > Self.continuationSize ? 2 : 1)
+        return .init(
+            ids: ids, initial: initial, arrivals: arrivals, needsListing: discovering ? true : nil,
+            older: older ? true : nil, processed: processed,
+            nextBatch: started.addingTimeInterval(interval))
+    }
 
     package func syncMail(previous: Mailbox?, known: Set<String>, quickStart: Bool = false, older: Bool = false)
         async throws -> MailBatch
@@ -119,8 +135,11 @@ extension Service {
         if quickStart && first && known.isEmpty && !older {
             let ids = try await list(label: "INBOX", since: since, primary: true)
             if !ids.isEmpty {
+                let started = Date.now
                 let items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), account: mailbox.email)
-                mailbox.pending = .init(ids: [], initial: true, needsListing: true)
+                mailbox.pending = importCheckpoint(
+                    [], processed: items.count, batchSize: Self.mailBatchSize, initial: true, discovering: true,
+                    started: started)
                 return MailBatch(mailbox: mailbox, items: items, initial: true)
             }
         }
@@ -138,7 +157,9 @@ extension Service {
             mailbox.syncedAt = previous.syncedAt
             mailbox.historyStart = window.start
             if ids.count > Self.mailBatchSize {
-                mailbox.pending = .init(ids: Array(ids.dropFirst(Self.mailBatchSize)), initial: true, older: true)
+                mailbox.pending = importCheckpoint(
+                    Array(ids.dropFirst(Self.mailBatchSize)), processed: Self.mailBatchSize,
+                    batchSize: Self.mailBatchSize, initial: true, older: true)
             }
             var items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), account: mailbox.email)
             for i in items.indices { items[i].historyOnly = true }
@@ -176,10 +197,12 @@ extension Service {
         if let pending = previous?.pending { queue.append(contentsOf: pending.ids) }
         var seen = Set<String>()
         queue = queue.filter { seen.insert($0).inserted }
-        let batch = Set(queue.prefix(Self.mailBatchSize))
+        let limit = previous?.pending == nil ? Self.mailBatchSize : Self.continuationSize
+        let batch = Set(queue.prefix(limit))
+        let started = Date.now
         var items = try await fetchThreads(ids: batch, account: mailbox.email)
         // During backfill only an exact new INBOX message from history can opt
-        // into triage. A label change on an old message never qualifies.
+        // into cloud triage. A label change on an old message never qualifies.
         let fresh = items.filter { item in
             guard case .gmail(let thread, _, _, _) = item.destination else { return false }
             return arrivals[thread]?.contains(item.revision) == true && item.posts.last?.mine == false
@@ -201,9 +224,14 @@ extension Service {
         // survive a quit without treating the rest of the import as new.
         if queue.count > batch.count {
             for thread in batch { arrivals[thread] = nil }
-            mailbox.pending = Mailbox.Pending(
-                ids: Array(queue.dropFirst(batch.count)), initial: initial,
-                arrivals: arrivals.isEmpty ? nil : arrivals, older: loadingOlder ? true : nil)
+            // Older checkpoints only have pending IDs. Count previously fetched
+            // threads once on resume, excluding IDs about to be refreshed.
+            let prior =
+                previous?.pending?.processed
+                ?? (initial && !loadingOlder && !needsListing ? known.subtracting(seen).count : 0)
+            mailbox.pending = importCheckpoint(
+                Array(queue.dropFirst(batch.count)), processed: prior + batch.count, batchSize: limit,
+                initial: initial, arrivals: arrivals.isEmpty ? nil : arrivals, older: loadingOlder, started: started)
         }
         return MailBatch(mailbox: mailbox, items: items, initial: initial, arrivals: Set(fresh.map(\.id)))
     }
@@ -353,7 +381,9 @@ extension Service {
                     || ["bulk", "list"].contains(header("precedence").lowercased()),
                 automated: ["auto-generated", "auto-replied"].contains(automatic)
                     || labels.contains("CATEGORY_UPDATES") || labels.contains("CATEGORY_SOCIAL"),
-                important: labels.contains("STARRED") || labels.contains("IMPORTANT"))
+                important: labels.contains("STARRED") || labels.contains("IMPORTANT"),
+                starred: labels.contains("STARRED"),
+                unsubscribe: MailRoute.unsubscribe.matches(body) || html.contains(where: MailRoute.unsubscribe.matches))
             let tag = header("x-daybreak-team-v1")
             if !tag.isEmpty { post.mail?.teamReference = tag }
             post.mail?.uncertainAudience = ["from", "to", "cc", "bcc", "reply-to"].contains { name in

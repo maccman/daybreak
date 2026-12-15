@@ -66,7 +66,7 @@ struct ExistingMailTriage: View {
             if let pass = m.decisions.existingMail, pass.running {
                 ProgressView(value: Double(pass.total - pass.remaining), total: Double(pass.total))
                     .progressViewStyle(.circular).controlSize(.small)
-                Text("Sorting Gmail · \(pass.remaining) of \(pass.total) left")
+                Text("AI triage · \(pass.remaining) of \(pass.total) left")
                 Spacer()
                 Button("Stop") { m.decisions.stopExistingMail() }
                     .help("Keep completed results and stop sorting existing mail")

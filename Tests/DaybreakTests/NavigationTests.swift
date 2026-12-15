@@ -33,8 +33,8 @@ import Testing
         model.back()
         model.route.filters.unreadOnly = true
         #expect(model.rows.count == unread - 1)
-        model.chooseScope(.needs)
-        #expect(model.rows.allSatisfy { $0.unread && $0.bucket == .needs })
+        model.navigate(Route(page: .followUps))
+        #expect(model.rows.isEmpty && model.overview.awaitingMe == 0)
     }
 }
 
@@ -67,7 +67,7 @@ import Testing
         await model.runSearch()
         #expect(model.rows.isEmpty && !model.searching)
         model.db.preferences.showSample = false
-        #expect(model.overview.unread == 0 && model.overview.followUps.isEmpty)
+        #expect(model.overview.unread == 0 && model.overview.trackedEntries.isEmpty)
         model.back()
         #expect(model.rows.isEmpty)
     }
@@ -142,7 +142,7 @@ import Testing
         #expect(model.rows.count == 15 && model.selection == model.rows[12].id)
         model.chooseScope(.all)
         #expect(model.rows.count == 16)
-        model.chooseScope(.needs)
+        model.navigate(Route(page: .followUps))
         model.route = Route()
         #expect(model.inboxScope == .all)
         model.chooseScope(.priority)
@@ -184,4 +184,84 @@ import Testing
     model.refresh(manual: false)
     #expect(model.syncing.isEmpty)
     #expect(model.rows.map(\.id) == ["gmail:cached"])
+}
+
+@Test @MainActor func followUpsShowOnlyOutstandingAIRequestsAndSupportDoneAndUndo() async throws {
+    try await withInbox { model in
+        model.db.accounts = [.gmail]
+        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+        let item = Item(
+            id: "gmail:q", source: .gmail, sender: "Kim", title: "Proposal",
+            posts: [Post("Kim", "Could you review the proposal?")],
+            destination: .gmail(thread: "q", to: "kim@example.org", messageID: "q", subject: "Proposal"),
+            revision: "original")
+        var mail = item
+        mail.mailAccount = "me@example.org"
+        model.db.merge([mail])
+        model.chooseScope(.all)
+        model.navigate(Route(page: .followUps))
+        #expect(model.rows.isEmpty && model.overview.awaitingMe == 0)
+        #expect(!model.overview.trackedEntries.isEmpty)
+        model.db.preferences.selectTriage(.onDevice)
+        model.db.preferences.triageSources = [.gmail]
+        let incoming = try #require(model.lookup(mail.id))
+        let input = try #require(model.db.candidate(incoming))
+        let output = try Decisions.onDevice(.init(source: "Gmail", subject: mail.title, message: mail.preview)) {
+            question in
+            switch question.name {
+            case "attention": [0.05, 0.9, 0.05, 0]
+            case "category": [0, 0, 1, 0, 0, 0, 0, 0]
+            case "response": [1, 0]
+            default: [0, 1]
+            }
+        }
+        #expect(model.db.apply(output, for: input) == true)
+        #expect(model.rows.map(\.id) == [mail.id] && model.overview.awaitingMe == 1)
+        model.open(mail.id)
+        model.back()
+        let row = try #require(model.rows.first)
+        #expect(!row.unread && row.awaitingMe)
+        model.dismissFollowUp(row)
+        #expect(model.rows.isEmpty && model.overview.awaitingMe == 0)
+        #expect(model.lookup(row.id)?.inInbox == true)
+        model.undo()
+        #expect(model.rows.map(\.id) == [mail.id])
+        model.move(row, to: .closed)
+        #expect(model.rows.isEmpty)
+        model.undo()
+        #expect(model.rows.count == 1)
+        mail.posts.append(Post("Me", "Approved", mine: true))
+        mail.revision = "sent"
+        model.db.merge([mail])
+        #expect(model.rows.isEmpty && model.overview.awaitingMe == 0)
+        model.navigate(Route(page: .requests))
+        #expect(model.rows.contains { $0.id == "sample-budget" })
+        model.navigate(Route())
+        #expect(model.inboxScope == .all)
+    }
+}
+
+@Test @MainActor func automaticImportRespectsManualModeAndConnectionProblems() async {
+    await withInbox { model in
+        model.db.accounts = [.gmail]
+        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "")
+        #expect(model.nextImport != nil)
+        model.db.preferences.refreshMinutes = 0
+        #expect(model.nextImport == nil)
+        model.db.preferences.refreshMinutes = 10
+        model.syncing.insert(.gmail)
+        #expect(model.nextImport == nil)
+        model.syncing = []
+        model.db.preferences.pausedSources = [.gmail]
+        #expect(model.nextImport == nil)
+        model.db.preferences.pausedSources = nil
+        model.keychainRequired.insert(.gmail)
+        #expect(model.nextImport == nil)
+        model.keychainRequired = []
+        model.retries[.gmail, default: SyncRetry()].failed(SyncFailure.throttle(120), now: .now)
+        #expect(model.nextImport == nil)
+        model.retries = [:]
+        model.db.mailbox?.cursor = "done"
+        #expect(model.nextImport == nil)
+    }
 }

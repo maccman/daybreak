@@ -41,8 +41,8 @@ struct PrivateTracking: View {
                         Text("Track on this Mac").font(.headline)
                         Text(
                             post.mine
-                                ? "See who you’re waiting for in Follow-ups. No email will be sent."
-                                : "Keep this in Follow-ups under Your turn. Only you can see it.")
+                                ? "See who you’re waiting for in Go → Tracked Requests. No email will be sent."
+                                : "Find this in Go → Tracked Requests. Only you can see it.")
                         AskField(ask: $ask, addresses: owners) { presenting = false }
                         if let problem { Text(problem).foregroundStyle(Color.sun) }
                         HStack {

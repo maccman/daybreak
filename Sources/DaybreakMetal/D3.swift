@@ -86,8 +86,14 @@ final class D3 {
         func quoted(_ value: String) throws -> String {
             String(decoding: try encoder.encode(value), as: UTF8.self)
         }
+        var context = ""
+        if let hints = evidence.gmailContext {
+            context = try
+                ", \"deliveryHints\": \(quoted(hints)), \"today\": \(quoted(Date.now.formatted(.iso8601.year().month().day())))"
+        }
+        if let prior = evidence.previousMessage { context += try ", \"previousMessage\": " + quoted(prior) }
         let state = try """
-        {"source": \(quoted(evidence.source)), "subject": \(quoted(evidence.subject)), "message": \(quoted(evidence.message))}
+        {"source": \(quoted(evidence.source)), "subject": \(quoted(evidence.subject)), "message": \(quoted(evidence.message))\(context)}
         """
         let prefix = try header + encode(state + "\n\n", special: false)
         return try Decisions.onDevice(evidence) { question in
@@ -98,7 +104,8 @@ final class D3 {
     }
 
     private func suffix(for question: Decisions.Question) throws -> [llama_token] {
-        if let cached = suffixes[question.name] { return cached }
+        let key = question.name + question.instructions
+        if let cached = suffixes[key] { return cached }
         let options =
             try question.choices?.map { choice in
                 guard let value = choice["value"], let description = choice["description"] else { throw Self.invalid }
@@ -120,7 +127,7 @@ final class D3 {
             </think>\n\n
             """
         let tokens = try encode(suffix, special: true)
-        suffixes[question.name] = tokens
+        suffixes[key] = tokens
         return tokens
     }
 

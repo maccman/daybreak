@@ -42,7 +42,7 @@ struct DaybreakApp: App {
             }
             CommandGroup(after: .sidebar) {
                 SidebarPicker().pickerStyle(.menu)
-                if model.route.thread == nil && ![.people, .followUps].contains(model.route.page) {
+                if model.route.thread == nil && ![.people, .requests].contains(model.route.page) {
                     Menu("Filter") { ConversationFilterMenu(m: model) }
                 }
             }
@@ -52,6 +52,7 @@ struct DaybreakApp: App {
                 Divider()
                 Button("Inbox") { model.navigate(Route()) }.keyboardShortcut("1")
                 Button("Follow-ups") { model.navigate(Route(page: .followUps)) }.keyboardShortcut("6")
+                Button("Tracked Requests") { model.navigate(Route(page: .requests)) }
                 Button("Drafts & Saved") { model.navigate(Route(page: .workspace)) }.keyboardShortcut("2")
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")
                 Divider()
@@ -152,8 +153,8 @@ struct RootView: View {
                             } else {
                                 ThreadView(m: model, item: item).id(item.id)
                             }
-                        } else if model.route.page == .followUps {
-                            FollowUpsView(m: model)
+                        } else if model.route.page == .requests {
+                            TrackedRequestsView(m: model)
                         } else if model.route.page == .people {
                             PeopleView(m: model)
                         } else {
@@ -178,7 +179,7 @@ struct RootView: View {
                             .disabled(model.forwardStack.isEmpty).help("Forward  ⌘]")
                     }
                 }
-                if ![.people, .followUps].contains(model.route.page) || model.item != nil {
+                if ![.people, .requests].contains(model.route.page) || model.item != nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button("New message", systemImage: "square.and.pencil") { model.compose() }
                             .help("New message  ⌘N")
@@ -255,12 +256,8 @@ struct RootView: View {
             model.importReports()
             model.photos.updateLocalAccess(enabled: model.useMacPhotos)
         }
-        .task(id: model.canCleanUpMail) {
-            guard model.canCleanUpMail else { return }
-            let changes = await model.db.mailCleanup(contacts: Set(model.photos.contacts.map(\.email)))
-            guard !Task.isCancelled, !changes.isEmpty else { return }
-            model.db.applyMailCleanup(changes, contacts: Set(model.photos.contacts.map(\.email)))
-        }
+        .task(id: model.nextImport) { await model.continueImport() }
+        .task(id: model.mailPreparation) { await model.prepareMail() }
         .task {
             model.updates.start()
             await model.restoreGmail()
@@ -331,7 +328,7 @@ struct RootView: View {
             }
             return true
         }
-        if model.route.page == .followUps && model.item == nil { return false }
+        if model.route.page == .requests && model.item == nil { return false }
         if model.route.page == .search && model.item == nil && ![125, 126, 36].contains(event.keyCode) { return false }
         if event.charactersIgnoringModifiers?.lowercased() == "z", model.reversal != nil {
             model.undo()

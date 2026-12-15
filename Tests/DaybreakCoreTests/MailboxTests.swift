@@ -489,3 +489,27 @@ private actor DelayedSent {
     #expect(batch.items.filter(\.inInbox).map(\.id) == ["gmail:deferred"])
     #expect(batch.items.filter { $0.historyOnly == true }.map(\.id) == ["gmail:old"])
 }
+
+@Test func legacyImportResumesWithDurableProgressAndFinishes() async throws {
+    var mailbox = Mailbox(email: mailboxUser, cursor: "7")
+    mailbox.pending = .init(ids: (0..<19).map { "p\($0)" }, initial: true)
+    let api = service { path, _ in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"8"}"#
+        case "history": return #"{"historyId":"8"}"#
+        default: return fixture(path)
+        }
+    }
+    let known: Set<String> = ["existing", "other"]
+    let start = Date.now
+    let first = try await api.syncMail(previous: mailbox, known: known)
+    #expect(first.mailbox.processed == 10 && first.mailbox.remaining == 11)
+    let next = try #require(first.mailbox.nextBatch)
+    #expect(next.timeIntervalSince(start) >= Service.continuationInterval)
+    let restored = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(first.mailbox))
+    let second = try await api.syncMail(previous: restored, known: known)
+    #expect(second.mailbox.processed == 18 && second.mailbox.remaining == 3)
+    let final = try await api.syncMail(previous: second.mailbox, known: known)
+    #expect(!final.mailbox.importing && !final.mailbox.preparing && final.mailbox.nextBatch == nil)
+    #expect(Set((first.items + second.items + final.items).map(\.id)).count == 19)
+}
