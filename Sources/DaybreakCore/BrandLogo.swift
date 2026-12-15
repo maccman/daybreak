@@ -6,7 +6,7 @@ extension Item {
     /// Determine eligibility per received message, never per address or conversation.
     package func brandDomain(for post: Post?) -> String? {
         guard source == .gmail, case .gmail = destination, let post, !post.mine,
-            let mail = post.mail, mail.authenticated == true, mail.skipDefaultBrand != true,
+            let mail = post.mail, mail.authenticated == true, mail.allowsDefaultBrand == true,
             let address = try? Address.email(mail.from), let domain = address.split(separator: "@").last,
             BrandLogo.validHost(String(domain))
         else { return nil }
@@ -93,8 +93,11 @@ package enum BrandLogo {
         guard let dns = try? JSON(data: response), let status = dns["Status"].value as? Int,
             status == 0 || status == 3, !dns["TC"].bool
         else { return nil }
-        let records = dns["Answer"].items.filter {
-            $0["type"].int == 16 && $0["data"].text.trimmed.hasPrefix("v=" + version)
+        let records = dns["Answer"].items.filter { answer in
+            guard answer["type"].int == 16 else { return false }
+            let first = answer["data"].text.prefix { $0 != ";" }.split(separator: "=", maxSplits: 1)
+            return first.count == 2 && String(first[0]).trimmed.lowercased() == "v"
+                && String(first[1]).trimmed == version
         }
         if records.isEmpty { return [:] }
         guard status == 0, records.count == 1 else { return nil }
@@ -105,7 +108,8 @@ package enum BrandLogo {
             guard let equals = field.firstIndex(of: "=") else { return nil }
             let tag = String(field[..<equals]).trimmed.lowercased()
             guard !tag.isEmpty, tags[tag] == nil else { return nil }
-            tags[tag] = String(field[field.index(after: equals)...]).trimmed
+            let value = String(field[field.index(after: equals)...]).trimmed
+            tags[tag] = version == "DMARC1" && ["p", "sp", "t", "psd"].contains(tag) ? value.lowercased() : value
         }
         return tags["v"] == version ? tags : nil
     }

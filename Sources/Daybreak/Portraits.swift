@@ -140,6 +140,10 @@ struct ContactPhotoPermission {
         job?.cancel()
         let permissions = credential.scopes ?? []
         hasOtherContactsAccess = permissions.contains(GoogleAccess.otherContacts)
+        if !hasOtherContactsAccess && !otherPhotos.isEmpty {
+            otherPhotos.removeAll()
+            reset()
+        }
         guard
             permissions.contains(GoogleAccess.profile) || permissions.contains(GoogleAccess.contacts)
                 || hasOtherContactsAccess

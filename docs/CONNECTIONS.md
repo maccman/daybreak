@@ -67,7 +67,7 @@ For an existing connection, choose **Settings → Connections → Gmail → Mana
 
 Apple Contacts photos are off by default, even if macOS already allows access. Turn on **Settings → Connections → Use photos from Apple Contacts** to match photos locally. If macOS blocks access, check **System Settings → Privacy & Security → Contacts**. Turning the switch off clears local photo matches and leaves Google Contacts and macOS permissions unchanged.
 
-Enable **Show BIMI brand logos** in Connections to look up logos for incoming Gmail messages that pass DMARC and have no contact photo. This optional lookup can reveal the sender domain and request time to outside services. See [privacy and limitations](../SECURITY.md#brand-logos). Daybreak shows initials when a logo is unavailable.
+Enable **Show BIMI brand logos** in Connections to look up logos for incoming Gmail messages that pass DMARC and have no contact photo. Messages imported before this feature need their headers refreshed by Gmail sync before they qualify. This optional lookup can reveal the sender domain and request time to outside services. See [privacy and limitations](../SECURITY.md#brand-logos). Daybreak shows initials when a logo is unavailable.
 
 ## Reading attachments
 

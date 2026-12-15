@@ -116,6 +116,9 @@ import Testing
         }
         photos.refresh(
             account: "me@example.com", credential: Credential(token: "test", scopes: scopes), transport: transport)
+        if !scopes.contains(GoogleAccess.otherContacts) {
+            #expect(photos.googlePhoto("unsaved@example.com") == nil)
+        }
         while photos.loading { await Task.yield() }
     }
     let both: Set = [GoogleAccess.contacts, GoogleAccess.otherContacts]

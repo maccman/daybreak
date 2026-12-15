@@ -5,13 +5,13 @@ import Testing
 @testable import DaybreakCore
 
 @Test func brandLogosRequireIncomingAuthenticatedGmail() throws {
-    func message(_ auth: String, sent: Bool = false, selector: String = "") throws -> Item {
-        let headers = [
+    func message(_ auth: String, sent: Bool = false, selector: String? = nil) throws -> Item {
+        var headers = [
             ["name": "From", "value": "Team <hello@brand.example>"],
             ["name": "Authentication-Results", "value": auth],
-            ["name": "BIMI-Selector", "value": selector],
             ["name": "BIMI-Location", "value": "https://tracker.example/logo"],
         ]
+        if let selector { headers.append(["name": "BIMI-Selector", "value": selector]) }
         let message: [String: Any] = [
             "id": "in", "labelIds": [sent ? "SENT" : "INBOX"], "payload": ["headers": headers],
         ]
@@ -20,13 +20,19 @@ import Testing
     let pass = "mx.google.com; dkim=pass; dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=brand.example"
     var valid = try message(pass)
     #expect(valid.brandDomain(for: valid.posts.first) == "brand.example")
+    let explicit = try message(pass, selector: "v=BIMI1; s=default;")
+    #expect(explicit.brandDomain(for: explicit.posts.first) == "brand.example")
+    var legacy = valid
+    legacy.posts[0].mail?.allowsDefaultBrand = nil
+    let restored = try JSONDecoder().decode(Item.self, from: JSONEncoder().encode(legacy))
+    #expect(restored.brandDomain(for: restored.posts.first) == nil)
     valid.destination = .sample
     #expect(valid.brandDomain(for: valid.posts.first) == nil)
     for item in try [
         message(pass, sent: true), message(""), message(pass + ".other"),
         message(pass.replacingOccurrences(of: "dmarc=pass", with: "dmarc=fail")),
         message(pass.replacingOccurrences(of: "mx.google.com", with: "mx.other.com")),
-        message(pass, selector: "v=BIMI1; s=other"),
+        message(pass, selector: "v=BIMI1; s=other"), message(pass, selector: ""),
     ] {
         #expect(item.brandDomain(for: item.posts.last) == nil)
     }
@@ -55,6 +61,9 @@ private func dns(_ records: [String]) throws -> Data {
         #expect(!DaybreakPublicIPv4(ip))
     }
     #expect(DaybreakPublicIPv4(0x0808_0808))
+    #expect(!DaybreakPublicIPv4(0xc000_0001))
+    #expect(!DaybreakPublicIPv4(0xc000_0201))
+    #expect(DaybreakPublicIPv4(0xc000_4e0c))
 }
 
 @Test func bimiRequiresEnforcementBeforeFetchingAnyCertificate() async throws {
@@ -84,7 +93,7 @@ private func dns(_ records: [String]) throws -> Data {
             <title>Brand</title>\(content)</svg>
             """.utf8)
     }
-    #expect(BrandSVG.accepts(svg(#"<rect width="20" height="20" fill="red"/>"#)))
+    #expect(BrandSVG.accepts(svg(#"<rect class="cls-1" width="20" height="20" fill="red"/>"#)))
     for payload in [
         "<script/>", "<image href='https://example.com'/>", "<g onload='alert()'/>",
         "<path fill='url(https://example.com)'/>", "<use href='#recursive'/>", "<foreignObject/>",
@@ -129,6 +138,13 @@ private actor BrandFixture {
         return await fixture.certificates
     }
     #expect(await requests(records) == ["https://cert.example/brand.pem"])
+    records["_dmarc.shop.co.uk"] = try dns(["v = DMARC1; p=REJECT; sp=Quarantine"])
+    #expect(await requests(records) == ["https://cert.example/brand.pem"])
+    for policy in ["v = DMARC1; p=none", "v=DMARC1; p=reject; t=Y", "v=DMARC1; p=reject; psd=N"] {
+        records["_dmarc.mail.shop.co.uk"] = try dns([policy])
+        #expect(await requests(records).isEmpty)
+    }
+    records["_dmarc.mail.shop.co.uk"] = none
     for response in try [dns(["v=BIMI1; l=; a="]), dns([brand, brand]), Data(#"{"Status":2}"#.utf8)] {
         records["default._bimi.mail.shop.co.uk"] = response
         #expect(await requests(records).isEmpty)
