@@ -232,7 +232,7 @@ struct AccountSheet: View {
             if source == .gmail {
                 if google {
                     Text(
-                        "Daybreak can read and send Gmail and update read status. You review mail before sending. Google Contacts provides names, photos and address suggestions. Allow Other contacts for photos of unsaved senders. Both contact permissions are read-only and optional."
+                        "Daybreak can read and send Gmail and update read status. Google Contacts supplies names, photos and address suggestions. Allow Other contacts for photos of unsaved senders. Both contact permissions are optional and read-only."
                     )
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
