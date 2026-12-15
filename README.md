@@ -32,7 +32,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team**, click **Review**, then **Simulate send**. The message appears alongside the replies from Maya and Finance.
 2. Choose **Reply All** in the composer. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply, click **Review** and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
-4. Use **All** or **Needs you** in the toolbar. Open **View → Filter** or the toolbar’s **View options** menu to filter by source, category, unread status or agent reports. Active filters appear under the window title. Press **Esc** in the list to clear them without changing the selected view. Press **L** to snooze a thread until tomorrow, **E** to archive and **Z** to undo.
+4. Gmail opens in **Priority** with up to 12 recent conversations, requests and alerts. Choose **Show more** to expand the list, **All** for the full inbox or **Needs you** for requests. Daybreak remembers your choice of Priority or All. Open **View → Filter** or the toolbar’s **View options** menu to filter by source, category, unread status or agent reports. Active filters appear under the window title. Press **Esc** in the list to clear them without changing the selected view. Press **L** to snooze a thread until tomorrow, **E** to archive and **Z** to undo.
 5. Use **View → Sidebar** to choose **Icons Only**, **Icons and Text** or **Automatic**. Automatic switches to a narrow rail below 1,000 points. Hover over an icon to see its name and any count. Click the gear or press **⌘,** for Settings. You can also change the sidebar in General. The account button at the bottom of the sidebar and **⌘4** open Connections directly. Connecting an account hides the samples. Show or reset them in **Settings → General**.
 
 [How team discussions and customer replies travel over Gmail](docs/CONVERSATIONS.md)
@@ -78,7 +78,7 @@ For private sorting on Apple silicon, choose **Settings → Triage → Sort with
 
 Cloud options include **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources they receive the source type, subject and an excerpt of the latest message. These providers can hide high-confidence, low-risk automated mail.
 
-Daybreak shows incoming items immediately. Only ambiguous new Gmail messages reach the selected model. If it fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
+Daybreak shows incoming items immediately. Only ambiguous new Gmail messages reach the selected model automatically. To sort older mail, click **Triage Mail** in the Priority introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
 ### Notifications from local agents
 

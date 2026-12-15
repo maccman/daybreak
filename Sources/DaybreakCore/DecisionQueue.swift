@@ -7,14 +7,25 @@ import Observation
     private struct Job {
         let input: DecisionInput
         var group: UUID?
+        var existing = false
         let current: @MainActor () -> Bool
         let deliver: @MainActor (InboxDecision) -> Void
     }
     private struct Active {
         let input: DecisionInput
         let token: UUID
+        let existing: Bool
         let task: Task<Void, Never>
     }
+
+    package struct MailProgress {
+        package let total: Int
+        package fileprivate(set) var remaining: Int
+        package fileprivate(set) var sorted = 0
+        package fileprivate(set) var hidden = 0
+        package var running: Bool { remaining > 0 }
+    }
+    package private(set) var existingMail: MailProgress?
 
     private let client: Decisions
     private let onDevice: @Sendable (DecisionInput.Evidence) async throws -> InboxDecision
@@ -74,6 +85,38 @@ import Observation
         startAvailable()
     }
 
+    /// Only user-confirmed snapshots enter this pass. Live jobs stay ahead of it.
+    package func submitExistingMail(
+        _ inputs: [DecisionInput], current: @escaping @MainActor (DecisionInput) -> Bool,
+        deliver: @escaping @MainActor (DecisionInput, InboxDecision) -> Void
+    ) throws {
+        guard existingMail?.running != true else { return }
+        guard Date.now >= retryAfter else { throw Problem("Wait a minute before trying triage again.") }
+        let group = UUID()
+        var occupied = Set(active.keys)
+        occupied.formUnion(pending.map(\.input.id))
+        let start = pending.count
+        for input in inputs where input.source == .gmail && occupied.insert(input.id).inserted {
+            skipped[input.id] = nil
+            pending.append(
+                Job(
+                    input: input, group: input.engine == .api ? group : nil, existing: true,
+                    current: { current(input) }, deliver: { deliver(input, $0) }))
+        }
+        let total = pending.count - start
+        guard total > 0 else { throw Problem("These conversations are already queued for triage.") }
+        existingMail = MailProgress(total: total, remaining: total)
+        startAvailable()
+    }
+
+    package func stopExistingMail() {
+        pending.removeAll { $0.existing }
+        for (id, job) in active where job.existing {
+            active.removeValue(forKey: id)?.task.cancel()
+        }
+        startAvailable()
+    }
+
     private func enqueue(_ job: Job) {
         let input = job.input
         guard Date.now >= retryAfter else {
@@ -84,8 +127,14 @@ import Observation
             !pending.contains(where: { $0.input == input })
         else { return }
         remove(id: input.id)
-        // Keep a live local alert from waiting behind an account's initial sync.
-        if input.source.agent, let i = pending.firstIndex(where: { !$0.input.source.agent }) {
+        insert(job)
+    }
+
+    private func insert(_ job: Job) {
+        // Keep new alerts first, then other live arrivals, then existing mail.
+        if job.input.source.agent, let i = pending.firstIndex(where: { !$0.input.source.agent }) {
+            pending.insert(job, at: i)
+        } else if !job.existing, let i = pending.firstIndex(where: { $0.existing }) {
             pending.insert(job, at: i)
         } else {
             pending.append(job)
@@ -111,6 +160,7 @@ import Observation
         func matches(_ input: DecisionInput) -> Bool {
             source == nil || source == (input.source.agent ? .local : input.source)
         }
+        if source == nil || source == .gmail { existingMail = nil }
         skipped = skipped.filter { !matches($0.value) }
         pending.removeAll { matches($0.input) }
         for (id, job) in active where matches(job.input) {
@@ -143,10 +193,13 @@ import Observation
                 await self?.run(jobs, token: token)
             }
             for job in jobs {
-                active[job.input.id] = Active(input: job.input, token: token, task: task)
+                active[job.input.id] = Active(input: job.input, token: token, existing: job.existing, task: task)
             }
         }
         count = active.count + pending.count
+        if existingMail?.running == true {
+            existingMail?.remaining = pending.count(where: \.existing) + active.values.count(where: \.existing)
+        }
     }
 
     private func run(_ jobs: [Job], token: UUID) async {
@@ -194,10 +247,14 @@ import Observation
                     issue = nil
                     lastMilliseconds = Int(start.duration(to: .now) / .milliseconds(1))
                     job.deliver(decision)
+                    if job.existing {
+                        existingMail?.sorted += 1
+                        if decision.canHide { existingMail?.hidden += 1 }
+                    }
                 case .retry:
                     var single = job
                     single.group = nil
-                    pending.append(single)
+                    insert(single)
                 case .refused:
                     // Keep the local result. Never automatically resubmit a refusal.
                     break
@@ -211,10 +268,10 @@ import Observation
             // Do not fan out transport, authentication or quota failures.
             retryAfter = Date.now.addingTimeInterval(60)
             for job in active.values {
-                remember(job.input)
+                if !job.existing { remember(job.input) }
                 job.task.cancel()
             }
-            for job in pending { remember(job.input) }
+            for job in pending where !job.existing { remember(job.input) }
             pending = []
             active = [:]
         }

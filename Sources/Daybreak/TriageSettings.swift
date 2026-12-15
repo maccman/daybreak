@@ -30,7 +30,7 @@ struct TriageSettings: View {
         if m.decisions.issue != nil { return "Using local sorting" }
         if m.decisions.count > 0 { return "Sorting \(m.decisions.count)" }
         if let elapsed = m.decisions.lastMilliseconds { return "Last decision · \(elapsed) ms" }
-        return "Ready for new messages"
+        return "Ready"
     }
 
     private var engine: TriageEngine { m.db.preferences.triage }
@@ -226,6 +226,12 @@ struct TriageSettings: View {
                 }
                 .disabled(
                     test != nil || replacing || (!enabled.contains(source) && !ready))
+                if source == .gmail, enabled.contains(.gmail), m.db.accounts.contains(.gmail) {
+                    ExistingMailTriage(m: m)
+                        .disabled(
+                            m.decisions.existingMail?.running != true
+                                && (test != nil || replacing || !m.writable || !ready))
+                }
             }
             if enabled.contains(.local) {
                 Button("Send Test Report to Inbox") {
@@ -257,11 +263,11 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine == .onDevice {
                     Text(
-                        "Only ambiguous new Gmail messages reach d3. It can flag a message as Needs you. Only your rules and Daybreak’s local filters can hide mail."
+                        "d3 checks ambiguous new mail automatically. You can also sort existing mail on this Mac. Only your rules and Daybreak’s local filters can hide mail."
                     )
                 } else if m.db.accounts.contains(.gmail) {
                     Text(
-                        "If you enable Gmail, only ambiguous new mail goes to the provider. Daybreak can hide low-risk automated mail. Uncertain results stay visible."
+                        "Gmail triage runs on new mail automatically. You can also sort existing inbox mail that local rules couldn’t classify. Only high-confidence, low-risk automated mail moves to Hidden."
                     )
                 } else {
                     Text("Rules and snoozes take priority. If triage fails, Daybreak keeps sorting locally.")

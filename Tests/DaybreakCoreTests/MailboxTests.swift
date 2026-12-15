@@ -126,6 +126,7 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
         let batch = try await api.syncMail(
             previous: cursor.map { Mailbox(email: mailboxUser, cursor: $0) }, known: ["old"])
         #expect(batch.items.count == 4)
+        #expect(batch.initial && batch.arrivals.isEmpty)
         #expect(batch.mailbox.cursor == "550")
         let item = try #require(batch.items.first { $0.id == "gmail:out" })
         #expect(item.posts.last?.mine == true)
@@ -372,4 +373,119 @@ private actor DelayedSent {
     let batch = try await api.syncMail(previous: stored, known: [])
     #expect(batch.initial && batch.items.count == 3)
     #expect(batch.arrivals == ["gmail:new"])
+}
+
+@Test func primaryPageResumesWithFullListingAndLiveArrivals() async throws {
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"500"}"#
+        case "threads":
+            #expect(query["q"]?.hasPrefix("after:") == true)
+            if query["q"]?.contains("category:primary") == true {
+                #expect(query["maxResults"] == "16")
+                #expect(query["labelIds"] == "INBOX")
+                #expect(query["pageToken"] == nil)
+                return #"{"threads":[{"id":"p1"}],"nextPageToken":"unused"}"#
+            }
+            if query["labelIds"] == "SENT" { return #"{"threads":[{"id":"sent"}]}"# }
+            return #"{"threads":[{"id":"p1"},{"id":"p2"},{"id":"now"}]}"#
+        case "history":
+            #expect(query["startHistoryId"] == "500")
+            return
+                #"{"historyId":"501","history":[{"messagesAdded":[{"message":{"threadId":"now","id":"mnow","labelIds":["INBOX"]}}]}]}"#
+        default: return fixture(path, sent: path == "sent")
+        }
+    }
+    let first = try await api.syncMail(previous: Mailbox(email: mailboxUser, cursor: ""), known: [], quickStart: true)
+    #expect(first.initial && first.arrivals.isEmpty)
+    #expect(first.items.map(\.id) == ["gmail:p1"])
+    #expect(first.mailbox.preparing && first.mailbox.importing)
+    #expect(first.mailbox.earliest == first.mailbox.syncedAt.addingTimeInterval(-30 * 86400))
+    var checkpoint = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(first.mailbox))
+    checkpoint.preferAll = true
+    checkpoint.welcomeDismissed = true
+    let rest = try await api.syncMail(previous: checkpoint, known: ["p1"], quickStart: true)
+    #expect(Set(rest.items.map(\.id)) == ["gmail:p2", "gmail:sent", "gmail:now"])
+    #expect(rest.initial && rest.arrivals == ["gmail:now"])
+    #expect(!rest.mailbox.importing && rest.mailbox.cursor == "501")
+    #expect(rest.mailbox.preferAll == true && rest.mailbox.welcomeDismissed == true)
+    #expect(rest.mailbox.earliest == first.mailbox.earliest)
+}
+
+@Test func emptyPrimaryStillListsInboxAndSent() async throws {
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"5"}"#
+        case "threads":
+            if query["q"]?.contains("category:primary") == true { return "{}" }
+            return #"{"threads":[{"id":"\#(query["labelIds"] ?? "")"}]}"#
+        default: return fixture(path, sent: path == "SENT")
+        }
+    }
+    let first = try await api.syncMail(previous: nil, known: [], quickStart: true)
+    #expect(first.initial && !first.mailbox.importing)
+    #expect(Set(first.items.map(\.id)) == ["gmail:INBOX", "gmail:SENT"])
+}
+
+@Test func earlierMailStaysInSearchAndPreservesLiveCursor() async throws {
+    let mailbox = Mailbox(email: mailboxUser, cursor: "42")
+    let window = mailbox.earlierWindow
+    let ids = (1...17).map { #"{"id":"old\#($0)"}"# }.joined(separator: ",")
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"45"}"#
+        case "threads":
+            #expect(
+                query["q"]
+                    == "after:\(Int(window.start.timeIntervalSince1970)) before:\(Int(window.end.timeIntervalSince1970))"
+            )
+            return #"{"threads":[{"id":"known"},\#(ids)]}"#
+        case "history":
+            #expect(query["startHistoryId"] == "42")
+            return
+                #"{"historyId":"46","history":[{"messagesAdded":[{"message":{"threadId":"now","id":"mnow","labelIds":["INBOX"]}}]}]}"#
+        default: return fixture(path)
+        }
+    }
+    let first = try await api.syncMail(previous: mailbox, known: ["known"], older: true)
+    #expect(first.initial && first.items.count == 16)
+    #expect(first.mailbox.cursor == "42" && first.mailbox.remaining == 1)
+    #expect(first.mailbox.loadingOlder && first.mailbox.earliest == window.start)
+    #expect(first.items.allSatisfy { $0.historyOnly == true && !$0.inInbox })
+    var db = Inbox()
+    db.merge(first.items)
+    #expect(db.filtered(search: "Budget").count == 16)
+    let index = ConversationIndex(items: db.items, team: db.team)
+    #expect(InboxOverview(inbox: db, index: index, now: .now).unread == 0)
+    let known = Set((1...16).map { "old\($0)" }).union(["known"])
+    let rest = try await api.syncMail(previous: first.mailbox, known: known)
+    #expect(rest.initial && rest.arrivals == ["gmail:now"])
+    #expect(rest.mailbox.cursor == "46" && !rest.mailbox.importing)
+    #expect(rest.mailbox.earlierWindow.end == window.start)
+    #expect(rest.items.filter { $0.historyOnly == true }.map(\.id) == ["gmail:old17"])
+    #expect(rest.items.filter(\.inInbox).map(\.id) == ["gmail:now"])
+    var reply = try #require(first.items.first)
+    reply.revision += "-reply"
+    reply.historyOnly = nil
+    db.merge([reply])
+    #expect(db.items.filter(\.inInbox).map(\.id) == [reply.id])
+}
+
+@Test func newDeliveryQueuedBehindOtherLiveMailStillSurfacesDuringEarlierImport() async throws {
+    var mailbox = Mailbox(email: mailboxUser, cursor: "77")
+    mailbox.pending = .init(
+        ids: ["deferred", "old"], initial: true, arrivals: ["deferred": ["mdeferred"]], older: true)
+    let api = service { path, _ in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"78"}"#
+        case "history":
+            return
+                #"{"historyId":"78","history":[{"labelsAdded":[{"message":{"threadId":"old","id":"mold","labelIds":["INBOX"]}}]}]}"#
+        default: return fixture(path)
+        }
+    }
+    let batch = try await api.syncMail(previous: mailbox, known: [])
+    #expect(batch.arrivals == ["gmail:deferred"])
+    #expect(batch.items.filter(\.inInbox).map(\.id) == ["gmail:deferred"])
+    #expect(batch.items.filter { $0.historyOnly == true }.map(\.id) == ["gmail:old"])
 }

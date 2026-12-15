@@ -94,6 +94,7 @@ package struct DecisionInput: Equatable, Sendable {
     package let id: String
     package let source: Source
     let revision: String
+    let account: String?
     let postID: String
     let bucket: Bucket
     let reason: String
@@ -114,6 +115,7 @@ package struct DecisionInput: Equatable, Sendable {
         id = item.id
         source = item.source
         revision = item.revision
+        account = item.mailAccount
         postID = post.id
         bucket = item.bucket
         reason = item.reason

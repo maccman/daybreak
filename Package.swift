@@ -10,6 +10,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "DaybreakCore"),
+        .target(name: "LoginKeychain"),
         .binaryTarget(
             name: "llama",
             url: "https://github.com/ggml-org/llama.cpp/releases/download/b13304/llama-b13304-xcframework.zip",
@@ -18,7 +19,7 @@ let package = Package(
         .target(name: "DaybreakMetal", dependencies: ["DaybreakCore", "llama"]),
         .executableTarget(
             name: "Daybreak",
-            dependencies: ["DaybreakCore", "DaybreakMetal", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: ["DaybreakCore", "DaybreakMetal", "LoginKeychain", .product(name: "Sparkle", package: "Sparkle")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "DaybreakCoreTests", dependencies: ["DaybreakCore"]),

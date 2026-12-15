@@ -105,6 +105,9 @@ private func scores(_ question: Decisions.Question) -> [Double] {
         #expect(db.items[0].bucket == item.bucket && db.items[0].reason == item.reason)
         routine.actionProbability = 0
         #expect(!routine.canHide)
+        #expect(db.apply(routine, for: input) == true)
+        #expect(item.isPriority(at: item.date))
+        #expect(db.items[0].isPriority(at: item.date))
         let low = try Decisions.onDevice(input.evidence) { q in
             q.name == "attention" ? [0, 0.79, 0.2, 0.01] : scores(q)
         }

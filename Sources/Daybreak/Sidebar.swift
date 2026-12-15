@@ -36,7 +36,10 @@ struct Sidebar: View {
     var body: some View {
         let overview = m.overview
         List(selection: selection) {
-            row(.inbox, .inbox, count: overview.unread)
+            row(
+                .inbox, .inbox,
+                count: m.db.mailbox != nil && m.db.mailbox?.preferAll != true
+                    ? overview.priorityUnread : overview.unread)
             row(.followUps, .followUps, count: overview.yourTurn)
             row(.people, .people)
             row(.workspace, .bookmark)
