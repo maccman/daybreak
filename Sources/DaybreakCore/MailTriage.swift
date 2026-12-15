@@ -106,7 +106,7 @@ enum MailRoute: String, Codable, Sendable {
     private static let campaign = pattern(
         #"https?://(?:[\w.-]+\.)?(?:substack\.com/redirect|beehiiv\.com/|klaviyo\.com/|mailchi\.mp/|list-manage\.com/|km[a-z]+-lists\.com/)"#
     )
-    private static let offer = pattern(
+    static let offer = pattern(
         #"\b(?:newsletter|shop (?:now|the)|limited.time offer|discount code|holiday (?:sale|gift)|sponsored by|gift guide|sale ends|order now|free shipping|view this post on the web|don.t miss out)\b|\b(?:save \d+%|\d+% off)"#
     )
     private static let bulletin = pattern(#"^(?:your )?(?:daily|weekly|monthly) digest[.!]?$"#)

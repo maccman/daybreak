@@ -364,3 +364,10 @@ private func existingInbox() throws -> Inbox {
     #expect(db.items[0].mailRoute == .mixed && db.items[0].inInbox)
     #expect(await db.mailCleanup().isEmpty)
 }
+
+@Test func oldKeywordSaleIsRankedBelowRealRequests() throws {
+    var sale = try incoming("Holiday sale ends tonight")
+    MailRoute.urgent.apply(to: &sale)
+    let personal = sorted(try incoming("Can you review the plan?")).items[0]
+    #expect(sale.priorityRank(at: sale.date) < personal.priorityRank(at: sale.date))
+}

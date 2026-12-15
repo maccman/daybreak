@@ -24,7 +24,7 @@ extension Item {
         let sender = posts.last?.mail?.from ?? correspondent
         let footer = String(decoding: (posts.last?.text ?? "").utf8.suffix(1600), as: UTF8.self)
         let automated =
-            hasAutomationHints || MailRoute.robot.matches(sender)
+            hasAutomationHints || MailRoute.offer.matches(String(title.prefix(250))) || MailRoute.robot.matches(sender)
             || footer.localizedCaseInsensitiveContains("unsubscribe")
         let bonus = recent ? 1 : 0
         if automated { return (mailRoute == .urgent ? 4 : 1) + bonus }
