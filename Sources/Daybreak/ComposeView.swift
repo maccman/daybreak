@@ -6,7 +6,6 @@ struct ComposeView: View {
     let m: Model
     @State var draft: MailDraft
     @State var warning: String?
-    @State private var review: MailDraft?
     @State private var suggestions: RequestSuggestions?
     @State private var showCc = false
     @State private var selection: TextSelection?
@@ -27,62 +26,67 @@ struct ComposeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(review == nil ? (draft.thread == nil ? "New message" : "Reply") : "Review message")
+                Text(draft.thread == nil ? "New message" : "Reply")
                     .font(.title3.weight(.semibold))
                 Spacer()
                 Image(systemName: "envelope")
                 Text(m.db.mailbox?.email ?? "Local draft").foregroundStyle(Color.dim)
             }.padding(.bottom, 16)
+            if let pending = m.pendingSend, pending.message.id != draft.id {
+                UndoSendBar(pending: pending) {
+                    m.db.keep(draft)
+                    m.composing = nil
+                    m.undoSend(pending.id)
+                }.padding(.bottom, 10)
+            }
             Divider()
-            if let review {
-                MailReview(draft: review)
-            } else {
-                Group {
-                    addressRow("To", text: $draft.to, field: .to)
-                    if showCc || !draft.cc.isEmpty { addressRow("Cc", text: $draft.cc, field: .cc) }
-                }.disabled(draft.record.update != nil)
-                HStack {
-                    Text("Subject").foregroundStyle(Color.dim).frame(width: 56, alignment: .leading)
-                    TextField("Subject", text: $draft.subject).textFieldStyle(.plain).font(.body.weight(.medium))
-                        .focused($focus, equals: .subject).disabled(draft.thread != nil)
-                        .onSubmit { focus = .body }
-                }.frame(height: 38)
+            Group {
+                addressRow("To", text: $draft.to, field: .to)
+                if showCc || !draft.cc.isEmpty { addressRow("Cc", text: $draft.cc, field: .cc) }
+            }.disabled(draft.record.update != nil)
+            HStack {
+                Text("Subject").foregroundStyle(Color.dim).frame(width: 56, alignment: .leading)
+                TextField("Subject", text: $draft.subject).textFieldStyle(.plain).font(.body.weight(.medium))
+                    .focused($focus, equals: .subject).disabled(draft.thread != nil)
+                    .onSubmit { focus = .body }
+            }.frame(height: 38)
+            Divider()
+            if let change = draft.record.update {
+                Text(change.action.label + " · " + change.ask.title).font(.callout.weight(.medium)).foregroundStyle(
+                    Color.sun
+                ).padding(.top, 10)
+            }
+            TextEditor(text: $draft.text, selection: $selection)
+                .focused($focus, equals: .body).scrollContentBackground(.hidden)
+                .font(.system(size: 15)).lineSpacing(4).padding(.vertical, 12)
+                .frame(minHeight: 88)
+            if !draft.record.asks.isEmpty {
                 Divider()
-                if let change = draft.record.update {
-                    Text(change.action.label + " · " + change.ask.title).font(.callout.weight(.medium)).foregroundStyle(
-                        Color.sun
-                    ).padding(.top, 10)
-                }
-                TextEditor(text: $draft.text, selection: $selection)
-                    .focused($focus, equals: .body).scrollContentBackground(.hidden)
-                    .font(.system(size: 15)).lineSpacing(4).padding(.vertical, 12)
-                    .frame(minHeight: 88)
-                if !draft.record.asks.isEmpty {
-                    Divider()
-                    ScrollView {
-                        VStack(spacing: 4) {
-                            ForEach($draft.record.asks) { $ask in
-                                let id = ask.id
-                                AskField(ask: $ask, addresses: recipients) {
-                                    draft.record.asks.removeAll { $0.id == id }
-                                }
+                Text("Everyone on this email can read all requests.").font(.callout).foregroundStyle(.secondary)
+                    .padding(.top, 6)
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach($draft.record.asks) { $ask in
+                            let id = ask.id
+                            AskField(ask: $ask, addresses: recipients) {
+                                draft.record.asks.removeAll { $0.id == id }
                             }
                         }
-                    }.frame(height: min(112, CGFloat(draft.record.asks.count) * 36)).padding(.vertical, 8)
-                }
-                if !draft.files.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            ForEach(draft.files) { file in
-                                Button {
-                                    draft.files.removeAll { $0.id == file.id }
-                                } label: {
-                                    Label(file.name, systemImage: "xmark.circle")
-                                }.help("Remove attachment")
-                            }
+                    }
+                }.frame(height: min(112, CGFloat(draft.record.asks.count) * 36)).padding(.vertical, 8)
+            }
+            if !draft.files.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(draft.files) { file in
+                            Button {
+                                draft.files.removeAll { $0.id == file.id }
+                            } label: {
+                                Label(file.name, systemImage: "xmark.circle")
+                            }.help("Remove attachment")
                         }
-                    }.padding(.bottom, 10)
-                }
+                    }
+                }.padding(.bottom, 10)
             }
             if let thread = draft.thread, let current = m.lookup("gmail:" + thread),
                 current.revision != draft.revision
@@ -103,7 +107,6 @@ struct ComposeView: View {
                             }
                             draft.revision = fresh.revision
                             draft.subject = fresh.subject
-                            review = nil
                         } catch { warning = error.localizedDescription }
                     }
                 }
@@ -113,73 +116,60 @@ struct ComposeView: View {
             }
             Divider()
             HStack {
-                if let review {
-                    Button("Back") {
-                        self.review = nil
-                        warning = nil
-                    }.keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button("Send with Gmail") {
-                        do {
-                            try m.post(draft, reviewed: review)
-                            dismiss()
-                        } catch { warning = error.localizedDescription }
-                    }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
-                        .disabled(m.posting != nil || m.checking != nil)
-                } else {
-                    Button("Save & Close") {
+                Button("Save & Close") {
+                    m.db.keep(draft)
+                    m.save()
+                    dismiss()
+                }.keyboardShortcut(.cancelAction)
+                Button {
+                    attach()
+                } label: {
+                    Label("Attach", systemImage: "paperclip")
+                }
+                if draft.record.update == nil {
+                    Menu {
+                        if draft.cc.isEmpty {
+                            Button(showCc ? "Hide Cc" : "Add Cc") {
+                                showCc.toggle()
+                                if showCc { focus = .cc }
+                            }
+                        }
+                        Button {
+                            addRequest()
+                        } label: {
+                            Label("Add request", systemImage: "plus.circle")
+                        }
+                        .help("Select message text first to use it as the request")
+                        .disabled(draft.record.asks.count >= 12)
+                        Button {
+                            do {
+                                suggestions = try RequestSuggestions(
+                                    draft: draft, people: m.db.people, preferences: m.db.preferences)
+                            } catch { warning = error.localizedDescription }
+                        } label: {
+                            Label("Suggest requests…", systemImage: "sparkles")
+                        }.disabled(draft.record.asks.count >= 12)
+                    } label: {
+                        Label("More", systemImage: "ellipsis.circle")
+                    }.fixedSize()
+                }
+                Spacer()
+                if !m.db.accounts.contains(.gmail) {
+                    Button("Connect Gmail") {
                         m.db.keep(draft)
                         m.save()
                         dismiss()
-                    }.keyboardShortcut(.cancelAction)
-                    Button {
-                        attach()
-                    } label: {
-                        Label("Attach", systemImage: "paperclip")
+                        m.showSettings(.connections)
                     }
-                    if draft.record.update == nil {
-                        Menu {
-                            if draft.cc.isEmpty {
-                                Button(showCc ? "Hide Cc" : "Add Cc") {
-                                    showCc.toggle()
-                                    if showCc { focus = .cc }
-                                }
-                            }
-                            Button {
-                                addRequest()
-                            } label: {
-                                Label("Add request", systemImage: "plus.circle")
-                            }
-                            .help("Select message text first to use it as the request")
-                            .disabled(draft.record.asks.count >= 12)
-                            Button {
-                                do {
-                                    suggestions = try RequestSuggestions(
-                                        draft: draft, people: m.db.people, preferences: m.db.preferences)
-                                } catch { warning = error.localizedDescription }
-                            } label: {
-                                Label("Suggest requests…", systemImage: "sparkles")
-                            }.disabled(draft.record.asks.count >= 12)
-                        } label: {
-                            Label("More", systemImage: "ellipsis.circle")
-                        }.fixedSize()
-                    }
-                    Spacer()
-                    if !m.db.accounts.contains(.gmail) {
-                        Button("Connect Gmail") {
-                            m.db.keep(draft)
-                            m.save()
-                            dismiss()
-                            m.showSettings(.connections)
-                        }
-                    }
-                    Button("Review") {
-                        do {
-                            review = try m.prepare(draft)
-                            warning = nil
-                        } catch { warning = error.localizedDescription }
-                    }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                 }
+                Button("Send") {
+                    do {
+                        try m.queueSend(draft)
+                        m.composing = nil
+                    } catch { warning = error.localizedDescription }
+                }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+                    .disabled(m.posting != nil || m.checking != nil)
+                    .help("Send with Gmail  ⌘↵")
             }.padding(.top, 15)
         }.padding(22).frame(width: 740, height: 536).background(Color.paper)
             .interactiveDismissDisabled()
@@ -226,6 +216,12 @@ struct ComposeView: View {
                     Image(systemName: "person.crop.circle.badge.plus")
                 }.fixedSize()
             }.frame(height: 38)
+            if text.wrappedValue.contains(/(?:^|[,;\s])@/),
+                let emails = try? Address.resolve(text.wrappedValue, people: m.db.people).joined(separator: ", ")
+            {
+                Text(verbatim: emails).font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle).padding(.leading, 64).help(emails)
+            }
             if focus == field && needle.count > 1 && !needle.hasPrefix("@") && text.wrappedValue.hasSuffix(needle) {
                 let results = m.photos.contacts.lazy.filter {
                     $0.name.localizedCaseInsensitiveContains(needle)
@@ -280,26 +276,5 @@ struct ComposeView: View {
             }
             draft.files += files
         } catch { warning = error.localizedDescription }
-    }
-}
-
-struct MailReview: View {
-    let draft: MailDraft
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(draft.subject).font(.title2.weight(.medium))
-                LabeledContent("To", value: draft.to)
-                if !draft.cc.isEmpty { LabeledContent("Cc", value: draft.cc) }
-                Divider()
-                Text(draft.body).frame(maxWidth: .infinity, alignment: .leading).lineSpacing(3)
-                ForEach(draft.files) { file in
-                    Label(
-                        file.name + " · "
-                            + ByteCountFormatter.string(fromByteCount: Int64(file.data.count), countStyle: .file),
-                        systemImage: "paperclip")
-                }
-            }.padding(.vertical, 18).textSelection(.enabled)
-        }
     }
 }

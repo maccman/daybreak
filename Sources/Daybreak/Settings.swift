@@ -127,7 +127,7 @@ struct Connections: View {
             } header: {
                 Text("Accounts")
             } footer: {
-                Text("Daybreak stores credentials in Keychain. You review each reply before sending.")
+                Text("Daybreak stores credentials in Keychain.")
             }
 
             Section {
@@ -232,7 +232,7 @@ struct AccountSheet: View {
             if source == .gmail {
                 if google {
                     Text(
-                        "Daybreak can read and send Gmail and update read status. Google Contacts supplies names, photos and address suggestions. Allow Other contacts for photos of unsaved senders. Both contact permissions are optional and read-only."
+                        "Daybreak can read and send Gmail and update read status. You have five seconds to undo a send. Google Contacts provides names, photos and address suggestions. Other contacts adds photos of unsaved senders. Both contact permissions are optional and read-only."
                     )
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -475,9 +475,9 @@ struct KeysView: View {
         ("Navigate", "↑ ↓  or  K J"),
         ("Open", "↵"), ("Connections", "⌘4"), ("Follow-ups", "⌘6"),
         ("Clear filters or go back", "Esc"), ("Reply to latest", "R"), ("Team chat", "T"),
-        ("Review focused draft", "⌘↵"), ("Save thread", "S"),
+        ("Send focused email", "⌘↵"), ("Save thread", "S"),
         ("Later until tomorrow", "L"),
-        ("Archive or reopen", "E"), ("Undo last move", "Z"), ("Settings", "⌘,"),
+        ("Archive or reopen", "E"), ("Undo send or last move", "Z"), ("Settings", "⌘,"),
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

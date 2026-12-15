@@ -68,7 +68,9 @@ import SwiftUI
     var showKeys = false
     var showNew = false
     var composing: MailDraft?
-    var posting: UUID?
+    var pendingSend: PendingSend?
+    var delivering: MailDraft?
+    var posting: UUID? { pendingSend?.message.id ?? delivering?.id }
     var checking: UUID?
     struct ComposeFocus: Equatable {
         let thread: String
@@ -176,6 +178,7 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        cancelPendingSend()
         attachments.clear()
         decisions.cancel()
         for job in jobs.values { job.cancel() }
