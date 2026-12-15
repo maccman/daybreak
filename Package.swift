@@ -11,9 +11,10 @@ let package = Package(
     targets: [
         .target(name: "PublicHTTPS", linkerSettings: [.linkedLibrary("curl")]),
         .target(name: "DaybreakCore", dependencies: ["PublicHTTPS"]),
+        .target(name: "LoginKeychain"),
         .executableTarget(
             name: "Daybreak",
-            dependencies: ["DaybreakCore", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: ["DaybreakCore", "LoginKeychain", .product(name: "Sparkle", package: "Sparkle")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "DaybreakCoreTests", dependencies: ["DaybreakCore"]),

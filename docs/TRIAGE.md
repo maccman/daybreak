@@ -4,11 +4,15 @@ Daybreak can classify incoming agent notifications and messages from Gmail, Slac
 
 ## How Daybreak sorts Gmail
 
+Gmail opens in **Priority**. The first 12 conversations favor recent personal exchanges, direct requests and urgent alerts. Most Gmail threads drop out of Priority after seven days. Saved conversations, drafts, returned snoozes and manual choices can stay longer. Other connected sources keep their normal routing. Choose **All** to see the full inbox. Search includes hidden and archived mail.
+
+A campaign asking you to “please confirm” can look like a personal request. When automation and request signals conflict, Daybreak keeps the message in **All** for review. A concrete problem such as a failed payment still gets priority.
+
 Daybreak checks local rules first. A direct request, a payment failure or a deadline for a reply can go straight to **Needs you**. Gmail categories, list headers and the text of the message help identify routine receipts, newsletters and promotions. A tracking URL, a single unsubscribe link or a sender named “no-reply” is insufficient on its own.
 
 Daybreak keeps starred or important messages, existing conversations, attachments, known correspondents and work in progress visible unless you explicitly move them or make a rule. It uses contacts available on this Mac at import and recipients of previous replies in Daybreak. The first launch after upgrading also revisits untouched results from the old keyword sorter on this Mac. It skips manually sorted, saved, edited and snoozed mail.
 
-Only unresolved new mail is eligible for an enabled provider. Decisions asks about attention, category, automation, consequences of missing the message, direct requests and substantive answers in one call. The CLI options use the same questions. If the provider is unavailable or returns an incomplete answer, the message stays visible.
+Daybreak automatically sends only unresolved new mail to an enabled provider. Decisions asks about attention, category, automation, consequences of missing the message, direct requests and substantive answers in one call. The CLI options use the same questions. If the provider is unavailable or returns an incomplete answer, the message stays visible.
 
 **Hidden** is a local view. Sorting leaves Gmail labels and unread status alone. Open **View options → Hidden** or use search. Choose **Move to Inbox** on a hidden conversation to restore it. To apply the correction to future messages, choose **Always sort** for that sender and select **Following** or **Needs you**.
 
@@ -37,6 +41,14 @@ Turn on the sources you want. To try it, enable **Agent notifications**, then cl
 ```
 
 Open **Inbox** (⌘1). In **View options**, choose **Agent reports only**. Use the category menu to focus on a single type of message. You can also search by category with ⌘K. The categories are Decision, Blocker, Review, Task, Scheduling, Finance, Update and Other.
+
+## Sort mail already in Daybreak
+
+With Gmail enabled for AI triage, choose **Triage Mail** in the Priority introduction after the initial import, or open **Settings → Triage → Triage Existing Mail**. You can also reach this setting from the inbox’s **View options → Triage Existing Gmail** menu. Daybreak counts eligible conversations on your Mac. Nothing from the existing inbox goes to the provider until you confirm.
+
+Choose **Newest 25** for a smaller pass or triage the full count shown. If there are 25 or fewer, a single option covers them all. The selected provider receives the same excerpts as for new mail and the same quota and billing terms apply. This action only covers the mail already synced when you open the confirmation. If the first import is still running, you can return for the rest later.
+
+Daybreak skips conversations already classified, hidden, archived, snoozed, handled by a rule or manually moved. Contact matches, team conversations, drafts and other work in progress stay protected. New arrivals go ahead of waiting older mail. Progress appears in Settings and at the bottom of the inbox. **Stop** keeps completed results and cancels outstanding work. A provider may already have processed requests in flight. Run the action again to sort remaining eligible messages.
 
 ## Timing and routing
 
@@ -69,9 +81,9 @@ Matching rules, snoozes, sample threads, private agent conversations and your ow
 ## Data and failures
 
 - Each classified message contributes the source type, up to 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Daybreak folds recognizable signatures and quotes first. Daybreak strips web links from the Gmail body excerpt. It does not send list headers, contact lists, agent names or account identifiers as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
-- Turning on a source does not scan previously stored items. Gmail history is sorted locally during the first import. New inbox arrivals confirmed by message ID during that import can still receive AI triage. Subsequent new imports, including pending agent reports, are eligible. Existing classifications stay visible after switching off a source.
+- Turning on a source by itself does not send existing items to a provider. Gmail history is sorted locally during the first import. New inbox arrivals confirmed by message ID during that import can still receive AI triage. Subsequent new imports, including pending agent reports, are eligible. Existing classifications stay visible after switching off a source.
 - Turn a source off to cancel pending work. Changing providers or editing the active CLI path turns off all sources. Switching away from Decisions leaves its saved key in Keychain. Choose Decisions and click **Remove** to delete it. Replacing a key also resets the source selection. Revoke a key at OpenAI if you need to invalidate it.
-- API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. Daybreak retries missing or malformed grouped results once individually. A refusal keeps local sorting. Transport, quota and authentication failures pause the queue for a minute without automatically retrying each message. Daybreak remembers up to 50 skipped inputs in memory. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
+- API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. Daybreak retries missing or malformed grouped results once individually. A refusal keeps local sorting. Transport, quota and authentication failures pause the queue for a minute without automatically retrying each message. Daybreak remembers up to 50 skipped automatic inputs in memory. For an interrupted manual pass, use **Triage Existing Mail** again after the cooldown. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
 
 ## Test the optional Decisions API in Terminal
 

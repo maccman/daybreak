@@ -92,13 +92,28 @@ package struct Mailbox: Codable, Equatable, Sendable {
     // An empty cursor denotes a verified account still awaiting its first listing.
     package var cursor: String
     package var syncedAt: Date
+    // The lower bound is independent of the incremental history cursor.
+    package var historyStart: Date?
+    package var welcomeDismissed: Bool?
+    package var preferAll: Bool?
+
     struct Pending: Codable, Equatable, Sendable {
         let ids: [String]
         let initial: Bool
         var arrivals: [String: Set<String>]?
+        var needsListing: Bool?
+        var older: Bool?
     }
     var pending: Pending?
     package var remaining: Int { pending?.ids.count ?? 0 }
+    package var preparing: Bool { cursor.isEmpty || pending?.initial == true && !loadingOlder }
+    package var loadingOlder: Bool { pending?.older == true }
+    package var importing: Bool { cursor.isEmpty || pending != nil }
+    package var earliest: Date { historyStart ?? syncedAt.addingTimeInterval(-30 * 86400) }
+    package var earlierWindow: DateInterval {
+        DateInterval(start: earliest.addingTimeInterval(-30 * 86400), end: earliest)
+    }
+
     package init(email: String, cursor: String, syncedAt: Date = .now) {
         self.email = email
         self.cursor = cursor

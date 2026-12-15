@@ -2,6 +2,33 @@ import DaybreakCore
 import Foundation
 
 extension Model {
+    var canCleanUpMail: Bool {
+        writable && !restoringGmail && !photos.loading && !keychainRequired.contains(.gmail)
+    }
+
+    // Render the local inbox before attempting any Keychain or network access.
+    func restoreGmail(read: @Sendable (Source, Bool) async throws -> Credential = Vault.read) async {
+        guard restoringGmail else { return }
+        defer { restoringGmail = false }
+        guard let account = db.mailbox?.email, !paused(.gmail) else { return }
+        do {
+            let credential = try await read(.gmail, false)
+            guard !Task.isCancelled, account == db.mailbox?.email, !paused(.gmail) else { return }
+            photos.refresh(account: account, credential: credential)
+        } catch is Vault.InteractionRequired {
+            guard !Task.isCancelled, account == db.mailbox?.email, !paused(.gmail) else { return }
+            requireKeychain(.gmail)
+        } catch {
+            // Regular sync handles a missing or invalid account.
+        }
+    }
+
+    private func requireKeychain(_ source: Source) {
+        keychainRequired.insert(source)
+        issues[source] = Vault.InteractionRequired().localizedDescription
+        retries[source] = nil
+    }
+
     var syncWarning: Source? {
         db.accounts.first { source in
             issues[source] != nil || paused(source)
@@ -15,6 +42,7 @@ extension Model {
             db.synced[source.rawValue].map { "Last synced " + $0.formatted(.relative(presentation: .named)) }
             ?? "No successful sync"
         if paused(source) { return "\(source.rawValue) paused · \(last)" }
+        if keychainRequired.contains(source) { return "\(source.rawValue) needs Keychain access" }
         if issues[source] == nil { return "\(source.rawValue) out of date · \(last)" }
         if retries[source]?.retryAt == nil { return "\(source.rawValue) needs attention · \(last)" }
         let reason = retries[source]?.offline == true ? "offline" : "will retry"
@@ -77,9 +105,16 @@ extension Model {
         db.preferences.showSample = false
         selection = nil
         issues[source] = nil
+        keychainRequired.remove(source)
         retries[source] = nil
         if let mailbox {
+            let firstConnection = db.mailbox == nil
             db.mailbox = mailbox
+            if firstConnection {
+                navigate(Route())
+                backStack = []
+                forwardStack = []
+            }
             if mailbox.cursor.isEmpty { db.synced[source.rawValue] = nil }
             save()
             photos.forgetGoogle()
@@ -98,11 +133,13 @@ extension Model {
     func disconnect(_ source: Source) {
         do {
             try Vault.remove(source)
+            keychainRequired.remove(source)
             decisions.cancel(source: source)
             db.preferences.triageSources?.remove(source)
             for item in db.items where item.source == source { jobs[item.id]?.cancel() }
             db.remove(source)
             if source == .gmail {
+                route.scope = nil
                 attachments.clear()
                 useBrandLogos = false
                 photos.forgetGoogle()
@@ -147,11 +184,11 @@ extension Model {
         }
         for source in db.accounts where only == nil || only == source {
             if !manual {
-                guard db.preferences.refreshMinutes > 0 else { continue }
+                guard db.preferences.refreshMinutes > 0, !keychainRequired.contains(source) else { continue }
                 if let retry = retries[source] {
                     guard let next = retry.retryAt, next <= clock else { continue }
                 } else {
-                    let pending = source == .gmail && (db.mailbox?.remaining ?? 0) > 0
+                    let pending = source == .gmail && db.mailbox?.importing == true
                     let delay = pending ? 25.0 : Double(db.preferences.refreshMinutes * 60)
                     if clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast) < delay { continue }
                 }
@@ -160,7 +197,21 @@ extension Model {
         }
     }
 
-    private func startSync(_ source: Source, manual: Bool) {
+    func loadEarlierMail(_ window: DateInterval) {
+        guard writable, let mailbox = db.mailbox, !mailbox.importing,
+            mailbox.earlierWindow == window, !paused(.gmail), !syncing.contains(.gmail)
+        else {
+            notify("Gmail changed. Check the date range and try again.")
+            return
+        }
+        if let wait = retries[.gmail]?.blockedUntil, wait > .now {
+            notify("Gmail is rate limited. Try again later.")
+            return
+        }
+        startSync(.gmail, manual: true, older: true)
+    }
+
+    private func startSync(_ source: Source, manual: Bool, older: Bool = false) {
         guard db.accounts.contains(source), !paused(source), !syncing.contains(source) else { return }
         if let wait = retries[source]?.blockedUntil, wait > Date.now { return }
         syncing.insert(source)
@@ -168,15 +219,33 @@ extension Model {
             defer { syncing.remove(source) }
             do {
                 let credential: Credential
-                do { credential = try Vault.get(source) } catch { throw SyncFailure.signIn }
+                do {
+                    credential = try await Vault.read(source, interactive: manual)
+                } catch is Vault.InteractionRequired {
+                    if db.accounts.contains(source), !paused(source) { requireKeychain(source) }
+                    return
+                } catch {
+                    guard db.accounts.contains(source), !paused(source) else { return }
+                    keychainRequired.remove(source)
+                    throw SyncFailure.signIn
+                }
+                guard db.accounts.contains(source), !paused(source) else { return }
+                if keychainRequired.remove(source) != nil, source == .gmail, let email = db.mailbox?.email {
+                    photos.refresh(account: email, credential: credential)
+                }
                 let token = try await credential.access()
-                let (incoming, batch) = try await collect(source, token: token)
-                guard db.accounts.contains(source) else { return }
+                let (incoming, batch) = try await collect(source, token: token, older: older)
+                guard db.accounts.contains(source), !paused(source) else { return }
+                let finishingHistory = older || (source == .gmail && db.mailbox?.loadingOlder == true)
                 integrate(incoming, batch: batch)
                 db.synced[source.rawValue] = .now
                 issues[source] = nil
                 retries[source] = nil
-                if manual {
+                if finishingHistory && batch?.mailbox.importing == false {
+                    notify(
+                        older && incoming.isEmpty
+                            ? "No additional mail in those 30 days" : "Earlier Gmail is ready in Search")
+                } else if manual {
                     if let count = batch?.mailbox.remaining, count > 0 {
                         notify("Importing Gmail · \(count) threads remaining")
                     } else {
@@ -184,6 +253,7 @@ extension Model {
                     }
                 }
             } catch {
+                guard db.accounts.contains(source), !paused(source) else { return }
                 retries[source, default: SyncRetry()].failed(error, now: .now)
                 issues[source] = error.localizedDescription
                 if manual { self.error = "\(source.rawValue) · \(error.localizedDescription)" }
@@ -191,7 +261,7 @@ extension Model {
         }
     }
 
-    func collect(_ source: Source, token: String) async throws -> ([Item], MailBatch?) {
+    func collect(_ source: Source, token: String, older: Bool = false) async throws -> ([Item], MailBatch?) {
         let service = Service(token: token)
         guard source == .gmail else {
             return (try await service.sync(source, slackQuery: db.preferences.slackSearch), nil)
@@ -201,13 +271,17 @@ extension Model {
                 if case .gmail(let thread, _, _, _) = item.destination { return thread }
                 return nil
             })
-        let batch = try await service.syncMail(previous: db.mailbox, known: ids)
+        let batch = try await service.syncMail(previous: db.mailbox, known: ids, quickStart: true, older: older)
         return (batch.items, batch)
     }
 
     func integrate(_ incoming: [Item], batch: MailBatch?) {
         if let batch {
-            db.mailbox = batch.mailbox
+            var mailbox = batch.mailbox
+            // The reader can change these while the request is in flight.
+            mailbox.welcomeDismissed = db.mailbox?.welcomeDismissed
+            mailbox.preferAll = db.mailbox?.preferAll
+            db.mailbox = mailbox
             reconcile(incoming)
         }
         merge(incoming, importing: batch?.initial == true ? batch?.arrivals : nil)
@@ -240,7 +314,9 @@ extension Model {
         let index = conversations
         var parents = Set<String>()
         for id in changed {
-            guard let parent = index.parent[id], lookup(id)?.posts.last?.mine == false else { continue }
+            guard let parent = index.parent[id], let child = lookup(id), child.historyOnly != true,
+                child.posts.last?.mine == false
+            else { continue }
             parents.insert(parent)
         }
         for id in parents {
