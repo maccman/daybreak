@@ -40,6 +40,6 @@ Each teammate sees only the emails their own account received or sent. A teammat
 
 **Your turn** collects requests for you and responses ready for your review. **Waiting on others** collects questions still with another person or agent. Open any entry to see the original conversation. **History** keeps resolved and cancelled requests. Archiving a conversation leaves its requests intact.
 
-If you enable [OpenAI triage](TRIAGE.md), **Suggested by AI** can surface likely decisions, reviews and requests using the existing classification. Dismissing a suggestion hides it for the current revision on this Mac. Suggestions do not create obligations or send email. The sample inbox uses a built-in example and needs no API key.
+If you enable [automatic triage](TRIAGE.md), **Suggested by AI** can surface likely decisions, reviews and requests using the existing classification. Dismissing a suggestion hides it for the current revision on this Mac. Suggestions do not create obligations or send email. The sample inbox uses a built-in example and needs no API key.
 
 See [Requests over email](REQUESTS.md) for private tracking, recipient-specific questions and shared resolutions.

@@ -56,11 +56,11 @@ Use **More → Suggest requests** to extract questions from a draft with Claude 
 
 For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its runner needs a separate mailbox. [Agent mailbox setup and pilot checklist](docs/AGENT-MAIL.md)
 
-### OpenAI triage
+### Automatic triage
 
-In **Settings → Triage**, test a project API key and enable individual sources. Daybreak shows incoming items immediately, then asks OpenAI’s Decisions API for priority and category in one request. For Gmail it also checks for likely questions and answers. Filter for blockers, decisions, reviews and other categories. Local agent notifications retain their unread badge even when ranked as routine.
+In **Settings → Triage**, choose **Codex CLI · ChatGPT** or **Claude Code** to use your signed-in plan. Click **Test**, then enable individual sources. Local sorting is the default. The separately billed OpenAI Decisions API remains available for existing setups and faster batch processing.
 
-Cloud triage starts off. Enabling it sends the source type, subject and an excerpt of the newest message to OpenAI. The native client works without an additional CLI. [Setup, privacy, timing and a CLI example](docs/TRIAGE.md)
+Daybreak shows incoming items immediately. For enabled sources, your provider receives the source type, subject and an excerpt of the latest message. Filter by priority and category, spot possible requests and answers in Gmail, or start with agent notifications alone. If the selected provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
 ### Notifications from local agents
 

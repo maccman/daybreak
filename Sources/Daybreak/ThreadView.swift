@@ -141,7 +141,7 @@ struct ThreadView: View {
             Mark(source: item.source, size: 15)
             if !item.context.isEmpty { Text(item.context).lineLimit(1) }
             if let category = item.decision?.category {
-                Label(category.rawValue, systemImage: "tag").help("Category assigned by OpenAI")
+                Label(category.rawValue, systemImage: "tag").help("Category assigned by automatic triage")
             }
             Text(item.reason).fontWeight(.medium)
             if let link = item.link, link.scheme == "https" {

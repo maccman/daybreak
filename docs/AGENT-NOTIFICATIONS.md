@@ -44,7 +44,7 @@ Use **View options → Agent reports only** in Inbox to focus on local reports. 
 
 ## Optional priority and categories
 
-Enable **Agent notifications** in **Settings → Triage** to send new notification subjects and excerpts to OpenAI for classification. The app can rank and categorize messages without changing your agents or their schedules. Read [OpenAI triage](TRIAGE.md) for the data sent, setup and fallback behavior.
+Enable **Agent notifications** in **Settings → Triage** to send new notification subjects and excerpts to your selected triage provider for classification. The app can rank and categorize messages without changing your agents or their schedules. Read [automatic triage](TRIAGE.md) for the data sent, setup and fallback behavior.
 
 ## Keep skills current
 
