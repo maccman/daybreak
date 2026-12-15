@@ -8,8 +8,12 @@ package enum Agent {
     package static func executable(_ source: Source, path: String = "") -> String? {
         guard Source.agents.contains(source) else { return nil }
         let name = source.rawValue.lowercased()
-        let options =
-            path.trimmed.isEmpty ? dirs.map { $0 + "/" + name } : [(path.trimmed as NSString).expandingTildeInPath]
+        var options = dirs.map { $0 + "/" + name }
+        if source == .codex {
+            let cli = "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+            options.insert(contentsOf: ["/Applications/" + cli, NSHomeDirectory() + "/Applications/" + cli], at: 0)
+        }
+        if !path.trimmed.isEmpty { options = [(path.trimmed as NSString).expandingTildeInPath] }
         return options.first {
             $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0)
                 && (try? URL(fileURLWithPath: $0).resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true
@@ -48,6 +52,17 @@ package enum Agent {
     package static func run(_ source: Source, path: String, prompt: String, timeout: TimeInterval = 150) async throws
         -> String
     {
+        try await invoke(source, path: path, prompt: prompt, timeout: timeout, mode: .writing)
+    }
+
+    enum Mode {
+        case writing, loginStatus
+        case triage(schema: String)
+    }
+
+    static func invoke(
+        _ source: Source, path: String, prompt: String, timeout: TimeInterval, mode: Mode
+    ) async throws -> String {
         guard let binary = executable(source, path: path) else {
             throw Problem("Install \(source.rawValue) and sign in, or choose a CLI path in Settings.")
         }
@@ -69,23 +84,57 @@ package enum Agent {
         process.executableURL = URL(fileURLWithPath: binary)
         process.currentDirectoryURL = temp
         var environment = ProcessInfo.processInfo.environment
+        // Triage must use the CLI's own login. Do not inherit API credentials,
+        // alternate endpoints, project configuration or executable search paths.
+        switch mode {
+        case .writing: break
+        case .loginStatus, .triage:
+            environment = environment.filter {
+                ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "CODEX_HOME", "CLAUDE_CONFIG_DIR"].contains(
+                    $0.key)
+            }
+        }
         environment["PATH"] =
-            ([URL(fileURLWithPath: binary).deletingLastPathComponent().path] + dirs + [environment["PATH"] ?? ""])
+            ([URL(fileURLWithPath: binary).deletingLastPathComponent().path] + dirs
+            + [environment["PATH"]].compactMap { $0 })
             .joined(separator: ":")
         process.environment = environment
         process.standardInput = reader
         process.standardOutput = writer
         process.standardError = FileHandle.nullDevice
-        process.arguments =
-            source == .claude
-            ? [
-                "-p", "--output-format", "text", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-                "--no-session-persistence",
-            ]
-            : [
-                "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "read-only",
-                "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"", "--color", "never", "-",
-            ]
+        var claude = [
+            "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
+        ]
+        var codex = [
+            "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--sandbox", "read-only",
+            "-c", "features.shell_tool=false", "-c", "web_search=\"disabled\"", "--color", "never",
+        ]
+        switch mode {
+        case .writing:
+            process.arguments = source == .claude ? claude + ["--output-format", "text"] : codex + ["-"]
+        case .loginStatus:
+            // Codex prints the login method to stderr. Never surface the raw status to users.
+            if source == .codex { process.standardError = writer }
+            process.arguments =
+                source == .claude
+                ? ["--safe-mode", "--setting-sources", "", "auth", "status", "--json"]
+                : ["login", "status"]
+        case .triage(let schema):
+            if source == .claude {
+                claude += ["--safe-mode", "--output-format", "json", "--json-schema", schema]
+                process.arguments = claude
+            } else {
+                let file = temp.appendingPathComponent("schema.json")
+                try Data(schema.utf8).write(to: file)
+                for feature in ["hooks", "plugins", "apps", "multi_agent", "image_generation"] {
+                    codex += ["--disable", feature]
+                }
+                process.arguments =
+                    codex + [
+                        "-m", "gpt-6-luna", "-c", "model_reasoning_effort=\"low\"", "--output-schema", file.path, "-",
+                    ]
+            }
+        }
         try Task.checkCancellation()
         try process.run()
         let start = Date()
@@ -98,6 +147,7 @@ package enum Agent {
             if process.isRunning { process.terminate() }
             throw error
         }
+        try Task.checkCancellation()
         let response = try String(contentsOf: output, encoding: .utf8).trimmed
         guard process.terminationStatus == 0, !response.isEmpty else {
             throw Problem("\(source.rawValue) returned no answer. Check your CLI version and sign in from Terminal.")

@@ -12,17 +12,81 @@ struct TriageSettings: View {
     @State private var testResult: String?
     @State private var failure: String?
 
-    private var enabled: Set<Source> { m.db.preferences.decisionSources ?? [] }
+    private var enabled: Set<Source> { m.db.preferences.triageSources ?? [] }
     private var status: String {
-        if enabled.isEmpty { return "Local sorting" }
+        if enabled.isEmpty { return engine.agent == nil ? "Local sorting" : "CLI detected" }
         if m.decisions.issue != nil { return "Using local sorting" }
         if m.decisions.count > 0 { return "Sorting \(m.decisions.count)" }
         if let elapsed = m.decisions.lastMilliseconds { return "Last decision · \(elapsed) ms" }
         return "Ready for new messages"
     }
 
+    private var engine: TriageEngine { m.db.preferences.triage }
+    private var cliPath: String { engine.agent.flatMap { m.db.preferences.paths[$0.rawValue] } ?? "" }
+    private var installed: Bool {
+        guard let agent = engine.agent else { return false }
+        return Agent.executable(agent, path: cliPath) != nil
+    }
+
     var body: some View {
         Form {
+            Section {
+                Picker("Sort with", selection: Binding(get: { engine }, set: { select($0) })) {
+                    Text("Local Rules Only").tag(TriageEngine.local)
+                    Text("Codex CLI · ChatGPT").tag(TriageEngine.codex)
+                    Text("Claude Code").tag(TriageEngine.claude)
+                    Divider()
+                    Text("OpenAI Decisions · API Key").tag(TriageEngine.api)
+                }.disabled(test != nil)
+                if let agent = engine.agent {
+                    HStack(spacing: 10) {
+                        Mark(source: agent, size: 20)
+                        Text(installed ? status : "CLI not found").foregroundStyle(.secondary)
+                        Spacer()
+                        if m.decisions.count > 0 { ProgressView().controlSize(.small) }
+                        if installed {
+                            Button("Test") { check(save: false) }.disabled(test != nil)
+                        } else {
+                            Button("Set Up in Agents…") { m.settingsSection = .agents }
+                        }
+                    }
+                } else if engine == .api {
+                    LabeledContent("Status", value: status)
+                    apiKey
+                }
+                if test != nil {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("Testing with a sample message…")
+                    }
+                } else if let problem = failure ?? m.decisions.issue {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange).textSelection(.enabled)
+                } else if let testResult {
+                    Label(testResult, systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Automatic triage")
+            } footer: {
+                if let agent = engine.agent {
+                    let command = agent == .codex ? "codex login" : "claude auth login"
+                    Text(
+                        "Sign in from Terminal with \(command). Test sends a fictional message using your plan. Usage limits and any extra usage charges apply."
+                    )
+                    .textSelection(.enabled)
+                } else if engine == .api {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Testing sends one example to GPT-6 Luna. OpenAI bills API usage separately from ChatGPT.")
+                        if !saved || replacing {
+                            Link("Get an API Key", destination: URL(string: "https://platform.openai.com/api-keys")!)
+                        }
+                    }
+                } else {
+                    Text("Sort on this Mac. Choose a CLI above to use your subscription for priority and categories.")
+                }
+            }
+            if engine != .local { sources }
+
             Section("Sorting rules") {
                 if m.db.rules.isEmpty {
                     Text("Use the ••• menu in a conversation to create a rule for a sender or phrase.")
@@ -40,69 +104,8 @@ struct TriageSettings: View {
                 }
             }
 
-            Section {
-                HStack(spacing: 10) {
-                    Mark(source: .codex, size: 20)
-                    Text("OpenAI Decisions").fontWeight(.medium)
-                    Spacer()
-                    if m.decisions.count > 0 { ProgressView().controlSize(.small) }
-                    Text(status).foregroundStyle(.secondary).monospacedDigit()
-                }
-                apiKey
-                if test != nil {
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text("Testing a sample decision…")
-                    }
-                } else if let problem = failure ?? m.decisions.issue {
-                    Label(problem, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange).textSelection(.enabled)
-                } else if let testResult {
-                    Label(testResult, systemImage: "checkmark.circle").foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Automatic triage")
-            } footer: {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("Testing sends one example to GPT-6 Luna. OpenAI bills API usage separately from ChatGPT.")
-                    if !saved || replacing {
-                        Link("Get an API Key", destination: URL(string: "https://platform.openai.com/api-keys")!)
-                    }
-                }
-            }
-            Section {
-                ForEach([Source.local] + Source.services) { source in
-                    Toggle(isOn: toggle(source)) {
-                        HStack(spacing: 10) {
-                            if source == .local {
-                                Image(systemName: "bell").frame(width: 20)
-                            } else {
-                                Mark(source: source, size: 17).frame(width: 20)
-                            }
-                            Text(source == .local ? "Agent notifications" : source.rawValue)
-                        }
-                    }
-                    .disabled(!saved || test != nil || replacing)
-                }
-            } header: {
-                Text("Messages to classify")
-                Text(
-                    "For each selected source, Daybreak sends OpenAI the source type, subject and an excerpt of the latest incoming message, including new imports during sync. Drafts, private chats and earlier messages stay out of the request."
-                )
-            } footer: {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(
-                        "OpenAI sorts by priority and category. Rules and snoozes take precedence. If OpenAI is unavailable, Daybreak keeps sorting locally."
-                    )
-                    Link(
-                        "How Triage Works",
-                        destination: URL(string: "https://github.com/maccman/daybreak/blob/main/docs/TRIAGE.md")!)
-                }
-            }
         }
-        .onAppear {
-            saved = SecItemCopyMatching(Vault.query(Vault.decisions) as CFDictionary, nil) == errSecSuccess
-        }
+        .onAppear { if engine == .api { loadKeyStatus() } }
         .onDisappear {
             test?.cancel()
             key = ""
@@ -114,6 +117,53 @@ struct TriageSettings: View {
         } message: {
             Text("Daybreak will remove the key from Keychain and switch all sources to local sorting.")
         }
+    }
+
+    private var sources: some View {
+        Section {
+            ForEach([Source.local] + Source.services) { source in
+                Toggle(isOn: toggle(source)) {
+                    HStack(spacing: 10) {
+                        if source == .local {
+                            Image(systemName: "bell").frame(width: 20)
+                        } else {
+                            Mark(source: source, size: 17).frame(width: 20)
+                        }
+                        Text(source == .local ? "Agent notifications" : source.rawValue)
+                    }
+                }
+                .disabled(
+                    test != nil || replacing || (!enabled.contains(source) && !(engine == .api ? saved : installed)))
+            }
+        } header: {
+            Text("Messages to classify")
+            Text(
+                "For selected sources, Daybreak sends \(engine == .claude ? "Claude" : "OpenAI") the source type, subject and an excerpt of the latest incoming message. Changing providers turns these sources off."
+            )
+        } footer: {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Rules and snoozes take priority. If triage fails, Daybreak keeps sorting locally.")
+                Link(
+                    "How Triage Works",
+                    destination: URL(string: "https://github.com/maccman/daybreak/blob/main/docs/TRIAGE.md")!)
+            }
+        }
+    }
+
+    private func loadKeyStatus() {
+        saved = SecItemCopyMatching(Vault.query(Vault.decisions) as CFDictionary, nil) == errSecSuccess
+    }
+
+    private func select(_ new: TriageEngine) {
+        guard engine != new else { return }
+        m.decisions.reset()
+        m.db.preferences.selectTriage(new)
+        m.save()
+        key = ""
+        replacing = false
+        testResult = nil
+        failure = nil
+        if new == .api { loadKeyStatus() }
     }
 
     @ViewBuilder private var apiKey: some View {
@@ -158,7 +208,7 @@ struct TriageSettings: View {
                     m.decisions.cancel(source: source)
                 }
                 if updated.isEmpty { m.decisions.reset() }
-                m.db.preferences.decisionSources = updated
+                m.db.preferences.triageSources = updated
                 m.save()
             })
     }
@@ -167,18 +217,25 @@ struct TriageSettings: View {
         guard test == nil, !save || !key.trimmed.isEmpty else { return }
         testResult = nil
         failure = nil
+        let enteredKey = key.trimmed
         test = Task {
             defer { test = nil }
             do {
-                let token = save ? key.trimmed : try Vault.get(Vault.decisions).token
                 let start = ContinuousClock.now
-                let decision = try await Decisions().test(key: token)
+                let decision: InboxDecision
+                if let agent = engine.agent {
+                    decision = try await CLITriage(agent: agent, path: cliPath).test()
+                } else {
+                    guard engine == .api else { return }
+                    let token = save ? enteredKey : try Vault.get(Vault.decisions).token
+                    decision = try await Decisions().test(key: token)
+                }
                 let elapsed = Int(start.duration(to: .now) / .milliseconds(1))
                 try Task.checkCancellation()
-                if save {
-                    try Vault.set(Vault.decisions, Credential(token: token))
+                if save, engine == .api {
+                    try Vault.set(Vault.decisions, Credential(token: enteredKey))
                     // A replacement key can belong to a different API project.
-                    m.db.preferences.decisionSources = nil
+                    m.db.preferences.triageSources = nil
                     m.save()
                     saved = true
                     replacing = false
@@ -196,7 +253,7 @@ struct TriageSettings: View {
         do {
             try Vault.remove(Vault.decisions)
             m.decisions.reset()
-            m.db.preferences.decisionSources = nil
+            m.db.preferences.triageSources = nil
             m.save()
             saved = false
             failure = nil

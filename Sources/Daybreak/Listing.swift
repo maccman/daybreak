@@ -229,7 +229,7 @@ struct Row: View {
                         Label(decision.category.rawValue, systemImage: "tag")
                             .font(.caption).foregroundStyle(.secondary)
                             .help(
-                                "OpenAI category · \(decision.categoryConfidence.formatted(.percent.precision(.fractionLength(0)))) confidence"
+                                "Triage category · \(decision.categoryConfidence.formatted(.percent.precision(.fractionLength(0)))) confidence"
                             )
                     }
                     if item.hasConversationDraft || !item.draft.isEmpty {

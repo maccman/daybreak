@@ -367,7 +367,7 @@ struct Reversal {
         do {
             try Vault.remove(source)
             decisions.cancel(source: source)
-            db.preferences.decisionSources?.remove(source)
+            db.preferences.triageSources?.remove(source)
             for item in db.items where item.source == source { jobs[item.id]?.cancel() }
             db.remove(source)
             if route.thread != nil && item == nil { route.thread = nil }
@@ -446,7 +446,7 @@ struct Reversal {
         }
     }
     func classify(_ ids: Set<String>) {
-        guard !ids.isEmpty, db.preferences.decisionSources?.isEmpty == false else { return }
+        guard !ids.isEmpty, db.preferences.triageSources?.isEmpty == false else { return }
         for item in db.items where ids.contains(item.id) {
             guard let input = db.candidate(item) else { continue }
             decisions.submit(

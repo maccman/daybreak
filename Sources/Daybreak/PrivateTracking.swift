@@ -22,12 +22,12 @@ struct PrivateTracking: View {
         HStack(spacing: 12) {
             if likelyResponse {
                 Label("Possible answer", systemImage: "arrowshape.turn.up.left")
-                    .help("OpenAI suggests checking this answer against the open requests above.")
+                    .help("Automatic triage suggests checking this answer against the open requests above.")
             }
             if !owners.isEmpty {
                 if likelyRequest {
                     Label("Possible request", systemImage: "sparkles")
-                        .help("OpenAI flagged this message for your review.")
+                        .help("Automatic triage flagged this message for your review.")
                 }
                 Button {
                     ask = Ask(owner: owners.first ?? "", title: String(item.title.prefix(120)))

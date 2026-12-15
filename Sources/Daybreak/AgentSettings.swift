@@ -16,13 +16,16 @@ struct AgentSettings: View {
                         source: source,
                         path: Binding(
                             get: { m.db.preferences.paths[source.rawValue] ?? "" },
-                            set: { m.db.preferences.paths[source.rawValue] = $0.trimmed.isEmpty ? nil : $0 }
+                            set: {
+                                if m.db.preferences.triage.agent == source { m.decisions.reset() }
+                                m.db.preferences.setPath($0, for: source)
+                            }
                         ))
                 }
             } header: {
                 Text("Command-line tools")
             } footer: {
-                Text("Install and sign in from Terminal. Expand a tool to choose a different executable.")
+                Text("Install and sign in from Terminal. Changing the triage tool’s path turns off its sources.")
             }
 
             Section {

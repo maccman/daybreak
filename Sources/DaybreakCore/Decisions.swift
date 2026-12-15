@@ -64,8 +64,10 @@ package struct DecisionInput: Equatable, Sendable {
     let bucket: Bucket
     let reason: String
     let evidence: Evidence
+    let engine: TriageEngine
+    let path: String
 
-    init?(_ item: Item, rules: [Rule]) {
+    init?(_ item: Item, rules: [Rule], preferences: Preferences) {
         guard !item.sample, item.isNotification || !item.source.agent,
             let post = item.posts.last, !post.mine,
             !item.isNotification || post.id == item.revision || item.id.hasPrefix("report:"),
@@ -73,6 +75,8 @@ package struct DecisionInput: Equatable, Sendable {
                 || (item.bucket == .hidden && !item.isNotification && item.reason == Triage.automated),
             item.reason != Triage.moved, !rules.contains(where: { $0.matches(item) })
         else { return nil }
+        engine = preferences.triage
+        path = engine.agent.flatMap { preferences.paths[$0.rawValue] } ?? ""
         id = item.id
         source = item.source
         revision = item.revision
@@ -88,9 +92,10 @@ package struct DecisionInput: Equatable, Sendable {
 
 extension Inbox {
     package func candidate(_ item: Item) -> DecisionInput? {
-        guard preferences.decisionSources?.contains(item.source.agent ? .local : item.source) == true
+        guard preferences.triage != .local,
+            preferences.triageSources?.contains(item.source.agent ? .local : item.source) == true
         else { return nil }
-        return DecisionInput(item, rules: rules)
+        return DecisionInput(item, rules: rules, preferences: preferences)
     }
 
     package func isCurrent(_ input: DecisionInput) -> Bool {
@@ -117,7 +122,7 @@ extension Inbox {
                 item.bucket = item.isNotification ? .needs : .seeing
                 item.priority = result.attention == .information ? 2 : 1
             }
-            item.reason = "OpenAI · \(result.label)"
+            item.reason = "\(input.engine.agent?.rawValue ?? "OpenAI") · \(result.label)"
         }
         items[index] = item
         return true
@@ -271,10 +276,11 @@ package struct Decisions: Sendable {
         try await evaluate(input.evidence, key: key)
     }
 
+    static let sample = DecisionInput.Evidence(
+        source: "Agent notification", subject: "Release approval needed",
+        message: "The build passed. Please decide today whether to publish it.")
+
     package func test(key: String) async throws -> InboxDecision {
-        try await evaluate(
-            .init(
-                source: "Agent notification", subject: "Release approval needed",
-                message: "The build passed. Please decide today whether to publish it."), key: key)
+        try await evaluate(Self.sample, key: key)
     }
 }

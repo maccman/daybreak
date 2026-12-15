@@ -231,6 +231,35 @@ package struct Preferences: Codable, Sendable {
     package var appearance = "System"
     // Optional for inboxes written before 0.4. Local represents all notification producers.
     package var decisionSources: Set<Source>?
+    private var decisionEngine: TriageEngine?
+    private var cliSources: Set<Source>?
+
+    // Keep CLI consent out of the legacy field. Older builds interpret it as API consent.
+    package var triageSources: Set<Source>? {
+        get { triage.agent == nil ? decisionSources : cliSources }
+        set {
+            if triage.agent != nil { cliSources = newValue } else { decisionSources = newValue }
+        }
+    }
+
+    package var triage: TriageEngine {
+        // The only engine available to older inboxes with enabled sources was Decisions.
+        decisionEngine ?? (decisionSources?.isEmpty == false ? .api : .local)
+    }
+
+    package mutating func selectTriage(_ engine: TriageEngine) {
+        guard engine != triage else { return }
+        decisionEngine = engine
+        cliSources = nil
+        decisionSources = nil
+    }
+
+    package mutating func setPath(_ path: String, for source: Source) {
+        let value = path.trimmed.isEmpty ? nil : path
+        guard value != paths[source.rawValue] else { return }
+        if triage.agent == source { cliSources = nil }
+        paths[source.rawValue] = value
+    }
 }
 
 package struct Inbox: Codable, Sendable {

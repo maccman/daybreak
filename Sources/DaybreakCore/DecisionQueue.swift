@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Hold at most four network requests across all sources. Replacing one thread
+/// Use one CLI process at a time or up to four API requests. Replacing one thread
 /// invalidates its old callback, even if the transport completes after cancellation.
 @Observable @MainActor package final class DecisionQueue {
     private struct Job {
@@ -72,7 +72,7 @@ import Observation
     }
 
     private func startAvailable() {
-        while active.count < 4, !pending.isEmpty {
+        while let next = pending.first, active.count < (next.input.engine.agent == nil ? 4 : 1) {
             let job = pending.removeFirst()
             guard job.current() else { continue }
             let token = UUID()
@@ -86,18 +86,28 @@ import Observation
                 }
                 do {
                     try Task.checkCancellation()
-                    let credential = try await key()
-                    guard !Task.isCancelled, job.current() else { return }
+                    guard job.current() else { return }
                     let start = ContinuousClock.now
-                    let result = try await client.classify(job.input, key: credential)
+                    let result: InboxDecision
+                    if let agent = job.input.engine.agent {
+                        result = try await CLITriage(agent: agent, path: job.input.path).classify(job.input.evidence)
+                    } else {
+                        guard job.input.engine == .api else { return }
+                        let credential = try await key()
+                        guard !Task.isCancelled, job.current() else { return }
+                        result = try await client.classify(job.input, key: credential)
+                    }
                     guard !Task.isCancelled, let self, self.active[id]?.token == token, job.current() else { return }
                     self.issue = nil
                     self.lastMilliseconds = Int(start.duration(to: .now) / .milliseconds(1))
                     job.deliver(result)
                 } catch {
                     guard !Task.isCancelled, let self, self.active[id]?.token == token else { return }
-                    let problem = error as? DecisionError ?? .noKey
-                    self.issue = problem.localizedDescription
+                    if job.input.engine.agent != nil {
+                        self.issue = error.localizedDescription
+                    } else {
+                        self.issue = (error as? DecisionError ?? .noKey).localizedDescription
+                    }
                     // Do not submit an entire new account's backlog to a failing endpoint.
                     self.retryAfter = Date.now.addingTimeInterval(60)
                     self.cancel()
