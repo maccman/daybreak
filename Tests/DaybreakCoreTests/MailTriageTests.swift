@@ -318,3 +318,49 @@ private func existingInbox() throws -> Inbox {
     db.items[0].revision = "changed"
     #expect(!db.canStillTriage(inputs[15], protectedBy: MailProtection(db, contacts: [])))
 }
+
+@Test func priorityProtectsPeopleAndUrgentAlertsFromCampaignPrompts() throws {
+    let campaign = sorted(
+        try incoming("A quick poll", body: "Please confirm your choice.", labels: ["CATEGORY_PROMOTIONS"], list: true))
+    let prompt = campaign.items[0]
+    #expect(prompt.inInbox && prompt.mailRoute == .mixed)
+    #expect(!prompt.isPriority(at: prompt.date))
+    #expect(campaign.candidate(prompt) != nil)
+    let alert = sorted(
+        try incoming("Payment failed", from: "notifications@example.org", labels: ["CATEGORY_PROMOTIONS"], list: true))
+    let payment = alert.items[0]
+    #expect(payment.isPriority(at: payment.date))
+    #expect(alert.candidate(payment) == nil)
+    let colleague = sorted(
+        try incoming("A quick poll", body: "Please confirm your choice.", list: true), contacts: ["sender@example.org"])
+    let personal = colleague.items[0]
+    #expect(personal.isPriority(at: personal.date))
+    #expect(colleague.candidate(personal) == nil)
+}
+
+@Test func olderMailInPriorityNeedsExplicitUserActivity() throws {
+    var db = sorted(try incoming())
+    let now = db.items[0].date.addingTimeInterval(8 * 86400)
+    #expect(!db.items[0].isPriority(at: now))
+    db.items[0].saved = true
+    #expect(db.items[0].isPriority(at: now))
+    db.items[0].saved = false
+    db.items[0].bucket = .later
+    db.items[0].wake = now
+    db.wakeDue(now)
+    #expect(db.items[0].isPriority(at: now))
+}
+
+@Test func priorityCleanupRechecksContactsBeforeDemotingCampaigns() async throws {
+    var campaign = try incoming("A quick poll", body: "Please confirm your choice.", list: true)
+    MailRoute.request.apply(to: &campaign)
+    var db = Inbox()
+    db.items = [campaign]
+    let review = await db.mailCleanup()
+    #expect(review.count == 1)
+    db.applyMailCleanup(review, contacts: ["sender@example.org"])
+    #expect(db.items[0] == campaign)
+    db.applyMailCleanup(review)
+    #expect(db.items[0].mailRoute == .mixed && db.items[0].inInbox)
+    #expect(await db.mailCleanup().isEmpty)
+}

@@ -4,6 +4,10 @@ Daybreak can classify incoming agent notifications and messages from Gmail, Slac
 
 ## How Daybreak sorts Gmail
 
+Gmail opens in **Priority**. The first 12 conversations favor recent personal exchanges, direct requests and urgent alerts. Most Gmail threads drop out of Priority after seven days. Saved conversations, drafts, returned snoozes and manual choices can stay longer. Other connected sources keep their normal routing. Choose **All** to see the full inbox. Search includes hidden and archived mail.
+
+A campaign asking you to “please confirm” can look like a personal request. When automation and request signals conflict, Daybreak keeps the message in **All** for review. A concrete problem such as a failed payment still gets priority.
+
 Daybreak checks local rules first. A direct request, a payment failure or a deadline for a reply can go straight to **Needs you**. Gmail categories, list headers and the text of the message help identify routine receipts, newsletters and promotions. A tracking URL, a single unsubscribe link or a sender named “no-reply” is insufficient on its own.
 
 Daybreak keeps starred or important messages, existing conversations, attachments, known correspondents and work in progress visible unless you explicitly move them or make a rule. It uses contacts available on this Mac at import and recipients of previous replies in Daybreak. The first launch after upgrading also revisits untouched results from the old keyword sorter on this Mac. It skips manually sorted, saved, edited and snoozed mail.
@@ -40,7 +44,7 @@ Open **Inbox** (⌘1). In **View options**, choose **Agent reports only**. Use t
 
 ## Sort mail already in Daybreak
 
-With Gmail connected and enabled, open **Settings → Triage → Triage Existing Mail**. You can also reach this setting from the inbox’s **View options → Triage Existing Gmail** menu. Daybreak counts eligible conversations on your Mac. Nothing from the existing inbox goes to the provider until you confirm.
+With Gmail enabled for AI triage, choose **Triage Mail** in the Priority introduction after the initial import, or open **Settings → Triage → Triage Existing Mail**. You can also reach this setting from the inbox’s **View options → Triage Existing Gmail** menu. Daybreak counts eligible conversations on your Mac. Nothing from the existing inbox goes to the provider until you confirm.
 
 Choose **Newest 25** for a smaller pass or triage the full count shown. If there are 25 or fewer, a single option covers them all. The selected provider receives the same excerpts as for new mail and the same quota and billing terms apply. This action only covers the mail already synced when you open the confirmation. If the first import is still running, you can return for the rest later.
 

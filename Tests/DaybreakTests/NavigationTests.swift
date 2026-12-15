@@ -33,7 +33,7 @@ import Testing
         model.back()
         model.route.filters.unreadOnly = true
         #expect(model.rows.count == unread - 1)
-        model.route.needsOnly = true
+        model.chooseScope(.needs)
         #expect(model.rows.allSatisfy { $0.unread && $0.bucket == .needs })
     }
 }
@@ -114,5 +114,39 @@ import Testing
         solo.destination = .gmail(thread: "solo", to: "", messageID: "", subject: "")
         model.focusComposer(for: solo, team: true)
         #expect(model.focusCompose == nil)
+    }
+}
+
+@Test @MainActor func priorityOpensWithAShortListAndRemembersAll() async throws {
+    try await withInbox { model in
+        model.db.items = []
+        model.db.accounts = [.gmail]
+        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+        let items = (0..<16).map { i in
+            let at = model.clock.addingTimeInterval(-Double(i == 15 ? 864000 : i))
+            let subject = "Dinner \(i)"
+            var item = Item(
+                id: "gmail:\(i)", source: .gmail, sender: "Jamie", title: subject,
+                posts: [Post("Jamie", "How are things?", at: at)],
+                destination: .gmail(
+                    thread: "\(i)", to: "jamie@example.org", messageID: "<\(i)@example.org>", subject: subject),
+                revision: "r\(i)")
+            item.mailAccount = "me@example.org"
+            return item
+        }
+        model.merge(items, importing: [])
+        #expect(model.inboxScope == .priority)
+        #expect(model.rows.count == 12 && model.priorityRemainder == 3)
+        model.selection = try #require(model.rows.last?.id)
+        model.step(1)
+        #expect(model.rows.count == 15 && model.selection == model.rows[12].id)
+        model.chooseScope(.all)
+        #expect(model.rows.count == 16)
+        model.chooseScope(.needs)
+        model.route = Route()
+        #expect(model.inboxScope == .all)
+        model.chooseScope(.priority)
+        #expect(model.db.mailbox?.preferAll == false)
+        #expect(model.rows.count == 12)
     }
 }

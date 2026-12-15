@@ -4,6 +4,8 @@ import SwiftUI
 /// Turning on automatic triage never retroactively shares the user's inbox.
 struct ExistingMailTriage: View {
     let m: Model
+    var compact = false
+    @State private var checking = false
     @State private var candidates: [DecisionInput]?
     @State private var review: [DecisionInput]?
     @State private var problem: String?
@@ -20,6 +22,40 @@ struct ExistingMailTriage: View {
     }
 
     var body: some View {
+        Group {
+            if compact {
+                Button(checking ? "Checking…" : "Triage Mail…") { checking = true }
+                    .disabled(checking || running || !m.writable || m.paused(.gmail) || m.photos.loading)
+            } else {
+                settingsRow
+            }
+        }
+        .task(id: checking) {
+            guard checking else { return }
+            defer { checking = false }
+            let inputs = await m.db.existingMail(contacts: Set(m.photos.contacts.map(\.email)))
+            guard !Task.isCancelled else { return }
+            if inputs.isEmpty { m.notify("No existing mail needs triage.") } else { review = inputs }
+        }
+        .alert(
+            "Triage existing Gmail?",
+            isPresented: Binding(
+                get: { review != nil }, set: { if !$0 { review = nil } }),
+            presenting: review
+        ) { inputs in
+            if inputs.count > 25 {
+                Button("Newest 25") { start(Array(inputs.prefix(25))) }
+            }
+            Button(inputs.count > 25 ? "Triage All \(inputs.count)" : "Triage \(inputs.count)") { start(inputs) }
+            Button("Cancel", role: .cancel) {}
+        } message: { inputs in
+            Text(
+                "Daybreak will send subject and message excerpts to \(provider), newest first. This uses your plan or API quota. You can stop at any time. Your Gmail inbox stays unchanged."
+            )
+        }
+    }
+
+    private var settingsRow: some View {
         HStack(spacing: 12) {
             if let pass = m.decisions.existingMail, pass.running {
                 ProgressView(value: Double(pass.total - pass.remaining), total: Double(pass.total))
@@ -63,26 +99,14 @@ struct ExistingMailTriage: View {
             guard !Task.isCancelled else { return }
             candidates = inputs
         }
-        .alert(
-            "Triage existing Gmail?",
-            isPresented: Binding(
-                get: { review != nil }, set: { if !$0 { review = nil } }),
-            presenting: review
-        ) { inputs in
-            if inputs.count > 25 {
-                Button("Newest 25") { start(Array(inputs.prefix(25))) }
-            }
-            Button(inputs.count > 25 ? "Triage All \(inputs.count)" : "Triage \(inputs.count)") { start(inputs) }
-            Button("Cancel", role: .cancel) {}
-        } message: { inputs in
-            Text(
-                "Daybreak will send subject and message excerpts to \(provider), newest first. This uses your plan or API quota. You can stop at any time. Your Gmail inbox stays unchanged."
-            )
-        }
     }
 
     private func start(_ inputs: [DecisionInput]) {
         problem = nil
-        do { try m.triageExistingMail(inputs) } catch { problem = error.localizedDescription }
+        do {
+            try m.triageExistingMail(inputs)
+        } catch {
+            if compact { m.error = error.localizedDescription } else { problem = error.localizedDescription }
+        }
     }
 }

@@ -11,9 +11,9 @@ struct MailHints: Codable, Equatable, Sendable {
 /// Snapshot of the local decision for this revision. Only unresolved mail can
 /// go to a provider. A question alone is a useful fallback, not proof of a task.
 enum MailRoute: String, Codable, Sendable {
-    case urgent, request, important, correspondence, bulk, question, uncertain
+    case urgent, request, important, correspondence, bulk, question, uncertain, mixed
 
-    var unresolved: Bool { self == .uncertain || self == .question }
+    var unresolved: Bool { self == .uncertain || self == .question || self == .mixed }
 
     func apply(to item: inout Item) {
         item.mailRoute = self
@@ -23,6 +23,7 @@ enum MailRoute: String, Codable, Sendable {
         case .important: (item.bucket, item.priority, item.reason) = (.seeing, 2, "Important notice")
         case .correspondence: (item.bucket, item.priority, item.reason) = (.seeing, 2, "Personal correspondence")
         case .bulk: (item.bucket, item.priority, item.reason) = (.hidden, 1, Triage.automated)
+        case .mixed: (item.bucket, item.priority, item.reason) = (.seeing, 2, "Possibly automated")
         case .uncertain: (item.bucket, item.priority, item.reason) = (.seeing, 2, "No direct request detected")
         }
     }
@@ -38,9 +39,8 @@ enum MailRoute: String, Codable, Sendable {
         let question = text.contains("?")
         let deadline = timing.matches(headline)
         let problem = intervention.matches(text)
-        if problem || (direct && deadline) { return .urgent }
-        if direct { return .request }
-        if notice.matches(headline) { return .important }
+        if problem { return .urgent }
+        let important = notice.matches(headline)
 
         // An unsubscribe link alone also appears on real invitations and support replies.
         let machine = hints?.automated == true || robot.matches(post.mail?.from ?? item.correspondent)
@@ -56,9 +56,18 @@ enum MailRoute: String, Codable, Sendable {
         let promotion = hints?.promoted == true || offer.matches(text)
         let digest = bulletin.matches(subject) || bulletin.matches(String(body.prefix(120)))
         let bulk = (list && (machine || platform || promotion)) || (promotion && (machine || platform))
+        // A campaign can ask the reader to "please confirm" or manufacture urgency.
+        // Keep concrete obligations and actual correspondence out of the model path.
+        if !keep, !important, direct || deadline, machine || list || platform || promotion,
+            !obligation.matches(headline)
+        {
+            return .mixed
+        }
+        if direct { return deadline ? .urgent : .request }
+        if important { return .important }
         if !keep {
             if bulk || (machine && receipt.matches(subject)) || (digest && !question) { return .bulk }
-            if list || machine || promotion || platform { return .uncertain }
+            if list || machine || promotion || platform { return .mixed }
         }
         if deadline { return .urgent }
         if keep && question { return .request }
@@ -76,16 +85,19 @@ enum MailRoute: String, Codable, Sendable {
     private static let ask = pattern(
         #"\b(?:(?:can|could|would|will) you (?:please |kindly )?(?:send|share|help|let|review|approve|confirm|check|provide|sign|join|take|update|advise|reply|respond|tell|explain|look|make)|please (?:send|review|approve|sign|reply|respond|pay|provide|confirm|advise|verify)|let me know|review requested|approval (?:needed|required)|requires your attention|invitation to|invited you to)\b"#
     )
+    private static let obligation = pattern(
+        #"\b(?:approve|approval|review|sign|pay|verify|invoice|contract|signature|deadline|payment|by (?:today|tomorrow|noon|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b"#
+    )
     private static let timing = pattern(
         #"\b(?:urgent|asap|blocked|deadline|by today|review requested|(?:before|by) (?:noon|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|end of day|eod|\d{1,2}(?::\d{2})? ?(?:am|pm)))\b"#
     )
-    private static let intervention = pattern(
+    static let intervention = pattern(
         #"\b(?:action (?:required|needed)|payment (?:due|failed|declined|overdue)|past due|overdue|unauthorized|suspicious (?:activity|login)|account (?:locked|suspended)|(?:build|deployment|delivery|transfer|charge|transaction|renewal) failed|failed (?:payment|delivery|deployment)|fraud alert|deadline to (?:pay|respond|sign))\b"#
     )
     private static let notice = pattern(
         #"\b(?:verification|security|password|sign.in|one.time (?:code|passcode)|fraud|declined|failed|failure|delayed|cancell?ed|rescheduled|suspended|intervention|rejected|refund|confirm your (?:email|identity)|unusual|incident|invitation|invoice due|service interruption|breach|outage|billing (?:issue|problem)|chargeback|support (?:request|ticket)|assigned to you|mentioned you|new (?:message|reply) from|access (?:will end|expires))\b"#
     )
-    private static let robot = pattern(
+    static let robot = pattern(
         #"^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|notifications?|updates?|news(?:letters?)?|marketing|alerts?|receipts?|mailers?|digest|bounce|automated)(?:[+._-][^@]*)?@|@(?:[^@]+\.)?substack\.com$"#
     )
     private static let footer = pattern(
@@ -109,7 +121,7 @@ enum MailRoute: String, Codable, Sendable {
 }
 
 extension NSRegularExpression {
-    fileprivate func matches(_ text: String) -> Bool {
+    func matches(_ text: String) -> Bool {
         firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 }
@@ -183,8 +195,8 @@ extension Inbox {
         let route: MailRoute
     }
 
-    /// Revisit only untouched results from the old keyword sorter. Never enqueue
-    /// a model job or touch Gmail. The new route marks a revision as migrated.
+    /// Revisit untouched legacy results and conflicting automated requests locally.
+    /// Never enqueue a provider request or modify Gmail during migration.
     @concurrent package func mailCleanup(contacts: Set<String> = []) async -> [MailCleanup] {
         let reasons: Set<String> = [
             "Time-sensitive request", "Asks you", "No direct request detected", Triage.automated,
@@ -193,7 +205,11 @@ extension Inbox {
         var changes = [MailCleanup]()
         for item in items {
             if Task.isCancelled { return [] }
-            guard item.source == .gmail, !item.sample, item.mailRoute == nil,
+            let revisit =
+                item.mailRoute == .urgent || item.mailRoute == .request || item.mailRoute == .uncertain
+                || item.mailRoute == .question
+            guard item.source == .gmail, !item.sample, item.historyOnly != true,
+                item.mailRoute == nil || (revisit && (item.hasAutomationHints || item.posts.last?.mail?.hints == nil)),
                 item.bucket == .needs || item.bucket == .seeing
                     || (item.bucket == .hidden && item.reason == Triage.automated),
                 reasons.contains(item.reason), item.decision == nil, item.mailSignals == nil,
@@ -201,6 +217,7 @@ extension Inbox {
                 !rules.contains(where: { $0.matches(item) })
             else { continue }
             let route = MailRoute.classify(item, protected: protection.contains(item))
+            if revisit && route != .mixed { continue }
             // Keep older automatic hides unless there is new positive evidence of
             // a request or risk. Old imports did not store Gmail's list headers.
             let restore = route == .urgent || route == .request || route == .important
@@ -216,7 +233,8 @@ extension Inbox {
             let before = change.before
             guard let i = positions[before.id], items[i] == before,
                 !rules.contains(where: { $0.matches(before) }),
-                change.route != .bulk || before.bucket == .hidden || !protection.contains(before)
+                (change.route != .bulk && change.route != .mixed) || before.bucket == .hidden
+                    || !protection.contains(before)
             else { continue }
             change.route.apply(to: &items[i])
         }
