@@ -23,9 +23,9 @@ Use Xcode 26 with Swift 6.2 or newer. In the repository directory, run
 open build/Daybreak.app
 ```
 
-To use a separate inbox and Keychain service, prefix the build command with `BUNDLE_ID=org.daybreak.preview`.
-
 This produces an ad hoc signed app. Swift Package Manager resolves a pinned version of Sparkle. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
+
+For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./scripts/build-app.sh release --preview`. Both produce **Daybreak Preview** at the same build path with a separate inbox and Keychain service. The first build creates a local signing identity in your login keychain. Subsequent builds reuse it so Keychain can remember your approvals. See [local development](CONTRIBUTING.md#local-preview).
 
 ## Take a two-minute tour
 
