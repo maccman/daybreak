@@ -285,9 +285,9 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
             let parts = String(decoding: wire, as: UTF8.self).components(separatedBy: "\r\n\r\n")
             let headers = parts[0].components(separatedBy: "\r\n")
             #expect(headers.contains("To: " + anna))
-            #expect(headers.contains("Cc: " + maya))
+            #expect(parts[0].contains("Cc: another@other.example,\r\n " + maya + "\r\n"))
             #expect(headers.contains("Bcc: " + finance))
-            #expect(!parts[0].contains("another@other.example"))
+            #expect(!parts[0].contains("Cc: " + finance))
             #expect(!parts[0].contains("X-Daybreak-Team"))
             #expect(Data(base64Encoded: parts.last ?? "") == Data("Customer message".utf8))
             return Data(#"{"id":"sent", "threadId":"customer"}"#.utf8)
@@ -459,4 +459,119 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     #expect(db.filtered(newest: true, index: index).map(\.id) == [root.id, other.id])
     #expect(db.filtered(index: index, including: \.isNotification).map(\.id) == [other.id])
     #expect(InboxOverview(inbox: db, index: index).unread == 2)
+}
+
+@Test func composerFollowsNewestAudienceUntilExplicitlyTargeted() throws {
+    var db = mailbox(linked: true)
+    let original = db.conversation(for: db.items[0])
+    let latest = try #require(original.latestReply)
+    #expect(latest == .customer(postID: db.items[0].posts[1].id))
+    #expect(original.defaultAudience == .team)
+    let internalMail = db.conversation(for: db.items[1])
+    #expect(internalMail.latestReply == nil && internalMail.defaultAudience == .team)
+    var selection = ComposerSelection()
+    selection.select(latest)
+    let sam = externalPost("sam@example.org")
+    db.items[0].posts.append(sam)
+    let changed = db.conversation(for: db.items[0])
+    #expect(changed.defaultAudience == .customer(postID: sam.id))
+    #expect(selection.current(in: changed) == latest)
+    selection.select(.team)
+    #expect(selection.current(in: changed) == .team)
+    #expect(selection.reply(in: changed) == latest)
+    var sent = sam
+    sent.mine = true
+    sent.id = "outgoing"
+    sent.date = sam.date.addingTimeInterval(1)
+    db.items[0].posts.append(sent)
+    #expect(db.conversation(for: db.items[0]).latestReply == .customer(postID: sam.id))
+}
+
+@Test func noTeamAndUnclearMailNeverTargetAnEarlierSenderAutomatically() throws {
+    var db = mailbox()
+    db.teammates = []
+    db.items[0].teamTo = nil
+    let mail = db.conversation(for: db.items[0])
+    #expect(mail.members.isEmpty && mail.defaultAudience == mail.latestReply)
+    var unknown = externalPost("other@example.org")
+    unknown.mail?.uncertainAudience = true
+    db.items[0].posts.append(unknown)
+    let changed = db.conversation(for: db.items[0])
+    let reply = try #require(changed.latestReply)
+    #expect(reply == .customer(postID: unknown.id))
+    #expect(changed.recipients(for: reply) == nil)
+    #expect(changed.recipients(for: reply, senderOnly: true) == nil)
+    db.items[0].posts = [Post("You", "Sent", mine: true)]
+    #expect(db.conversation(for: db.items[0]).defaultAudience == nil)
+}
+
+@Test func replyAllUsesOnlyTheSelectedEnvelopeAndProtectsPrivateCopies() throws {
+    var db = mailbox()
+    let sam = "sam@example.org"
+    let pat = "pat@example.org"
+    let earlier = externalPost(anna, cc: [maya, "unrelated@example.org"])
+    let latest = externalPost(anna, to: [support, sam, anna, sam], cc: [sam, support, pat, anna])
+    db.items[0].posts = [earlier, latest]
+    let mode = Audience.customer(postID: latest.id)
+    let conversation = db.conversation(for: db.items[0])
+    let all = try #require(conversation.recipients(for: mode))
+    #expect(all.to == [anna])
+    #expect(all.cc == [sam, pat])
+    // Maya was visible to Anna alone. The new recipients have never seen her.
+    #expect(all.bcc == [finance, maya])
+    db.items[0].write("Public", for: mode, recipients: all)
+    db.items[0].write("Private", for: .team)
+    let draft = try db.conversation(for: db.items[0]).draft(for: mode)
+    #expect(draft.to == anna && draft.cc == sam + ", " + pat && draft.bcc == [finance, maya])
+    #expect(draft.parent == latest.mail?.messageID && draft.text == "Public")
+    #expect(try db.verifiedConversationDraft(draft) == draft)
+    let senderOnly = try #require(conversation.recipients(for: mode, senderOnly: true))
+    db.items[0].setRecipients(senderOnly, for: mode)
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(draft) }
+    let single = try db.conversation(for: db.items[0]).draft(for: mode)
+    #expect(single.to == anna && single.cc.isEmpty && single.bcc.isEmpty)
+    #expect(try db.verifiedConversationDraft(single) == single)
+    db.items[0].write("", for: mode, recipients: senderOnly)
+    #expect(db.items[0].draftRecipients?[mode.key] == senderOnly)
+    db.items[0].write("", for: mode)
+    #expect(db.items[0].draftRecipients == nil)
+    #expect(db.items[0].text(for: .team) == "Private")
+}
+
+@Test func newArrivalsCannotSilentlyChangeRecipientsOfStoredDrafts() throws {
+    var db = mailbox()
+    let c = db.conversation(for: db.items[0])
+    let mode = try #require(c.latestReply)
+    let original = try #require(c.recipients(for: mode))
+    db.items[0].write("In progress", for: mode, recipients: original)
+    var changed = db.items[0]
+    changed.revision = "new"
+    changed.posts.append(externalPost(anna, cc: [finance]))
+    changed.draftRecipients = nil
+    db.merge([changed])
+    let loaded = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
+    let live = loaded.conversation(for: loaded.items[0])
+    #expect(live.displayedRecipients(for: mode) == original)
+    #expect(live.recipientsChanged(for: mode))
+    #expect(throws: Problem.self) { try live.draft(for: mode) }
+    db.items[0].setRecipients(live.recipients(for: mode), for: mode)
+    let confirmed = try db.conversation(for: db.items[0]).draft(for: mode)
+    #expect(confirmed.cc == finance && confirmed.bcc == [maya])
+    #expect(confirmed.parent == c.item.posts.last?.mail?.messageID)
+}
+
+@Test func upgradingAnOldDraftDoesNotAddPublicRecipients() throws {
+    var db = mailbox()
+    let original = externalPost(anna, cc: ["someone@example.org"])
+    db.items[0].posts.append(original)
+    let mode = Audience.customer(postID: original.id)
+    db.items[0].write("For Anna", for: mode)
+    db.protectExistingReplyDrafts()
+    let c = db.conversation(for: db.items[0])
+    let draft = try c.draft(for: mode)
+    #expect(draft.to == anna && draft.cc.isEmpty && draft.bcc.isEmpty)
+    db.items[0].setRecipients(c.recipients(for: mode), for: mode)
+    db.protectExistingReplyDrafts()
+    let all = try db.conversation(for: db.items[0]).draft(for: mode)
+    #expect(all.cc == "someone@example.org")
 }

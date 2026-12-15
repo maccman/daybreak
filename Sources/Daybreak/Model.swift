@@ -70,7 +70,29 @@ import SwiftUI
     var composing: MailDraft?
     var posting: UUID?
     var checking: UUID?
-    var focusCompose = 0
+    struct ComposeFocus: Equatable {
+        let thread: String
+        let audience: Audience?
+    }
+    var focusCompose: ComposeFocus?
+
+    func focusComposer(for item: Item, team: Bool) {
+        var audience: Audience?
+        if item.usesTimeline {
+            let conversation = Conversation(item: item, linked: conversations.discussions[item.id] ?? [], team: db.team)
+            if team {
+                guard !conversation.members.isEmpty else { return }
+                audience = .team
+            } else {
+                audience = conversation.latestReply ?? (conversation.internalOnly ? .team : nil)
+                guard audience != nil else { return }
+            }
+        } else if team {
+            return
+        }
+        if route.thread == nil { open(item.id) }
+        focusCompose = ComposeFocus(thread: item.id, audience: audience)
+    }
     var focusSearch = 0
     var syncing: Set<Source> = []
     var issues: [Source: String] = [:]
@@ -105,6 +127,7 @@ import SwiftUI
                 "Couldn’t load the inbox. Your data has been preserved and saving is paused.\n\(error.localizedDescription)"
         }
         db.normalizeReportRouting()
+        db.protectExistingReplyDrafts()
         db.wakeDue(.now)
         photos.updateLocalAccess(enabled: useMacPhotos)
         if let email = db.mailbox?.email, !paused(.gmail), let credential = try? Vault.get(.gmail) {

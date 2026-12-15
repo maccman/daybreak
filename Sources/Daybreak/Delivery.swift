@@ -61,7 +61,7 @@ extension Model {
         }
     }
 
-    func compose(reply: Item? = nil, all: Bool = false, address: String = "") {
+    func compose(reply: Item? = nil, all: Bool = true, address: String = "") {
         do {
             var draft = MailDraft()
             draft.from = db.mailbox?.email ?? ""
@@ -72,14 +72,8 @@ extension Model {
                     guard existing.attempted == nil else {
                         throw Problem("Check delivery in Drafts & saved before replying again.")
                     }
-                    if !all || existing.revision != reply.revision {
-                        draft = existing
-                    } else {
-                        draft.text = existing.text
-                        draft.id = existing.id
-                        draft.files = existing.files
-                        draft.requestRecord = existing.requestRecord
-                    }
+                    // Never widen the audience of an existing draft when reopening it.
+                    draft = existing
                 }
             }
             composing = draft

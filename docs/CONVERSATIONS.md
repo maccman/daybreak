@@ -18,17 +18,20 @@ When Apple Intelligence is available, **Summarize** gives you a brief update on 
 
 ## Write to the right audience
 
-- **Team only** is the default in the composer pinned below the conversation. Select the people who should receive the post and check their addresses at review. On a connected account a post sends a separate email to those people. It does not attach the original customer mail. A teammate can respond from an ordinary email client.
-- Click the **reply arrow** on an incoming message to address that email in the composer. Use **Back to team** to return to chat. A blue pencil replaces the arrow while a draft is saved. Click it to resume the draft. Check From, To, Cc, Bcc and the message body before sending. A different Reply-To or unclear recipients require checking the original.
-- **⌘Return** acts on the focused draft. All live sends require review. For attachments or additional recipients, choose **Open Full Email Editor** in the conversation menu. That editor has its own draft and addressing rules.
+The composer opens on the latest incoming email. If the last activity was a team post, it opens in **Team**. Conversations without teammates show just the email composer.
 
-Daybreak saves the team draft and each customer reply separately on this Mac. Daybreak checks the account, message, recipients and reviewed text again before sending. If Gmail delivery is uncertain, open **Drafts & saved → Check Sent** before retrying.
+- Choose **Reply All** or **Team** to switch audiences. Each has its own draft. A dot marks a draft on the other side of the switch. Outside a text field, press **R** to reply to the latest incoming email or **T** to write to the team.
+- To answer an earlier email, click its reply arrow or the pencil on a saved draft. Choose **Reply to latest** to return. Each email keeps its own reply text.
+- Click the recipient names to check the addresses. Choose **Sender Only** to drop all copies, including Bcc. In **Team**, select who should receive the separate team email. It contains only what you write.
+- Click **Review** or press **⌘Return** in the field. Check the message and recipients before sending. For attachments or additional recipients, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft.
+
+Daybreak saves drafts locally. Incoming mail cannot change the target while you write. If the recipient list changes, check the new addresses before reviewing. Daybreak verifies the message and addresses again before sending. An unclear recipient list or a different Reply-To address requires checking the original in Gmail. If delivery is uncertain, open **Drafts & saved → Check Sent** before retrying.
 
 ### Who gets a copy
 
-Daybreak copies the teammates selected for this conversation. If you haven’t chosen anyone yet, it uses the latest linked team discussion and approved teammates on the email you’re answering. Click the copy list in the composer to check who will receive the message.
+New external replies default to **Reply All**. The sender goes on **To**. Other external addresses from that email’s To and Cc go on **Cc** once each. Daybreak excludes your connected mailbox address. Other aliases can still appear. If the sender is the only recipient, the composer says **Reply**.
 
-A teammate goes on **Cc** when their address already appears in From, To or Cc on a message with this customer in the thread. Everyone else on the selected team goes on **Bcc**. Team chat, mail with a different customer and ambiguous headers do not count as evidence that an address was visible. The rest of the directory is excluded.
+The composer also copies the teammates selected for this conversation. Until you choose them, Daybreak uses the latest linked team discussion and approved teammates on the email you’re answering. A teammate goes on **Cc** only if every external recipient has already seen that address in From, To or Cc in this conversation. Otherwise, Daybreak uses **Bcc**. Private team posts and ambiguous headers never establish visibility.
 
 [Gmail delivers to To, Cc and Bcc](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send). A blind recipient can [reveal their own address by replying to all](https://www.rfc-editor.org/rfc/rfc5322.html#section-5).
 

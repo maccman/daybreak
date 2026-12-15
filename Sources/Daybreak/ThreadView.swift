@@ -91,7 +91,9 @@ struct ThreadView: View {
             }
         }
         .toolbar { ToolbarItemGroup(placement: .automatic) { controls } }
-        .onChange(of: m.focusCompose) { _, _ in
+        .onChange(of: m.focusCompose, initial: true) { _, request in
+            guard request?.thread == item.id else { return }
+            m.focusCompose = nil
             if !item.isNotification { focus = item.source.agent ? .question : .reply }
         }
         .sheet(isPresented: $showDocument) { DocumentEditor(m: m, item: item) }

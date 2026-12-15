@@ -100,3 +100,19 @@ import Testing
         #expect(model.overview.unread == 0)
     }
 }
+
+@Test @MainActor func composerShortcutsOpenTheSelectedConversationAndRespectTeamMembership() async throws {
+    try await withInbox { model in
+        let sample = try #require(model.db.items.first { $0.id == "sample-support" })
+        model.focusComposer(for: sample, team: false)
+        #expect(model.item?.id == sample.id)
+        #expect(model.focusCompose?.audience == .customer(postID: sample.posts[3].id))
+        model.focusComposer(for: sample, team: true)
+        #expect(model.focusCompose?.audience == .team)
+        model.focusCompose = nil
+        var solo = sample
+        solo.destination = .gmail(thread: "solo", to: "", messageID: "", subject: "")
+        model.focusComposer(for: solo, team: true)
+        #expect(model.focusCompose == nil)
+    }
+}

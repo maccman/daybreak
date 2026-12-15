@@ -341,12 +341,8 @@ struct RootView: View {
             switch key {
             case "j": model.step(1)
             case "k": model.step(-1)
-            case "r":
-                if model.item == nil { model.open(item.id) }
-                Task { @MainActor in
-                    await Task.yield()
-                    model.focusCompose += 1
-                }
+            case "r", "t":
+                model.focusComposer(for: item, team: key == "t")
             case "e": model.move(item, to: item.bucket == .closed ? .needs : .closed)
             case "l": model.move(item, to: .later, until: model.tomorrow())
             case "s": model.edit(item.id) { $0.saved.toggle() }

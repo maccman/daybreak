@@ -75,6 +75,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     var mailRoute: MailRoute?
     package var privateAsks: [String: [Ask]]?
     package var conversationDrafts: [String: String]?
+    package var draftRecipients: [String: ConversationRecipients]?
     package var teamTo: [String]?
     package var linkedResponses: [String: UUID]?
     package var unread = true
@@ -365,6 +366,7 @@ extension Item {
         linkedResponses = old.linkedResponses
         privateAsks = old.privateAsks
         conversationDrafts = old.conversationDrafts
+        draftRecipients = old.draftRecipients
         teamTo = old.teamTo
         lastReadPostID = old.lastReadPostID
         document = old.document
