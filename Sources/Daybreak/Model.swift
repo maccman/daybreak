@@ -135,6 +135,19 @@ import SwiftUI
         db.wakeDue(.now)
         photos.updateLocalAccess(enabled: useMacPhotos)
         restoringGmail = db.mailbox != nil && db.accounts.contains(.gmail) && !paused(.gmail)
+        updateBrandAccess()
+    }
+
+    var useBrandLogos: Bool {
+        get { db.preferences.useBrandLogos == true }
+        set {
+            db.preferences.useBrandLogos = newValue
+            updateBrandAccess()
+        }
+    }
+
+    func updateBrandAccess() {
+        photos.useBrandLogos = useBrandLogos && !paused(.gmail) && !restoringGmail && !keychainRequired.contains(.gmail)
     }
 
     var useMacPhotos: Bool {

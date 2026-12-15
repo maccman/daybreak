@@ -40,7 +40,8 @@ struct EmailMessage: View {
         HStack(alignment: .top, spacing: 12) {
             ContactAvatar(
                 name: post.mine ? m.photos.profile?.name ?? item.mailAccount ?? name : name,
-                email: post.mine ? item.mailAccount : post.mail?.from, size: 32)
+                email: post.mine ? item.mailAccount : post.mail?.from, brandDomain: item.brandDomain(for: post),
+                size: 32)
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 8) {
                     Text(name).font(.system(size: 14, weight: .semibold)).lineLimit(1)

@@ -15,8 +15,10 @@ private func fixture() -> URL {
     }
     #expect(
         GoogleAccess.requestedScopes
-            == [GoogleAccess.mail, GoogleAccess.profile, GoogleAccess.contacts].joined(separator: " "))
+            == [GoogleAccess.mail, GoogleAccess.profile, GoogleAccess.contacts, GoogleAccess.otherContacts].joined(
+                separator: " "))
     #expect(GoogleAccess.contacts.hasSuffix("/contacts.readonly"))
+    #expect(GoogleAccess.otherContacts.hasSuffix("/contacts.other.readonly"))
     for value in [
         "https://lh3.googleusercontent.com.other.org/a", "http://lh3.googleusercontent.com/a",
         "https://a@lh3.googleusercontent.com/a", "file:///tmp/portrait",
@@ -240,4 +242,42 @@ private func fixture() -> URL {
     #expect(all.map(\.id) == ["a", "b", "c"])
     let empty = try await search.find("common", in: inbox, generation: 0, index: index, limit: 0)
     #expect(empty.isEmpty)
+}
+
+@Test func otherContactsIncludeProfilesAndOnlyUniqueGooglePhotos() async throws {
+    let service = Service(
+        token: "sample",
+        transport: Transport { request in
+            let url = try #require(request.url)
+            #expect(url.host == "people.googleapis.com")
+            #expect(url.path == "/v1/otherContacts")
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            #expect(query.contains(URLQueryItem(name: "readMask", value: "emailAddresses,photos")))
+            #expect(
+                query.filter { $0.name == "sources" }.compactMap(\.value) == [
+                    "READ_SOURCE_TYPE_CONTACT", "READ_SOURCE_TYPE_PROFILE",
+                ])
+            if query.contains(URLQueryItem(name: "pageToken", value: "second")) {
+                return Data(
+                    #"""
+                    {"otherContacts":[
+                      {"emailAddresses":[{"value":"ambiguous@example.com"}],"photos":[{"url":"https://lh3.googleusercontent.com/two"}]},
+                      {"emailAddresses":[{"value":"default@example.com"}],"photos":[{"default":true,"url":"https://lh3.googleusercontent.com/none"}]},
+                      {"emailAddresses":[{"value":"tracker@example.com"}],"photos":[{"url":"https://tracker.example.org/pixel"}]}
+                    ]}
+                    """#.utf8)
+            }
+            return Data(
+                #"""
+                {"otherContacts":[
+                  {"emailAddresses":[{"value":"AMBIGUOUS@example.com"}],"photos":[{"url":"https://lh3.googleusercontent.com/one"}]},
+                  {"emailAddresses":[{"value":"Friend@Example.com"}],"photos":[
+                    {"metadata":{"primary":true},"default":true,"url":"https://lh3.googleusercontent.com/default"},
+                    {"url":"https://lh3.googleusercontent.com/profile"}]}
+                ],"nextPageToken":"second"}
+                """#.utf8)
+        })
+    let result = try await service.googleContacts(other: true)
+    #expect(result.map(\.email) == ["friend@example.com"])
+    #expect(result.first?.photo?.lastPathComponent == "profile")
 }

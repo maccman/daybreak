@@ -9,7 +9,8 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.11.0")
     ],
     targets: [
-        .target(name: "DaybreakCore"),
+        .target(name: "PublicHTTPS", linkerSettings: [.linkedLibrary("curl")]),
+        .target(name: "DaybreakCore", dependencies: ["PublicHTTPS"]),
         .target(name: "LoginKeychain"),
         .executableTarget(
             name: "Daybreak",

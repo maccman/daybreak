@@ -227,7 +227,9 @@ struct ThreadView: View {
                 if agent, let src = Source(rawValue: post.author) {
                     Mark(source: src, size: 21)
                 } else {
-                    ContactAvatar(name: post.author, email: post.mail?.from, agent: agent, size: 30)
+                    ContactAvatar(
+                        name: post.author, email: post.mail?.from, brandDomain: item.brandDomain(for: post),
+                        agent: agent, size: 30)
                 }
                 Text(post.author).fontWeight(.medium)
                 Text(

@@ -141,6 +141,8 @@ package struct Envelope: Codable, Equatable, Sendable {
     package var deliveryID: UUID?
     package var record: RequestRecord?
     package var authenticated: Bool?
+    // Older inboxes discarded the selector. Wait for Gmail to refresh those headers.
+    var allowsDefaultBrand: Bool?
     var hints: MailHints?
     var unquotedHTMLText: String?
     package var teamReference: String?

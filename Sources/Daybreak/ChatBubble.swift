@@ -36,6 +36,7 @@ struct ChatBubble: View {
     var showDate = false
     let name: String
     let agent: Bool
+    var brandDomain: String?
     var first = true
     var last = true
     @Environment(\.colorSchemeContrast) private var contrast
@@ -50,7 +51,10 @@ struct ChatBubble: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
             if !post.mine {
-                ContactAvatar(name: name, email: post.mail?.from, agent: agent, size: 30).opacity(last ? 1 : 0)
+                ContactAvatar(
+                    name: name, email: post.mail?.from, brandDomain: last ? brandDomain : nil,
+                    agent: agent, size: 30
+                ).opacity(last ? 1 : 0)
             }
             VStack(alignment: post.mine ? .trailing : .leading, spacing: 3) {
                 if first && !post.mine {

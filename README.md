@@ -48,7 +48,9 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 ### Mail and people
 
-Connect Gmail in **Settings → Connections**. Sign-in requests read-only Google Contacts access for names, photos and address suggestions. Apple Contacts photos are off by default. Enable **Use photos from Apple Contacts** in the same pane to match photos on this Mac. Set a custom photo in **People**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
+Connect Gmail in **Settings → Connections**. Google Contacts supplies names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
+
+Set a custom photo in **People**. Apple Contacts photos and [BIMI brand logos](docs/CONNECTIONS.md#conversation-photos) are optional under **Settings → Connections**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
 Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Check the recipients and attachments in the editor, then click **Send** or press **⌘Return**. Daybreak holds the message on this Mac for five seconds. Click **Undo** to resume editing. Closing the main window or quitting during the countdown leaves an unsent draft. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 
