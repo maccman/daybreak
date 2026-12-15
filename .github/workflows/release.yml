@@ -9,18 +9,21 @@ concurrency:
   group: daybreak-production
   cancel-in-progress: false
 
+env:
+  UPDATE_REPOSITORY: ${{ github.repository }}
+  BUNDLE_ID: org.daybreak.inbox
+
 jobs:
-  release:
-    name: Publish signed update
-    if: github.ref_type == 'tag'
+  build:
+    name: Test and build without signing credentials
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: macos-26
-    timeout-minutes: 45
-    environment: release
+    timeout-minutes: 25
     permissions:
-      contents: write
-    env:
-      UPDATE_REPOSITORY: ${{ github.repository }}
-      BUNDLE_ID: org.daybreak.inbox
+      contents: read
+      actions: read
+    outputs:
+      archive: unsigned-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,29 +34,57 @@ jobs:
           test "$(uname -m)" = arm64
           git merge-base --is-ancestor HEAD origin/main
           ./scripts/version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
-      - name: Test
-        run: swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
-      - name: Download staged packages from the owner's release draft
+      - name: Require passing main CI and a newer version
         if: github.repository == 'maccman/daybreak'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft,targetCommitish,author --jq '[.isDraft, .targetCommitish, .author.login] | @tsv') || {
-            echo "::error::Use ./scripts/publish.sh $GITHUB_REF_NAME to prepare notarized packages."
-            exit 1
-          }
-          test "$draft" = "$(printf 'true\t%s\tmaccman' "$GITHUB_SHA")"
-          gh release download "$GITHUB_REF_NAME" --dir build \
-            --pattern "Daybreak-$VERSION-macOS.dmg" --pattern "Daybreak-$VERSION-macOS.zip"
-      - name: Require Developer ID, notarization, update key and exact source revision
+          ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
+          test "$ci" = success
+          latest=$(gh release view --json tagName --jq .tagName)
+          previous=$(./scripts/version.sh "$latest")
+          (( BUILD_NUMBER > ${previous##*=} ))
+          git merge-base --is-ancestor "$latest" HEAD
+      - name: Test
+        run: swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
+      - name: Build the official app
         if: github.repository == 'maccman/daybreak'
+        run: |
+          ./scripts/build-app.sh release --version "$VERSION" --build-number "$BUILD_NUMBER"
+          ditto -c -k --norsrc --keepParent build/Daybreak.app build/input.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.repository == 'maccman/daybreak'
+        with:
+          name: unsigned-${{ github.run_attempt }}
+          path: build/input.zip
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign:
+    name: Package and notarize on a fresh Mac
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: release
+    outputs:
+      packages: packages-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./scripts/version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.repository == 'maccman/daybreak'
+        with:
+          name: ${{ needs.build.outputs.archive }}
+          path: incoming
+      - name: Validate the app and stamp the source revision
+        if: github.repository == 'maccman/daybreak'
+        run: ./scripts/prepare-signing.sh
+      - name: Sign and package
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-        run: ./scripts/verify-apple.sh
-      - name: Package locally for an independent fork
-        if: github.repository != 'maccman/daybreak'
-        env:
           APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -62,6 +93,42 @@ jobs:
           ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
           REQUIRE_NOTARIZATION: ${{ vars.REQUIRE_NOTARIZATION }}
         run: ./scripts/release.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ github.run_attempt }}
+          path: |
+            build/*-macOS.zip
+            build/*-macOS.dmg
+            build/installation.md
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  publish:
+    name: Verify packages and publish signed update
+    needs: sign
+    runs-on: macos-26
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve the pinned Sparkle tools
+        run: |
+          ./scripts/version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          swift package --disable-keychain --force-resolved-versions resolve
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.sign.outputs.packages }}
+          path: build
+      - name: Require Developer ID, notarization, update key and exact source revision
+        if: github.repository == 'maccman/daybreak'
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: ./scripts/verify-apple.sh
       - name: Sign and verify Sparkle archive and feed
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
@@ -69,24 +136,7 @@ jobs:
           test -n "$SPARKLE_PRIVATE_KEY"
           ./scripts/appcast.sh "$VERSION"
           (cd build && shasum -a 256 -c SHA256SUMS.txt)
-      - name: Verify the draft contents and publish the notarized release
-        if: github.repository == 'maccman/daybreak'
+      - name: Stage, compare all four digests and publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release upload "$GITHUB_REF_NAME" build/SHA256SUMS.txt build/appcast.xml --clobber
-          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[] | [.digest, .name] | @tsv' | LC_ALL=C sort > "$RUNNER_TEMP/remote"
-          (cd build && shasum -a 256 "Daybreak-$VERSION-macOS.zip" "Daybreak-$VERSION-macOS.dmg" appcast.xml SHA256SUMS.txt) \
-            | awk '{print "sha256:" $1 "\t" $2}' | LC_ALL=C sort > "$RUNNER_TEMP/local"
-          diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
-          gh release edit "$GITHUB_REF_NAME" --verify-tag --draft=false --latest
-      - name: Publish an independent fork's release
-        if: github.repository != 'maccman/daybreak'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Daybreak $VERSION" --generate-notes --notes-file build/installation.md \
-            "build/Daybreak-$VERSION-macOS.zip" "build/Daybreak-$VERSION-macOS.dmg" \
-            build/SHA256SUMS.txt build/appcast.xml
+        run: ./scripts/publish-assets.sh
