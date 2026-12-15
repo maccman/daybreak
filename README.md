@@ -85,13 +85,16 @@ Daybreak shows incoming items immediately. Only ambiguous new Gmail messages rea
 
 ### Notifications from local agents
 
-In **Settings → Skills**, select Claude Code, Codex or a custom directory. Use **Sync All** and **Install CLI**. Ask your agent to use `daybreak-notify`, `daybreak-scheduled-report` or `daybreak-decision`. You can also post directly from a shell.
+Open **Settings → Skills** in the app that should receive reports. Choose **Install CLI** and **Test Delivery**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. The mailbox skill is a separate install.
 
 ```sh
-daybreak notify "Review the failed checkout test" "The log is ready." --agent "Morning CI" --source claude --thread main-ci
+"$HOME/.local/bin/daybreak" notify --attention fyi "Release checks passed" "All 24 tests passed."
+"$HOME/.local/bin/daybreak" notify --attention action "Wait for QA?" "I recommend waiting. Reply in the Release 43 task in Codex."
 ```
 
-Open **Inbox** with **⌘1**. Reports from agents appear among your other conversations. Use **View options → Agent reports only** to focus on them. Each recurring task can keep one thread, including its history. The sidebar counts all unread Inbox conversations. The Dock badge counts all unread agent reports in Inbox, including routine updates. **Needs you** tracks actions independently of unread status. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
+FYIs go to **Following** and action requests go to **Needs you**. Omit `--attention` to allow optional AI triage. Local reports are one-way. Use an addressed email request for a conversation that needs a reply in Daybreak.
+
+Open **Inbox → All** and use **View options → Agent reports only** to see every active report. The sidebar counts unread conversations in the preferred inbox view. The Dock badge counts all unread agent reports in Inbox, including FYIs. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
 
 [Set up a scheduled task, prevent duplicate posts and resync stale skills](docs/AGENT-NOTIFICATIONS.md)
 

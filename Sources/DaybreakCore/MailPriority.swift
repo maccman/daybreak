@@ -35,9 +35,10 @@ extension Item {
         return (posts.count > 1 ? 5 : 3) + bonus
     }
 
-    /// A view over the inbox, never a move. Other sources keep their normal routing.
+    /// A view over the inbox, never a move. Explicit FYIs stay in All and Following.
     package func isPriority(at now: Date) -> Bool {
         guard inInbox else { return false }
+        if isNotification, reportAttention == .fyi, bucket == .seeing { return keepInPriority }
         guard source == .gmail, !sample else { return true }
         if keepInPriority { return true }
         guard posts.last?.mine == false else { return false }

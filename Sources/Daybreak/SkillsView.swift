@@ -13,16 +13,16 @@ extension InboxSkill {
         switch self {
         case .notify: "bell"
         case .scheduled: "calendar.badge.clock"
-        case .decision: "checklist"
+        case .legacyDecision: "arrow.triangle.branch"
         case .mail: "envelope"
         }
     }
     fileprivate var summary: String {
         switch self {
-        case .notify: "Send a single result to your inbox."
-        case .scheduled: "Keep recurring reports together in one thread."
-        case .decision: "Flag a blocker and ask for a decision."
-        case .mail: "Answer team requests from an agent’s own mailbox."
+        case .notify: "Send an FYI, ask for input or flag a blocker."
+        case .scheduled: "Group checks, recoveries and digests by job."
+        case .legacyDecision: "Keep older prompts working with daybreak-notify."
+        case .mail: "Answer requests from an agent’s own mailbox."
         }
     }
 }
@@ -34,11 +34,11 @@ struct SkillsView: View {
     @State private var copies = [SkillCopy]()
     @State private var pending = [SkillCopy]()
     @State private var backupAvailable = false
-    @State private var cli: LinkStatus = .missing
-    @State private var repair = false
+    @State private var cli: ReportCommand.Status = .unavailable
+    @State private var relinkTarget: String?
+    @State private var testing = false
     @State private var feedback: String?
     @State private var failure: String?
-    private enum LinkStatus { case missing, installed, moved, occupied, unavailable }
     private var manager: FileManager { .default }
     private var destination: URL {
         switch folder {
@@ -57,9 +57,10 @@ struct SkillsView: View {
         SkillLibrary(
             source: resources.appendingPathComponent("Skills"), destination: destination, support: LocalPaths.support)
     }
-    private var command: URL { resources.appendingPathComponent("daybreak") }
-    private var link: URL { LocalPaths.home.appendingPathComponent(".local/bin/daybreak") }
-    private var changes: [SkillCopy] { copies.filter(\.canSync) }
+    private var delivery: ReportCommand {
+        ReportCommand(home: LocalPaths.home, command: resources.appendingPathComponent("daybreak"))
+    }
+    private var reportChanges: [SkillCopy] { copies.filter { $0.skill != .mail && $0.canSync } }
     private var displayPath: String {
         switch folder {
         case .agents: "~/.agents/skills"
@@ -70,54 +71,31 @@ struct SkillsView: View {
 
     var body: some View {
         Form {
+            cliSection
             Section {
-                Picker(
-                    "Install in",
-                    selection: Binding(
-                        get: { folder },
-                        set: { value in
-                            if value == .custom {
-                                choose()
-                            } else {
-                                folder = value
-                                refresh()
-                            }
-                        })
-                ) {
-                    ForEach(SkillFolder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                HStack {
-                    Image(systemName: "folder").foregroundStyle(.secondary)
-                    Text(displayPath).monospaced().lineLimit(1).truncationMode(.middle)
-                        .textSelection(.enabled).help(destination.path)
-                    Spacer()
-                    if folder == .custom { Button("Choose…") { choose() } }
-                    if manager.fileExists(atPath: destination.path) {
-                        Button("Show in Finder") { NSWorkspace.shared.open(destination) }
-                    }
-                }
-            } footer: {
-                Text("Sync each folder you use, then ask your agent to use a skill by name.")
-            }
-
-            Section {
-                ForEach(copies) { copy in skillRow(copy) }
+                destinationRow
+                ForEach(copies.filter { $0.skill != .mail }) { copy in skillRow(copy) }
                 HStack {
                     Button("Check Again", systemImage: "arrow.clockwise") { refresh() }
-                        .help("Check local skills for changes")
+                        .help("Check local skills and the CLI link")
                     if backupAvailable {
                         Button("Show Backups") { NSWorkspace.shared.open(library.backups) }
                     }
                     Spacer()
-                    Button(changes.contains(where: \.overwrites) ? "Resync All…" : "Sync All") { request(changes) }
-                        .disabled(changes.isEmpty)
+                    Button(reportChanges.contains(where: \.overwrites) ? "Resync Reports…" : "Sync Reports") {
+                        request(reportChanges)
+                    }.disabled(reportChanges.isEmpty)
                 }
             } header: {
                 Text("Agent skills")
-            } footer: {
-                Text("Daybreak backs up each SKILL.md file before replacing it. Other files stay unchanged.")
             }
-            cliSection
+            Section {
+                ForEach(copies.filter { $0.skill == .mail }) { copy in skillRow(copy) }
+            } header: {
+                Text("Optional mailbox skill")
+            } footer: {
+                Text("For agents with a dedicated mailbox. Installing this skill grants no access to your email.")
+            }
         }
         .overlay(alignment: .bottom) {
             if let feedback {
@@ -158,11 +136,49 @@ struct SkillsView: View {
                 "Daybreak will back up and replace SKILL.md for these skills in \(displayPath).\n\n\(names)\n\nOther files stay unchanged. You can find the originals in Show Backups."
             )
         }
-        .alert("Relink the Daybreak command?", isPresented: $repair) {
-            Button("Relink") { installLink(replace: true) }
+        .alert(
+            "Relink the Daybreak command?",
+            isPresented: Binding(get: { relinkTarget != nil }, set: { if !$0 { relinkTarget = nil } }),
+            presenting: relinkTarget
+        ) { target in
+            Button("Relink") { installLink(replacing: target) }
             Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Update ~/.local/bin/daybreak to point to this copy of Daybreak.")
+        } message: { target in
+            Text(
+                "All agents using ~/.local/bin/daybreak will deliver to \(LocalPaths.folderName) instead.\n\nFrom \(target)\n\nTo \(delivery.command.path)"
+            )
+        }
+    }
+
+    private var destinationRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "folder").foregroundStyle(.secondary).frame(width: 26).accessibilityHidden(true)
+            Text(displayPath).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                .textSelection(.enabled).help(destination.path)
+            if manager.fileExists(atPath: destination.path) {
+                Button("Show in Finder", systemImage: "arrow.up.forward.square") {
+                    NSWorkspace.shared.open(destination)
+                }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).help("Show in Finder")
+            }
+            if folder == .custom { Button("Choose…") { choose() } }
+            Spacer()
+            Text("Install in").foregroundStyle(.secondary).fixedSize()
+            Picker(
+                "Install in",
+                selection: Binding(
+                    get: { folder },
+                    set: { value in
+                        if value == .custom {
+                            choose()
+                        } else {
+                            folder = value
+                            refresh()
+                        }
+                    })
+            ) {
+                ForEach(SkillFolder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.labelsHidden().pickerStyle(.menu).fixedSize()
         }
     }
 
@@ -197,57 +213,74 @@ struct SkillsView: View {
 
     private var cliSection: some View {
         Section {
-            HStack {
-                Image(systemName: "terminal").foregroundStyle(.secondary)
-                Text("~/.local/bin/daybreak").monospaced()
+            HStack(spacing: 10) {
+                Image(systemName: "terminal").font(.title3).foregroundStyle(.secondary).frame(width: 26)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(deliveryTitle).fontWeight(.medium)
+                    Text("~/.local/bin/daybreak").font(.callout.monospaced()).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }.help(delivery.command.path)
                 Spacer()
+                if cli != .unavailable {
+                    Button("Copy Example") { copyExample() }
+                        .help("Copy a command with the full path to this app’s CLI")
+                }
                 switch cli {
-                case .installed: Label("Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
+                case .installed:
+                    Button(testing ? "Testing…" : "Test Delivery") { testDelivery() }
+                        .disabled(testing || !m.writable)
                 case .missing: Button("Install CLI") { installLink() }
-                case .occupied: Text("Command path in use").foregroundStyle(.secondary)
-                case .moved: Button("Relink CLI…") { repair = true }
-                case .unavailable: Text("Requires the packaged app").foregroundStyle(.secondary)
-                }
-            }
-            if cli != .unavailable {
-                HStack {
-                    Text("daybreak notify \"Task complete\" \"Ready for review\"")
-                        .font(.system(.callout, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    Button("Copy Example") {
-                        let path = (cli == .installed ? link : command).path.replacingOccurrences(
-                            of: "'", with: "'\\''")
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(
-                            "'\(path)' notify 'Task complete' 'Ready for review'", forType: .string)
-                        feedback = "Copied the command with its full path"
-                    }
-                }
-                LabeledContent("Inbox delivery") {
-                    Button("Send Test Notification") { sendTest() }
+                case .other(let target): Button("Relink CLI…") { relinkTarget = target }
+                case .occupied, .unavailable: EmptyView()
                 }
             }
         } header: {
-            Text("Command line")
+            Text("Report delivery")
         } footer: {
-            Text(
-                cli == .occupied
-                    ? "Another file uses this path. Copy the example to use Daybreak’s bundled command."
-                    : "The optional link lets you run daybreak from Terminal. Skills can also use the command in /Applications/Daybreak.app."
-            )
+            switch cli {
+            case .missing:
+                Text("Install the CLI to let local agents deliver reports to this copy of Daybreak.")
+            case .other(let target):
+                Text("Check the current destination before relinking.\n\(target)").textSelection(.enabled)
+            case .occupied:
+                Text("Another file uses this path. Move it before installing the CLI, or copy a direct command.")
+            case .installed, .unavailable: EmptyView()
+            }
         }
     }
 
-    private func sendTest() {
-        do {
-            try AgentNotice.parse([
-                "notify", "--agent", "Daybreak", "--thread", "setup",
-                "Your inbox is ready",
-                "This report arrived in your inbox. Archive it when you’re finished.",
-            ]) { Data() }
-            .enqueue(in: LocalPaths.support)
-            if m.importReports() { feedback = "Test notification added to your inbox" }
-        } catch { failure = error.localizedDescription }
+    private var deliveryTitle: String {
+        switch cli {
+        case .installed: "Reports go to \(LocalPaths.folderName)"
+        case .missing: "Connect \(LocalPaths.folderName)"
+        case .other: "CLI points to another copy"
+        case .occupied: "Command path in use"
+        case .unavailable: "CLI requires the packaged app"
+        }
+    }
+
+    private func copyExample() {
+        let path = (cli == .installed ? delivery.link : delivery.command).path.replacingOccurrences(
+            of: "'", with: "'\\''")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(
+            "'\(path)' notify --attention fyi 'Task complete' 'All checks passed.'", forType: .string)
+        feedback = "Copied the command with its full path"
+    }
+
+    private func testDelivery() {
+        testing = true
+        Task {
+            defer {
+                testing = false
+                refresh()
+            }
+            do {
+                try await m.testDelivery(using: delivery)
+                feedback = "Test received in \(LocalPaths.folderName)"
+            } catch { failure = error.localizedDescription }
+        }
     }
 
     private func choose() {
@@ -257,7 +290,7 @@ struct SkillsView: View {
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Use Folder"
-        panel.message = "Choose the folder that will contain the four skill directories."
+        panel.message = "Choose the parent folder for your Daybreak skills."
         if panel.runModal() == .OK, let url = panel.url {
             custom = url.resolvingSymlinksInPath().path
             folder = .custom
@@ -268,11 +301,22 @@ struct SkillsView: View {
     private func refresh() {
         copies = library.scan()
         backupAvailable = manager.fileExists(atPath: library.backups.path)
-        cli = linkStatus()
+        cli = delivery.status
     }
 
     private func request(_ selection: [SkillCopy]) {
-        if selection.contains(where: \.overwrites) { pending = selection } else { sync(selection) }
+        var updates = selection
+        if selection.contains(where: { $0.skill == .legacyDecision }),
+            !selection.contains(where: { $0.skill == .notify }),
+            let notify = copies.first(where: { $0.skill == .notify }), notify.status != .current
+        {
+            guard notify.canSync else {
+                failure = "Install daybreak-notify before updating the older shortcut."
+                return
+            }
+            updates.append(notify)
+        }
+        if updates.contains(where: \.overwrites) { pending = updates } else { sync(updates) }
     }
 
     private func sync(_ selection: [SkillCopy], overwrite: Bool = false) {
@@ -286,30 +330,10 @@ struct SkillsView: View {
         refresh()
     }
 
-    private func linkStatus() -> LinkStatus {
-        guard manager.isExecutableFile(atPath: command.path) else { return .unavailable }
-        if let dest = try? manager.destinationOfSymbolicLink(atPath: link.path) {
-            if dest == command.path { return .installed }
-            if dest.hasSuffix(".app/Contents/Resources/daybreak") { return .moved }
-            return .occupied
-        }
-        return manager.fileExists(atPath: link.path) ? .occupied : .missing
-    }
-
-    private func installLink(replace: Bool = false) {
+    private func installLink(replacing previous: String? = nil) {
         do {
-            let parent = link.deletingLastPathComponent()
-            try manager.createDirectory(at: parent, withIntermediateDirectories: true)
-            if replace, linkStatus() == .moved {
-                let temp = parent.appendingPathComponent(".daybreak-\(UUID().uuidString)")
-                try manager.createSymbolicLink(at: temp, withDestinationURL: command)
-                defer { try? manager.removeItem(at: temp) }
-                guard linkStatus() == .moved else { throw Problem("The link changed. Check the destination again.") }
-                _ = try manager.replaceItemAt(link, withItemAt: temp)
-            } else {
-                try manager.createSymbolicLink(at: link, withDestinationURL: command)
-            }
-            feedback = "Installed ~/.local/bin/daybreak"
+            try delivery.install(replacing: previous)
+            feedback = "Reports will go to \(LocalPaths.folderName)"
         } catch { failure = error.localizedDescription }
         refresh()
     }

@@ -67,6 +67,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var reason: String = ""
     package var priority: Int = 3
     package var reportStatus: RunStatus?
+    package var reportAttention: ReportAttention?
     package var changesOnly: Bool?
     package var decision: InboxDecision?
     package var ignoredSuggestion: String?

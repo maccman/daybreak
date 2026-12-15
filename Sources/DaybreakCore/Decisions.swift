@@ -103,7 +103,8 @@ package struct DecisionInput: Equatable, Sendable {
     let path: String
 
     init?(_ item: Item, rules: [Rule], preferences: Preferences) {
-        guard !item.sample, item.reportStatus == nil, item.isNotification || !item.source.agent,
+        guard !item.sample, item.reportStatus == nil, item.reportAttention == nil,
+            item.isNotification || !item.source.agent,
             let post = item.posts.last, !post.mine,
             !item.isNotification || post.id == item.revision || item.id.hasPrefix("report:"),
             item.bucket == .needs || item.bucket == .seeing
