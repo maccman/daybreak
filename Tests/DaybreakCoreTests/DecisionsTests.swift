@@ -384,11 +384,10 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
     #expect(first.attention == .action && third.attention == .urgent)
 }
 
-private actor GroupTraffic {
+@MainActor private final class GroupTraffic {
     var sizes = [Int]()
-    let started = AsyncStream<Void>.makeStream()
-    let release = AsyncStream<Void>.makeStream()
-    func respond(_ request: URLRequest) async throws -> Data {
+    var beforeGroupResponse: () -> Void = {}
+    func respond(_ request: URLRequest) throws -> Data {
         let body = try JSON(data: #require(request.httpBody))
         let size = body["questions"].items.count / 6
         sizes.append(size)
@@ -396,8 +395,7 @@ private actor GroupTraffic {
             #expect(body["input"].items[0]["content"].items[0]["data"]["subject"].text == "Case 2")
             return Data(mailSuccess.utf8)
         }
-        started.continuation.finish()
-        for await _ in release.stream {}
+        beforeGroupResponse()
         return groupedAnswers(Array(0..<size).filter { $0 != 2 })
     }
 }
@@ -407,12 +405,10 @@ private actor GroupTraffic {
     let queue = DecisionQueue(client: Decisions(transport: Transport { try await traffic.respond($0) })) { "fixture" }
     let inputs = try groupInputs(4)
     var delivered = [String]()
+    traffic.beforeGroupResponse = { [weak queue] in queue?.cancel(id: inputs[1].id) }
     queue.submit(inputs, current: { _ in true }, deliver: { input, _ in delivered.append(input.id) })
-    for await _ in traffic.started.stream {}
-    queue.cancel(id: inputs[1].id)
-    traffic.release.continuation.finish()
     try await drain(queue)
-    #expect(await traffic.sizes == [4, 1])
+    #expect(traffic.sizes == [4, 1])
     #expect(delivered == [inputs[0].id, inputs[3].id, inputs[2].id])
     #expect(queue.issue == nil && queue.count == 0)
 }
