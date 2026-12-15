@@ -68,7 +68,6 @@ private actor Generator {
         running += 1
         peak = max(peak, running)
         defer { running -= 1 }
-        // Return a result even when cancelled, like a model finishing an old request.
         try? await Task.sleep(for: .milliseconds(10))
         return "Summary"
     }
@@ -99,13 +98,20 @@ private actor Generator {
 }
 
 @Test @MainActor func changedMessagesCancelStaleWorkAndRetryIsExplicit() async throws {
-    let generator = Generator()
-    let queue = SummaryQueue(available: { true }, generate: { await generator.generate($0) })
     let old = try #require(input(message("one")))
-    let job = queue.request(old)
-    try await waitFor { await generator.running == 1 }
     let edited = try #require(input(message("one", body: "Revised")))
+    let started = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    let queue = SummaryQueue(available: { true }) { text in
+        guard text == old.text else { return "Summary" }
+        started.continuation.finish()
+        for await _ in release.stream {}
+        return "Stale result"
+    }
+    let job = queue.request(old)
+    for await _ in started.stream {}
     let updated = queue.request(edited)
+    release.continuation.finish()
     try await waitFor { updated.state == .ready("Summary") }
     #expect(job.state == .cancelled)
     queue.clear(source: .slack)
