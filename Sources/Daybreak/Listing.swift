@@ -83,7 +83,7 @@ struct Listing: View {
                                     let last = index.latest(in: item)
                                     ConversationRow(
                                         m: m, item: item, last: last, layout: layout, showPreviews: showPreviews,
-                                        input: showPreviews && [.inbox, .followUps].contains(m.route.page)
+                                        input: [.inbox, .followUps].contains(m.route.page)
                                             ? m.previewInput(for: item, last: last) : nil)
                                     if m.route.page == .followUps {
                                         Tool("checkmark.circle", "Remove from Follow-ups without archiving") {
