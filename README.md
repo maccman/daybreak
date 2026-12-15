@@ -33,7 +33,7 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 2. Click **Reply to Anna** on her message. The same composer switches to email. Write a reply, review the To, Cc and Bcc lines and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
 4. Use **All conversations** to browse or **Needs you** to focus on requests. Click a source icon to filter the inbox and click it again to clear the filter. Press **L** to snooze a thread until tomorrow, **E** to archive and **Z** to undo.
-5. Click the gear at the bottom of the sidebar or press **⌘,** to open Settings alongside your conversation. Choose **System**, **Light** or **Dark** in General. The account button at the bottom of the sidebar and **⌘4** open Connections directly. Connecting an account hides the samples. Show or reset them in **Settings → General**.
+5. Use **View → Sidebar** to choose **Icons Only**, **Icons and Text** or **Automatic**. Automatic switches to a narrow rail below 1,000 points. Hover over an icon to see its name and any count. Click the gear or press **⌘,** for Settings. You can also change the sidebar in General. The account button at the bottom of the sidebar and **⌘4** open Connections directly. Connecting an account hides the samples. Show or reset them in **Settings → General**.
 
 [How team discussions and customer replies travel over Gmail](docs/CONVERSATIONS.md)
 

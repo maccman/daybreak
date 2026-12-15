@@ -238,7 +238,7 @@ struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 620, height: 522)
+        .frame(width: 620, height: 560)
     }
 }
 
@@ -254,6 +254,7 @@ private struct GeneralSettings: View {
         Form {
             Section {
                 AppearancePicker(selection: $m.db.preferences.appearance)
+                SidebarPicker()
                 LabeledContent("Keyboard shortcuts") {
                     Button("View Shortcuts…") { shortcuts = true }
                 }

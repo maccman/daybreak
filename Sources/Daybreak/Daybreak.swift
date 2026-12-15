@@ -39,6 +39,9 @@ struct DaybreakApp: App {
                 Button("Search") { model.startSearch() }.keyboardShortcut("k")
                 Button("Sync Now") { model.refresh(manual: true) }.keyboardShortcut("r")
             }
+            CommandGroup(after: .sidebar) {
+                SidebarPicker().pickerStyle(.menu)
+            }
             CommandMenu("Go") {
                 Button("Back") { model.back() }.keyboardShortcut("[").disabled(model.backStack.isEmpty)
                 Button("Forward") { model.forward() }.keyboardShortcut("]").disabled(model.forwardStack.isEmpty)
@@ -70,6 +73,38 @@ struct RootView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     @FocusState private var searching: Bool
     @FocusState private var sidebarFocused: Bool
+    @FocusState private var railSearch: Bool
+    @AppStorage(SidebarMode.preference) private var sidebarMode: SidebarMode = .automatic
+    @State private var narrow = false
+
+    private var compact: Bool { sidebarMode == .icons || (sidebarMode == .automatic && narrow) }
+
+    private var visibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { columns },
+            set: { value in
+                if compact && value == .all { sidebarMode = narrow ? .expanded : .automatic }
+                columns = value
+            })
+    }
+
+    @ViewBuilder private var compactQuery: some View {
+        if compact && model.route.page == .search && model.item == nil {
+            HStack {
+                SidebarIcon.search.image.foregroundStyle(.secondary)
+                TextField("Search", text: query).textFieldStyle(.plain)
+                    .focused($railSearch)
+                    .task(id: model.focusSearch) {
+                        // Let the outgoing sidebar selection relinquish focus first.
+                        await Task.yield()
+                        if !Task.isCancelled { railSearch = true }
+                    }
+                Button("Close search", systemImage: "xmark.circle.fill") { model.back() }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+            }.padding(.horizontal, 10).frame(height: 30).background(.quaternary, in: .capsule)
+                .padding(.horizontal, 18).padding(.vertical, 8)
+        }
+    }
 
     private var query: Binding<String> {
         Binding(
@@ -88,7 +123,7 @@ struct RootView: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView(columnVisibility: visibility) {
             Sidebar(m: model)
                 .focused($sidebarFocused)
                 .searchable(text: query, placement: .sidebar, prompt: "Search")
@@ -96,23 +131,34 @@ struct RootView: View {
                 .frame(minWidth: 200, idealWidth: 218, maxWidth: 300)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 218, max: 300)
         } detail: {
-            Group {
-                if let item = model.item {
-                    if item.usesTimeline {
-                        ConversationView(m: model, item: item).id(item.id)
-                    } else {
-                        ThreadView(m: model, item: item).id(item.id)
-                    }
-                } else if model.route.page == .followUps {
-                    FollowUpsView(m: model)
-                } else if model.route.page == .people {
-                    PeopleView(m: model)
-                } else {
-                    Listing(m: model)
+            HStack(spacing: 0) {
+                if compact {
+                    Sidebar(m: model, compact: true)
+                        .focused($sidebarFocused)
+                        .frame(width: 58)
+                        .background(Color.shell)
+                    Divider()
                 }
+                VStack(spacing: 0) {
+                    compactQuery
+                    Group {
+                        if let item = model.item {
+                            if item.usesTimeline {
+                                ConversationView(m: model, item: item).id(item.id)
+                            } else {
+                                ThreadView(m: model, item: item).id(item.id)
+                            }
+                        } else if model.route.page == .followUps {
+                            FollowUpsView(m: model)
+                        } else if model.route.page == .people {
+                            PeopleView(m: model)
+                        } else {
+                            Listing(m: model)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.background(Color.paper)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.paper)
             .navigationTitle(model.item?.title ?? model.route.page.rawValue)
             .navigationSubtitle(subtitle)
             .toolbar {
@@ -132,14 +178,28 @@ struct RootView: View {
                 }
             }
         }
-        .frame(minWidth: 940, minHeight: 560)
+        .frame(minWidth: 760, minHeight: 560)
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width < 1000
+        } action: {
+            narrow = $0
+        }
+        .onChange(of: compact, initial: true) { _, iconsOnly in
+            // The rail shares the detail column so it can be narrower than the titlebar controls.
+            columns = iconsOnly ? .detailOnly : .all
+        }
+        .onChange(of: sidebarMode) {
+            if !compact { columns = .all }
+        }
         .onChange(of: model.settingsRequest) { openSettings() }
         .onChange(of: model.db.preferences.showSample) { _, visible in
             if !visible { model.clearSampleNavigation() }
         }
-        .onChange(of: model.focusSearch) { _, _ in
-            columns = .all
-            searching = true
+        .onChange(of: model.focusSearch) {
+            if !compact {
+                columns = .all
+                searching = true
+            }
         }
         .onChange(of: model.route.thread) { _, id in if id != nil { searching = false } }
         .onChange(of: model.route.page) { _, page in if page != .search { searching = false } }
