@@ -11,3 +11,5 @@ build/
 *.pfx
 *.keychain-db
 *.private
+client_secret*.json
+GoogleDesktopClient.json

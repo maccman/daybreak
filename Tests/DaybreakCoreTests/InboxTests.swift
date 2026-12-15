@@ -17,7 +17,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     inbox.items = Samples.make()
     #expect(inbox.filtered(bucket: .needs).count == 9)
     #expect(inbox.filtered(bucket: .active).count == 3)
-    #expect(inbox.filtered(bucket: .needs, source: .gmail).count == 2)
+    #expect(inbox.filtered(bucket: .needs, filters: .init(source: .gmail)).count == 2)
     #expect(inbox.filtered(search: "dana ANNUAL").count == 1)
     #expect(inbox.filtered(search: "invoice").count == 2)
     #expect(inbox.filtered(search: "invoice subscription").first?.bucket == .hidden)

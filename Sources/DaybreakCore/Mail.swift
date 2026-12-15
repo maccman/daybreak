@@ -147,6 +147,17 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     package var parent: String?
     package var references: [String] = []
     package var attempted: Date?
+    package var missingFromSentAt: Date?
+
+    package func retryCopy() throws -> Self {
+        guard let attempted, let checked = missingFromSentAt, checked >= attempted, accepted == nil else {
+            throw Problem("Check Sent before reviewing this message again.")
+        }
+        var editable = self
+        editable.attempted = nil
+        editable.missingFromSentAt = nil
+        return editable
+    }
     package var accepted: String?
     package var messageID: String { "<\(id.uuidString.lowercased())@daybreak.local>" }
     package var isEmpty: Bool {

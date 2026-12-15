@@ -43,7 +43,30 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     let inputs = [a, b, try event("1"), try event("1", agent: "Different")]
     #expect(db.receive(inputs) == 4)
     #expect(db.unreadNotifications == 4)
-    #expect(db.items.allSatisfy { $0.bucket == .needs && $0.priority == 4 && $0.destination == .agent })
+    #expect(db.items.allSatisfy { $0.bucket == .needs && $0.priority == 3 && $0.destination == .agent })
+}
+
+@Test func conversationFiltersCombineIndependentlyOfScope() throws {
+    var inbox = Inbox()
+    var blocker = try event("1")
+    blocker.decision = InboxDecision(attention: .urgent, category: .blocker, confidence: 1, categoryConfidence: 1)
+    var read = try event("2", agent: "Pipeline")
+    read.unread = false
+    var update = try event("3", agent: "QA")
+    update.bucket = .seeing
+    inbox.items = [blocker, read, update] + Samples.make()
+    var filters = InboxFilters()
+    filters.reportsOnly = true
+    #expect(inbox.filtered(filters: filters).count == 3)
+    filters.unreadOnly = true
+    #expect(inbox.filtered(filters: filters).count == 2)
+    #expect(inbox.filtered(bucket: .needs, filters: filters).map(\.id) == [blocker.id])
+    filters.category = .blocker
+    #expect(inbox.filtered(filters: filters).map(\.id) == [blocker.id])
+    filters.source = .gmail
+    #expect(inbox.filtered(filters: filters).isEmpty)
+    filters = .init()
+    #expect(inbox.filtered(filters: filters).count == inbox.items.count)
 }
 
 @Test func respectSnoozeAndHide() throws {

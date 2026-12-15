@@ -157,11 +157,11 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
     #expect(ids == [latest.id])
     let first = try #require(db.candidate(db.items[0]))
     #expect(db.apply(routine, for: first) == true)
-    #expect(db.items[0].priority == 1 && db.unreadNotifications == 1)
+    #expect(db.items[0].priority == 1 && db.items[0].bucket == .seeing && db.unreadNotifications == 1)
     ids.removeAll()
     #expect(db.receive([early, latest], changed: &ids) == 0 && ids.isEmpty)
     db.receive([try report("3", 3)])
-    #expect(db.items[0].priority == 4 && db.items[0].decision == nil)
+    #expect(db.items[0].priority == 3 && db.items[0].decision == nil)
     #expect(db.apply(routine, for: first) == false)
     db.items[0].bucket = .hidden
     db.receive([try report("4", 4)])
@@ -199,7 +199,7 @@ private actor Traffic {
     for i in 0..<12 {
         let input = try #require(db.candidate(mail("\(i)")))
         for _ in 0..<2 {
-            queue.submit(input, current: { true }) { _ in delivered += 1 }
+            queue.submit(input, current: { true }, deliver: { _ in delivered += 1 })
         }
     }
     queue.cancel(id: "11")
@@ -217,14 +217,17 @@ private actor Traffic {
     let input = try #require(db.candidate(mail()))
     for i in 0..<12 {
         let request = try #require(db.candidate(mail("\(i)")))
-        queue.submit(request, current: { true }) { _ in Issue.record("Unexpected decision") }
+        queue.submit(request, current: { true }, deliver: { _ in Issue.record("Unexpected decision") })
     }
     try await drain(queue)
     #expect(queue.issue == DecisionError.http(429).localizedDescription)
-    queue.submit(input, current: { true }) { _ in Issue.record("Retried before cooldown") }
+    queue.submit(input, current: { true }, deliver: { _ in Issue.record("Retried before cooldown") })
     #expect(queue.count == 0)
+    #expect(queue.skippedCount > 0)
+    #expect(queue.takeSkipped().contains(input))
+    #expect(queue.skippedCount == 0)
     queue.reset()
-    queue.submit(input, current: { true }) { _ in Issue.record("Disabled source was classified") }
+    queue.submit(input, current: { true }, deliver: { _ in Issue.record("Disabled source was classified") })
     queue.cancel(source: .gmail)
     #expect(queue.count == 0 && queue.issue == nil)
 }
@@ -273,8 +276,8 @@ private actor Traffic {
                     recorded = true
                 }
                 return true
-            }
-        ) { _ in }
+            }, deliver: { _ in }
+        )
     }
     for i in 0..<10 { try schedule(mail("service-\(i)")) }
     try schedule(local)

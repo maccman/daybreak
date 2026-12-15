@@ -374,3 +374,40 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     first.date = next.date.addingTimeInterval(-20)
     #expect(!c.groups(first, with: next))
 }
+
+@Test func volunteeringIsPrivateAndNewTeamMailInvalidatesCustomerReview() throws {
+    var db = mailbox(linked: true)
+    let original = db.items[0].posts[1]
+    let audience = Audience.customer(postID: original.id)
+    db.items[0].write("Here is the invoice.", for: audience)
+    let reviewed = try db.conversation(for: db.items[0]).draft(for: audience)
+    var volunteer = db.items[1].posts[0]
+    volunteer.date = .now
+    volunteer.id = "claim"
+    volunteer.text = Conversation.ownershipNote
+    db.items[1].posts.append(volunteer)
+    db.items[1].revision = volunteer.id
+    let updated = db.conversation(for: db.items[0])
+    #expect(updated.replyOwner == "Maya Chen")
+    #expect(!updated.visible(to: anna).contains(volunteer))
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(reviewed) }
+    var external = original
+    external.date = volunteer.date.addingTimeInterval(1)
+    external.id = "follow-up"
+    external.text = Conversation.ownershipNote
+    db.items[0].posts.append(external)
+    #expect(db.conversation(for: db.items[0]).replyOwner == nil)
+}
+
+@Test func readingPositionSurvivesNewRootAndTeamRevisions() {
+    var db = mailbox(linked: true)
+    let original = db.conversation(for: db.items[0]).posts
+    db.items[0].lastReadPostID = original[0].id
+    var update = db.items[0]
+    update.lastReadPostID = nil
+    update.revision = "new"
+    update.posts.append(Post("Anna", "More detail", id: "new"))
+    db.merge([update])
+    let posts = db.conversation(for: db.items[0]).posts
+    #expect(db.items[0].firstUnread(in: posts) == original[1].id)
+}

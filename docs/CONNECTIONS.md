@@ -4,15 +4,19 @@ Open **Settings → Connections** with ⌘4. The Settings window opens alongside
 
 ## Gmail
 
-1. In your own Google Cloud project, [enable the Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com). Configure the OAuth consent screen. If the app is in testing, add your Google account as a test user.
-2. [Create an OAuth client](https://console.cloud.google.com/apis/credentials) of type **Desktop app**. Paste its client ID and client secret in **Connections → Gmail**.
-3. Choose **Sign In with Google**. Complete Google’s browser flow and return to the app. The redirect uses an ephemeral loopback port, PKCE and a random state value. The app requests offline access to `gmail.readonly` and `gmail.send`. For a temporary connection you may paste an existing access token instead. It cannot refresh itself.
+1. Choose **Gmail → Connect**. Check **Use Google Contacts for names and photos** if you want suggestions in To and Cc and photos matched by email. You can change that choice later with **Manage → Reconnect**.
+2. Choose **Sign In with Google** and complete the browser prompt. A build without a configured client asks for a [desktop client](GOOGLE.md). Use **Import Desktop Client** to load its JSON. For temporary connections you can use an access token that cannot refresh itself.
+3. Daybreak requests offline Gmail read/write access and your profile. Google Contacts is read-only and optional. Connecting does not enable Gmail triage. The browser redirects to an ephemeral loopback port. Daybreak checks the state value and uses PKCE.
+
+The first import uses Gmail’s unread labels. Opening, archiving and snoozing in Daybreak are local actions. To explicitly change read status for an entire Gmail thread, open **More actions → Gmail Read Status**. Reconnect older read/send-only accounts for that capability.
+
+Choose **Settings → Connections → Contact photos** to refresh Google photos or opt into Mac Contacts. In **People**, choose **… → Choose Photo** to set a local override for a person or agent. Daybreak prefers a custom photo, then a unique Mac Contacts match, then a Google photo. Matching is by address. Your team list remains a separate, explicit choice.
 
 Daybreak pages through the last 30 days of Inbox and Sent and refreshes previously known threads. It stores full returned conversations including sent-only messages. Later syncs use Gmail history. If the cursor expires, the app reloads the window, extending it back to the previous sync, and checks known conversations. Local history survives upstream archival. The first import skips automatic model calls. [Gmail synchronization](https://developers.google.com/workspace/gmail/api/guides/sync)
 
 Compose with ⌘N. Use simple email addresses or @handles separated by commas. Daybreak sends from the connected primary account. Check the recipients and attachment names on the review screen. Reply All includes visible To and Cc recipients and excludes your primary address. Check aliases manually. View plain text or a text rendering of HTML. Download attachments explicitly. New drafts and attachment copies stay on this Mac. The outgoing file limit is 18 MB combined. Encrypted content, complex address formats and remote Gmail drafts should be handled in Gmail.
 
-If a delivery is uncertain, use **Drafts & saved → Check Sent**. Daybreak checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. Disconnecting Gmail also removes its local drafts and delivery records.
+If a delivery is uncertain, use **Drafts & saved → Check Sent**. Daybreak checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. A negative check keeps the delivery locked. **Review Again** warns of a possible duplicate and reopens the draft for review. It never resends automatically. Disconnecting Gmail also removes its local drafts and delivery records.
 
 **People** stores local handles. The directory menu imports or exports a JSON array like the one below. Choose Human, Agent, Role or Group for each entry. Duplicate handles are rejected. Review address changes before sending and only import directories you trust.
 
@@ -53,4 +57,8 @@ A request includes up to 20 recent messages and your writing preferences. Privat
 
 ## Disconnecting
 
-Choose **Disconnect** to remove a credential, local imports, pending drafts, workspace documents, private notes and sorting rules associated with that provider. Export any work to keep first. Revoke the app or token in the provider’s own settings to terminate authorization there.
+Choose **Manage → Pause Sync** to keep data and stop automatic imports. **Resume Sync** checks for updates. Temporary failures retry with backoff when polling is enabled. Reconnect if access expires.
+
+Use **General → Recovery** to create or restore a snapshot. Restore requires the same connected services and primary Gmail address. It first backs up the current inbox and retains current preferences, pauses accounts, switches to local triage, disables automatic drafting and preserves unconfirmed sends. Verify restored drafts against Sent before resuming.
+
+Choose **Manage → Disconnect and Remove Data** to remove a credential, local imports, pending drafts, workspace documents, private notes and sorting rules associated with that provider. Export any work to keep first. Revoke the app or token in the provider’s own settings to terminate authorization there.

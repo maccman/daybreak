@@ -29,12 +29,16 @@ struct Route: Equatable {
     var page: Page = .inbox
     var needsOnly = false
     var history = false
-    var source: Source?
     var thread: String?
     var query = ""
-    var unreadOnly = false
-    var reportsOnly = false
-    var category: InboxCategory?
+    var filters = InboxFilters()
+}
+
+extension InboxFilters {
+    var labels: [String] {
+        [reportsOnly ? "Agent reports" : nil, unreadOnly ? "Unread" : nil, source?.rawValue, category?.rawValue]
+            .compactMap { $0 }
+    }
 }
 
 struct Reversal {
@@ -44,7 +48,47 @@ struct Reversal {
 }
 
 @MainActor @Observable final class Model {
-    var db: Inbox { didSet { scheduleSave() } }
+    var db: Inbox {
+        didSet {
+            dbGeneration &+= 1
+            scheduleSave()
+        }
+    }
+    private(set) var dbGeneration = 0
+    private let finder = InboxSearch()
+    var searchLimit = 100
+    struct SearchRequest: Equatable {
+        var query: String
+        var filters: InboxFilters
+        var generation: Int
+        var limit: Int
+    }
+    var searchRequest: SearchRequest? {
+        guard route.page == .search, route.thread == nil, !route.query.trimmed.isEmpty else { return nil }
+        return SearchRequest(query: route.query, filters: route.filters, generation: dbGeneration, limit: searchLimit)
+    }
+    private var resultsFor: SearchRequest?
+    private var results: [Item] = []
+    var searching: Bool { searchRequest != nil && searchRequest != resultsFor }
+    var hasMore: Bool { !searching && searchRequest != nil && results.count > searchLimit }
+    func runSearch() async {
+        guard let key = searchRequest else {
+            results = []
+            resultsFor = nil
+            return
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(35))
+            let hits = try await finder.find(
+                key.query, in: db, generation: key.generation, database: store.url,
+                filters: key.filters, index: conversations, limit: key.limit + 1)
+            if !Task.isCancelled && key == searchRequest {
+                results = hits
+                resultsFor = key
+            }
+        } catch is CancellationError {} catch { self.error = error.localizedDescription }
+    }
+
     var route = Route()
     // Window selection is independent of inbox navigation and its back stack.
     var settingsSection: SettingsSection = .general
@@ -76,9 +120,35 @@ struct Reversal {
     }
     var syncing: Set<Source> = []
     var issues: [Source: String] = [:]
+    var retries: [Source: SyncRetry] = [:]
+    var syncWarning: Source? {
+        db.accounts.first { source in
+            issues[source] != nil || paused(source)
+                || (db.preferences.refreshMinutes > 0 && !syncing.contains(source)
+                    && clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast)
+                        > Double(db.preferences.refreshMinutes * 60 + 90))
+        }
+    }
+    func syncStatus(_ source: Source) -> String {
+        let last =
+            db.synced[source.rawValue].map { "Last synced " + $0.formatted(.relative(presentation: .named)) }
+            ?? "No successful sync"
+        if paused(source) { return "\(source.rawValue) paused · \(last)" }
+        if issues[source] == nil { return "\(source.rawValue) out of date · \(last)" }
+        if retries[source]?.retryAt == nil { return "\(source.rawValue) needs attention · \(last)" }
+        let reason = retries[source]?.offline == true ? "offline" : "will retry"
+        return "\(source.rawValue) \(reason) · \(last)"
+    }
+    func wake() {
+        for source in db.accounts where retries[source]?.offline == true { retries[source]?.retryAt = .now }
+        tick()
+        refresh(manual: false)
+    }
     var sending: Set<String> = []
     var jobs: [String: Task<Void, Never>] = [:]
     var clock = Date()
+    let photos = Portraits()
+    let writer: InboxWriter
     let store: Persistence
     var writable = true
     @ObservationIgnored private var saveJob: Task<Void, Never>?
@@ -87,13 +157,24 @@ struct Reversal {
     init() {
         let folder = LocalPaths.support
         store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
-        do { db = try store.load() } catch {
+        writer = InboxWriter(url: store.url)
+        do { db = try writer.load() } catch {
             db = Inbox()
             writable = false
             self.error =
                 "Couldn’t load the inbox. Your data has been preserved and saving is paused.\n\(error.localizedDescription)"
         }
+        db.normalizeReportRouting()
+        if writable && db.preferences.automaticBackups != false
+            && FileManager.default.fileExists(atPath: store.url.path)
+        {
+            scheduleSave()
+        }
         db.wakeDue(.now)
+        photos.configureLocal(db.preferences.useMacPhotos == true)
+        if let email = db.mailbox?.email, !paused(.gmail), let credential = try? Vault.get(.gmail) {
+            photos.refresh(account: email, credential: credential)
+        }
     }
 
     func scheduleSave() {
@@ -101,13 +182,41 @@ struct Reversal {
         saveJob = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(220))
-                self?.save()
+                guard let self, self.writable else { return }
+                self.writer.enqueue(self.db, backup: self.db.preferences.automaticBackups != false) {
+                    [weak self] problem in
+                    self?.error = "Couldn’t save or back up the inbox. " + problem
+                }
             } catch {}
         }
     }
     func save() {
         guard writable else { return }
-        do { try store.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
+        saveJob?.cancel()
+        do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
+    }
+    var canRestore: Bool {
+        writable && syncing.isEmpty && jobs.isEmpty && sending.isEmpty && posting == nil && checking == nil
+            && composing == nil
+    }
+    func restore(_ file: URL) throws {
+        guard canRestore else { throw Problem("Finish editing, syncing and sending before restoring.") }
+        saveJob?.cancel()
+        let recovered = try writer.restore(file, current: db)
+        decisions.reset()
+        cachedIndex = nil
+        results = []
+        resultsFor = nil
+        readBoundary = nil
+        db = recovered
+        issues = [:]
+        retries = [:]
+        route = Route()
+        selection = nil
+        backStack = []
+        forwardStack = []
+        reversal = nil
+        notify("Inbox restored. Check Connections before resuming sync.")
     }
     func stop() {
         decisions.cancel()
@@ -135,6 +244,7 @@ struct Reversal {
         (members: [Identity], revisions: [String: String], value: ConversationIndex)?
     var conversations: ConversationIndex {
         let members = db.team
+        if members.isEmpty { return ConversationIndex(items: [], team: []) }
         let revisions = Dictionary(
             uniqueKeysWithValues: db.items.compactMap { item -> (String, String)? in
                 guard !item.sample, item.usesTimeline else { return nil }
@@ -147,11 +257,18 @@ struct Reversal {
         cachedIndex = (members, revisions, value)
         return value
     }
-    var allRows: [Item] {
+    var rows: [Item] {
+        if route.page == .search, route.thread != nil, !route.query.trimmed.isEmpty {
+            let ids = Dictionary(uniqueKeysWithValues: db.items.map { ($0.id, $0) })
+            return results.prefix(searchLimit).compactMap { ids[$0.id] }
+        }
+        if let key = searchRequest {
+            return resultsFor == key ? Array(results.prefix(searchLimit)) : []
+        }
         let index = conversations
         var items = db.filtered(
-            bucket: route.page.bucket,
-            search: "",
+            bucket: route.needsOnly ? .needs : route.page.bucket,
+            filters: route.filters,
             newest: newest || route.page != .inbox
         ).filter { index.parent[$0.id] == nil }
         if !index.discussions.isEmpty {
@@ -164,18 +281,7 @@ struct Reversal {
         }
         switch route.page {
         case .inbox:
-            return items.filter {
-                $0.inInbox && (!route.unreadOnly || $0.unread) && (!route.reportsOnly || $0.isNotification)
-            }
-        case .search where !route.query.trimmed.isEmpty:
-            let words = route.query.split(whereSeparator: \.isWhitespace)
-            let matches = (try? store.search(route.query)) ?? []
-            return items.filter { item in
-                ([item] + (index.discussions[item.id] ?? [])).contains { source in
-                    matches.contains(source.id)
-                        || words.allSatisfy { source.searchText.localizedCaseInsensitiveContains($0) }
-                }
-            }
+            return items.filter(\.inInbox)
         case .workspace:
             return items.filter { $0.hasConversationDraft || $0.saved || !$0.draft.isEmpty || $0.document != nil }
         case .followUps:
@@ -184,15 +290,6 @@ struct Reversal {
             }
         case .people: return []
         default: return items
-        }
-    }
-    var rows: [Item] {
-        filteredRows(allRows)
-    }
-    func filteredRows(_ items: [Item]) -> [Item] {
-        items.filter {
-            (!route.needsOnly || $0.bucket == .needs) && (route.source == nil || route.source == $0.source)
-                && (route.category == nil || route.category == $0.decision?.category)
         }
     }
     // The main window can still be showing a sample when Settings hides or resets it.
@@ -239,8 +336,17 @@ struct Reversal {
         guard let i = db.items.firstIndex(where: { $0.id == id }) else { return }
         change(&db.items[i])
     }
+    var readBoundary: (thread: String, post: String)?
     func open(_ id: String) {
-        edit(id) { $0.unread = false }
+        guard let root = db.items.first(where: { $0.id == id }) else { return }
+        let timeline =
+            root.usesTimeline
+            ? Conversation(item: root, linked: conversations.discussions[id] ?? [], team: db.team).posts : root.posts
+        readBoundary = root.firstUnread(in: timeline).map { (id, $0) }
+        edit(id) {
+            $0.unread = false
+            $0.lastReadPostID = timeline.last?.id
+        }
         if route.thread != nil {
             route.thread = id
         } else {
@@ -276,7 +382,9 @@ struct Reversal {
         edit(item.id) {
             $0.bucket = bucket
             $0.wake = until
-            $0.unread = false
+            if bucket != .needs && bucket != .seeing { $0.unread = false }
+            if bucket == .needs { $0.priority = 3 }
+            if bucket == .seeing { $0.priority = 1 }
             $0.reason = until.map { "Snoozed until " + $0.formatted() } ?? Triage.moved
         }
         if route.thread == item.id { back() }
@@ -286,8 +394,13 @@ struct Reversal {
     }
     func undo() {
         guard let previous = reversal else { return }
+        guard db.items.first(where: { $0.id == previous.item.id })?.revision == previous.item.revision else {
+            notify("This conversation changed. Review the latest message.")
+            return
+        }
         if let id = previous.rule { db.rules.removeAll { $0.id == id } }
         edit(previous.item.id) {
+            $0.priority = previous.item.priority
             $0.bucket = previous.item.bucket
             $0.reason = previous.item.reason
             $0.wake = previous.item.wake
@@ -319,17 +432,19 @@ struct Reversal {
             } catch { self.error = error.localizedDescription }
         }
     }
+    var reportIssue = false
     @discardableResult func importReports() -> Bool {
         guard writable else { return false }
         do {
-            let files = try store.reports()
+            let files = try store.reports { [weak self] in self?.reportIssue = true }
             guard !files.isEmpty else { return false }
             var updated = db
             var changed = Set<String>()
-            let received = updated.receive(Array(files.values), changed: &changed)
+            _ = updated.receive(Array(files.values), changed: &changed)
             // Keep files in place on failure. Stable IDs make the next import idempotent.
-            try store.save(updated)
+            try writer.save(updated)
             db = updated
+            let received = changed.count
             if received > 0 { classify(changed) }
             for file in files.keys { try FileManager.default.removeItem(at: file) }
             if received > 0 {
@@ -347,6 +462,7 @@ struct Reversal {
     }
 
     func connect(_ source: Source, credential: Credential, slackQuery: String?) async throws {
+        guard writable else { throw Problem("Restore the local inbox before connecting an account.") }
         guard !syncing.contains(source) else { throw Problem("Already syncing.") }
         syncing.insert(source)
         defer { syncing.remove(source) }
@@ -355,11 +471,17 @@ struct Reversal {
         try Vault.set(source, credential)
         if !db.accounts.contains(source) { db.accounts.append(source) }
         if source == .slack, let slackQuery { db.preferences.slackSearch = slackQuery }
+        db.preferences.pausedSources?.remove(source)
         db.preferences.showSample = false
         selection = nil
         db.synced[source.rawValue] = .now
         issues[source] = nil
+        retries[source] = nil
         integrate(incoming, batch: batch)
+        if source == .gmail, let email = db.mailbox?.email {
+            photos.forgetGoogle()
+            photos.refresh(account: email, credential: credential)
+        }
         save()
         notify("Connected \(source.rawValue) · \(incoming.count) threads")
     }
@@ -370,9 +492,12 @@ struct Reversal {
             db.preferences.triageSources?.remove(source)
             for item in db.items where item.source == source { jobs[item.id]?.cancel() }
             db.remove(source)
+            if source == .gmail { photos.forgetGoogle() }
+            db.preferences.pausedSources?.remove(source)
             if route.thread != nil && item == nil { route.thread = nil }
-            if route.source == source { route.source = nil }
+            if route.filters.source == source { route.filters.source = nil }
             issues[source] = nil
+            retries[source] = nil
             backStack.removeAll()
             forwardStack.removeAll()
             reversal = nil
@@ -381,7 +506,19 @@ struct Reversal {
             notify("Disconnected \(source.rawValue)")
         } catch { self.error = error.localizedDescription }
     }
-    func refresh(manual: Bool) {
+    func toggleSync(_ source: Source) {
+        var paused = db.preferences.pausedSources ?? []
+        if !paused.insert(source).inserted { paused.remove(source) }
+        db.preferences.pausedSources = paused
+        if paused.contains(source) {
+            decisions.cancel(source: source)
+        } else {
+            refresh(manual: true, only: source)
+        }
+        save()
+    }
+    func paused(_ source: Source) -> Bool { db.preferences.pausedSources?.contains(source) == true }
+    func refresh(manual: Bool, only: Source? = nil) {
         let imported = importReports()
         if db.accounts.isEmpty {
             if manual && !imported {
@@ -393,26 +530,35 @@ struct Reversal {
             }
             return
         }
-        for source in db.accounts where !syncing.contains(source) {
+        for source in db.accounts where (only == nil || only == source) && !syncing.contains(source) && !paused(source)
+        {
+            if let retry = retries[source], let wait = retry.blockedUntil, wait > Date.now { continue }
             if !manual {
-                guard db.preferences.refreshMinutes > 0,
-                    clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast)
-                        > Double(db.preferences.refreshMinutes * 60),
-                    issues[source] == nil
-                else { continue }
+                guard db.preferences.refreshMinutes > 0 else { continue }
+                if let retry = retries[source] {
+                    guard let next = retry.retryAt, next <= clock else { continue }
+                } else if clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast)
+                    < Double(db.preferences.refreshMinutes * 60)
+                {
+                    continue
+                }
             }
             syncing.insert(source)
             Task {
                 defer { syncing.remove(source) }
                 do {
-                    let token = try await Vault.get(source).access()
+                    let credential: Credential
+                    do { credential = try Vault.get(source) } catch { throw SyncFailure.signIn }
+                    let token = try await credential.access()
                     let (incoming, batch) = try await collect(source, token: token)
                     guard db.accounts.contains(source) else { return }
                     integrate(incoming, batch: batch)
                     db.synced[source.rawValue] = .now
                     issues[source] = nil
+                    retries[source] = nil
                     if manual { notify("\(source.rawValue) is up to date") }
                 } catch {
+                    retries[source, default: SyncRetry()].failed(error, now: .now)
                     issues[source] = error.localizedDescription
                     if manual { self.error = "\(source.rawValue) · \(error.localizedDescription)" }
                 }

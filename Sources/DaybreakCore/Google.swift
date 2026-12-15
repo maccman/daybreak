@@ -1,0 +1,149 @@
+import Foundation
+
+/// Desktop clients are public clients. No user credentials belong in this file.
+package struct DesktopClient: Decodable, Sendable {
+    package let id: String
+    package let secret: String
+    private enum CodingKeys: String, CodingKey {
+        case id = "client_id"
+        case secret = "client_secret"
+    }
+
+    package static func read(_ data: Data) throws -> DesktopClient {
+        struct Download: Decodable { let installed: DesktopClient }
+        guard let client = try? JSONDecoder().decode(Download.self, from: data).installed,
+            client.id.hasSuffix(".apps.googleusercontent.com"), !client.secret.trimmed.isEmpty
+        else { throw Problem("Choose the downloaded JSON for a Google Desktop app client.") }
+        return client
+    }
+}
+
+package enum GoogleAccess {
+    package static let mail = "https://www.googleapis.com/auth/gmail.modify"
+    package static let contacts = "https://www.googleapis.com/auth/contacts.readonly"
+    package static let profile = "https://www.googleapis.com/auth/userinfo.profile"
+    package static func authorization(clientID: String, port: UInt16, state: String, challenge: String, contacts: Bool)
+        throws -> URL
+    {
+        guard !clientID.isEmpty, !state.isEmpty, !challenge.isEmpty, port != 0,
+            var url = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")
+        else {
+            throw Problem("Can’t start Google sign-in.")
+        }
+        let parameters = [
+            "client_id": clientID, "redirect_uri": "http://127.0.0.1:\(port)/", "response_type": "code",
+            "scope": requested(includeContacts: contacts), "code_challenge_method": "S256",
+            "code_challenge": challenge, "state": state, "access_type": "offline", "prompt": "consent",
+        ]
+        url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let result = url.url else { throw Problem("Invalid sign-in URL.") }
+        return result
+    }
+
+    package enum Callback: Equatable, Sendable {
+        case denied
+        case granted(String)
+    }
+
+    package static func callback(_ line: String, state: String) -> Callback? {
+        let parts = line.split(separator: " ")
+        guard parts.count == 3, parts[0] == "GET", parts[1].hasPrefix("/?"), parts[2].hasPrefix("HTTP/"),
+            let fields = URLComponents(string: String(parts[1]))?.queryItems, !state.isEmpty,
+            fields.filter({ $0.name == "state" }).map(\.value) == [state]
+        else { return nil }
+        if fields.contains(where: { $0.name == "error" }) { return .denied }
+        let codes = fields.filter({ $0.name == "code" })
+        guard codes.count == 1, let value = codes.first?.value, !value.isEmpty else { return nil }
+        return .granted(value)
+    }
+
+    package static func requested(includeContacts: Bool) -> String {
+        ([mail, profile] + (includeContacts ? [contacts] : [])).joined(separator: " ")
+    }
+}
+
+package struct PhotoContact: Codable, Equatable, Sendable, Identifiable {
+    package let email: String
+    package let name: String
+    package let photo: URL?
+    package var id: String { email }
+    package init(email: String, name: String, photo: URL? = nil) {
+        self.email = email
+        self.name = name
+        self.photo = photo
+    }
+
+    /// Never fetch images supplied in mail or in a directory import.
+    package static func trustedPhoto(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
+            let host = url.host?.lowercased()
+        else { return false }
+        return host.hasSuffix(".googleusercontent.com") || host == "lh3.google.com"
+            || host == "www.gstatic.com"
+    }
+
+    static func parse(_ person: JSON, account: String? = nil) -> [PhotoContact] {
+        func primary(_ field: String) -> JSON? {
+            let entries = person[field].items
+            return entries.first { $0["metadata"]["primary"].bool } ?? entries.first
+        }
+        let name = primary("names")?["displayName"].text.trimmed ?? ""
+        let image = primary("photos")
+        let photo = image.flatMap { value -> URL? in
+            guard !value["default"].bool, let url = URL(string: value["url"].text), trustedPhoto(url) else {
+                return nil
+            }
+            return url
+        }
+        let addresses = account.map { [$0] } ?? person["emailAddresses"].items.map { $0["value"].text }
+        return addresses.compactMap {
+            guard let email = try? Address.email($0) else { return nil }
+            return PhotoContact(email: email, name: name.isEmpty ? email : name, photo: photo)
+        }
+    }
+}
+
+extension Service {
+    package func ownProfile(account: String) async throws -> PhotoContact {
+        let result = try await request(
+            "https://people.googleapis.com/v1/people/me",
+            parameters: ["personFields": "names,photos", "sources": "READ_SOURCE_TYPE_PROFILE"])
+        guard let profile = PhotoContact.parse(result, account: account).first else {
+            throw Problem("Google returned an invalid profile.")
+        }
+        return profile
+    }
+
+    package func googleContacts() async throws -> [PhotoContact] {
+        var parameters = ["personFields": "names,emailAddresses,photos", "pageSize": "1000"]
+        var people: [String: PhotoContact] = [:]
+        var ambiguous = Set<String>()
+        var seen = Set<String>()
+        while true {
+            try Task.checkCancellation()
+            let result = try await request(
+                "https://people.googleapis.com/v1/people/me/connections", parameters: parameters)
+            for person in result["connections"].items {
+                for entry in PhotoContact.parse(person) {
+                    if let old = people[entry.email], old != entry { ambiguous.insert(entry.email) }
+                    people[entry.email] = entry
+                }
+            }
+            let next = result["nextPageToken"].text
+            if next.isEmpty { break }
+            guard seen.insert(next).inserted else { throw Problem("Google repeated a page of contacts. Try again.") }
+            parameters["pageToken"] = next
+        }
+        return people.values.filter { !ambiguous.contains($0.email) }.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    /// An explicit Gmail action, independent of Daybreak's local archive and read status.
+    package func setMailRead(_ read: Bool, thread: String) async throws {
+        guard thread.matches(#"^[a-zA-Z0-9_-]+$"#) else { throw Problem("Invalid Gmail thread.") }
+        _ = try await request(
+            Self.google + "/threads/" + thread + "/modify",
+            body: [read ? "removeLabelIds" : "addLabelIds": ["UNREAD"]])
+    }
+}

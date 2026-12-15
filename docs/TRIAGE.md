@@ -18,7 +18,7 @@ Use an up-to-date CLI. Automatic detection prefers the Codex executable bundled 
 
 ## Turn on individual sources
 
-Turn on the sources you want. To try it, enable **Agent notifications**, then click **Send Test Notification** in **Settings → Skills**. You can also send a fictional test from Terminal with Daybreak in Applications.
+Turn on the sources you want. To try it, enable **Agent notifications**, then click **Send Test Report to Inbox** in the same pane. You can also send a fictional test from Terminal with Daybreak in Applications.
 
 ```sh
 /Applications/Daybreak.app/Contents/Resources/daybreak notify \
@@ -42,8 +42,8 @@ Each eligible new or changed thread gets a priority and category. With Gmail, th
 | --- | --- | --- | --- |
 | Time-sensitive | 4 | Needs you | Needs you |
 | Action needed | 3 | Needs you | Needs you |
-| For information | 2 | Following | Needs you |
-| Routine update | 1 | Following | Needs you |
+| For information | 2 | Following | Following |
+| Routine update | 1 | Following | Following |
 
 Daybreak uses a category at 70% confidence or higher and applies priority and routing at 80% or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. A classification never closes a thread, hides it, clears unread status, grants approval, starts another agent or sends a reply. Automatic drafting is a separate setting that uses the initial local sorting.
 
@@ -54,7 +54,7 @@ Matching rules, snoozes, sample threads, private agent conversations and your ow
 - Each request includes the source type, up to the first 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Agent names and account identifiers are omitted as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
 - Turning on a source does not scan previously stored items. Initial Gmail backfill skips automation. Subsequent new imports, including pending agent reports, are eligible. Existing classifications stay visible after switching off a source.
 - Turn a source off to cancel pending work. Changing providers or editing the active CLI path turns off all sources. Switching away from Decisions leaves its saved key in Keychain. Choose Decisions and click **Remove** to delete it. Replacing a key also resets the source selection. Revoke a key at OpenAI if you need to invalidate it.
-- API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. If a request fails, Daybreak keeps local sorting, cancels queued requests and pauses new requests for a minute. It does not replay that backlog. Open **Settings → Triage** to inspect the issue or test the connection again.
+- API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. If a request fails, Daybreak keeps local sorting, cancels queued requests and pauses new requests for a minute. Daybreak remembers up to 50 skipped inputs in memory. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
 
 ## Test the optional Decisions API in Terminal
 

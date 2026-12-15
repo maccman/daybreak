@@ -147,6 +147,7 @@ extension Service {
 
     static func parseThread(_ thread: JSON, id: String, account: String = "") -> Item? {
         var posts = [Post]()
+        var firstUnread: String?
         var subject = ""
         var sender = ""
         for message in thread["messages"].items {
@@ -216,6 +217,7 @@ extension Service {
             post.mail?.authenticated =
                 auth.hasPrefix("mx.google.com;")
                 && auth.matches(#"(?s)\bdmarc=pass\b[^;]*\bheader\.from="# + domain + #"(?=[;\s]|$)"#)
+            if firstUnread == nil && !mine && labels.contains("UNREAD") { firstUnread = mid }
             posts.append(post)
         }
         guard let last = posts.last, let mail = last.mail else { return nil }
@@ -226,7 +228,8 @@ extension Service {
             posts: posts, destination: .gmail(thread: id, to: recipient, messageID: mail.messageID, subject: subject),
             link: URL(string: "https://mail.google.com/mail/u/0/#all/\(id)"), revision: last.id)
         item.mailAccount = account
-        item.unread = !last.mine
+        item.initialUnreadPostID = firstUnread
+        item.unread = firstUnread != nil
         return item
     }
 

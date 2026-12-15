@@ -66,6 +66,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var bucket: Bucket = .needs
     package var reason: String = ""
     package var priority: Int = 3
+    package var reportStatus: RunStatus?
+    package var changesOnly: Bool?
     package var decision: InboxDecision?
     package var ignoredSuggestion: String?
     package var mailAccount: String?
@@ -75,6 +77,16 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var teamTo: [String]?
     package var linkedResponses: [String: UUID]?
     package var unread = true
+    package var lastReadPostID: String?
+    package var initialUnreadPostID: String?
+
+    package func firstUnread(in timeline: [Post]) -> String? {
+        guard unread, timeline.count > 1 else { return nil }
+        if let lastReadPostID, let last = timeline.firstIndex(where: { $0.id == lastReadPostID }) {
+            return timeline.dropFirst(last + 1).first(where: { !$0.mine })?.id
+        }
+        return initialUnreadPostID ?? timeline.last(where: { !$0.mine })?.id
+    }
     package var wake: Date?
     package var draft: String = ""
     package var draftedBy: String?
@@ -97,6 +109,11 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         (posts.last?.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
     package var date: Date { posts.last?.date ?? .distantPast }
+    package var avatarEmail: String? {
+        guard let last = posts.last, let mail = last.mail else { return nil }
+        if last.mine { return mail.to.count == 1 ? mail.to.first : nil }
+        return mail.from.isEmpty ? nil : mail.from
+    }
     package var correspondent: String {
         if case .gmail(_, let email, _, _) = destination { return email }
         return sender
@@ -222,6 +239,9 @@ package enum Triage {
 package struct Preferences: Codable, Sendable {
     package var agent: Source = .claude
     package var paths: [String: String] = [:]
+    package var useMacPhotos: Bool?
+    package var automaticBackups: Bool?
+    package var pausedSources: Set<Source>?
     package var voice = ""
     package var autoDraft = false
     package var learnVoice = false
@@ -259,6 +279,23 @@ package struct Preferences: Codable, Sendable {
         guard value != paths[source.rawValue] else { return }
         if triage.agent == source { cliSources = nil }
         paths[source.rawValue] = value
+    }
+}
+
+package struct InboxFilters: Equatable, Sendable {
+    package var source: Source?
+    package var category: InboxCategory?
+    package var unreadOnly = false
+    package var reportsOnly = false
+
+    package init(source: Source? = nil) {
+        self.source = source
+    }
+
+    func matches(_ item: Item) -> Bool {
+        (!unreadOnly || item.unread) && (!reportsOnly || item.isNotification)
+            && (source == nil || source == item.source)
+            && (category == nil || category == item.decision?.category)
     }
 }
 
@@ -326,6 +363,7 @@ package struct Inbox: Codable, Sendable {
                 else {
                     continue
                 }
+                item.lastReadPostID = old.lastReadPostID
                 item.document = old.document
                 item.draft = old.draft
                 item.draftedBy = old.draftedBy
@@ -374,13 +412,15 @@ package struct Inbox: Codable, Sendable {
         synced.removeValue(forKey: source.rawValue)
     }
 
-    package func filtered(bucket: Bucket? = nil, source: Source? = nil, search: String = "", newest: Bool = false)
+    package func filtered(
+        bucket: Bucket? = nil, filters: InboxFilters = .init(), search: String = "", newest: Bool = false
+    )
         -> [Item]
     {
         let words = search.split(whereSeparator: \.isWhitespace)
         return items.filter { item in
             guard preferences.showSample || !item.sample, bucket == nil || bucket == item.bucket,
-                source == nil || source == item.source
+                filters.matches(item)
             else { return false }
             if words.isEmpty { return true }
             let text = item.searchText

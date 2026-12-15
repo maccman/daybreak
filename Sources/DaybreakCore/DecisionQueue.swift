@@ -20,6 +20,18 @@ import Observation
     @ObservationIgnored private var pending: [Job] = []
     @ObservationIgnored private var active: [String: Active] = [:]
     @ObservationIgnored private var retryAfter = Date.distantPast
+    private var skipped: [String: DecisionInput] = [:]
+    package var skippedCount: Int { skipped.count }
+    private func remember(_ input: DecisionInput) {
+        if skipped.count < 50 || skipped[input.id] != nil { skipped[input.id] = input }
+    }
+    package func takeSkipped() -> [DecisionInput] {
+        defer {
+            skipped = [:]
+            retryAfter = .distantPast
+        }
+        return Array(skipped.values)
+    }
     package private(set) var count = 0
     package private(set) var issue: String?
     package private(set) var lastMilliseconds: Int?
@@ -33,7 +45,11 @@ import Observation
         _ input: DecisionInput, current: @escaping @MainActor () -> Bool,
         deliver: @escaping @MainActor (InboxDecision) -> Void
     ) {
-        guard Date.now >= retryAfter, active[input.id]?.input != input,
+        guard Date.now >= retryAfter else {
+            remember(input)
+            return
+        }
+        guard active[input.id]?.input != input,
             !pending.contains(where: { $0.input == input })
         else { return }
         cancel(id: input.id)
@@ -48,6 +64,7 @@ import Observation
     }
 
     package func cancel(id: String) {
+        skipped[id] = nil
         pending.removeAll { $0.input.id == id }
         active.removeValue(forKey: id)?.task.cancel()
         startAvailable()
@@ -57,6 +74,7 @@ import Observation
         func matches(_ input: DecisionInput) -> Bool {
             source == nil || source == (input.source.agent ? .local : input.source)
         }
+        skipped = skipped.filter { !matches($0.value) }
         pending.removeAll { matches($0.input) }
         for (id, job) in active where matches(job.input) {
             active.removeValue(forKey: id)?.task.cancel()
@@ -110,7 +128,14 @@ import Observation
                     }
                     // Do not submit an entire new account's backlog to a failing endpoint.
                     self.retryAfter = Date.now.addingTimeInterval(60)
-                    self.cancel()
+                    for job in self.active.values {
+                        self.remember(job.input)
+                        job.task.cancel()
+                    }
+                    for job in self.pending { self.remember(job.input) }
+                    self.pending = []
+                    self.active = [:]
+                    self.count = 0
                 }
             }
             active[id] = Active(input: job.input, token: token, task: task)

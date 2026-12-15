@@ -24,6 +24,7 @@ struct ThreadView: View {
                         metadata
                         if !item.requests.isEmpty { ThreadRequests(m: m, item: item, requests: item.requests) }
                         ForEach(item.posts) { post in
+                            if m.boundary(for: item) == post.id { UnreadDivider() }
                             postView(post, agent: item.source.agent && !post.mine)
                             if let mail = post.mail {
                                 MailDetails(m: m, mail: mail, post: post.id)
@@ -75,8 +76,11 @@ struct ThreadView: View {
                     }.frame(maxWidth: 750, alignment: .leading).padding(.horizontal, 32).padding(.vertical, 20)
                         .frame(maxWidth: .infinity)
                 }
-                .onAppear { if item.isNotification && item.posts.count > 1 { reader.scrollTo("end", anchor: .bottom) } }
-                .onChange(of: item.posts.count) { _, _ in reader.scrollTo("end") }
+                .modifier(
+                    ReadingPosition(
+                        reader: reader, posts: item.posts, firstUnread: m.boundary(for: item),
+                        startAtEnd: item.isNotification && item.posts.count > 1)
+                )
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if item.source.agent && !item.isNotification {
                         agentBar
@@ -219,7 +223,7 @@ struct ThreadView: View {
                 if agent, let src = Source(rawValue: post.author) {
                     Mark(source: src, size: 21)
                 } else {
-                    ContactAvatar(name: post.author, agent: agent, size: 30)
+                    ContactAvatar(name: post.author, email: post.mail?.from, agent: agent, size: 30)
                 }
                 Text(post.author).fontWeight(.medium)
                 Text(

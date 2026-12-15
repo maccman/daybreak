@@ -9,9 +9,18 @@ struct Credential: Codable, Sendable {
     var clientID: String?
     var secret: String?
     var refresh: String?
+    var scopes: Set<String>?
+    var expiresAt: Date?
+
+    static var desktopClient: DesktopClient? {
+        let local = LocalPaths.support.appendingPathComponent("GoogleDesktopClient.json")
+        let file = Bundle.main.url(forResource: "GoogleDesktopClient", withExtension: "json") ?? local
+        return try? DesktopClient.read(Data(contentsOf: file))
+    }
 
     func access() async throws -> String {
         guard let refresh, let clientID, let secret else { return token }
+        if let expiresAt, expiresAt.timeIntervalSinceNow > 90 { return token }
         return try await Self.exchange([
             "client_id": clientID, "client_secret": secret, "refresh_token": refresh, "grant_type": "refresh_token",
         ]).token
@@ -30,9 +39,13 @@ struct Credential: Codable, Sendable {
         else {
             throw Problem("No Google access token returned.")
         }
+        var scopes = (json["scope"] as? String).map { Set($0.components(separatedBy: " ")) }
+        if scopes?.remove("profile") != nil { scopes?.insert(GoogleAccess.profile) }
         return Credential(
             token: token, clientID: fields["client_id"], secret: fields["client_secret"],
-            refresh: json["refresh_token"] as? String)
+            refresh: json["refresh_token"] as? String,
+            scopes: scopes,
+            expiresAt: (json["expires_in"] as? Double).map { Date().addingTimeInterval($0) })
     }
 }
 
@@ -91,7 +104,7 @@ enum Vault {
     private let state = UUID().uuidString
     private var redirect = ""
 
-    func signIn(id: String, secret: String) async throws -> Credential {
+    func signIn(id: String, secret: String, contacts: Bool) async throws -> Credential {
         let verifier = UUID().uuidString + UUID().uuidString
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
         let params = NWParameters.tcp
@@ -110,16 +123,14 @@ enum Vault {
                             return
                         }
                         self.redirect = "http://127.0.0.1:\(port)/"
-                        var url = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
-                        let fields = [
-                            "client_id": id, "redirect_uri": self.redirect, "response_type": "code",
-                            "scope":
-                                "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send",
-                            "code_challenge_method": "S256", "code_challenge": challenge, "state": self.state,
-                            "access_type": "offline", "prompt": "consent",
-                        ]
-                        url.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
-                        if let address = url.url { NSWorkspace.shared.open(address) }
+                        guard
+                            let address = try? GoogleAccess.authorization(
+                                clientID: id, port: port, state: self.state,
+                                challenge: challenge, contacts: contacts), NSWorkspace.shared.open(address)
+                        else {
+                            self.cancel()
+                            return
+                        }
                     case .failed: self.cancel()
                     default: break
                     }
@@ -127,14 +138,12 @@ enum Vault {
             }
             socket.newConnectionHandler = { [weak self] connection in
                 connection.start(queue: .main)
-                connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { data, _, _, _ in
-                    Task { @MainActor in self?.receive(data, from: connection) }
-                }
+                Task { @MainActor in self?.readLine(connection) }
             }
             socket.start(queue: .main)
             timeout = Task { [weak self] in
                 do {
-                    try await Task.sleep(for: .seconds(180))
+                    try await Task.sleep(for: .seconds(600))
                     self?.cancel()
                 } catch {}
             }
@@ -144,21 +153,51 @@ enum Vault {
             "grant_type": "authorization_code", "redirect_uri": redirect,
         ])
         guard credential.refresh != nil else { throw Problem("Google did not grant offline access. Try again.") }
+        guard credential.scopes?.contains(GoogleAccess.mail) == true else {
+            throw Problem("Gmail access was declined. Sign in again and allow reading and sending mail.")
+        }
         return credential
     }
 
-    private func receive(_ data: Data?, from connection: NWConnection) {
-        guard let data, let request = String(data: data, encoding: .utf8), request.hasPrefix("GET /?"),
-            let target = request.split(separator: " ").dropFirst().first,
-            let fields = URLComponents(string: String(target))?.queryItems,
-            fields.first(where: { $0.name == "state" })?.value == state
-        else {
+    private func readLine(_ connection: NWConnection, prefix: Data = Data()) {
+        guard prefix.count < 16384, pending != nil else {
             connection.cancel()
             return
         }
-        let code = fields.first(where: { $0.name == "code" })?.value
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384 - prefix.count) {
+            [weak self] data, _, done, error in
+            Task { @MainActor in
+                guard let self, let data, !data.isEmpty, error == nil else {
+                    connection.cancel()
+                    return
+                }
+                let packet = prefix + data
+                if let end = packet.firstIndex(of: 10) {
+                    self.receive(String(decoding: packet[..<end], as: UTF8.self).trimmed, from: connection)
+                } else if done {
+                    connection.cancel()
+                } else {
+                    self.readLine(connection, prefix: packet)
+                }
+            }
+        }
+    }
+    private func receive(_ line: String, from connection: NWConnection) {
+        guard pending != nil, let callback = GoogleAccess.callback(line, state: state) else {
+            connection.cancel()
+            return
+        }
+        let code: String?
+        switch callback {
+        case .denied: code = nil
+        case .granted(let value): code = value
+        }
+        let text =
+            code == nil
+            ? "Google sign-in was cancelled. Return to Daybreak to try again."
+            : "Return to Daybreak to finish connecting your account."
         let message =
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nReturn to Daybreak to finish connecting your account."
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" + text
         connection.send(content: Data(message.utf8), completion: .contentProcessed { _ in connection.cancel() })
         if let code {
             pending?.resume(returning: code)

@@ -5,6 +5,43 @@ package struct Problem: LocalizedError, Sendable {
     package init(_ description: String) { errorDescription = description }
 }
 
+package enum SyncFailure: LocalizedError, Sendable {
+    case signIn
+    case throttle(TimeInterval)
+
+    package var errorDescription: String? {
+        switch self {
+        case .signIn: "Access expired or was denied. Reconnect in Settings → Connections."
+        case .throttle: "Rate limit reached. Daybreak will wait before retrying."
+        }
+    }
+}
+
+package struct SyncRetry: Sendable {
+    package var attempts = 0
+    package var retryAt: Date?
+    package var blockedUntil: Date?
+    package var offline = false
+    package init() {}
+    package mutating func failed(_ error: Error, now: Date, jitter: Double = .random(in: 0...5)) {
+        attempts += 1
+        blockedUntil = nil
+        offline = (error as? URLError)?.code == .notConnectedToInternet
+        var delay = min(900, 30 * pow(2.0, Double(min(attempts - 1, 5))))
+        if let problem = error as? SyncFailure {
+            switch problem {
+            case .signIn:
+                retryAt = nil
+                return
+            case .throttle(let seconds):
+                delay = max(delay, seconds)
+                blockedUntil = now.addingTimeInterval(seconds)
+            }
+        }
+        retryAt = now.addingTimeInterval(delay + jitter)
+    }
+}
+
 private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -23,9 +60,13 @@ package struct Transport: Sendable {
         guard let response = response as? HTTPURLResponse else { throw Problem("Invalid response.") }
         switch response.statusCode {
         case 200..<300: return data
-        case 401, 403: throw Problem("Access denied. Check your account and permissions in Connections.")
+        case 400 where request.url?.host == "oauth2.googleapis.com": throw SyncFailure.signIn
+        case 403 where String(decoding: data, as: UTF8.self).lowercased().contains("ratelimitexceeded"):
+            throw SyncFailure.throttle(60)
+        case 401, 403: throw SyncFailure.signIn
         case 404 where request.url?.host == "gmail.googleapis.com": throw MailError.missing
-        case 429: throw Problem("Rate limit reached. Try syncing again later.")
+        case 429:
+            throw SyncFailure.throttle(TimeInterval(response.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60)
         default: throw Problem("The service returned HTTP \(response.statusCode). Check your connection settings.")
         }
     }
@@ -77,7 +118,8 @@ package struct Service: Sendable {
         -> JSON
     {
         guard var url = URLComponents(string: endpoint), url.scheme == "https", let host = url.host,
-            ["gmail.googleapis.com", "api.github.com", "slack.com", "api.linear.app"].contains(host),
+            ["gmail.googleapis.com", "people.googleapis.com", "api.github.com", "slack.com", "api.linear.app"].contains(
+                host),
             !token.isEmpty, !token.contains(where: \.isNewline)
         else { throw Problem("Invalid service or credential.") }
         if !parameters.isEmpty { url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) } }

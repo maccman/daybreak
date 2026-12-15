@@ -32,7 +32,7 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write in **Team only** and click the up arrow. The message appears alongside the replies from Maya and Finance.
 2. Click the reply arrow beside the time on Anna’s message. The same composer switches to email. Write a reply, review the To, Cc and Bcc lines and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
-4. Use **All conversations** to browse or **Needs you** to focus on requests. Click a source icon to filter the inbox and click it again to clear the filter. Press **L** to snooze a thread until tomorrow, **E** to archive and **Z** to undo.
+4. Use **All** or **Needs you** in the toolbar. Open **View → Filter** or the toolbar’s **View options** menu to filter by source, category, unread status or agent reports. Active filters appear under the window title. Press **Esc** in the list to clear them without changing the selected view. Press **L** to snooze a thread until tomorrow, **E** to archive and **Z** to undo.
 5. Use **View → Sidebar** to choose **Icons Only**, **Icons and Text** or **Automatic**. Automatic switches to a narrow rail below 1,000 points. Hover over an icon to see its name and any count. Click the gear or press **⌘,** for Settings. You can also change the sidebar in General. The account button at the bottom of the sidebar and **⌘4** open Connections directly. Connecting an account hides the samples. Show or reset them in **Settings → General**.
 
 [How team discussions and customer replies travel over Gmail](docs/CONVERSATIONS.md)
@@ -44,9 +44,13 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
 - **Talk to an agent.** Press **⇧⌘N** to start a conversation with Claude Code or Codex in Inbox. The CLI may use a cloud service.
-- **Sync.** By default, the running app checks connected accounts every ten minutes. Use **⌘R** to refresh immediately. A sync error pauses polling for that provider until a manual retry or restart. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
+- **Sync.** By default, the running app checks connected accounts every ten minutes. Use **⌘R** to refresh immediately. Temporary failures retry with increasing delays. Open **Settings → Connections → Manage** to reconnect or pause a provider without losing local work. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
 
 ### Mail and people
+
+Connect Gmail in **Settings → Connections**. You can opt into Google Contacts for address suggestions and photos, use Mac Contacts separately, or set a custom photo in **People**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
+
+**Settings → General → Recovery** can keep up to seven daily local copies of your inbox. These include mail, notes and draft attachments, even if you later disconnect a service. See [data storage and deletion](SECURITY.md).
 
 Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Choose **Review** to check the resolved recipients, Cc, text and attachments before sending. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 
@@ -70,7 +74,7 @@ In **Settings → Skills**, select Claude Code, Codex or a custom directory. Use
 daybreak notify "Review the failed checkout test" "The log is ready." --agent "Morning CI" --source claude --thread main-ci
 ```
 
-Open **Inbox** with **⌘1**. Reports from agents appear among your other conversations. Use **View options → Agent reports only** to focus on them. Each recurring task can keep one thread, including its history. The sidebar counts all unread Inbox conversations. The Dock badge counts unread agent reports in Needs you. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
+Open **Inbox** with **⌘1**. Reports from agents appear among your other conversations. Use **View options → Agent reports only** to focus on them. Each recurring task can keep one thread, including its history. The sidebar counts all unread Inbox conversations. The Dock badge counts all unread agent reports in Inbox, including routine updates. **Needs you** tracks actions independently of unread status. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
 
 [Set up a scheduled task, prevent duplicate posts and resync stale skills](docs/AGENT-NOTIFICATIONS.md)
 
@@ -80,7 +84,7 @@ Open **Inbox** with **⌘1**. Reports from agents appear among your other conver
 | --- | --- |
 | ⌘K / ⌘R | Search all local threads / sync |
 | ↑ ↓ or K J | Move through the current list |
-| Return / Esc | Open / leave a thread or field |
+| Return / Esc | Open / leave a thread or field, or clear list filters |
 | R / ⌘Return | Focus team chat in a mail conversation / review the focused draft or post a sample team message |
 | E / L / Z | Close or reopen / snooze / undo last move |
 | S | Toggle saved status |

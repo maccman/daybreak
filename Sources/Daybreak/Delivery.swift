@@ -3,6 +3,26 @@ import DaybreakCore
 import SwiftUI
 
 extension Model {
+    func markMail(_ item: Item, thread: String, read: Bool) {
+        guard let email = db.mailbox?.email, item.mailAccount == email, !syncing.contains(.gmail) else {
+            error = "Wait for Gmail to finish syncing and try again."
+            return
+        }
+        syncing.insert(.gmail)
+        Task {
+            defer { syncing.remove(.gmail) }
+            do {
+                let credential = try Vault.get(.gmail)
+                if let scopes = credential.scopes, !scopes.contains(GoogleAccess.mail) {
+                    throw Problem("Reconnect Gmail to allow read status changes.")
+                }
+                let service = Service(token: try await credential.access())
+                try await service.setMailRead(read, thread: thread)
+                edit(item.id) { $0.unread = !read }
+                notify(read ? "Marked read in Gmail" : "Marked unread in Gmail")
+            } catch { self.error = error.localizedDescription }
+        }
+    }
     func collect(_ source: Source, token: String, slackQuery: String? = nil) async throws -> ([Item], MailBatch?) {
         let service = Service(token: token)
         guard source == .gmail else {
@@ -111,7 +131,7 @@ extension Model {
         frozen.attempted = .now
         var updated = db
         updated.keep(frozen)
-        try store.save(updated)
+        try writer.save(updated)
         db = updated
         posting = draft.id
         Task {
@@ -138,11 +158,46 @@ extension Model {
         }
     }
 
+    func reviewAgain(_ draft: MailDraft) {
+        guard posting == nil, checking == nil, !syncing.contains(.gmail), draft.from == db.mailbox?.email,
+            db.drafts.contains(draft)
+        else {
+            error = "Delivery changed. Check Sent again."
+            return
+        }
+        do {
+            let editable = try draft.retryCopy()
+            var update = db
+            if let intent = draft.intent {
+                guard let i = update.items.firstIndex(where: { $0.id == intent.root }),
+                    [draft.text, ""].contains(update.items[i].text(for: intent.audience))
+                else { throw Problem("This draft has changed. Keep the delivery record and check Gmail.") }
+                update.items[i].write(draft.text, for: intent.audience)
+                update.outbox?.removeAll { $0.id == draft.id }
+            } else {
+                update.keep(editable)
+            }
+            try writer.save(update)
+            db = update
+            if let root = draft.intent?.root { open(root) } else { composing = editable }
+        } catch { self.error = error.localizedDescription }
+    }
+
     func checkSent(_ draft: MailDraft) {
-        guard checking == nil, posting == nil, draft.attempted != nil, draft.from == db.mailbox?.email else { return }
+        guard checking == nil, posting == nil, draft.attempted != nil, draft.from == db.mailbox?.email,
+            db.drafts.contains(draft)
+        else { return }
+        guard !syncing.contains(.gmail) else {
+            error = "Wait for Gmail sync to finish, then check Sent."
+            return
+        }
         checking = draft.id
+        syncing.insert(.gmail)
         Task {
-            defer { checking = nil }
+            defer {
+                checking = nil
+                syncing.remove(.gmail)
+            }
             do {
                 let access = try await Vault.get(.gmail).access()
                 let service = Service(token: access)
@@ -156,17 +211,10 @@ extension Model {
                     guard draft.accepted == nil else {
                         throw Problem("Gmail confirmed sending. Open Sent in Gmail to verify delivery.")
                     }
-                    if let intent = draft.intent {
-                        db.outbox?.removeAll { $0.id == draft.id }
-                        edit(intent.root) { root in
-                            if root.text(for: intent.audience).isEmpty { root.write(draft.text, for: intent.audience) }
-                        }
-                    } else {
-                        var editable = draft
-                        editable.attempted = nil
-                        db.keep(editable)
-                    }
-                    notify("No match in Sent. Check Gmail before resending.")
+                    var checked = draft
+                    checked.missingFromSentAt = .now
+                    db.keep(checked)
+                    notify("No match yet. Gmail may still be indexing the message.")
                 } else {
                     notify("Found in Sent")
                 }
@@ -210,6 +258,7 @@ struct MailDetails: View {
 struct OutboxView: View {
     let m: Model
     @State private var removing: MailDraft?
+    @State private var retrying: MailDraft?
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -221,7 +270,10 @@ struct OutboxView: View {
                             Text(
                                 draft.attempted == nil
                                     ? draft.to
-                                    : draft.accepted == nil ? "Delivery unconfirmed" : "Gmail accepted · sync pending"
+                                    : draft.accepted == nil
+                                        ? (draft.missingFromSentAt == nil
+                                            ? "Delivery unconfirmed" : "No match yet · delivery still possible")
+                                        : "Gmail accepted · sync pending"
                             )
                             .foregroundStyle(Color.dim).lineLimit(1).font(.caption)
                         }
@@ -229,6 +281,10 @@ struct OutboxView: View {
                         if draft.attempted == nil {
                             Button("Continue") { m.composing = draft }
                         } else {
+                            if draft.missingFromSentAt != nil && draft.accepted == nil {
+                                Button("Review Again…") { retrying = draft }.disabled(
+                                    m.posting != nil || m.checking != nil)
+                            }
                             Button("Check Sent") { m.checkSent(draft) }.disabled(m.posting != nil || m.checking != nil)
                         }
                         Button("Discard…") { removing = draft }.disabled(
@@ -238,6 +294,17 @@ struct OutboxView: View {
                 }
             }
         }.frame(height: min(CGFloat(m.db.drafts.count) * 56, 182)).padding(.horizontal, 24)
+            .alert(
+                "Could this send a duplicate?",
+                isPresented: Binding(get: { retrying != nil }, set: { if !$0 { retrying = nil } }), presenting: retrying
+            ) { draft in
+                Button("Return to Review") { m.reviewAgain(draft) }
+                Button("Cancel", role: .cancel) {}
+            } message: { draft in
+                Text(
+                    "Gmail may have delivered “\(draft.subject)” even though it hasn’t appeared in Sent yet. Check Gmail before sending again. Returning to review unlocks the draft without sending it."
+                )
+            }
             .alert(
                 "Discard local draft?",
                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing

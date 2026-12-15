@@ -46,6 +46,12 @@ struct ConversationView: View {
                             ) {
                                 m.compose(reply: item)
                             }
+                            if case .gmail(let thread, _, _, _) = item.destination {
+                                Menu("Gmail Read Status") {
+                                    Button("Mark Read in Gmail") { m.markMail(item, thread: thread, read: true) }
+                                    Button("Mark Unread in Gmail") { m.markMail(item, thread: thread, read: false) }
+                                }
+                            }
                             if let link = item.link { Link("Open in Gmail", destination: link) }
                         }
                         Divider()
@@ -88,10 +94,14 @@ struct ConversationView: View {
                             Text(day(post.date)).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(
                                 .top, 8)
                         }
+                        if m.boundary(for: item) == post.id { UnreadDivider() }
                         if c.internalPost(post) {
                             let person = c.contact(post)
-                            let first = i == 0 || !c.groups(posts[i - 1], with: post)
-                            let last = i + 1 == posts.count || !c.groups(post, with: posts[i + 1])
+                            let first =
+                                i == 0 || m.boundary(for: item) == post.id || !c.groups(posts[i - 1], with: post)
+                            let last =
+                                i + 1 == posts.count || m.boundary(for: item) == posts[i + 1].id
+                                || !c.groups(post, with: posts[i + 1])
                             ChatBubble(
                                 post: post, name: person?.name ?? post.author, agent: person?.kind == .agent,
                                 first: first, last: last
@@ -115,17 +125,23 @@ struct ConversationView: View {
                     Color.clear.frame(height: 25).id("end")
                 }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 4).frame(
                     maxWidth: .infinity)
-            }.safeAreaInset(edge: .bottom, spacing: 0) {
+            }.modifier(
+                ReadingPosition(
+                    reader: reader, posts: posts, firstUnread: m.boundary(for: item),
+                    startAtEnd: posts.count > 5 && m.route.page != .followUps)
+            )
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 footer(c)
             }.background(Color.paper)
-                .onAppear {
-                    if posts.count > 5 && m.route.page != .followUps { reader.scrollTo("end", anchor: .bottom) }
-                }
-                .onChange(of: m.focusCompose) { _, _ in
-                    reader.scrollTo("end", anchor: .bottom)
-                    switchTo(.team)
-                }
-                .onChange(of: posts.last?.id) { _, _ in reader.scrollTo("end", anchor: .bottom) }
+            .onChange(of: m.focusCompose) { _, _ in
+                reader.scrollTo("end", anchor: .bottom)
+                switchTo(.team)
+            }
+            .onChange(of: posts.map(\.id)) { previous, current in
+                guard current != previous, item.hasConversationDraft || reviewing != nil else { return }
+                reviewing = nil
+                issue = "The conversation changed. Check the latest messages before sending."
+            }
         }
     }
     private var summary: String {
@@ -174,6 +190,10 @@ struct ConversationView: View {
             $0.intent?.root == item.id && $0.intent?.audience == mode && $0.attempted != nil
         }
         return VStack(alignment: .leading, spacing: 10) {
+            if let owner = c.replyOwner {
+                Label("\(owner) will reply to the customer", systemImage: "person.crop.circle.badge.checkmark")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             if !team { emailHeader(c, mode: mode) }
             if let issue { Text(issue).font(.callout).foregroundStyle(Color.discussionInk) }
             if pending {
@@ -203,6 +223,14 @@ struct ConversationView: View {
                 HStack(spacing: 10) {
                     if team {
                         teamSelector(c)
+                        if c.replyOwner == nil && !c.teamRecipients.isEmpty && !c.customers.isEmpty
+                            && value.wrappedValue.isEmpty
+                        {
+                            Button("I’ll reply") {
+                                value.wrappedValue = Conversation.ownershipNote
+                                writing = .team
+                            }.buttonStyle(.link).help("Draft a team message saying you’ll reply")
+                        }
                     } else {
                         copySummary(c, mode: mode)
                     }

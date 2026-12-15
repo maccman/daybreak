@@ -20,6 +20,7 @@ package struct MailIntent: Codable, Equatable, Sendable {
     package let revision: String
     package let audience: Audience
     package let teamReference: String?
+    var linkedRevisions: [String: String]?
     // Kept only in the sender’s reviewed draft, never in team linkage or the public envelope.
     package let blindCopies: [String]?
 }
@@ -169,6 +170,17 @@ package struct Conversation {
     package func contact(_ post: Post) -> Identity? {
         members.first { $0.email == post.mail?.from }
     }
+    package static let ownershipNote = "I’ll reply to the customer."
+    // An ordinary team-only message. A reply to/from the customer ends the claim.
+    package var replyOwner: String? {
+        for post in posts.reversed() {
+            guard internalPost(post) else { break }
+            if post.text.trimmed == Self.ownershipNote {
+                return post.mine ? "You" : contact(post)?.name
+            }
+        }
+        return nil
+    }
     package var internalOnly: Bool { !item.posts.isEmpty && item.posts.allSatisfy(internalPost) }
 
     package var customers: [String] {
@@ -303,6 +315,8 @@ package struct Conversation {
         }
         draft.intent = MailIntent(
             root: item.id, revision: item.revision, audience: audience, teamReference: tag,
+            linkedRevisions: linked.isEmpty
+                ? nil : Dictionary(uniqueKeysWithValues: linked.map { ($0.id, $0.revision) }),
             blindCopies: blindCopies)
         return try draft.prepared(people: [], account: account)
     }

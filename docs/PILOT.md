@@ -1,0 +1,36 @@
+# Pilot checklist
+
+Use fictional messages, accounts approved for the exercise and a separate data directory. Record build, OS, scope choices and pass/fail results without copying addresses, bodies or tokens into bug reports.
+
+## Local checks
+
+- Queue a blocker, an action, an informational update and a routine update. With confident classifications, expect four unread reports across Inbox and two actions in Needs you. Reading an action clears only its unread indicator. Check manual corrections and undo.
+- Repeat scheduled successes and failures with unique event IDs. Confirm repeated results do not reopen archived threads. Confirm a transition is visible. Correct one malformed queue file and retry.
+- In a compact window, filter to agent reports. Press E before selecting anything, then use Down, E and Z. Check the selected row, available actions, counts and restored row. Test VoiceOver, dark appearance, increased contrast and reduced motion.
+- In the invoice sample, alternate between team chat and email to Anna. Verify draft separation, the visible copy list and the volunteer note. Check unread positioning and new messages while reading history.
+- Back up, edit a private note and a draft, restore and reopen. Check the previous state is recoverable, sync is paused and automatic processing is disabled. Verify retention and deletion on a disposable database.
+- Measure cold and warm search on 20,000 synthetic threads. Record p95 and use Instruments to measure rendering stalls separately.
+
+## Controlled Google accounts
+
+- Check sign-in, partial consent, profile photos, read-only Contacts, cancellation, token expiry and reconnect. Try duplicate addresses and a missing photo. Confirm photo suggestions cannot authorize recipients. Test a Gmail read-status change and reversal on a test conversation.
+- Use a customer, support owner and teammate mailbox. Repeat with a controlled agent mailbox as the teammate. Compare actual received headers, recipients, bodies and attachments. Ensure team discussion and private notes stay off the customer wire. Check Cc for visible teammates and Bcc for private ones.
+- Repeat with changed Reply-To, absent or ambiguous references and two concurrent drafts. New team mail must invalidate the prior review. Check that the ownership note remains advisory.
+- Simulate a timeout after provider acceptance, delayed Sent indexing, an expired history cursor, disconnects, sleep and wake. Never retry delivery automatically. Review the delivery record after relaunch.
+
+## Expansion decision
+
+During a two-week pilot, track missed requests, unnecessary interruptions, wrong audiences, unintended duplicates and outage recovery. Review missed requests against the original thread. Require zero wrong-audience sends and zero unintended duplicates in the exercises before expanding. Record any remaining Google review requirements separately.
+
+## Search benchmark
+
+The fixture uses a disposable database with one local synthetic email per thread. It checks that edits reach the index and that reopened data is private. It reports one initial query and the warm 95th percentile across 20 subsequent queries per term. It excludes rendering, debounce, networking and linked team discussions.
+
+```sh
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+work="$(mktemp -d)"
+swiftc -parse-as-library -O -swift-version 6 -package-name Daybreak \
+  -module-name DaybreakCore Sources/DaybreakCore/*.swift \
+  scripts/benchmark-search.swift -o "$work/bench"
+"$work/bench" 20000
+```

@@ -182,3 +182,57 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
     #expect(found?.id == "gmail:out")
     #expect(found?.posts.first?.mine == true)
 }
+
+private actor DelayedSent {
+    private(set) var attempts = 0
+    private var searches = 0
+    func fetch(_ request: URLRequest, draft: MailDraft) throws -> Data {
+        switch request.url?.lastPathComponent {
+        case "send":
+            attempts += 1
+            let body = try JSONDecoder().decode([String: String].self, from: #require(request.httpBody))
+            let encoded = try #require(body["raw"])
+            let raw = String(decoding: try #require(Data(urlEncoded: encoded)), as: UTF8.self)
+            #expect(raw.contains("Message-ID: " + draft.messageID))
+            // The simulated service accepted the message but the connection dropped.
+            throw URLError(.networkConnectionLost)
+        case "messages":
+            searches += 1
+            let response = searches == 1 ? "{}" : #"{"messages":[{"threadId":"out"}]}"#
+            return Data(response.utf8)
+        case "out":
+            return Data(
+                fixture("out", sent: true).replacingOccurrences(of: "<out@example.org>", with: draft.messageID).utf8)
+        default: throw Problem("Unexpected request.")
+        }
+    }
+}
+
+@Test func lostDeliveryResponseAndLateSentIndexDoNotCauseAnotherSend() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("inbox.sqlite")
+    var value = MailDraft()
+    value.to = "contact@example.org"
+    value.subject = "Budget"
+    value.text = "Please review."
+    value.attempted = Date()
+    let draft = try value.prepared(people: [], account: mailboxUser)
+    var db = Inbox()
+    db.keep(draft)
+    try InboxWriter(url: file).save(db)
+    let delayed = DelayedSent()
+    let api = Service(
+        token: "fixture", transport: Transport { request in try await delayed.fetch(request, draft: draft) })
+    await #expect(throws: URLError.self) { try await api.deliver(draft) }
+    let restarted = InboxWriter(url: file)
+    var stored = try #require(restarted.load().drafts.first)
+    #expect(stored.attempted != nil)
+    #expect(try await api.lookup(stored) == nil)
+    stored.missingFromSentAt = .now
+    db.keep(stored)
+    try restarted.save(db)
+    let found = try await api.lookup(stored)
+    #expect(found?.id == "gmail:out" && stored.attempted != nil)
+    #expect(await delayed.attempts == 1)
+}

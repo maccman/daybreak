@@ -1,6 +1,10 @@
 import CryptoKit
 import Foundation
 
+package enum RunStatus: String, Codable, Sendable {
+    case success, failure
+}
+
 /// A local, text-only envelope. The producer cannot set a reply destination, a link or a command.
 package struct AgentNotice: Codable, Sendable {
     package static let wake = Notification.Name("org.daybreak.inbox.reportsChanged")
@@ -12,6 +16,7 @@ package struct AgentNotice: Codable, Sendable {
     let title: String
     let body: String
     let date: Date
+    var status: RunStatus?
 
     package static let help = """
         daybreak notify "Title" ["Message"] [options]
@@ -20,6 +25,7 @@ package struct AgentNotice: Codable, Sendable {
         --agent NAME     Sender shown in the inbox (e.g. "Build monitor")
         --source SOURCE  claude, codex, or local (default)
         --thread KEY     Group successive runs from this agent
+        --status STATUS  success or failure for a recurring check (alerts on changes)
         --id KEY         Ignore retries of this event in that thread
 
         Omit the message to read UTF-8 text on stdin. A successful exit means queued.
@@ -37,7 +43,7 @@ package struct AgentNotice: Codable, Sendable {
                 break
             }
             if key.hasPrefix("-") {
-                guard ["--source", "--agent", "--thread", "--id", "--title", "--body"].contains(key),
+                guard ["--source", "--agent", "--thread", "--id", "--status", "--title", "--body"].contains(key),
                     options[key] == nil, let value = rest.popFirst(), !value.hasPrefix("--")
                 else { throw Problem("Unknown, repeated or incomplete option \(key).\n\(help)") }
                 options[key] = value
@@ -64,9 +70,15 @@ package struct AgentNotice: Codable, Sendable {
             source = value
         }
         let sender = agent ?? (source == .local ? "Local agent" : source.rawValue)
-        let notice = Self(
+        var notice = Self(
             source: source, agent: sender, thread: options["--thread"],
             event: options["--id"] ?? UUID().uuidString, title: title, body: body ?? "", date: Date())
+        if let status = options["--status"] {
+            guard let result = RunStatus(rawValue: status), notice.thread != nil else {
+                throw Problem("Use --status success or failure with a stable --thread key.")
+            }
+            notice.status = result
+        }
         try notice.validate()
         return notice
     }
@@ -76,7 +88,7 @@ package struct AgentNotice: Codable, Sendable {
             !text.trimmed.isEmpty && text.count <= max
                 && text.rangeOfCharacter(from: .newlines.union(.controlCharacters)) == nil
         }
-        guard source.agent, line(agent, 80), line(title, 180), line(event, 200),
+        guard source.agent, status == nil || thread != nil, line(agent, 80), line(title, 180), line(event, 200),
             thread.map({ line($0, 200) }) ?? true, !body.trimmed.isEmpty, !body.contains("\0")
         else {
             throw Problem(
@@ -98,6 +110,7 @@ package struct AgentNotice: Codable, Sendable {
         }
         let file = folder.appendingPathComponent("notice-\(UUID().uuidString).json")
         try data.write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         return file
     }
 
@@ -115,15 +128,27 @@ package struct AgentNotice: Codable, Sendable {
         var item = Item(
             id: "notification:\(topic)", source: source, sender: agent, title: title.trimmed,
             context: thread == nil ? "" : "Recurring", posts: [post], destination: .agent, revision: revision)
-        item.priority = 4
-        item.reason = "Local notification"
+        item.reportStatus = status
+        item.changesOnly = status == nil ? nil : true
+        switch status {
+        case .failure:
+            item.priority = 4
+            item.reason = "Check failed"
+        case .success:
+            item.priority = 1
+            item.bucket = .seeing
+            item.reason = "Check passed"
+        case nil:
+            item.priority = 3
+            item.reason = "Local notification"
+        }
         return item
     }
 }
 
 extension Inbox {
     package var unreadNotifications: Int {
-        items.lazy.filter { $0.isNotification && $0.unread && $0.bucket == .needs }.count
+        items.lazy.filter { $0.isNotification && $0.unread && $0.inInbox }.count
     }
 
     /// Accept each event once, even when the same files are retried after a failed save.
@@ -144,16 +169,27 @@ extension Inbox {
                 let newer = post.date >= (items[i].posts.last(where: { $0.subject != nil })?.date ?? .distantPast)
                 items[i].posts.append(post)
                 items[i].posts.sort { $0.date < $1.date }
-                if newer {
-                    changed.insert(next.id)
-                    items[i].title = next.title
-                    items[i].revision = next.revision
-                    items[i].decision = nil
-                    items[i].priority = next.priority
+                guard newer else {
+                    count += 1
+                    continue
                 }
-                if newer && items[i].bucket != .later && items[i].bucket != .hidden {
-                    items[i].bucket = .needs
-                    items[i].reason = next.reason
+                let previous = items[i].reportStatus
+                let quiet = next.reportStatus != nil && previous == next.reportStatus && items[i].changesOnly != false
+                items[i].reportStatus = next.reportStatus
+                if next.reportStatus != nil && items[i].changesOnly == nil { items[i].changesOnly = true }
+                items[i].revision = next.revision
+                items[i].title = next.title
+                if quiet {
+                    count += 1
+                    continue
+                }
+                changed.insert(next.id)
+                items[i].decision = nil
+                items[i].priority = next.priority
+                if items[i].bucket != .later && items[i].bucket != .hidden {
+                    items[i].bucket = next.bucket
+                    items[i].reason =
+                        previous == .failure && next.reportStatus == .success ? "Check recovered" : next.reason
                 }
                 items[i].unread = true
             } else {
@@ -161,7 +197,7 @@ extension Inbox {
                 changed.insert(next.id)
             }
             if !rules.isEmpty, let i = items.firstIndex(where: { $0.id == next.id }),
-                items[i].bucket == .needs, rules.contains(where: { $0.matches(items[i]) })
+                items[i].inInbox, rules.contains(where: { $0.matches(items[i]) })
             {
                 Triage.sort(&items[i], rules: rules)
             }
