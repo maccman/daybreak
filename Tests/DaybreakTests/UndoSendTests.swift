@@ -1,0 +1,189 @@
+import DaybreakCore
+import Foundation
+import Testing
+
+@testable import Daybreak
+
+@MainActor private func newDraft(_ model: Model) -> MailDraft {
+    model.db.accounts = [.gmail]
+    model.db.mailbox = Mailbox(email: "support@studio.example", cursor: "1")
+    model.db.directory = Samples.members
+    var draft = MailDraft()
+    draft.from = "support@studio.example"
+    draft.to = "@maya"
+    draft.cc = "@finance"
+    draft.subject = "Invoice"
+    draft.text = "Please check the amount."
+    draft.files = [MailFile(name: "invoice.txt", data: Data("Example".utf8))]
+    draft.record.asks = [Ask(owner: "@maya", title: "Check the invoice")]
+    return draft
+}
+
+private func unexpectedService() async throws -> Service {
+    Issue.record("Gmail was accessed unexpectedly")
+    throw Problem("Unexpected Gmail access")
+}
+
+@Test @MainActor func undoRestoresTheOriginalEditableDraftAndCancelsOnlyThatSend() async throws {
+    try await withInbox { model in
+        let draft = newDraft(model)
+        try model.queueSend(draft, service: unexpectedService)
+        let first = try #require(model.pendingSend)
+        #expect(first.message.to == "maya@studio.example" && first.message.cc == "finance@studio.example")
+        #expect(first.message.record.asks.first?.owner == first.message.to)
+        #expect(try model.store.load().drafts == [draft])
+        #expect(throws: Problem.self) { try model.queueSend(draft, service: unexpectedService) }
+        model.notify("Sync complete")
+        model.undoSend(first.id)
+        #expect(model.composing == draft && model.posting == nil)
+        model.composing = nil
+        try model.queueSend(draft, service: unexpectedService)
+        let second = try #require(model.pendingSend)
+        model.undoSend(first.id)
+        await first.job.value
+        #expect(model.pendingSend?.id == second.id)
+        model.stop()
+        await second.job.value
+        #expect(model.pendingSend == nil && model.posting == nil)
+        #expect(try model.store.load().drafts == [draft])
+    }
+}
+
+@Test @MainActor func undoReturnsToTheExactReplyAndKeepsTheTeamDraft() async throws {
+    try await withInbox { model in
+        var item = Samples.support()
+        let mode = Audience.customer(postID: item.posts[0].id)
+        let recipients = try #require(model.db.conversation(for: item).recipients(for: mode, senderOnly: true))
+        item.write("To Anna", for: mode, recipients: recipients)
+        item.write("Internal", for: .team)
+        model.db.items = [item]
+        model.open(item.id)
+        let draft = try model.db.conversation(for: item).draft(for: mode)
+        try model.queueSend(draft, service: unexpectedService)
+        let pending = try #require(model.pendingSend)
+        model.navigate(Route(page: .workspace))
+        model.undoSend(pending.id)
+        await pending.job.value
+        #expect(model.item?.posts == item.posts)
+        #expect(model.focusCompose == Model.ComposeFocus(thread: item.id, audience: mode))
+        let restored = try #require(model.item)
+        #expect(try model.db.conversation(for: restored).draft(for: mode, id: draft.id) == draft)
+        #expect(restored.text(for: .team) == "Internal")
+        #expect(model.db.drafts.isEmpty)
+    }
+}
+
+@Test @MainActor func simulatedSendWaitsAndPostsOnlyOnceLocally() async throws {
+    try await withInbox { model in
+        var item = Samples.support()
+        item.write("Team update", for: .team)
+        model.db.items = [item]
+        let draft = try model.db.conversation(for: item).draft(for: .team)
+        try model.queueSend(draft, delay: .milliseconds(30), service: unexpectedService)
+        let pending = try #require(model.pendingSend)
+        #expect(model.db.items[0].posts == item.posts)
+        await pending.job.value
+        #expect(SuspendingClock.now >= pending.deadline)
+        model.undoSend(pending.id)
+        #expect(model.db.items[0].posts.count == item.posts.count + 1)
+        #expect(model.db.items[0].posts.last?.text == draft.text)
+        #expect(model.db.items[0].text(for: .team).isEmpty)
+        #expect(model.db.drafts.isEmpty && model.posting == nil && model.error == nil)
+    }
+}
+
+@Test @MainActor func invalidOrChangedMailStaysUnsent() async throws {
+    try await withInbox { model in
+        let draft = newDraft(model)
+        var invalid = draft
+        invalid.to = "@unknown"
+        #expect(throws: Problem.self) { try model.queueSend(invalid, service: unexpectedService) }
+        #expect(model.pendingSend == nil && model.db.drafts.isEmpty)
+        try model.queueSend(draft, delay: .zero, service: unexpectedService)
+        let pending = try #require(model.pendingSend)
+        model.db.directory?[0].email = "other@example.org"
+        await pending.job.value
+        #expect(model.error?.contains("not sent") == true)
+        #expect(model.db.drafts == [draft] && model.posting == nil)
+    }
+}
+
+@Test @MainActor func conversationChangeWhileAuthorizingStopsDeliveryBeforeAnAttempt() async throws {
+    try await withInbox { model in
+        _ = newDraft(model)
+        var item = Samples.support()
+        item.teamTo = nil
+        item.id = "gmail:customer"
+        item.posts = [item.posts[0]]
+        item.destination = .gmail(
+            thread: "customer", to: "anna@pine.example", messageID: "<one@pine.example>", subject: item.title)
+        let mode = Audience.customer(postID: item.posts[0].id)
+        item.write("To Anna", for: mode)
+        model.db.items = [item]
+        let draft = try model.db.conversation(for: item).draft(for: mode)
+        try model.queueSend(draft, delay: .zero) {
+            #expect(model.pendingSend == nil && model.posting == draft.id)
+            model.db.items[0].revision = "changed"
+            return Service(
+                token: "fixture",
+                transport: Transport { _ in
+                    Issue.record("Stale message submitted")
+                    throw URLError(.badURL)
+                })
+        }
+        let pending = try #require(model.pendingSend)
+        await pending.job.value
+        #expect(model.error?.contains("not sent") == true)
+        #expect(model.db.drafts.isEmpty && model.db.items[0].text(for: mode) == draft.text)
+    }
+}
+
+@Test @MainActor func expiredSendRecordsAnAttemptBeforeGmailAndKeepsUncertainDeliveriesLocked() async throws {
+    try await withInbox { model in
+        let draft = newDraft(model)
+        let url = model.store.url
+        try model.queueSend(draft, delay: .milliseconds(30)) {
+            #expect(model.pendingSend == nil && model.db.drafts == [draft])
+            return Service(
+                token: "fixture",
+                transport: Transport { request in
+                    #expect(request.url?.path.hasSuffix("/messages/send") == true)
+                    let persisted = try #require(Persistence(url: url).load().drafts.first)
+                    #expect(persisted.id == draft.id && persisted.attempted != nil)
+                    #expect(persisted.to == "maya@studio.example")
+                    throw URLError(.timedOut)
+                })
+        }
+        let pending = try #require(model.pendingSend)
+        await pending.job.value
+        #expect(SuspendingClock.now >= pending.deadline)
+        #expect(model.error?.contains("Delivery unconfirmed") == true)
+        #expect(model.db.drafts.first?.attempted != nil && model.posting == nil)
+        model.undoSend(pending.id)
+        #expect(model.composing == nil)
+        #expect(throws: Problem.self) { try model.queueSend(draft, service: unexpectedService) }
+    }
+}
+
+@Test @MainActor func sentMailReconcilesTheDraftAfterTheCountdown() async throws {
+    try await withInbox { model in
+        let draft = newDraft(model)
+        try model.queueSend(draft, delay: .zero) {
+            Service(
+                token: "fixture",
+                transport: Transport { request in
+                    if request.httpMethod == "POST" {
+                        #expect(request.url?.path.hasSuffix("/messages/send") == true)
+                        return Data(#"{"id":"sent","threadId":"reply"}"#.utf8)
+                    }
+                    #expect(request.url?.path.hasSuffix("/threads/reply") == true)
+                    return Data(#"{"messages":[{"id":"sent","labelIds":["SENT"],"snippet":"Delivered"}]}"#.utf8)
+                })
+        }
+        let pending = try #require(model.pendingSend)
+        await pending.job.value
+        #expect(model.posting == nil && model.error == nil)
+        #expect(model.db.drafts.isEmpty)
+        #expect(model.lookup("gmail:reply")?.posts.last?.id == "sent")
+    }
+}

@@ -7,9 +7,9 @@ Send one message to a colleague and an agent. Each gets a clear question and can
 1. In **People**, add Finance as @cfo and Marketing as @cmo. Use separate mailboxes that you control for a trial. A handle is a shortcut on this Mac.
 2. Press **⌘N**. Put both handles in **To**. Choose **More → Add Cc** for observers. Give the conversation a subject such as “January budget”.
 3. Write the message. Select “Model the impact on runway” and choose **More → Add request**. Assign Finance and optionally set a due date. Add “Propose a budget allocation” for Marketing. One email can have up to twelve requests. Each has one owner in To.
-4. **Review** the actual addresses, text, request list and any attachments. Everyone on the email can read the entire list. Use separate threads for confidential requests. **Send with Gmail** delivers the message.
+4. Check the addresses, text, request list and any attachments in the editor. Everyone on the email can read the entire list. Use separate threads for confidential requests. Click **Send**. You have five seconds to click **Undo**.
 5. In **Follow-ups**, search by owner, subject or request. Open a row to see its original conversation. A matching response moves just that request to **Ready for review**. An ordinary reply may be an acknowledgement. Read it before deciding. When several requests could match, use **Link reply** on the appropriate one. That link stays on this Mac.
-6. **Resolve** opens a draft for the original To and Cc recipients, excluding yourself. Write the decision in your own words. Private answers and attachments are never copied into that draft. Review and send. Each published resolution appears with its thread in **Follow-ups → History**. Other open requests remain under **Open**.
+6. **Resolve** opens a draft for the original To and Cc recipients, excluding yourself. Write the decision in your own words. Private answers and attachments are never copied into that draft. Check the recipients and click **Send**. Each published resolution appears with its thread in **Follow-ups → History**. Other open requests remain under **Open**.
 
 **Follow up** asks the owner privately for more information. **Cancel request** sends the original group an explanation. Only the requester can publish those updates. Use **Answer** on an incoming request to respond to the requester. A recipient using another client can use Reply and keep the subject. Conversations that split in Gmail may require manual follow-up.
 
@@ -23,7 +23,7 @@ Daybreak reconstructs each mailbox's view from the messages it can see. The send
 
 ## Optional suggestions and personal tracking
 
-**Suggest requests** in the composer shows what will be sent to your selected Claude Code or Codex CLI. If you continue, the assistant receives the typed To field, its resolved addresses, the subject and body. It may use your provider’s cloud service. Cc, attachments and private notes stay out of this prompt. Proposals must refer to a To recipient. Edit or remove them, choose **Add to draft**, then check the **Review** screen. Manual selection and Add request work without an assistant.
+**Suggest requests** in the composer shows what will be sent to your selected Claude Code or Codex CLI. If you continue, the assistant receives the typed To field, its resolved addresses, the subject and body. It may use your provider’s cloud service. Cc, attachments and private notes stay out of this prompt. Proposals must refer to a To recipient. Edit or remove them, choose **Add to draft**, then check the request list in the editor. Manual selection and Add request work without an assistant.
 
 On an ordinary message, **Track privately** creates a personal reminder. Choose a To recipient on sent mail to track it under **Waiting on others**. On incoming mail you can track your own response under **Your turn**. Stop tracking removes the reminder. Both actions stay on the current Mac. This is also useful when a gateway strips a request header.
 

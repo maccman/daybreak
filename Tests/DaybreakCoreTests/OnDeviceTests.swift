@@ -57,11 +57,11 @@ private func scores(_ question: Decisions.Question) -> [Double] {
         onDevice: { evidence in
             #expect(evidence.subject == "Estimate" && evidence.message == "The latest figures are here.")
             return try Decisions.onDevice(evidence, score: scores)
-        }
-    ) {
-        Issue.record("Unexpected credential lookup")
-        throw DecisionError.noKey
-    }
+        },
+        key: {
+            Issue.record("Unexpected credential lookup")
+            throw DecisionError.noKey
+        })
     queue.submit(
         [input], current: { db.isCurrent($0) },
         deliver: { item, result in
@@ -82,10 +82,12 @@ private func scores(_ question: Decisions.Question) -> [Double] {
 @Test @MainActor func missingWeightsKeepRulesAndAllowRetry() async throws {
     let db = localInbox()
     let input = try #require(db.candidate(db.items[0]))
-    let queue = DecisionQueue(onDevice: { _ in throw Problem("Missing d3") }) {
-        Issue.record("Unexpected fallback")
-        throw DecisionError.noKey
-    }
+    let queue = DecisionQueue(
+        onDevice: { _ in throw Problem("Missing d3") },
+        key: {
+            Issue.record("Unexpected fallback")
+            throw DecisionError.noKey
+        })
     queue.submit(input, current: { true }, deliver: { _ in Issue.record("Unexpected result") })
     for _ in 0..<200 where queue.count > 0 { try await Task.sleep(for: .milliseconds(5)) }
     #expect(queue.issue == "Missing d3")

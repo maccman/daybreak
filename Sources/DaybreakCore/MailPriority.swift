@@ -44,7 +44,10 @@ extension Item {
         guard now.timeIntervalSince(date) <= 7 * 86400 else { return false }
         if let decision, decision.confidence >= 0.8 {
             if decision.attention == .action || decision.attention == .urgent
-                || decision.signals?.possibleAnswer == true { return true }
+                || decision.signals?.possibleAnswer == true
+            {
+                return true
+            }
             // A negative on-device score must not remove mail from the local Priority view.
             if decision.actionProbability == nil { return false }
         }

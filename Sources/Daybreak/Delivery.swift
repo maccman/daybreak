@@ -2,6 +2,14 @@ import AppKit
 import DaybreakCore
 import SwiftUI
 
+struct PendingSend: Identifiable {
+    let id = UUID()
+    let message: MailDraft
+    let sample: Bool
+    let deadline: SuspendingClock.Instant
+    let job: Task<Void, Never>
+}
+
 extension Model {
     func markMail(_ item: Item, thread: String, read: Bool) {
         guard let email = db.mailbox?.email, item.mailAccount == email, !syncing.contains(.gmail) else {
@@ -32,7 +40,12 @@ extension Model {
             return
         }
         if item.source == .gmail && !item.sample {
-            compose(reply: item)
+            do {
+                guard db.replyDraft(for: current) == nil else {
+                    throw Problem("Continue the saved reply in Drafts & saved.")
+                }
+                try queueSend(MailDraft(reply: current, from: db.mailbox?.email ?? "", all: true))
+            } catch { self.error = error.localizedDescription }
             return
         }
         sending.insert(item.id)
@@ -69,7 +82,7 @@ extension Model {
             if let reply {
                 draft = try MailDraft(reply: reply, from: draft.from, all: all)
                 if let existing = db.replyDraft(for: reply) {
-                    guard existing.attempted == nil else {
+                    guard existing.attempted == nil, existing.id != posting else {
                         throw Problem("Check delivery in Drafts & saved before replying again.")
                     }
                     // Never widen the audience of an existing draft when reopening it.
@@ -105,46 +118,108 @@ extension Model {
         return try draft.prepared(people: db.people, account: mailbox.email)
     }
 
-    // Persist an immutable, reviewed copy before handing it to the network.
-    func post(_ draft: MailDraft, reviewed: MailDraft) throws {
-        guard posting == nil, checking == nil, try prepare(draft) == reviewed, reviewed.attempted == nil,
+    // Only the editable draft survives a restart. Never persist a scheduled send.
+    func queueSend(
+        _ draft: MailDraft, delay: Duration = .seconds(5),
+        service: @escaping @MainActor () async throws -> Service = {
+            Service(token: try await Vault.get(.gmail).access())
+        }
+    ) throws {
+        guard posting == nil, checking == nil else { throw Problem("Wait for the current delivery to finish.") }
+        let sample = draft.intent.flatMap { lookup($0.root) }?.sample == true
+        let message = sample ? draft : try prepare(draft)
+        try checkDelivery(message)
+        _ = try message.raw()
+        var updated = db
+        if draft.intent == nil { updated.keep(draft) }
+        try writer.save(updated)
+        if draft.intent == nil { db = updated }
+
+        let deadline = SuspendingClock.now.advanced(by: delay)
+        let job = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .suspending) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.pendingSend = nil
+            do {
+                if sample {
+                    guard let index = self.db.items.firstIndex(where: { $0.id == message.intent?.root }) else {
+                        throw Problem("Sample no longer available.")
+                    }
+                    try self.db.items[index].simulate(message)
+                    self.save()
+                    self.notify("Sample reply saved locally")
+                    return
+                }
+                self.delivering = message
+                defer { self.delivering = nil }
+                try self.validateSend(draft, message: message)
+                let gmail = try await service()
+                try self.validateSend(draft, message: message)
+                try await self.deliver(message, with: gmail)
+            } catch { self.error = "Message not sent. \(error.localizedDescription)" }
+        }
+        pendingSend = PendingSend(message: message, sample: sample, deadline: deadline, job: job)
+    }
+
+    func cancelPendingSend() {
+        pendingSend?.job.cancel()
+        pendingSend = nil
+    }
+
+    func undoSend(_ id: UUID) {
+        guard let pending = pendingSend, pending.id == id else { return }
+        cancelPendingSend()
+        if let intent = pending.message.intent {
+            if route.thread != intent.root { open(intent.root) }
+            focusCompose = ComposeFocus(thread: intent.root, audience: intent.audience)
+        } else if composing == nil {
+            composing = db.drafts.first { $0.id == pending.message.id && $0.attempted == nil }
+        }
+    }
+
+    private func checkDelivery(_ message: MailDraft) throws {
+        guard message.attempted == nil, message.accepted == nil,
             !db.drafts.contains(where: { candidate in
                 guard candidate.attempted != nil else { return false }
-                if let scope = reviewed.intent, let other = candidate.intent {
+                if let scope = message.intent, let other = candidate.intent {
                     return scope.root == other.root && scope.audience == other.audience
                 }
-                return candidate.id == draft.id
+                return candidate.id == message.id
             })
-        else { throw Problem("Review this message again before sending.") }
-        _ = try reviewed.raw()
-        var frozen = reviewed
+        else { throw Problem("Check the pending delivery in Drafts & saved.") }
+    }
+
+    private func validateSend(_ draft: MailDraft, message: MailDraft) throws {
+        try checkDelivery(message)
+        guard draft.intent != nil || db.drafts.contains(draft), try prepare(draft) == message else {
+            throw Problem("The draft or recipients changed. Check the draft before sending again.")
+        }
+    }
+
+    // Once the attempt is on disk, a failed request might still have reached Gmail.
+    private func deliver(_ message: MailDraft, with service: Service) async throws {
+        var frozen = message
         frozen.attempted = .now
         var updated = db
         updated.keep(frozen)
         try writer.save(updated)
         db = updated
-        posting = draft.id
-        Task {
-            defer { posting = nil }
-            do {
-                let service = Service(token: try await Vault.get(.gmail).access())
-                guard try prepare(draft) == reviewed else { throw Problem("The message changed before delivery.") }
-                let sent = try await service.deliver(frozen)
-                frozen.accepted = sent.id
-                if db.drafts.contains(where: { $0.id == draft.id }) { db.keep(frozen) }
-                save()
-                if let item = try await service.thread(sent.thread, account: frozen.from) {
-                    reconcile([item])
-                    merge([item])
-                }
-                save()
-                notify("Sent with Gmail")
-            } catch {
-                self.error =
-                    frozen.accepted == nil
-                    ? "Delivery unconfirmed. Check Sent in Drafts & saved before retrying.\n\(error.localizedDescription)"
-                    : "Gmail accepted your message. Sync to see it in Sent."
+        do {
+            let sent = try await service.deliver(frozen)
+            frozen.accepted = sent.id
+            if db.drafts.contains(where: { $0.id == message.id }) { db.keep(frozen) }
+            save()
+            if let item = try await service.thread(sent.thread, account: frozen.from) {
+                reconcile([item])
+                merge([item])
             }
+            save()
+            notify("Sent with Gmail")
+        } catch {
+            self.error =
+                frozen.accepted == nil
+                ? "Delivery unconfirmed. Check Sent in Drafts & saved before retrying.\n\(error.localizedDescription)"
+                : "Gmail accepted your message. Sync to see it in Sent."
         }
     }
 
@@ -214,6 +289,36 @@ extension Model {
     }
 }
 
+struct UndoSendBar: View {
+    let pending: PendingSend
+    let undo: () -> Void
+
+    private var recipients: String {
+        let message = pending.message
+        var addresses = message.to
+        if !message.cc.isEmpty { addresses += " · Cc " + message.cc }
+        if !message.bcc.isEmpty { addresses += " · Bcc " + message.bcc.joined(separator: ", ") }
+        return addresses
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: pending.message.intent?.audience == .team ? "lock.fill" : "paperplane.fill")
+                .foregroundStyle(Color.accentColor)
+            Text(verbatim: recipients).lineLimit(1).truncationMode(.middle).help(recipients)
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                let left = max(1, SuspendingClock.now.duration(to: pending.deadline).components.seconds + 1)
+                Text(pending.sample ? "Simulating in \(left)s" : "Sending in \(left)s")
+                    .monospacedDigit().foregroundStyle(.secondary)
+            }.fixedSize()
+            Button("Undo", action: undo).buttonStyle(.borderedProminent).fixedSize()
+                .help("Undo send  Z").accessibilityLabel("Undo send")
+        }
+        .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 8)
+        .glassEffect(.regular, in: .capsule)
+    }
+}
+
 struct OutboxView: View {
     let m: Model
     @State private var removing: MailDraft?
@@ -237,7 +342,9 @@ struct OutboxView: View {
                             .foregroundStyle(Color.dim).lineLimit(1).font(.caption)
                         }
                         Spacer()
-                        if draft.attempted == nil {
+                        if m.posting == draft.id {
+                            Text(m.pendingSend == nil ? "Sending…" : "Queued").foregroundStyle(.secondary)
+                        } else if draft.attempted == nil {
                             Button("Continue") { m.composing = draft }
                         } else {
                             if draft.missingFromSentAt != nil && draft.accepted == nil {

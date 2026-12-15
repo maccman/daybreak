@@ -16,14 +16,14 @@ private func exampleModel(in folder: URL) -> ModelFile {
     let model = exampleModel(in: folder)
     #expect(!model.installed)
     let bytes = Data("abc".utf8)
-    try await model.install(progress: { _ in }) { bytes[$0] }
+    try await model.install(progress: { _ in }, fetch: { bytes[$0] })
     #expect(model.installed)
     try model.verify(model.url)
     await #expect(throws: Problem.self) {
-        try await model.install(progress: { _ in }) { Data("xyz".utf8)[$0] }
+        try await model.install(progress: { _ in }, fetch: { Data("xyz".utf8)[$0] })
     }
     await #expect(throws: URLError.self) {
-        try await model.install(progress: { _ in }) { _ in Data() }
+        try await model.install(progress: { _ in }, fetch: { _ in Data() })
     }
     #expect(try Data(contentsOf: model.url) == bytes)
     #expect(

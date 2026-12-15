@@ -70,7 +70,9 @@ import SwiftUI
     var showKeys = false
     var showNew = false
     var composing: MailDraft?
-    var posting: UUID?
+    var pendingSend: PendingSend?
+    var delivering: MailDraft?
+    var posting: UUID? { pendingSend?.message.id ?? delivering?.id }
     var checking: UUID?
     struct ComposeFocus: Equatable {
         let thread: String
@@ -123,9 +125,8 @@ import SwiftUI
     init(folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init()) {
         let classifier = DeviceClassifier(folder: folder)
         deviceModel = DeviceModel(classifier: classifier)
-        decisions = DecisionQueue(onDevice: { try await classifier.classify($0) }) {
-            try Vault.get(Vault.decisions).token
-        }
+        decisions = DecisionQueue(
+            onDevice: { try await classifier.classify($0) }, key: { try Vault.get(Vault.decisions).token })
         photos = Portraits(folder: folder, permission: contactPermission)
         store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
         writer = InboxWriter(url: store.url)
@@ -170,6 +171,7 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        cancelPendingSend()
         attachments.clear()
         decisions.cancel()
         deviceModel.cancel()

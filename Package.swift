@@ -19,7 +19,9 @@ let package = Package(
         .target(name: "DaybreakMetal", dependencies: ["DaybreakCore", "llama"]),
         .executableTarget(
             name: "Daybreak",
-            dependencies: ["DaybreakCore", "DaybreakMetal", "LoginKeychain", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: [
+                "DaybreakCore", "DaybreakMetal", "LoginKeychain", .product(name: "Sparkle", package: "Sparkle"),
+            ],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "DaybreakCoreTests", dependencies: ["DaybreakCore"]),
