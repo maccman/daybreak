@@ -466,3 +466,68 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
         return
     }
 }
+
+@Test @MainActor func existingGmailBatchesDeduplicatesAndLetsLiveMailGoFirst() async throws {
+    let inputs = try groupInputs(62)
+    let queue = DecisionQueue(
+        client: Decisions(
+            transport: Transport { request in
+                let body = try JSON(data: #require(request.httpBody))
+                let size = body["questions"].items.count / 6
+                return size == 1 ? Data(mailSuccess.utf8) : groupedAnswers(Array(0..<size))
+            })
+    ) { "fixture" }
+    var delivered: [String] = []
+    var liveStarted = false
+    try queue.submitExistingMail(
+        Array(inputs.prefix(60)) + [inputs[0]],
+        current: { input in
+            if input == inputs[40] { #expect(liveStarted) }
+            return input != inputs[2]
+        },
+        deliver: { input, _ in delivered.append(input.id) })
+    #expect(queue.existingMail?.total == 60)
+    queue.submit(
+        inputs[60],
+        current: {
+            liveStarted = true
+            return true
+        }, deliver: { _ in delivered.append("live") })
+    queue.cancel(id: inputs[4].id)
+    try await drain(queue)
+    #expect(queue.existingMail?.remaining == 0)
+    #expect(queue.existingMail?.sorted == 58)
+    #expect(delivered.count == 59)
+    #expect(!delivered.contains(inputs[2].id) && !delivered.contains(inputs[4].id))
+    #expect(delivered.contains("live"))
+}
+
+@Test @MainActor func stoppingExistingTriageKeepsAutomaticTriageRunning() async throws {
+    let inputs = try groupInputs(52)
+    let queue = DecisionQueue(client: Decisions(transport: Transport { _ in Data(mailSuccess.utf8) })) { "fixture" }
+    var live = 0
+    queue.submit(inputs[0], current: { true }, deliver: { _ in live += 1 })
+    try queue.submitExistingMail(
+        inputs, current: { _ in true }, deliver: { _, _ in Issue.record("Stopped pass delivered a result") })
+    #expect(queue.existingMail?.total == 51)
+    queue.stopExistingMail()
+    #expect(queue.count == 1)
+    #expect(queue.existingMail?.running == false)
+    try await drain(queue)
+    #expect(live == 1)
+    #expect(queue.existingMail?.sorted == 0)
+    queue.cancel(source: .gmail)
+    #expect(queue.existingMail == nil)
+}
+
+@Test @MainActor func failedExistingTriageDoesNotAddUnboundedRetries() async throws {
+    let inputs = try groupInputs(80)
+    let queue = DecisionQueue(client: Decisions(transport: Transport { _ in throw DecisionError.http(429) })) {
+        "fixture"
+    }
+    try queue.submitExistingMail(inputs, current: { _ in true }, deliver: { _, _ in Issue.record("Unexpected result") })
+    try await drain(queue)
+    #expect(queue.existingMail?.running == false && queue.existingMail?.sorted == 0)
+    #expect(queue.issue != nil && queue.skippedCount == 0)
+    #expect(throws: Problem.self) { try queue.submitExistingMail(inputs, current: { _ in true }, deliver: { _, _ in }) }
+}
