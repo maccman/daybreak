@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
-mkdir "$sandbox"/{scripts,build,bin}
+mkdir "$sandbox"/{scripts,build,bin,uploaded}
 cp scripts/{next-release,version,publish-assets,release}.sh "$sandbox/scripts/"
 cd "$sandbox"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -30,9 +30,15 @@ case "$*" in
   "release view v0.8.1") test -f "$RUNNER_TEMP/draft" ;;
   "release create v0.8.1 --draft --verify-tag --target $GITHUB_SHA "*) touch "$RUNNER_TEMP/draft" ;;
   "release view v0.8.1 --json isDraft,"*) printf 'true\t%s\tgithub-actions[bot]\n' "${TARGET:-$GITHUB_SHA}" ;;
-  "release upload v0.8.1 "*) test -f "$RUNNER_TEMP/draft" ;;
+  "release upload v0.8.1 "*)
+    test -f "$RUNNER_TEMP/draft"
+    shift 3
+    for file in "$@"; do
+      if [[ "$file" != --clobber ]]; then cp "$file" "$RUNNER_TEMP/uploaded/"; fi
+    done ;;
   "release view v0.8.1 --json assets "*)
-    shasum -a 256 ./*.zip ./*.dmg ./appcast.xml ./SHA256SUMS.txt | awk '{print "sha256:" $1 "\t" substr($2,3)}'
+    cd "$RUNNER_TEMP/uploaded"
+    shasum -a 256 ./* | awk '{print "sha256:" $1 "\t" substr($2,3)}'
     if [[ -n "${EXTRA:-}" ]]; then echo unexpected; fi ;;
   "release edit v0.8.1 --verify-tag --draft=false --latest") touch "$RUNNER_TEMP/published" ;;
   *) echo "Unexpected GitHub call: $*" >&2; exit 2 ;;
@@ -41,9 +47,14 @@ GH
 chmod +x bin/gh
 
 test "$(./scripts/next-release.sh)" = tag=v0.8.1
-test -z "$(MAIN=older ./scripts/next-release.sh)"
-test -z "$(RESULT=failure ./scripts/next-release.sh)"
-test -z "$(MERGE=unrelated ./scripts/next-release.sh)"
+expect_skip() {
+  local plan
+  plan=$(env "$@" ./scripts/next-release.sh)
+  test -z "$plan"
+}
+expect_skip MAIN=older
+expect_skip RESULT=failure
+expect_skip MERGE=unrelated
 git tag v0.8.1 HEAD^
 git tag v1.0.0-beta HEAD^
 test "$(./scripts/next-release.sh)" = tag=v0.8.2
@@ -52,16 +63,26 @@ test "$(./scripts/next-release.sh)" = tag=v0.9.0
 git tag v0.999.999 HEAD^
 test "$(./scripts/next-release.sh)" = tag=v1.0.0
 git tag v1.0.0
-test -z "$(./scripts/next-release.sh)"
+expect_skip
 
 # Official builds must never fall back to an ad hoc release.
+cat > scripts/package-app.sh <<'SH'
+#!/bin/bash
+touch "$RUNNER_TEMP/packaged"
+SH
+chmod +x scripts/package-app.sh
 if GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted UPDATE_REPOSITORY=maccman/daybreak \
-  APPLE_TEAM_ID=1234567890 APPLE_SIGNING_IDENTITY='' ./scripts/release.sh; then exit 1; fi
+  APPLE_TEAM_ID=1234567890 APPLE_SIGNING_IDENTITY='' ./scripts/release.sh 2>signing-error; then exit 1; fi
+grep -q 'Expected the Daybreak Developer ID identity' signing-error
+test ! -e packaged
 touch build/Daybreak-0.8.1-macOS.{zip,dmg} build/{installation.md,appcast.xml,SHA256SUMS.txt}
 if TARGET=wrong ./scripts/publish-assets.sh; then exit 1; fi
-if EXTRA=1 ./scripts/publish-assets.sh; then exit 1; fi
+if EXTRA=1 ./scripts/publish-assets.sh > mismatch; then exit 1; fi
+grep -q '^+unexpected' mismatch
 if LATEST=v0.9.0 ./scripts/publish-assets.sh; then exit 1; fi
 test ! -e published
+echo "New build" > build/Daybreak-0.8.1-macOS.zip
 ./scripts/publish-assets.sh
+cmp build/Daybreak-0.8.1-macOS.zip uploaded/Daybreak-0.8.1-macOS.zip
 test -f published
 echo "Release checks passed."

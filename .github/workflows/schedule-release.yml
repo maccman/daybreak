@@ -8,9 +8,6 @@ permissions:
   actions: read
   contents: read
   pull-requests: read
-concurrency:
-  group: daybreak-schedule-release
-  cancel-in-progress: false
 
 jobs:
   schedule:
@@ -21,6 +18,9 @@ jobs:
       github.event.workflow_run.path == '.github/workflows/ci.yml' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_sha == github.sha
+    concurrency:
+      group: daybreak-schedule-release
+      cancel-in-progress: false
     environment: release-scheduler
     runs-on: ubuntu-latest
     timeout-minutes: 5
