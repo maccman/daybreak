@@ -95,9 +95,16 @@ struct Listing: View {
             if m.route.page == .inbox {
                 HStack {
                     Spacer()
-                    let unread = list.count(where: \.unread)
-                    Text("\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread")
-                        .font(.callout).foregroundStyle(.secondary)
+                    if let pass = m.decisions.existingMail, pass.running {
+                        ProgressView(value: Double(pass.total - pass.remaining), total: Double(pass.total))
+                            .progressViewStyle(.circular).controlSize(.small)
+                        Button("Sorting Gmail · \(pass.remaining) left") { m.showSettings(.triage) }
+                            .buttonStyle(.link).font(.callout).help("View progress or stop triage")
+                    } else {
+                        let unread = list.count(where: \.unread)
+                        Text("\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                     Spacer()
                 }.frame(height: 32).background(.bar)
                     .overlay(alignment: .trailing) {
@@ -133,6 +140,9 @@ struct Listing: View {
                     Divider()
                     Button("Following") { m.navigate(Route(page: .seeing)) }
                     Button("Hidden") { m.navigate(Route(page: .hidden)) }
+                    if m.db.preferences.triageSources?.contains(.gmail) == true, m.db.accounts.contains(.gmail) {
+                        Button("Triage Existing Gmail…") { m.showSettings(.triage) }
+                    }
                     Button("Set Up Agents…") { m.showSettings(.skills) }
                     Button("Keyboard Shortcuts") { m.showKeys = true }
                 } label: {

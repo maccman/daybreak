@@ -18,7 +18,7 @@ struct TriageSettings: View {
         if m.decisions.issue != nil { return "Using local sorting" }
         if m.decisions.count > 0 { return "Sorting \(m.decisions.count)" }
         if let elapsed = m.decisions.lastMilliseconds { return "Last decision · \(elapsed) ms" }
-        return "Ready for new messages"
+        return "Ready"
     }
 
     private var engine: TriageEngine { m.db.preferences.triage }
@@ -151,6 +151,12 @@ struct TriageSettings: View {
                 }
                 .disabled(
                     test != nil || replacing || (!enabled.contains(source) && !(engine == .api ? saved : installed)))
+                if source == .gmail, enabled.contains(.gmail), m.db.accounts.contains(.gmail) {
+                    ExistingMailTriage(m: m)
+                        .disabled(
+                            m.decisions.existingMail?.running != true
+                                && (test != nil || replacing || !m.writable || !(engine == .api ? saved : installed)))
+                }
             }
             if enabled.contains(.local) {
                 Button("Send Test Report to Inbox") {
@@ -176,7 +182,7 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if m.db.accounts.contains(.gmail) {
                     Text(
-                        "If you enable Gmail, only ambiguous new mail goes to the provider. Daybreak can hide low-risk automated mail. Uncertain results stay visible."
+                        "Gmail triage runs on new mail automatically. You can also sort existing inbox mail that local rules couldn’t classify. Only high-confidence, low-risk automated mail moves to Hidden."
                     )
                 } else {
                     Text("Rules and snoozes take priority. If triage fails, Daybreak keeps sorting locally.")

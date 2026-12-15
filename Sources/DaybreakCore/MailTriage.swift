@@ -144,11 +144,11 @@ extension Item {
 }
 
 /// Build once per Gmail batch, including outbound messages in the same batch.
-struct MailProtection {
+package struct MailProtection {
     private var senders: Set<String>
     private var conversations: Set<String>
 
-    init(_ db: Inbox, incoming: [Item] = [], contacts: Set<String>) {
+    package init(_ db: Inbox, incoming: [Item] = [], contacts: Set<String>) {
         senders = Set(contacts.map { $0.lowercased() })
         senders.formUnion(db.people.map { $0.email.lowercased() })
         for batch in [db.items, incoming] {
@@ -220,5 +220,40 @@ extension Inbox {
             else { continue }
             change.route.apply(to: &items[i])
         }
+    }
+}
+
+extension Inbox {
+    /// A separate, explicit opt-in covers only the eligible revisions shown in the preview.
+    /// Never fetch older mail, revisit a completed decision or include another account.
+    private var canTriageExistingMail: Bool {
+        accounts.contains(.gmail) && mailbox?.email.isEmpty == false
+            && preferences.pausedSources?.contains(.gmail) != true
+            && preferences.triage != .local && preferences.triageSources?.contains(.gmail) == true
+    }
+
+    private func existingMailCandidate(_ item: Item, protectedBy protection: MailProtection) -> DecisionInput? {
+        guard item.source == .gmail, item.mailAccount == mailbox?.email, item.mailRoute?.unresolved == true,
+            item.decision == nil, item.mailSignals == nil, !protection.contains(item)
+        else { return nil }
+        return candidate(item)
+    }
+
+    @concurrent package func existingMail(contacts: Set<String>) async -> [DecisionInput] {
+        guard canTriageExistingMail else { return [] }
+        let protection = MailProtection(self, contacts: contacts)
+        var results: [(Date, DecisionInput)] = []
+        for item in items {
+            if Task.isCancelled { return [] }
+            if let input = existingMailCandidate(item, protectedBy: protection) {
+                results.append((item.date, input))
+            }
+        }
+        return results.sorted { $0.0 > $1.0 }.map(\.1)
+    }
+
+    package func canStillTriage(_ input: DecisionInput, protectedBy protection: MailProtection) -> Bool {
+        guard canTriageExistingMail, let item = items.first(where: { $0.id == input.id }) else { return false }
+        return existingMailCandidate(item, protectedBy: protection) == input
     }
 }

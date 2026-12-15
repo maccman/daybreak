@@ -248,3 +248,73 @@ private func routine(
     let db = sorted(message)
     #expect(db.items[0].inInbox && db.candidate(db.items[0]) == nil)
 }
+
+private func existingInbox() throws -> Inbox {
+    var db = Inbox()
+    db.accounts = [.gmail]
+    db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+    for i in 0..<16 {
+        var row = try incoming(from: "person\(i)@example.org")
+        row.id = "gmail:\(i)"
+        row.posts[0].date = Date(timeIntervalSince1970: Double(i))
+        db.merge([row])
+    }
+    return db
+}
+
+@Test func existingGmailRequiresConsentAndLeavesProtectedThreadsAlone() async throws {
+    var db = try existingInbox()
+    #expect(await db.existingMail(contacts: []).isEmpty)
+    db.preferences.selectTriage(.codex)
+    db.preferences.triageSources = [.gmail]
+    db.items[0].reason = Triage.moved
+    db.items[1].bucket = .hidden
+    db.items[2].bucket = .later
+    db.items[3].bucket = .closed
+    db.items[4].saved = true
+    db.items[5].draft = "Working draft"
+    db.items[6].lastReadPostID = "read"
+    db.items[7].mailAccount = "another@example.org"
+    db.items[8].decision = routine()
+    db.items[9].mailSignals = routine().signals
+    db.items[10].write("Private", for: .team)
+    db.items[11].mailRoute = .important
+    db.items[12].notes = [Post("Me", "Local note")]
+    let inputs = await db.existingMail(contacts: ["PERSON13@example.org"])
+    #expect(inputs.map(\.id) == ["gmail:15", "gmail:14"])
+    let first = try #require(inputs.first)
+    #expect(db.canStillTriage(first, protectedBy: MailProtection(db, contacts: [])))
+    #expect(!db.canStillTriage(first, protectedBy: MailProtection(db, contacts: ["person15@example.org"])))
+    db.rules = [Rule(.gmail, sender: db.items[15].correspondent, bucket: .needs)]
+    #expect(!db.canStillTriage(first, protectedBy: MailProtection(db, contacts: [])))
+    db.preferences.pausedSources = [.gmail]
+    #expect(await db.existingMail(contacts: []).isEmpty)
+    db.preferences.pausedSources = []
+    db.preferences.selectTriage(.api)
+    #expect(await db.existingMail(contacts: []).isEmpty)
+    db.preferences.triageSources = [.gmail]
+    #expect(!db.canStillTriage(first, protectedBy: MailProtection(db, contacts: [])))
+    db.accounts = []
+    #expect(await db.existingMail(contacts: []).isEmpty)
+}
+
+@Test func completedExistingDecisionsSurviveReloadWithoutRebilling() async throws {
+    var db = try existingInbox()
+    db.preferences.selectTriage(.api)
+    db.preferences.triageSources = [.gmail]
+    let inputs = await db.existingMail(contacts: [])
+    try #require(inputs.count == 16)
+    for input in inputs.prefix(3) {
+        let decision = InboxDecision(
+            attention: .routine, category: .update, confidence: 0.5, categoryConfidence: 0.5,
+            signals: routine().signals)
+        #expect(db.apply(decision, for: input) == true)
+    }
+    let loaded = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
+    let remaining = await loaded.existingMail(contacts: [])
+    #expect(remaining == Array(inputs.dropFirst(3)))
+    #expect(loaded.items.allSatisfy { $0.inInbox && $0.unread && $0.decision == nil })
+    #expect(!loaded.canStillTriage(inputs[0], protectedBy: MailProtection(loaded, contacts: [])))
+    db.items[0].revision = "changed"
+    #expect(!db.canStillTriage(inputs[15], protectedBy: MailProtection(db, contacts: [])))
+}
