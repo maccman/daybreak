@@ -42,6 +42,7 @@ struct DaybreakApp: App {
             }
             CommandGroup(after: .sidebar) {
                 SidebarPicker().pickerStyle(.menu)
+                ConversationLayoutMenu()
                 if model.route.thread == nil && ![.people, .requests].contains(model.route.page) {
                     Menu("Filter") { ConversationFilterMenu(m: model) }
                 }
@@ -146,6 +147,11 @@ struct RootView: View {
                 }
                 VStack(spacing: 0) {
                     compactQuery
+                    if !compact && columns == .detailOnly {
+                        HStack(spacing: 12) {
+                            MailActivity(m: model)
+                        }.padding(.horizontal, 12)
+                    }
                     Group {
                         if let item = model.item {
                             if item.usesTimeline {
@@ -480,19 +486,5 @@ struct Mark: View {
                 Image(systemName: source.agent ? "sparkles" : "tray")
             }
         }.frame(width: size, height: size).accessibilityLabel(source.rawValue)
-    }
-}
-
-struct Priority: View {
-    let item: Item
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 1.6) {
-            ForEach(1...4, id: \.self) { n in
-                RoundedRectangle(cornerRadius: 1.2).fill(
-                    n <= item.priority ? (item.priority == 4 ? Color.sun : Color.dim) : Color.edge
-                )
-                .frame(width: 2.6, height: CGFloat(n) * 3.2)
-            }
-        }.help(item.reason).accessibilityLabel("Priority \(item.priority) of 4. \(item.reason)")
     }
 }
