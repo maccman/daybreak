@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import DaybreakCore
 import LocalAuthentication
+import LoginKeychain
 import Network
 import Security
 
@@ -51,6 +52,7 @@ struct Credential: Codable, Sendable {
 }
 
 enum Vault {
+    private static let backgroundReads = NSLock()
     static let decisions = "OpenAI Decisions"
     static func query(_ account: String) -> [String: Any] {
         [
@@ -80,8 +82,15 @@ enum Vault {
         }
         query[kSecReturnData as String] = true
         var data: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &data)
-        if status == errSecInteractionNotAllowed || status == errSecUserCanceled || status == errSecAuthFailed {
+        var status = errSecSuccess
+        if interactive {
+            status = SecItemCopyMatching(query as CFDictionary, &data)
+        } else {
+            data = backgroundReads.withLock { DaybreakCopyPassword(query as CFDictionary, &status) }
+        }
+        if status == errSecInteractionNotAllowed || status == errSecInteractionRequired || status == errSecUserCanceled
+            || status == errSecAuthFailed
+        {
             throw InteractionRequired()
         }
         guard status == errSecSuccess, let bytes = data as? Data else {
