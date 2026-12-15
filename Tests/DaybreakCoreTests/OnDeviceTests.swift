@@ -58,7 +58,7 @@ private func scores(_ question: Decisions.Question) -> [Double] {
             #expect(evidence.subject == "Estimate" && evidence.message == "The latest figures are here.")
             return try Decisions.onDevice(evidence, score: scores)
         },
-        key: {
+        key: { _ in
             Issue.record("Unexpected credential lookup")
             throw DecisionError.noKey
         })
@@ -84,7 +84,7 @@ private func scores(_ question: Decisions.Question) -> [Double] {
     let input = try #require(db.candidate(db.items[0]))
     let queue = DecisionQueue(
         onDevice: { _ in throw Problem("Missing d3") },
-        key: {
+        key: { _ in
             Issue.record("Unexpected fallback")
             throw DecisionError.noKey
         })

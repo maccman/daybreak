@@ -91,7 +91,7 @@ func triageUsesCLIWithoutAccessingAPI(engine: TriageEngine) async throws {
     db.items[0].draft = ""
     db.items[0].notes = []
     #expect(db.candidate(db.items[0]) == input)
-    let queue = DecisionQueue {
+    let queue = DecisionQueue { _ in
         Issue.record("Tried to read the API key")
         throw DecisionError.noKey
     }

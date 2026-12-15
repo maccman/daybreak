@@ -210,7 +210,7 @@ private actor Traffic {
 @Test @MainActor func burstLimitsConcurrencyAndCoalesces() async throws {
     let traffic = Traffic()
     let client = Decisions(transport: Transport { _ in try await traffic.complete() })
-    let queue = DecisionQueue(client: client) { "test-key" }
+    let queue = DecisionQueue(client: client) { _ in "test-key" }
     let db = testInbox()
     var delivered = 0
     for i in 0..<12 {
@@ -229,7 +229,7 @@ private actor Traffic {
 
 @Test @MainActor func cancelAndBackOffOnAPIError() async throws {
     let client = Decisions(transport: Transport { _ in throw DecisionError.http(429) })
-    let queue = DecisionQueue(client: client) { "test-key" }
+    let queue = DecisionQueue(client: client) { _ in "test-key" }
     let db = testInbox()
     let input = try #require(db.candidate(mail()))
     for i in 0..<12 {
@@ -260,14 +260,14 @@ private actor Traffic {
             #expect(try json.isEqual(JSONSerialization.jsonObject(with: reference)))
             return Data(success.utf8)
         })
-    let probe = try await client.test(key: "synthetic")
+    let probe = try await client.test(api: .openAI, key: "synthetic")
     #expect(probe.category == .blocker)
 }
 
 @Test func noLeakedNetworkDetailsOrBlankKeys() async throws {
     let client = Decisions(transport: Transport { _ in throw Problem("sensitive input") })
-    await #expect(throws: DecisionError.noKey) { try await client.test(key: "") }
-    await #expect(throws: DecisionError.offline) { try await client.test(key: "synthetic") }
+    await #expect(throws: DecisionError.noKey) { try await client.test(api: .openAI, key: "") }
+    await #expect(throws: DecisionError.offline) { try await client.test(api: .openAI, key: "synthetic") }
 }
 
 @Test @MainActor func localAlertGoesAheadOfPendingServiceMessages() async throws {
@@ -281,7 +281,7 @@ private actor Traffic {
             let body = try JSON(data: #require(request.httpBody))
             return Data((body["questions"].items.count == 6 ? mailSuccess : success).utf8)
         })
-    let queue = DecisionQueue(client: api) { "test" }
+    let queue = DecisionQueue(client: api) { _ in "test" }
     var started = [String]()
     func schedule(_ item: Item) throws {
         let input = try #require(db.candidate(item))
@@ -402,7 +402,9 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
 
 @Test @MainActor func groupRetriesOnlyMissingResultsAndCancelsOneSibling() async throws {
     let traffic = GroupTraffic()
-    let queue = DecisionQueue(client: Decisions(transport: Transport { try await traffic.respond($0) })) { "fixture" }
+    let queue = DecisionQueue(client: Decisions(transport: Transport { try await traffic.respond($0) })) { _ in
+        "fixture"
+    }
     let inputs = try groupInputs(4)
     var delivered = [String]()
     traffic.beforeGroupResponse = { [weak queue] in queue?.cancel(id: inputs[1].id) }
@@ -424,7 +426,7 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
             #expect(json["questions"].items.count == 12)
             return groupedAnswers([0, 1])
         })
-    let queue = DecisionQueue(client: api) { "fixture" }
+    let queue = DecisionQueue(client: api) { _ in "fixture" }
     queue.submit(
         inputs, current: { !revisions.stale.contains($0.id) }, deliver: { input, _ in delivered.append(input.id) })
     revisions.stale = [inputs[0].id, inputs[1].id]
@@ -444,7 +446,7 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
                 #expect([24, 60].contains(body["questions"].items.count))
                 throw DecisionError.http(429)
             })
-    ) { "fixture" }
+    ) { _ in "fixture" }
     queue.submit(inputs, current: { _ in true }, deliver: { _, _ in Issue.record("Unexpected decision") })
     try await drain(queue)
     #expect(queue.skippedCount == 24 && queue.issue == DecisionError.http(429).localizedDescription)
@@ -476,7 +478,7 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
                 let size = body["questions"].items.count / 6
                 return size == 1 ? Data(mailSuccess.utf8) : groupedAnswers(Array(0..<size))
             })
-    ) { "fixture" }
+    ) { _ in "fixture" }
     var delivered: [String] = []
     var liveStarted = false
     try queue.submitExistingMail(
@@ -504,7 +506,8 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
 
 @Test @MainActor func stoppingExistingTriageKeepsAutomaticTriageRunning() async throws {
     let inputs = try groupInputs(52)
-    let queue = DecisionQueue(client: Decisions(transport: Transport { _ in Data(mailSuccess.utf8) })) { "fixture" }
+    let queue = DecisionQueue(client: Decisions(transport: Transport { _ in Data(mailSuccess.utf8) })) { _ in "fixture"
+    }
     var live = 0
     queue.submit(inputs[0], current: { true }, deliver: { _ in live += 1 })
     try queue.submitExistingMail(
@@ -522,7 +525,7 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
 
 @Test @MainActor func failedExistingTriageDoesNotAddUnboundedRetries() async throws {
     let inputs = try groupInputs(80)
-    let queue = DecisionQueue(client: Decisions(transport: Transport { _ in throw DecisionError.http(429) })) {
+    let queue = DecisionQueue(client: Decisions(transport: Transport { _ in throw DecisionError.http(429) })) { _ in
         "fixture"
     }
     try queue.submitExistingMail(inputs, current: { _ in true }, deliver: { _, _ in Issue.record("Unexpected result") })

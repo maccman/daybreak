@@ -198,24 +198,41 @@ extension Inbox {
                 item.bucket = item.source == .gmail && result.canHide ? .hidden : .seeing
                 item.priority = result.attention == .information ? 2 : 1
             }
-            item.reason = "\(input.engine.agent?.rawValue ?? "OpenAI") · \(result.label)"
+            item.reason =
+                "\(input.engine.decisionAPI?.rawValue ?? input.engine.agent?.rawValue ?? "Local") · \(result.label)"
         }
         items[index] = item
         return true
     }
 }
 
+package enum DecisionAPI: String, Sendable {
+    case openAI = "OpenAI"
+    case jev = "Jev"
+
+    var endpoint: URL {
+        switch self {
+        case .openAI: URL(string: "https://api.openai.com/v1/decisions")!
+        case .jev: URL(string: "https://api.typesafe.ai/v1/systemone")!
+        }
+    }
+}
+
 package enum DecisionError: LocalizedError, Equatable, Sendable {
     case http(Int)
     case invalid, noKey, offline
-    package var errorDescription: String? {
+    package var errorDescription: String? { message(for: .openAI) }
+
+    package func message(for api: DecisionAPI) -> String {
+        let provider = api.rawValue
         switch self {
-        case .http(401), .http(403): "Check the API key and access to Decisions."
-        case .http(429): "OpenAI rate limit or quota reached. Check API usage and billing."
-        case .http(let code): "OpenAI returned HTTP \(code)."
-        case .invalid: "OpenAI returned an unexpected decision."
-        case .noKey: "Check the API key in Settings → Triage and unlock Keychain."
-        case .offline: "Couldn’t reach OpenAI. Check your connection."
+        case .http(401), .http(403): return "Check the \(provider) API key and model access."
+        case .http(402) where api == .jev: return "Check your TypeSafe AI credits and billing."
+        case .http(429): return "\(provider) rate limit or quota reached. Check API usage and billing."
+        case .http(let code): return "\(provider) returned HTTP \(code)."
+        case .invalid: return "\(provider) returned an unexpected decision."
+        case .noKey: return "Check the \(provider) API key in Settings → Triage and unlock Keychain."
+        case .offline: return "Couldn’t reach \(provider). Check your connection."
         }
     }
 }
@@ -225,7 +242,7 @@ package struct Decisions: Sendable {
     package init() { self.transport = .decisions }
     package init(transport: Transport) { self.transport = transport }
 
-    private struct Answer: Decodable {
+    struct Answer: Decodable {
         let type: String
         var name: String
         let choice: String?
@@ -252,13 +269,13 @@ package struct Decisions: Sendable {
 
     static func decode(_ data: Data, mail: Bool = false) throws -> InboxDecision {
         guard let response = try? JSONDecoder().decode(Response.self, from: data) else { throw DecisionError.invalid }
-        return try decode(response, mail: mail)
+        return try decode(response.answers, mail: mail)
     }
 
-    private static func decode(_ response: Response, mail: Bool) throws -> InboxDecision {
-        guard response.answers.count == (mail ? 6 : 2),
-            let route = response.answers.first(where: { $0.name == "attention" && $0.type == "choice" }),
-            let topic = response.answers.first(where: { $0.name == "category" && $0.type == "choice" }),
+    static func decode(_ answers: [Answer], mail: Bool) throws -> InboxDecision {
+        guard answers.count == (mail ? 6 : 2),
+            let route = answers.first(where: { $0.name == "attention" && $0.type == "choice" }),
+            let topic = answers.first(where: { $0.name == "category" && $0.type == "choice" }),
             let confidence = route.confidence, (0...1).contains(confidence),
             let categoryConfidence = topic.confidence, (0...1).contains(categoryConfidence),
             let attention = InboxDecision.Attention(rawValue: route.choice ?? ""),
@@ -267,10 +284,10 @@ package struct Decisions: Sendable {
         var result = InboxDecision(
             attention: attention, category: category, confidence: confidence, categoryConfidence: categoryConfidence)
         if mail {
-            guard let request = response.answers.first(where: { $0.name == "request" })?.validProbability,
-                let automated = response.answers.first(where: { $0.name == "automated" })?.validProbability,
-                let important = response.answers.first(where: { $0.name == "important" })?.validProbability,
-                let response = response.answers.first(where: { $0.name == "response" })?.validProbability
+            guard let request = answers.first(where: { $0.name == "request" })?.validProbability,
+                let automated = answers.first(where: { $0.name == "automated" })?.validProbability,
+                let important = answers.first(where: { $0.name == "important" })?.validProbability,
+                let response = answers.first(where: { $0.name == "response" })?.validProbability
             else { throw DecisionError.invalid }
             result.signals = MailSignals(
                 request: request, response: response, automated: automated, important: important)
@@ -337,9 +354,9 @@ package struct Decisions: Sendable {
         ]
     }
 
-    private func fetch(_ payload: some Encodable & Sendable, key: String) async throws -> Data {
+    private func fetch(_ payload: some Encodable & Sendable, api: DecisionAPI, key: String) async throws -> Data {
         guard !key.isEmpty, !key.contains(where: \.isWhitespace) else { throw DecisionError.noKey }
-        var request = URLRequest(url: URL(string: "https://api.openai.com/v1/decisions")!, timeoutInterval: 5)
+        var request = URLRequest(url: api.endpoint, timeoutInterval: 5)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -377,9 +394,18 @@ package struct Decisions: Sendable {
         return payload
     }
 
-    private func evaluate(_ evidence: DecisionInput.Evidence, key: String) async throws -> InboxDecision {
-        let data = try await fetch(Self.payload(evidence), key: key)
-        return try Self.decode(data, mail: evidence.source == Source.gmail.rawValue)
+    private func evaluate(_ evidence: DecisionInput.Evidence, api: DecisionAPI, key: String) async throws
+        -> InboxDecision
+    {
+        let mail = evidence.source == Source.gmail.rawValue
+        switch api {
+        case .openAI:
+            let data = try await fetch(Self.payload(evidence), api: api, key: key)
+            return try Self.decode(data, mail: mail)
+        case .jev:
+            let data = try await fetch(JevRequest(evidence), api: api, key: key)
+            return try JevRequest.decode(data, mail: mail)
+        }
     }
 
     static let groupSize = 10
@@ -425,7 +451,7 @@ package struct Decisions: Sendable {
                         ]))
             }
         }
-        let data = try await fetch(group, key: key)
+        let data = try await fetch(group, api: .openAI, key: key)
         guard let response = try? JSONDecoder().decode(GroupResponse.self, from: data) else {
             throw DecisionError.invalid
         }
@@ -440,20 +466,21 @@ package struct Decisions: Sendable {
                 return local
             }
             if answers.contains(where: { $0.type == "refusal" }) { return .refused }
-            guard let result = try? Self.decode(Response(answers: answers), mail: true) else { return .retry }
+            guard let result = try? Self.decode(answers, mail: true) else { return .retry }
             return .decision(result)
         }
     }
 
     package func classify(_ input: DecisionInput, key: String) async throws -> InboxDecision {
-        try await evaluate(input.evidence, key: key)
+        guard let api = input.engine.decisionAPI else { throw DecisionError.invalid }
+        return try await evaluate(input.evidence, api: api, key: key)
     }
 
     static let sample = DecisionInput.Evidence(
         source: "Agent notification", subject: "Release approval needed",
         message: "The build passed. Please decide today whether to publish it.")
 
-    package func test(key: String) async throws -> InboxDecision {
-        try await evaluate(Self.sample, key: key)
+    package func test(api: DecisionAPI, key: String) async throws -> InboxDecision {
+        try await evaluate(Self.sample, api: api, key: key)
     }
 }
