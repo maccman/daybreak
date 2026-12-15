@@ -28,4 +28,6 @@ Quit Preview before replacing it. Keep `--preview` for both debug and release co
 
 On first use, the script creates **Daybreak Preview Local Development**, a self-signed, code-signing-only certificate with a non-extractable private key in the login keychain. The script grants signing access to `/usr/bin/codesign` and leaves system certificate trust and existing account permissions alone. Preview builds cannot be packaged for distribution by this option.
 
+If Preview shows **Gmail needs Keychain access**, choose **Allow Access** to initiate a read. Automatic sync uses a noninteractive lookup. The small LoginKeychain compatibility target also covers the file-based login keychain. It restores the previous interaction policy immediately after the lookup and leaves the item's access list alone.
+
 macOS may ask for approval once per existing Preview credential. Check that the request is for the expected app and item. **Always Allow** lets subsequent builds with the same [signing requirement](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/AboutCS/AboutCS.html) retain that approval. Only use this identity for code you trust with those credentials. To retire it, remove the named certificate and its private key in Keychain Access. A new identity will require fresh approvals.

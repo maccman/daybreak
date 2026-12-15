@@ -1,6 +1,8 @@
 import AppKit
 import CryptoKit
 import DaybreakCore
+import LocalAuthentication
+import LoginKeychain
 import Network
 import Security
 
@@ -50,6 +52,7 @@ struct Credential: Codable, Sendable {
 }
 
 enum Vault {
+    private static let backgroundReads = NSLock()
     static let decisions = "OpenAI Decisions"
     static func query(_ account: String) -> [String: Any] {
         [
@@ -61,11 +64,36 @@ enum Vault {
     static func get(_ source: Source) throws -> Credential {
         try get(source.rawValue)
     }
-    static func get(_ account: String) throws -> Credential {
+    struct InteractionRequired: LocalizedError {
+        var errorDescription: String? { "Choose Sync Now to allow Keychain access." }
+    }
+
+    // Keychain reads can wait on macOS, even when the user has already granted access.
+    @concurrent static func read(_ source: Source, interactive: Bool) async throws -> Credential {
+        try get(source.rawValue, interactive: interactive)
+    }
+
+    static func get(_ account: String, interactive: Bool = true) throws -> Credential {
         var query = query(account)
+        if !interactive {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+        }
         query[kSecReturnData as String] = true
         var data: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &data) == errSecSuccess, let bytes = data as? Data else {
+        var status = errSecSuccess
+        if interactive {
+            status = SecItemCopyMatching(query as CFDictionary, &data)
+        } else {
+            data = backgroundReads.withLock { DaybreakCopyPassword(query as CFDictionary, &status) }
+        }
+        if status == errSecInteractionNotAllowed || status == errSecInteractionRequired || status == errSecUserCanceled
+            || status == errSecAuthFailed
+        {
+            throw InteractionRequired()
+        }
+        guard status == errSecSuccess, let bytes = data as? Data else {
             throw Problem("Can’t read \(account) in Keychain. Reconnect the account.")
         }
         return try JSONDecoder().decode(Credential.self, from: bytes)

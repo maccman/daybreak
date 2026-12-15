@@ -23,9 +23,16 @@ enum Page: String, Hashable {
 }
 enum SettingsSection: Hashable { case general, connections, agents, triage, skills }
 
+enum InboxScope: String, Hashable {
+    case priority = "Priority"
+    case all = "All"
+    case needs = "Needs you"
+}
+
 struct Route: Equatable {
     var page: Page = .inbox
-    var needsOnly = false
+    var scope: InboxScope?
+    var expandedPriority = false
     var history = false
     var thread: String?
     var query = ""
@@ -48,22 +55,25 @@ struct Reversal {
 /// The selected thread and keyboard focus do not change the list behind a conversation.
 struct ListRequest: Equatable {
     let page: Page
-    let needsOnly: Bool
+    let scope: InboxScope
+    let now: Date
     let history: Bool
     let filters: InboxFilters
     let newest: Bool
 
-    init(_ route: Route, newest: Bool) {
+    init(_ route: Route, newest: Bool, scope: InboxScope, now: Date) {
         page = route.page
-        needsOnly = route.needsOnly
+        self.scope = scope
+        self.now = scope == .priority ? now : .distantPast
         history = route.history
         filters = route.filters
         self.newest = newest || route.page != .inbox
     }
 
     func includes(_ item: Item) -> Bool {
-        switch page {
-        case .inbox: item.inInbox
+        if item.historyOnly == true && page != .search && page != .workspace { return false }
+        return switch page {
+        case .inbox: scope == .priority ? item.isPriority(at: now) : item.inInbox
         case .workspace: item.hasConversationDraft || item.saved || !item.draft.isEmpty || item.document != nil
         case .followUps: item.followUps.contains { ($0.section == .history) == history }
         case .people: false
@@ -73,6 +83,20 @@ struct ListRequest: Equatable {
 }
 
 extension Model {
+    var inboxScope: InboxScope {
+        guard route.page == .inbox else { return .all }
+        if route.scope == .needs { return .needs }
+        guard let mailbox = db.mailbox else { return .all }
+        return route.scope ?? (mailbox.preferAll == true ? .all : .priority)
+    }
+
+    func chooseScope(_ scope: InboxScope) {
+        route.scope = scope
+        route.expandedPriority = false
+        selection = nil
+        if scope != .needs, db.mailbox != nil { db.mailbox?.preferAll = scope == .all }
+    }
+
     func startSearch() {
         navigate(Route(page: .search))
         focusSearch += 1
@@ -137,9 +161,13 @@ extension Model {
         }
     }
     func step(_ delta: Int) {
-        let list = rows
+        var list = rows
         guard !list.isEmpty else { return }
         let index = list.firstIndex { $0.id == (route.thread ?? selection) } ?? (delta > 0 ? -1 : list.count)
+        if index + delta >= list.count, delta > 0, priorityRemainder > 0 {
+            route.expandedPriority = true
+            list = rows
+        }
         let id = list[min(max(index + delta, 0), list.count - 1)].id
         if route.thread != nil { open(id) } else { selection = id }
     }
@@ -150,6 +178,7 @@ extension Model {
         let pos = list.firstIndex { $0.id == item.id } ?? 0
         if let rule { db.rules.append(rule) }
         edit(item.id) {
+            $0.historyOnly = nil
             $0.bucket = bucket
             $0.wake = until
             if bucket != .needs && bucket != .seeing { $0.unread = false }
@@ -170,6 +199,7 @@ extension Model {
         }
         if let id = previous.rule { db.rules.removeAll { $0.id == id } }
         edit(previous.item.id) {
+            $0.historyOnly = previous.item.historyOnly
             $0.priority = previous.item.priority
             $0.bucket = previous.item.bucket
             $0.reason = previous.item.reason
