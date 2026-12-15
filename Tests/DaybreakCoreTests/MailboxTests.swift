@@ -287,3 +287,65 @@ private actor DelayedSent {
     #expect(try store.search("rollbacktoken") == [changed.items[0].id])
     #expect(try store.load().items == changed.items)
 }
+
+@Test func gmailProfileValidationIsIndependentOfTheFirstImport() async throws {
+    let api = service { path, _ in
+        if path == "profile" { return #"{"emailAddress":"alex@example.org","historyId":"500"}"# }
+        throw SyncFailure.throttle(60)
+    }
+    let verified = try await api.verifiedMailbox(previous: nil)
+    #expect(verified.email == mailboxUser && verified.cursor.isEmpty)
+    await #expect(throws: SyncFailure.self) { try await api.syncMail(previous: verified, known: []) }
+    var previous = Mailbox(email: mailboxUser, cursor: "42")
+    previous.pending = .init(ids: ["to-download"], initial: true)
+    let reconnected = try await api.verifiedMailbox(previous: previous)
+    #expect(reconnected == previous)
+    await #expect(throws: Problem.self) {
+        try await api.verifiedMailbox(previous: Mailbox(email: "someone@example.org", cursor: "42"))
+    }
+}
+
+@Test func largeGmailImportsResumeFromDiskAndPrioritizeNewMail() async throws {
+    let count = Service.mailBatchSize + 2
+    let ids = (0..<count).map { #"{"id":"t\#($0)"}"# }.joined(separator: ",")
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"500"}"#
+        case "threads":
+            if query["labelIds"] == "SENT" { return #"{"threads":[{"id":"t0"}]}"# }
+            return #"{"threads":[\#(ids)]}"#
+        case "history":
+            #expect(query["startHistoryId"] == "500")
+            return
+                #"{"historyId":"501","history":[{"messagesAdded":[{"message":{"threadId":"arrival","labelIds":["INBOX"]}}]}]}"#
+        default: return fixture(path)
+        }
+    }
+    let verified = try await api.verifiedMailbox(previous: nil)
+    let first = try await api.syncMail(previous: verified, known: [])
+    #expect(first.initial && first.items.count == Service.mailBatchSize)
+    #expect(first.mailbox.remaining == 2 && first.mailbox.cursor == "500")
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
+    var inbox = Inbox()
+    inbox.items = first.items
+    inbox.mailbox = first.mailbox
+    try store.save(inbox)
+    let paused = try #require(try store.load().mailbox)
+    let slow = service { path, _ in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"502"}"#
+        case "history": return #"{"historyId":"502"}"#
+        default: throw SyncFailure.throttle(60)
+        }
+    }
+    await #expect(throws: SyncFailure.self) { try await slow.syncMail(previous: paused, known: []) }
+    let checkpoint = try #require(try store.load().mailbox)
+    #expect(checkpoint == first.mailbox)
+    let last = try await api.syncMail(previous: checkpoint, known: [])
+    #expect(last.initial && last.mailbox.remaining == 0)
+    #expect(last.mailbox.cursor == "501")
+    #expect(last.items.count == 3 && last.items.contains { $0.id == "gmail:arrival" })
+    #expect(Set((first.items + last.items).map(\.id)).count == count + 1)
+}

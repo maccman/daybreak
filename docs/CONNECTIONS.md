@@ -1,6 +1,6 @@
 # Connecting your accounts
 
-Open **Settings → Connections** with ⌘4. The Settings window opens alongside the inbox. Each connection first imports recent results to validate read access. Credentials are saved in Keychain on success. A successful import does not establish write access. If a send fails, check the original conversation before retrying.
+Open **Settings → Connections** with ⌘4. The Settings window opens alongside the inbox. Daybreak verifies Gmail against the mailbox profile and other services by importing recent results. It saves credentials in Keychain after validation. A successful import does not establish write access. If a send fails, check the original conversation before retrying.
 
 ## Gmail
 
@@ -12,7 +12,7 @@ The first import uses Gmail’s unread labels. Opening, archiving and snoozing i
 
 Choose **Settings → Connections → Contact photos** to refresh Google photos or opt into Mac Contacts. In **People**, choose **… → Choose Photo** to set a local override for a person or agent. Daybreak prefers a custom photo, then a unique Mac Contacts match, then a Google photo. Matching is by address. Your team list remains a separate, explicit choice.
 
-Daybreak pages through the last 30 days of Inbox and Sent and refreshes previously known threads. It stores full returned conversations including sent-only messages. Later syncs use Gmail history. If the cursor expires, the app reloads the window, extending it back to the previous sync, and checks known conversations. Local history survives upstream archival. The first import skips automatic model calls. [Gmail synchronization](https://developers.google.com/workspace/gmail/api/guides/sync)
+Daybreak pages through the last 30 days of Inbox and Sent and refreshes previously known threads. It downloads up to 16 threads at a time and saves the remaining IDs with the history cursor. Settings shows how many threads remain. New arrivals take priority. If Google limits the import, Daybreak keeps the connection and retries after a delay. In manual mode, use **Sync Now** for each subsequent batch. It stores full returned conversations including sent-only messages. Later syncs use Gmail history. If the cursor expires, the app reloads the window, extending it back to the previous sync, and checks known conversations. Local history survives upstream archival. The first import skips automatic model calls. [Gmail synchronization](https://developers.google.com/workspace/gmail/api/guides/sync)
 
 Compose with ⌘N. Use simple email addresses or @handles separated by commas. Daybreak sends from the connected primary account. Check the recipients and attachment names on the review screen. Reply All includes visible To and Cc recipients and excludes your primary address. Check aliases manually. View plain text or a text rendering of HTML. Download attachments explicitly. New drafts and attachment copies stay on this Mac. The outgoing file limit is 18 MB combined. Encrypted content, complex address formats and remote Gmail drafts should be handled in Gmail.
 

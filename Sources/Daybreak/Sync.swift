@@ -59,7 +59,16 @@ extension Model {
         guard !syncing.contains(source) else { throw Problem("Already syncing.") }
         syncing.insert(source)
         defer { syncing.remove(source) }
-        let (incoming, batch) = try await collect(source, token: credential.token, slackQuery: slackQuery)
+        let service = Service(token: credential.token)
+        let mailbox: Mailbox?
+        let incoming: [Item]
+        if source == .gmail {
+            mailbox = try await service.verifiedMailbox(previous: db.mailbox)
+            incoming = []
+        } else {
+            mailbox = nil
+            incoming = try await service.sync(source, slackQuery: slackQuery ?? db.preferences.slackSearch)
+        }
         try Task.checkCancellation()
         try Vault.set(source, credential)
         if !db.accounts.contains(source) { db.accounts.append(source) }
@@ -67,16 +76,23 @@ extension Model {
         db.preferences.pausedSources?.remove(source)
         db.preferences.showSample = false
         selection = nil
-        db.synced[source.rawValue] = .now
         issues[source] = nil
         retries[source] = nil
-        integrate(incoming, batch: batch)
-        if source == .gmail, let email = db.mailbox?.email {
+        if let mailbox {
+            db.mailbox = mailbox
+            if mailbox.cursor.isEmpty { db.synced[source.rawValue] = nil }
+            save()
             photos.forgetGoogle()
-            photos.refresh(account: email, credential: credential)
+            photos.refresh(account: mailbox.email, credential: credential)
+            notify("Connected Gmail")
+            // Start after this method releases the connection lock.
+            Task { startSync(.gmail, manual: false) }
+        } else {
+            db.synced[source.rawValue] = .now
+            merge(incoming)
+            save()
+            notify("Connected \(source.rawValue) · \(incoming.count) threads")
         }
-        save()
-        notify("Connected \(source.rawValue) · \(incoming.count) threads")
     }
     func disconnect(_ source: Source) {
         do {
@@ -123,45 +139,56 @@ extension Model {
             }
             return
         }
-        for source in db.accounts where (only == nil || only == source) && !syncing.contains(source) && !paused(source)
-        {
-            if let retry = retries[source], let wait = retry.blockedUntil, wait > Date.now { continue }
+        for source in db.accounts where only == nil || only == source {
             if !manual {
                 guard db.preferences.refreshMinutes > 0 else { continue }
                 if let retry = retries[source] {
                     guard let next = retry.retryAt, next <= clock else { continue }
-                } else if clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast)
-                    < Double(db.preferences.refreshMinutes * 60)
-                {
-                    continue
+                } else {
+                    let pending = source == .gmail && (db.mailbox?.remaining ?? 0) > 0
+                    let delay = pending ? 25.0 : Double(db.preferences.refreshMinutes * 60)
+                    if clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast) < delay { continue }
                 }
             }
-            syncing.insert(source)
-            Task {
-                defer { syncing.remove(source) }
-                do {
-                    let credential: Credential
-                    do { credential = try Vault.get(source) } catch { throw SyncFailure.signIn }
-                    let token = try await credential.access()
-                    let (incoming, batch) = try await collect(source, token: token)
-                    guard db.accounts.contains(source) else { return }
-                    integrate(incoming, batch: batch)
-                    db.synced[source.rawValue] = .now
-                    issues[source] = nil
-                    retries[source] = nil
-                    if manual { notify("\(source.rawValue) is up to date") }
-                } catch {
-                    retries[source, default: SyncRetry()].failed(error, now: .now)
-                    issues[source] = error.localizedDescription
-                    if manual { self.error = "\(source.rawValue) · \(error.localizedDescription)" }
+            startSync(source, manual: manual)
+        }
+    }
+
+    private func startSync(_ source: Source, manual: Bool) {
+        guard db.accounts.contains(source), !paused(source), !syncing.contains(source) else { return }
+        if let wait = retries[source]?.blockedUntil, wait > Date.now { return }
+        syncing.insert(source)
+        Task {
+            defer { syncing.remove(source) }
+            do {
+                let credential: Credential
+                do { credential = try Vault.get(source) } catch { throw SyncFailure.signIn }
+                let token = try await credential.access()
+                let (incoming, batch) = try await collect(source, token: token)
+                guard db.accounts.contains(source) else { return }
+                integrate(incoming, batch: batch)
+                db.synced[source.rawValue] = .now
+                issues[source] = nil
+                retries[source] = nil
+                if manual {
+                    if let count = batch?.mailbox.remaining, count > 0 {
+                        notify("Importing Gmail · \(count) threads remaining")
+                    } else {
+                        notify("\(source.rawValue) is up to date")
+                    }
                 }
+            } catch {
+                retries[source, default: SyncRetry()].failed(error, now: .now)
+                issues[source] = error.localizedDescription
+                if manual { self.error = "\(source.rawValue) · \(error.localizedDescription)" }
             }
         }
     }
-    func collect(_ source: Source, token: String, slackQuery: String? = nil) async throws -> ([Item], MailBatch?) {
+
+    func collect(_ source: Source, token: String) async throws -> ([Item], MailBatch?) {
         let service = Service(token: token)
         guard source == .gmail else {
-            return (try await service.sync(source, slackQuery: slackQuery ?? db.preferences.slackSearch), nil)
+            return (try await service.sync(source, slackQuery: db.preferences.slackSearch), nil)
         }
         let ids = Set(
             db.items.compactMap { item -> String? in

@@ -7,7 +7,7 @@ extension Source {
     var guidance: String {
         switch self {
         case .gmail:
-            "Daybreak imports the last 30 days of Inbox and Sent, shows your profile photo and lets you review mail before sending. Gmail triage is a separate opt-in."
+            "Daybreak can read and send Gmail and update read status. It imports 30 days of Inbox and Sent. You review mail before sending. Gmail triage is a separate opt-in."
         case .slack:
             "Paste a Slack user OAuth token (xoxp) with search:read. Add chat:write to reply. The search query controls which messages you import."
         case .github:
@@ -61,6 +61,11 @@ struct Connections: View {
                                 }
                                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                                     .font(.callout).textSelection(.enabled)
+                            } else if source == .gmail, let mailbox = m.db.mailbox, mailbox.remaining > 0 {
+                                Text("Importing mail · \(mailbox.remaining) threads remaining")
+                                    .foregroundStyle(.secondary).font(.callout)
+                            } else if source == .gmail, linked, m.db.mailbox?.cursor.isEmpty == true {
+                                Text("Connected · Preparing inbox…").foregroundStyle(.secondary).font(.callout)
                             } else {
                                 Text(m.db.synced[source.rawValue].map { "Synced \($0.formatted())" } ?? source.scope)
                                     .foregroundStyle(.secondary).font(.callout)
@@ -209,7 +214,7 @@ struct AccountSheet: View {
                 if google {
                     Toggle("Use Google Contacts for names and photos", isOn: $contacts).disabled(task != nil)
                     Text(
-                        "Read-only. Matching uses email addresses. Contacts stay on this Mac and never join your team automatically."
+                        "Google Contacts is read-only. Daybreak matches photos by email address and never adds contacts to your team automatically."
                     ).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if desktop != nil {
@@ -286,6 +291,7 @@ struct AccountSheet: View {
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
                 Button(google ? "Sign In with Google" : "Connect") {
+                    issue = nil
                     task = Task {
                         defer { task = nil }
                         do {

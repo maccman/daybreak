@@ -89,8 +89,15 @@ package enum Address {
 
 package struct Mailbox: Codable, Equatable, Sendable {
     package var email: String
+    // An empty cursor denotes a verified account still awaiting its first listing.
     package var cursor: String
     package var syncedAt: Date
+    struct Pending: Codable, Equatable, Sendable {
+        let ids: [String]
+        let initial: Bool
+    }
+    var pending: Pending?
+    package var remaining: Int { pending?.ids.count ?? 0 }
     package init(email: String, cursor: String, syncedAt: Date = .now) {
         self.email = email
         self.cursor = cursor
