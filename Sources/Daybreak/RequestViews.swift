@@ -87,11 +87,11 @@ struct ThreadRequests: View {
                         if let outcome = request.outcome {
                             Text(outcome).textSelection(.enabled)
                         } else if request.open, let response = request.response {
-                            Text(response.messageText).lineLimit(2).foregroundStyle(Color.dim)
+                            Text(response.readableText).lineLimit(2).foregroundStyle(Color.dim)
                         }
                         if request.outgoing && request.open {
                             ForEach(request.candidates) { post in
-                                Button("Link reply · " + String(post.text.prefix(42))) {
+                                Button("Link reply · " + String(post.readableText.prefix(42))) {
                                     m.edit(item.id) { current in
                                         var links = current.linkedResponses ?? [:]
                                         links[post.id] = request.id

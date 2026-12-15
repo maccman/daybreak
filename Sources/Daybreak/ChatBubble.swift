@@ -61,14 +61,12 @@ struct ChatBubble: View {
                             .fixedSize()
                     }.font(.callout).foregroundStyle(.secondary).padding(.leading, 12)
                 }
-                Text(post.messageText)
-                    .font(.system(size: 15)).lineSpacing(1).textSelection(.enabled)
+                MessageBody(post: post, speaker: post.mine ? "You" : name)
                     .foregroundStyle(post.mine ? Color.white : Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 13).padding(.vertical, 7)
                     .background(fill, in: BubbleShape(mine: post.mine, tail: last))
                     .help(post.date.formatted(date: .abbreviated, time: .shortened))
-                    .accessibilityLabel("\(post.mine ? "You" : name), \(post.messageText)")
                 if last && post.mine {
                     Text(post.date.formatted(date: showDate ? .abbreviated : .omitted, time: .shortened)).font(.caption)
                         .foregroundStyle(.secondary).padding(.trailing, 6)

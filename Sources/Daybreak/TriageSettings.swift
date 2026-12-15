@@ -33,10 +33,10 @@ struct TriageSettings: View {
             Section {
                 Picker("Sort with", selection: Binding(get: { engine }, set: { select($0) })) {
                     Text("Local Rules Only").tag(TriageEngine.local)
+                    Text("OpenAI Decisions · API Key").tag(TriageEngine.api)
+                    Divider()
                     Text("Codex CLI · ChatGPT").tag(TriageEngine.codex)
                     Text("Claude Code").tag(TriageEngine.claude)
-                    Divider()
-                    Text("OpenAI Decisions · API Key").tag(TriageEngine.api)
                 }.disabled(test != nil)
                 if let agent = engine.agent {
                     HStack(spacing: 10) {
@@ -82,7 +82,12 @@ struct TriageSettings: View {
                         }
                     }
                 } else {
-                    Text("Sort on this Mac. Choose a CLI above to use your subscription for priority and categories.")
+                    Text("For fast AI triage, we recommend OpenAI Decisions. Choose a CLI to use your subscription.")
+                }
+                if m.db.accounts.contains(.gmail) {
+                    Text(
+                        "Daybreak sorts Gmail locally first. Find routine updates and promotions in View options → Hidden. Your Gmail inbox stays unchanged."
+                    )
                 }
             }
             if engine != .local { sources }
@@ -169,7 +174,13 @@ struct TriageSettings: View {
             )
         } footer: {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Rules and snoozes take priority. If triage fails, Daybreak keeps sorting locally.")
+                if m.db.accounts.contains(.gmail) {
+                    Text(
+                        "If you enable Gmail, only ambiguous new mail goes to the provider. Daybreak can hide low-risk automated mail. Uncertain results stay visible."
+                    )
+                } else {
+                    Text("Rules and snoozes take priority. If triage fails, Daybreak keeps sorting locally.")
+                }
                 Link(
                     "How Triage Works",
                     destination: URL(string: "https://github.com/maccman/daybreak/blob/main/docs/TRIAGE.md")!)

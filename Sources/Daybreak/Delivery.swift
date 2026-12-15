@@ -61,7 +61,7 @@ extension Model {
         }
     }
 
-    func compose(reply: Item? = nil, all: Bool = false, address: String = "") {
+    func compose(reply: Item? = nil, all: Bool = true, address: String = "") {
         do {
             var draft = MailDraft()
             draft.from = db.mailbox?.email ?? ""
@@ -72,14 +72,8 @@ extension Model {
                     guard existing.attempted == nil else {
                         throw Problem("Check delivery in Drafts & saved before replying again.")
                     }
-                    if !all || existing.revision != reply.revision {
-                        draft = existing
-                    } else {
-                        draft.text = existing.text
-                        draft.id = existing.id
-                        draft.files = existing.files
-                        draft.requestRecord = existing.requestRecord
-                    }
+                    // Never widen the audience of an existing draft when reopening it.
+                    draft = existing
                 }
             }
             composing = draft
@@ -216,37 +210,6 @@ extension Model {
                 }
                 save()
             } catch { self.error = error.localizedDescription }
-        }
-    }
-}
-
-struct MailDetails: View {
-    let m: Model
-    let mail: Envelope
-    let post: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(([mail.from] + mail.to + mail.cc).joined(separator: "  ·  "))
-                .font(.caption).foregroundStyle(Color.dim).textSelection(.enabled)
-            ForEach(mail.attachments) { file in
-                Button {
-                    let panel = NSSavePanel()
-                    panel.nameFieldStringValue = (file.name as NSString).lastPathComponent
-                    guard panel.runModal() == .OK, let url = panel.url else { return }
-                    Task {
-                        do {
-                            let api = Service(token: try await Vault.get(.gmail).access())
-                            let bytes = try await api.download(file, post: post)
-                            try bytes.write(to: url, options: .atomic)
-                        } catch { m.error = error.localizedDescription }
-                    }
-                } label: {
-                    Label(
-                        file.name + " · "
-                            + ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file),
-                        systemImage: "arrow.down.doc")
-                }
-            }
         }
     }
 }

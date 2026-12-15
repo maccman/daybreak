@@ -11,6 +11,16 @@ private let success = """
     ]}
     """
 
+private let mailSuccess = success.replacingOccurrences(
+    of: #""answers":["#,
+    with: """
+        "answers":[
+          {"type":"predicate","name":"request","probability":0.92},
+          {"type":"predicate","name":"response","probability":0.03},
+          {"type":"predicate","name":"automated","probability":0.12},
+          {"type":"predicate","name":"important","probability":0.98},
+        """)
+
 private func mail(_ id: String = "thread") -> Item {
     Item(
         id: id, source: .gmail, sender: "excluded-sender", title: "Status report",
@@ -34,7 +44,12 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
     db.items[0].notes = [Post("agent", "excluded-notes")]
     db.items[0].document = "excluded-document"
     db.items[0].posts[1].text += String(repeating: "!", count: 2000)
-    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.candidate(db.items[0]) == nil)
+    let input = try #require(DecisionInput(db.items[0], rules: [], preferences: db.preferences))
+    db.items[0].draft = ""
+    db.items[0].notes = []
+    db.items[0].document = nil
+    #expect(db.candidate(db.items[0]) == input)
     let api = Decisions(
         transport: Transport { request in
             #expect(request.url?.absoluteString == "https://api.openai.com/v1/decisions")
@@ -54,15 +69,17 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
             #expect(parts[0]["data"]["subject"].text == "Status report")
             #expect(parts[0]["data"]["source"].text == "Gmail")
             #expect(
-                body["questions"].items.map { $0["name"].text } == ["attention", "category", "request", "response"])
+                body["questions"].items.map { $0["name"].text } == [
+                    "attention", "category", "automated", "important", "request", "response",
+                ])
             #expect(body["questions"].items.prefix(2).allSatisfy { $0["type"].text == "choice" })
             #expect(
-                body["questions"].items.suffix(2).allSatisfy {
+                body["questions"].items.suffix(4).allSatisfy {
                     $0["type"].text == "predicate" && $0["choices"].items.isEmpty
                 })
             let choices = body["questions"].items[1]["choices"].items.map { $0["value"].text }
             #expect(choices == InboxCategory.allCases.map(\.rawValue))
-            return Data(success.utf8)
+            return Data(mailSuccess.utf8)
         })
     let result = try await api.classify(input, key: "synthetic-key")
     #expect(result.category == .blocker)
@@ -178,7 +195,7 @@ private actor Traffic {
         peak = max(peak, running)
         defer { running -= 1 }
         try await Task.sleep(for: .milliseconds(25))
-        return Data(success.utf8)
+        return Data(mailSuccess.utf8)
     }
 }
 
@@ -259,9 +276,10 @@ private actor Traffic {
         source: .claude, agent: "Alerts", thread: nil, event: "one", title: "Alert", body: "Review", date: .now
     ).item()
     let api = Decisions(
-        transport: Transport { _ in
+        transport: Transport { request in
             try await Task.sleep(for: .milliseconds(10))
-            return Data(success.utf8)
+            let body = try JSON(data: #require(request.httpBody))
+            return Data((body["questions"].items.count == 6 ? mailSuccess : success).utf8)
         })
     let queue = DecisionQueue(client: api) { "test" }
     var started = [String]()
@@ -291,12 +309,14 @@ private actor Traffic {
     let answers = """
         {"answers":[
             {"type":"predicate","name":"response","probability":0.32},
+            {"type":"predicate","name":"important","probability":0.75},
+            {"type":"predicate","name":"automated","probability":0.01},
             {"name":"category","type":"choice","choice":"Update","confidence":0.25},
             {"type":"predicate","name":"request","probability":0.85},
             {"name":"attention","type":"choice","choice":"action","confidence":0.5}
         ]}
         """
-    let result = try Decisions.decode(Data(answers.utf8))
+    let result = try Decisions.decode(Data(answers.utf8), mail: true)
     var db = testInbox()
     let input = try #require(db.candidate(db.items[0]))
     #expect(db.apply(result, for: input) == true)
@@ -313,6 +333,136 @@ private actor Traffic {
         ("0.32", "1.3"), ("response", "request"), ("predicate", "unknown"), ("probability", "confidence"),
     ] {
         let modified = Data(answers.replacingOccurrences(of: old, with: new).utf8)
-        #expect(throws: DecisionError.invalid) { try Decisions.decode(modified) }
+        #expect(throws: DecisionError.invalid) { try Decisions.decode(modified, mail: true) }
+    }
+}
+
+private func groupInputs(_ count: Int) throws -> [DecisionInput] {
+    let db = testInbox()
+    return try (0..<count).map { i in
+        var item = mail("private-thread-\(i)")
+        item.title = "Case \(i)"
+        item.posts[1].text = "Isolated evidence \(i)"
+        return try #require(db.candidate(item))
+    }
+}
+
+private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
+    let parts = indexes.map { index in
+        String(mailSuccess.split(separator: "[", maxSplits: 1)[1].dropLast(2))
+            .replacingOccurrences(of: #""name":""#, with: "\"name\":\"m\(index)_")
+            .replacingOccurrences(of: "urgent", with: index == 0 ? "action" : "urgent")
+    }
+    return Data(("{\"answers\":[" + parts.joined(separator: ",") + extra + "]}").utf8)
+}
+
+@Test func groupScopesEvidenceAndMatchesAnswersByName() async throws {
+    let inputs = try groupInputs(3)
+    let api = Decisions(
+        transport: Transport { request in
+            let body = try #require(request.httpBody)
+            let json = try JSON(data: body)
+            #expect(!String(decoding: body, as: UTF8.self).contains("private-thread"))
+            #expect(!json["input"].text.contains("Isolated"))
+            let questions = json["questions"].items
+            #expect(questions.count == 18)
+            for (i, q) in questions.enumerated() {
+                #expect(q["name"].text.hasPrefix("m\(i/6)_"))
+                let parts = q["instructions"].items
+                #expect(parts.count == 2 && parts.allSatisfy { $0["type"].text == "input_text" })
+                let evidence = try JSON(data: Data(parts[1]["text"].text.utf8))
+                #expect(evidence["message"].text == "Isolated evidence \(i/6)")
+            }
+            return groupedAnswers([2, 0], extra: #",{"name":"m1_important","type":"refusal"}"#)
+        })
+    let results = try await api.classifyMail(inputs, key: "fixture")
+    guard case .decision(let first) = results[0], case .refused = results[1], case .decision(let third) = results[2]
+    else {
+        Issue.record("Misrouted a refusal or answer")
+        return
+    }
+    #expect(first.attention == .action && third.attention == .urgent)
+}
+
+private actor GroupTraffic {
+    var sizes = [Int]()
+    func respond(_ request: URLRequest) async throws -> Data {
+        let body = try JSON(data: #require(request.httpBody))
+        let size = body["questions"].items.count / 6
+        sizes.append(size)
+        try await Task.sleep(for: .milliseconds(12))
+        if size == 1 {
+            #expect(body["input"].items[0]["content"].items[0]["data"]["subject"].text == "Case 2")
+            return Data(mailSuccess.utf8)
+        }
+        return groupedAnswers(Array(0..<size).filter { $0 != 2 })
+    }
+}
+
+@Test @MainActor func groupRetriesOnlyMissingResultsAndCancelsOneSibling() async throws {
+    let traffic = GroupTraffic()
+    let queue = DecisionQueue(client: Decisions(transport: Transport { try await traffic.respond($0) })) { "fixture" }
+    let inputs = try groupInputs(4)
+    var delivered = [String]()
+    queue.submit(inputs, current: { _ in true }, deliver: { input, _ in delivered.append(input.id) })
+    for _ in 0..<100 where await traffic.sizes.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+    queue.cancel(id: inputs[1].id)
+    try await drain(queue)
+    #expect(await traffic.sizes == [4, 1])
+    #expect(delivered == [inputs[0].id, inputs[3].id, inputs[2].id])
+    #expect(queue.issue == nil && queue.count == 0)
+}
+
+@Test @MainActor func groupRechecksRevisionsAndSourceConsentAfterAwaitingKey() async throws {
+    let inputs = try groupInputs(4)
+    @MainActor final class Revisions { var stale: Set<String> = [] }
+    let revisions = Revisions()
+    var delivered = [String]()
+    let api = Decisions(
+        transport: Transport { request in
+            let json = try JSON(data: #require(request.httpBody))
+            #expect(json["questions"].items.count == 12)
+            return groupedAnswers([0, 1])
+        })
+    let queue = DecisionQueue(client: api) { "fixture" }
+    queue.submit(
+        inputs, current: { !revisions.stale.contains($0.id) }, deliver: { input, _ in delivered.append(input.id) })
+    revisions.stale = [inputs[0].id, inputs[1].id]
+    try await drain(queue)
+    #expect(delivered == [inputs[2].id, inputs[3].id])
+    queue.submit(inputs, current: { _ in true }, deliver: { _, _ in Issue.record("Delivered after disconnect") })
+    queue.cancel(source: .gmail)
+    #expect(queue.count == 0)
+}
+
+@Test @MainActor func groupedQuotaErrorsDoNotCauseSingleRequestRetries() async throws {
+    let inputs = try groupInputs(24)
+    let queue = DecisionQueue(
+        client: Decisions(
+            transport: Transport { request in
+                let body = try JSON(data: #require(request.httpBody))
+                #expect([24, 60].contains(body["questions"].items.count))
+                throw DecisionError.http(429)
+            })
+    ) { "fixture" }
+    queue.submit(inputs, current: { _ in true }, deliver: { _, _ in Issue.record("Unexpected decision") })
+    try await drain(queue)
+    #expect(queue.skippedCount == 24 && queue.issue == DecisionError.http(429).localizedDescription)
+}
+
+@Test func oneWrongAnswerTypeLeavesOtherCompleteDecisionsIntact() async throws {
+    let inputs = try groupInputs(2)
+    let client = Decisions(
+        transport: Transport { _ in
+            let response = String(decoding: groupedAnswers([0, 1]), as: UTF8.self)
+            let broken = response.replacingOccurrences(
+                of: #""name":"m0_request","probability":0.92"#,
+                with: #""name":"m0_request","probability":"bad""#)
+            return Data(broken.utf8)
+        })
+    let outcomes = try await client.classifyMail(inputs, key: "fixture")
+    guard case .retry = outcomes[0], case .decision = outcomes[1] else {
+        Issue.record("Only the invalid result should be retried")
+        return
     }
 }

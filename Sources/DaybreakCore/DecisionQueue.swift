@@ -6,6 +6,7 @@ import Observation
 @Observable @MainActor package final class DecisionQueue {
     private struct Job {
         let input: DecisionInput
+        var group: UUID?
         let current: @MainActor () -> Bool
         let deliver: @MainActor (InboxDecision) -> Void
     }
@@ -45,6 +46,28 @@ import Observation
         _ input: DecisionInput, current: @escaping @MainActor () -> Bool,
         deliver: @escaping @MainActor (InboxDecision) -> Void
     ) {
+        enqueue(Job(input: input, current: current, deliver: deliver))
+        startAvailable()
+    }
+
+    /// Submit one import transaction without holding a lone arrival for a timer.
+    package func submit(
+        _ inputs: [DecisionInput], current: @escaping @MainActor (DecisionInput) -> Bool,
+        deliver: @escaping @MainActor (DecisionInput, InboxDecision) -> Void
+    ) {
+        let group = UUID()
+        for input in inputs {
+            let grouped = input.engine == .api && input.source == .gmail
+            enqueue(
+                Job(
+                    input: input, group: grouped ? group : nil, current: { current(input) },
+                    deliver: { deliver(input, $0) }))
+        }
+        startAvailable()
+    }
+
+    private func enqueue(_ job: Job) {
+        let input = job.input
         guard Date.now >= retryAfter else {
             remember(input)
             return
@@ -52,21 +75,27 @@ import Observation
         guard active[input.id]?.input != input,
             !pending.contains(where: { $0.input == input })
         else { return }
-        cancel(id: input.id)
-        let job = Job(input: input, current: current, deliver: deliver)
+        remove(id: input.id)
         // Keep a live local alert from waiting behind an account's initial sync.
         if input.source.agent, let i = pending.firstIndex(where: { !$0.input.source.agent }) {
             pending.insert(job, at: i)
         } else {
             pending.append(job)
         }
-        startAvailable()
+    }
+
+    private func remove(id: String) {
+        skipped[id] = nil
+        pending.removeAll { $0.input.id == id }
+        if let job = active.removeValue(forKey: id),
+            !active.values.contains(where: { $0.token == job.token })
+        {
+            job.task.cancel()
+        }
     }
 
     package func cancel(id: String) {
-        skipped[id] = nil
-        pending.removeAll { $0.input.id == id }
-        active.removeValue(forKey: id)?.task.cancel()
+        remove(id: id)
         startAvailable()
     }
 
@@ -90,56 +119,93 @@ import Observation
     }
 
     private func startAvailable() {
-        while let next = pending.first, active.count < (next.input.engine.agent == nil ? 4 : 1) {
-            let job = pending.removeFirst()
-            guard job.current() else { continue }
-            let token = UUID()
-            let id = job.input.id
-            let task = Task { [weak self, client, key] in
-                defer {
-                    if let self, self.active[id]?.token == token {
-                        self.active.removeValue(forKey: id)
-                        self.startAvailable()
-                    }
-                }
-                do {
-                    try Task.checkCancellation()
-                    guard job.current() else { return }
-                    let start = ContinuousClock.now
-                    let result: InboxDecision
-                    if let agent = job.input.engine.agent {
-                        result = try await CLITriage(agent: agent, path: job.input.path).classify(job.input.evidence)
-                    } else {
-                        guard job.input.engine == .api else { return }
-                        let credential = try await key()
-                        guard !Task.isCancelled, job.current() else { return }
-                        result = try await client.classify(job.input, key: credential)
-                    }
-                    guard !Task.isCancelled, let self, self.active[id]?.token == token, job.current() else { return }
-                    self.issue = nil
-                    self.lastMilliseconds = Int(start.duration(to: .now) / .milliseconds(1))
-                    job.deliver(result)
-                } catch {
-                    guard !Task.isCancelled, let self, self.active[id]?.token == token else { return }
-                    if job.input.engine.agent != nil {
-                        self.issue = error.localizedDescription
-                    } else {
-                        self.issue = (error as? DecisionError ?? .noKey).localizedDescription
-                    }
-                    // Do not submit an entire new account's backlog to a failing endpoint.
-                    self.retryAfter = Date.now.addingTimeInterval(60)
-                    for job in self.active.values {
-                        self.remember(job.input)
-                        job.task.cancel()
-                    }
-                    for job in self.pending { self.remember(job.input) }
-                    self.pending = []
-                    self.active = [:]
-                    self.count = 0
+        while let next = pending.first,
+            Set(active.values.map(\.token)).count < (next.input.engine == .api ? 4 : 1)
+        {
+            var jobs = [pending.removeFirst()]
+            if let group = next.group {
+                while jobs.count < Decisions.groupSize, pending.first?.group == group {
+                    jobs.append(pending.removeFirst())
                 }
             }
-            active[id] = Active(input: job.input, token: token, task: task)
+            jobs.removeAll { !$0.current() }
+            guard !jobs.isEmpty else { continue }
+            let token = UUID()
+            let task = Task<Void, Never> { [weak self, jobs] in
+                await self?.run(jobs, token: token)
+            }
+            for job in jobs {
+                active[job.input.id] = Active(input: job.input, token: token, task: task)
+            }
         }
         count = active.count + pending.count
+    }
+
+    private func run(_ jobs: [Job], token: UUID) async {
+        func live(_ job: Job) -> Bool {
+            !Task.isCancelled && active[job.input.id]?.token == token && job.current()
+        }
+        defer {
+            for job in jobs where active[job.input.id]?.token == token { active[job.input.id] = nil }
+            startAvailable()
+        }
+        guard let first = jobs.first(where: live) else { return }
+        let start = ContinuousClock.now
+        do {
+            let work: [Job]
+            let results: [Decisions.Outcome]
+            if let agent = first.input.engine.agent {
+                work = [first]
+                let cli = CLITriage(agent: agent, path: first.input.path)
+                results = [.decision(try await cli.classify(first.input.evidence))]
+            } else {
+                guard first.input.engine == .api else { return }
+                let credential = try await key()
+                work = jobs.filter(live)
+                guard !work.isEmpty else { return }
+                if work.count == 1 {
+                    results = [.decision(try await client.classify(work[0].input, key: credential))]
+                } else {
+                    do {
+                        results = try await client.classifyMail(work.map(\.input), key: credential)
+                    } catch let error as DecisionError {
+                        switch error {
+                        case .invalid, .http(400), .http(413), .http(422):
+                            results = Array(repeating: .retry, count: work.count)
+                        default: throw error
+                        }
+                    }
+                }
+            }
+            for (job, result) in zip(work, results) where live(job) {
+                switch result {
+                case .decision(let decision):
+                    issue = nil
+                    lastMilliseconds = Int(start.duration(to: .now) / .milliseconds(1))
+                    job.deliver(decision)
+                case .retry:
+                    var single = job
+                    single.group = nil
+                    pending.append(single)
+                case .refused:
+                    // Keep the local result. Never automatically resubmit a refusal.
+                    break
+                }
+            }
+        } catch {
+            guard jobs.contains(where: live) else { return }
+            issue =
+                first.input.engine.agent != nil
+                ? error.localizedDescription : (error as? DecisionError ?? .noKey).localizedDescription
+            // Do not fan out transport, authentication or quota failures.
+            retryAfter = Date.now.addingTimeInterval(60)
+            for job in active.values {
+                remember(job.input)
+                job.task.cancel()
+            }
+            for job in pending { remember(job.input) }
+            pending = []
+            active = [:]
+        }
     }
 }

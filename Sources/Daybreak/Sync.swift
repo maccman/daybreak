@@ -101,7 +101,10 @@ extension Model {
             db.preferences.triageSources?.remove(source)
             for item in db.items where item.source == source { jobs[item.id]?.cancel() }
             db.remove(source)
-            if source == .gmail { photos.forgetGoogle() }
+            if source == .gmail {
+                attachments.clear()
+                photos.forgetGoogle()
+            }
             db.preferences.pausedSources?.remove(source)
             if route.thread != nil && item == nil { route.thread = nil }
             if route.filters.source == source { route.filters.source = nil }
@@ -204,7 +207,7 @@ extension Model {
             db.mailbox = batch.mailbox
             reconcile(incoming)
         }
-        merge(incoming, automate: batch?.initial != true)
+        merge(incoming, importing: batch?.initial == true ? batch?.arrivals : nil)
     }
 
     func reconcile(_ items: [Item]) {
@@ -227,8 +230,9 @@ extension Model {
         }
     }
 
-    func merge(_ items: [Item], automate: Bool = true) {
-        let changed = Set(db.merge(items))
+    func merge(_ items: [Item], importing arrivals: Set<String>? = nil) {
+        let contacts = items.contains { $0.source == .gmail } ? Set(photos.contacts.map(\.email)) : []
+        let changed = Set(db.merge(items, contacts: contacts))
         guard !changed.isEmpty else { return }
         let index = conversations
         var parents = Set<String>()
@@ -237,18 +241,13 @@ extension Model {
             parents.insert(parent)
         }
         for id in parents {
-            edit(id) {
-                $0.unread = true
-                if ![.hidden, .later].contains($0.bucket) {
-                    $0.bucket = .needs
-                    $0.reason = "Team reply"
-                }
-            }
+            decisions.cancel(id: id)
+            edit(id) { $0.receiveTeamReply() }
         }
-        guard automate else { return }
         let roots = changed.filter { index.parent[$0] == nil }
-        classify(roots)
-        guard db.preferences.autoDraft else { return }
+        let eligible = roots.filter { index.discussions[$0] == nil }
+        classify(arrivals.map { eligible.intersection($0) } ?? eligible)
+        guard arrivals == nil, db.preferences.autoDraft else { return }
         var remaining = 3
         for item in db.items where roots.contains(item.id) && item.bucket == .needs && item.draft.isEmpty {
             guard db.replyDraft(for: item) == nil else { continue }

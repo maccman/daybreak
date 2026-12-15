@@ -317,13 +317,14 @@ private actor DelayedSent {
         case "history":
             #expect(query["startHistoryId"] == "500")
             return
-                #"{"historyId":"501","history":[{"messagesAdded":[{"message":{"threadId":"arrival","labelIds":["INBOX"]}}]}]}"#
+                #"{"historyId":"501","history":[{"messagesAdded":[{"message":{"id":"marrival","threadId":"arrival","labelIds":["INBOX"]}}]}]}"#
         default: return fixture(path)
         }
     }
     let verified = try await api.verifiedMailbox(previous: nil)
     let first = try await api.syncMail(previous: verified, known: [])
     #expect(first.initial && first.items.count == Service.mailBatchSize)
+    #expect(first.arrivals.isEmpty)
     #expect(first.mailbox.remaining == 2 && first.mailbox.cursor == "500")
     let dir = try temp()
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -346,6 +347,29 @@ private actor DelayedSent {
     let last = try await api.syncMail(previous: checkpoint, known: [])
     #expect(last.initial && last.mailbox.remaining == 0)
     #expect(last.mailbox.cursor == "501")
+    #expect(last.arrivals == ["gmail:arrival"])
     #expect(last.items.count == 3 && last.items.contains { $0.id == "gmail:arrival" })
     #expect(Set((first.items + last.items).map(\.id)).count == count + 1)
+}
+
+@Test func historicalLabelChangesAndOlderRevisionsDoNotEnterTriage() async throws {
+    var mailbox = Mailbox(email: mailboxUser, cursor: "9")
+    mailbox.pending = .init(ids: ["older", "labeled", "new"], initial: true, arrivals: ["new": ["mnew"]])
+    let stored = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(mailbox))
+    let api = service { path, _ in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"10"}"#
+        case "history":
+            return """
+                {"historyId":"10","history":[{
+                  "messagesAdded":[{"message":{"threadId":"older","id":"different","labelIds":["INBOX"]}}],
+                  "labelsAdded":[{"message":{"threadId":"labeled","id":"mlabeled"},"labelIds":["INBOX"]}]
+                }]}
+                """
+        default: return fixture(path)
+        }
+    }
+    let batch = try await api.syncMail(previous: stored, known: [])
+    #expect(batch.initial && batch.items.count == 3)
+    #expect(batch.arrivals == ["gmail:new"])
 }

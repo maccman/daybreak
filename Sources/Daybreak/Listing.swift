@@ -214,7 +214,7 @@ struct Row: View {
     private var date: Date { last?.date ?? item.date }
     private var excerpt: String {
         guard item.usesTimeline, let last else { return item.preview }
-        let body = last.messageText.singleLine
+        let body = last.readableText.singleLine
         if last.mine { return "You: " + body }
         return last.author == item.sender ? body : last.author + ": " + body
     }
@@ -282,7 +282,9 @@ struct MoveOptions: View {
     let item: Item
     var body: some View {
         ForEach(Bucket.allCases.filter { $0 != item.bucket && $0 != .later }, id: \.self) { bucket in
-            Button("Move to \(bucket.label)") { m.move(item, to: bucket) }
+            Button(item.bucket == .hidden && bucket == .seeing ? "Move to Inbox" : "Move to \(bucket.label)") {
+                m.move(item, to: bucket)
+            }
         }
         Button("Later · Tomorrow at 9 AM") { m.move(item, to: .later, until: m.tomorrow()) }
         if item.isNotification && item.reportStatus != nil {

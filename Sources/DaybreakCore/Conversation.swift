@@ -43,7 +43,13 @@ extension Item {
     package var hasConversationDraft: Bool {
         conversationDrafts?.values.contains(where: { !$0.trimmed.isEmpty }) == true
     }
-    package mutating func write(_ value: String, for audience: Audience) {
+    package mutating func write(_ value: String, for audience: Audience, recipients: ConversationRecipients? = nil) {
+        if value.isEmpty {
+            // Erasing a line while editing must not expand Sender Only back to Reply All.
+            setRecipients(recipients?.senderOnly == true ? recipients : nil, for: audience)
+        } else if let recipients, draftRecipients?[audience.key] == nil {
+            setRecipients(recipients, for: audience)
+        }
         var drafts = conversationDrafts ?? [:]
         drafts[audience.key] = value.isEmpty ? nil : value
         conversationDrafts = drafts.isEmpty ? nil : drafts
@@ -268,12 +274,21 @@ package struct Conversation {
         if item.teamTo == nil {
             selected.formUnion(original.participants.intersection(teamAddresses))
         }
-        var shared = Set<String>()
-        for post in visible(to: target) {
-            guard let mail = post.mail, mail.uncertainAudience != true else { continue }
-            shared.formUnion(mail.participants)
+        // Reply All includes only the visible recipients of this exact email.
+        // A teammate must already be visible to every external recipient to go on Cc.
+        var seen = teamAddresses.union([account, target])
+        let others = (original.to + original.cc).filter { seen.insert($0).inserted }
+        guard others.count + selected.count < 100 else { return nil }
+        var shared = selected
+        for customer in [target] + others where !shared.isEmpty {
+            var known = Set<String>()
+            for post in visible(to: customer) {
+                guard let mail = post.mail, mail.uncertainAudience != true else { continue }
+                known.formUnion(mail.participants)
+            }
+            shared.formIntersection(known)
         }
-        return ReplyCopies(cc: selected.intersection(shared).sorted(), bcc: selected.subtracting(shared).sorted())
+        return ReplyCopies(cc: others + shared.sorted(), bcc: selected.subtracting(shared).sorted())
     }
 
     private func replying(to post: Post, in thread: Item, draft: inout MailDraft) throws {
@@ -295,6 +310,12 @@ package struct Conversation {
 
     package func draft(for audience: Audience, id: UUID = UUID()) throws -> MailDraft {
         guard item.usesTimeline, !account.isEmpty else { throw Problem("Open a mail conversation first.") }
+        let saved = item.draftRecipients?[audience.key]
+        guard let recipients = recipients(for: audience, senderOnly: saved?.senderOnly == true),
+            saved == nil || saved == recipients
+        else {
+            throw Problem("Recipients changed or could not be verified. Check recipients before replying.")
+        }
         var draft = MailDraft()
         draft.id = id
         draft.from = account
@@ -303,26 +324,19 @@ package struct Conversation {
         var blindCopies: [String]?
         switch audience {
         case .customer(let postID):
-            guard let target = customer(for: audience),
-                let origin = item.posts.first(where: { $0.id == postID }), let mail = origin.mail,
-                mail.replyTo == [target], mail.uncertainAudience != true
-            else {
-                throw Problem(
-                    "This message has a different Reply-To or unclear recipients. Check the original in Gmail.")
+            guard let origin = item.posts.first(where: { $0.id == postID }) else {
+                throw Problem("The original message is missing.")
             }
-            guard let copies = copies(for: audience) else {
-                throw Problem("The team changed. Check the selected teammates before replying.")
-            }
-            draft.to = target
-            draft.cc = copies.cc.joined(separator: ", ")
-            blindCopies = copies.bcc.isEmpty ? nil : copies.bcc
+            draft.to = recipients.to.joined(separator: ", ")
+            draft.cc = recipients.cc.joined(separator: ", ")
+            blindCopies = recipients.bcc.isEmpty ? nil : recipients.bcc
             try replying(to: origin, in: item, draft: &draft)
         case .team:
-            let chosen = Set(teamRecipients)
+            let chosen = Set(recipients.to)
             guard !chosen.isEmpty, chosen.isSubset(of: teamAddresses), !chosen.contains(account) else {
                 throw Problem("Select current team members before posting.")
             }
-            draft.to = teamRecipients.joined(separator: ", ")
+            draft.to = recipients.to.joined(separator: ", ")
             if internalOnly {
                 guard let last = item.posts.last else { throw Problem("Open the latest message.") }
                 try replying(to: last, in: item, draft: &draft)

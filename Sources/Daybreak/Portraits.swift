@@ -61,18 +61,26 @@ private enum Thumbnails {
     }
 }
 
+@MainActor
+struct ContactPhotoPermission {
+    var status: () -> CNAuthorizationStatus = { CNContactStore.authorizationStatus(for: .contacts) }
+    var request: () async throws -> Bool = { try await CNContactStore().requestAccess(for: .contacts) }
+}
+
 @Observable @MainActor final class Portraits {
     private(set) var profile: PhotoContact?
     private(set) var contacts: [PhotoContact] = []
     private var directory: [String: PhotoContact] = [:]
     private(set) var revision = 0
-    private var local = false
+    private(set) var localAccess: CNAuthorizationStatus?
+    private let permission: ContactPhotoPermission
     var issue: String?
     private(set) var loading = false
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var cache = NSCache<NSString, NSImage>()
     private let base: URL
-    init(folder: URL) {
+    init(folder: URL, permission: ContactPhotoPermission) {
+        self.permission = permission
         base = folder.appendingPathComponent("Photos")
     }
     private var remote: URL { base.appendingPathComponent("Google") }
@@ -93,20 +101,20 @@ private enum Thumbnails {
         reset()
     }
 
-    // Let macOS own the permission. Avoid prompting for a sample-only inbox.
+    // Only the switch can trigger a prompt. Activation just refreshes a prior opt-in.
     func requestLocalPhotos() async {
-        if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
-            _ = try? await CNContactStore().requestAccess(for: .contacts)
-        }
-        updateLocalAccess()
+        guard localAccess == .notDetermined else { return }
+        _ = try? await permission.request()
+        guard localAccess != nil else { return }  // Switched off while the prompt was open.
+        updateLocalAccess(enabled: true)
     }
 
-    func updateLocalAccess() {
-        let status = CNContactStore.authorizationStatus(for: .contacts)
-        let allowed = status == .authorized
-        guard local != allowed else { return }
-        local = allowed
-        reset()
+    func updateLocalAccess(enabled: Bool) {
+        let status = enabled ? permission.status() : nil
+        guard status != localAccess else { return }
+        let wasAuthorized = localAccess == .authorized
+        localAccess = status
+        if wasAuthorized != (status == .authorized) { reset() }
     }
 
     func refresh(account: String, credential: Credential) {
@@ -189,7 +197,9 @@ private enum Thumbnails {
         let current = revision
         if let cached = cache.object(forKey: email as NSString) { return cached }
         var result = NSImage(contentsOf: file(email, in: personal))
-        if result == nil, local, let data = await Thumbnails.local(email) { result = NSImage(data: data) }
+        if result == nil, localAccess == .authorized, let data = await Thumbnails.local(email) {
+            result = NSImage(data: data)
+        }
         let entry = profile?.email == email ? profile : directory[email]
         if result == nil, let url = entry?.photo, current == revision, !Task.isCancelled {
             let thumb = file(email + "\n" + url.absoluteString, in: remote)

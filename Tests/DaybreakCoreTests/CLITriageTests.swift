@@ -17,7 +17,7 @@ private func executable(_ script: String) throws -> URL {
 private func message() -> Item {
     Item(
         id: "private-id", source: .gmail, sender: "excluded-author", title: "Release ready",
-        posts: [Post("Me", "excluded-history"), Post("Them", "Please approve $(exit 10)")],
+        posts: [Post("Me", "excluded-history"), Post("Them", "Awaiting a verdict $(exit 10)")],
         destination: .gmail(thread: "excluded-thread", to: "excluded-email", messageID: "1", subject: ""),
         revision: "excluded-revision")
 }
@@ -55,13 +55,14 @@ private func message() -> Item {
 @Test(arguments: [TriageEngine.claude, .codex]) @MainActor
 func triageUsesCLIWithoutAccessingAPI(engine: TriageEngine) async throws {
     let agent = try #require(engine.agent)
-    let gmail = String(answer.dropLast()) + #","signals":{"request":0.94,"response":0.01}}"#
+    let gmail =
+        String(answer.dropLast()) + #","signals":{"request":0.94,"response":0.01,"automated":0.02,"important":0.98}}"#
     let script = try executable(
         """
         case "$*" in
           "login status") echo "Logged in using ChatGPT" >&2; exit 0 ;;
           *"auth status --json") echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0 ;;
-          *"Please approve"*) exit 2 ;;
+          *"Awaiting a verdict"*) exit 2 ;;
           *--tools*--strict-mcp-config*--no-session-persistence*--safe-mode*--json-schema*)
             result='{"is_error":false,"structured_output":\(gmail)}' ;;
           exec*--ephemeral*--ignore-user-config*--sandbox*read-only*shell_tool=false*--output-schema*)
@@ -73,7 +74,7 @@ func triageUsesCLIWithoutAccessingAPI(engine: TriageEngine) async throws {
         payload=$(cat)
         case "$payload" in
           *excluded-*|*private-id*) exit 5 ;;
-          *'Please approve $(exit 10)'*) echo "$result" ;;
+          *'Awaiting a verdict $(exit 10)'*) echo "$result" ;;
           *) exit 6 ;;
         esac
         """)
@@ -85,7 +86,11 @@ func triageUsesCLIWithoutAccessingAPI(engine: TriageEngine) async throws {
     db.merge([message()])
     db.items[0].draft = "excluded-draft"
     db.items[0].notes = [Post("Note", "excluded-notes")]
-    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.candidate(db.items[0]) == nil)
+    let input = try #require(DecisionInput(db.items[0], rules: [], preferences: db.preferences))
+    db.items[0].draft = ""
+    db.items[0].notes = []
+    #expect(db.candidate(db.items[0]) == input)
     let queue = DecisionQueue {
         Issue.record("Tried to read the API key")
         throw DecisionError.noKey

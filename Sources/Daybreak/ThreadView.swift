@@ -27,7 +27,7 @@ struct ThreadView: View {
                             if m.boundary(for: item) == post.id { UnreadDivider() }
                             postView(post, agent: item.source.agent && !post.mine)
                             if let mail = post.mail {
-                                MailDetails(m: m, mail: mail, post: post.id)
+                                MailAttachments(m: m, mail: mail, post: post.id, details: true)
                                 if mail.record == nil { PrivateTracking(m: m, item: item, post: post) }
                             }
                         }
@@ -91,7 +91,9 @@ struct ThreadView: View {
             }
         }
         .toolbar { ToolbarItemGroup(placement: .automatic) { controls } }
-        .onChange(of: m.focusCompose) { _, _ in
+        .onChange(of: m.focusCompose, initial: true) { _, request in
+            guard request?.thread == item.id else { return }
+            m.focusCompose = nil
             if !item.isNotification { focus = item.source.agent ? .question : .reply }
         }
         .sheet(isPresented: $showDocument) { DocumentEditor(m: m, item: item) }
@@ -240,8 +242,7 @@ struct ThreadView: View {
             if let subject = post.subject, item.posts.count > 1 {
                 Text(subject).fontWeight(.semibold).textSelection(.enabled)
             }
-            Text(post.messageText).font(.system(size: 15)).lineSpacing(2).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            MessageBody(post: post)
         }.padding(.horizontal, 17).padding(.top, 12).padding(.bottom, 18)
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule) }
     }

@@ -72,3 +72,47 @@ import Testing
         #expect(model.rows.isEmpty)
     }
 }
+
+@Test @MainActor func hiddenGmailCanBeFoundRestoredAndUndone() async throws {
+    try await withInbox { model in
+        model.db.preferences.showSample = false
+        let offer = Item(
+            id: "gmail:offer", source: .gmail, sender: "Store", title: "Winter sale",
+            posts: [Post("Store", "Shop now. Unsubscribe from Winterland")],
+            destination: .gmail(thread: "offer", to: "news@example.org", messageID: "one", subject: "Winter sale"),
+            revision: "one")
+        model.merge([offer])
+        #expect(model.rows.isEmpty && model.overview.unread == 0)
+        model.startSearch()
+        model.route.query = "Winterland"
+        await model.runSearch()
+        #expect(model.rows.map(\.id) == [offer.id])
+        model.navigate(Route(page: .hidden))
+        let hidden = try #require(model.rows.first)
+        #expect(hidden.id == offer.id && hidden.unread)
+        model.move(hidden, to: .seeing)
+        #expect(model.rows.isEmpty && model.overview.unread == 1)
+        model.navigate(Route(page: .inbox))
+        #expect(model.rows.map(\.id) == [offer.id])
+        #expect(model.rows.first?.reason == Triage.moved)
+        model.undo()
+        #expect(model.route.page == .hidden && model.rows.first == hidden)
+        #expect(model.overview.unread == 0)
+    }
+}
+
+@Test @MainActor func composerShortcutsOpenTheSelectedConversationAndRespectTeamMembership() async throws {
+    try await withInbox { model in
+        let sample = try #require(model.db.items.first { $0.id == "sample-support" })
+        model.focusComposer(for: sample, team: false)
+        #expect(model.item?.id == sample.id)
+        #expect(model.focusCompose?.audience == .customer(postID: sample.posts[3].id))
+        model.focusComposer(for: sample, team: true)
+        #expect(model.focusCompose?.audience == .team)
+        model.focusCompose = nil
+        var solo = sample
+        solo.destination = .gmail(thread: "solo", to: "", messageID: "", subject: "")
+        model.focusComposer(for: solo, team: true)
+        #expect(model.focusCompose == nil)
+    }
+}

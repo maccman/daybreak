@@ -206,11 +206,12 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     var db = Inbox()
     db.merge([try mailbox([start], user: cfo)])
     db.preferences.decisionSources = [.gmail]
-    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.candidate(db.items[0]) == nil)
+    let input = try #require(DecisionInput(db.items[0], rules: [], preferences: db.preferences))
     let result = InboxDecision(
         attention: .routine, category: .update, confidence: 1, categoryConfidence: 1,
         signals: MailSignals(request: 0, response: 1))
-    #expect(db.apply(result, for: input) == true)
+    #expect(db.apply(result, for: input) == false)
     #expect(db.items[0].priority == 4 && db.items[0].bucket == .needs)
     #expect(db.items[0].requests.allSatisfy { $0.status == .waiting })
 }
@@ -271,9 +272,10 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     observerInbox.merge([try mailbox([start], user: observer)])
     #expect(observerInbox.items[0].bucket == .seeing)
     #expect(observerInbox.items[0].requests.allSatisfy { !$0.outgoing })
-    let input = try #require(observerInbox.candidate(observerInbox.items[0]))
+    #expect(observerInbox.candidate(observerInbox.items[0]) == nil)
+    let input = try #require(DecisionInput(observerInbox.items[0], rules: [], preferences: observerInbox.preferences))
     let urgent = InboxDecision(attention: .urgent, category: .task, confidence: 1, categoryConfidence: 1)
-    #expect(observerInbox.apply(urgent, for: input) == true)
+    #expect(observerInbox.apply(urgent, for: input) == false)
     #expect(observerInbox.items[0].bucket == .seeing)
     let finance = try reply(cfo, start, "The estimate is ready.")
     var requester = Inbox()

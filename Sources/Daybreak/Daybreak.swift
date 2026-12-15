@@ -249,12 +249,13 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.importReports()
-            model.photos.updateLocalAccess()
+            model.photos.updateLocalAccess(enabled: model.useMacPhotos)
         }
-        .task(id: model.db.mailbox != nil || !model.db.people.isEmpty) {
-            if model.db.mailbox != nil || !model.db.people.isEmpty {
-                await model.photos.requestLocalPhotos()
-            }
+        .task(id: model.photos.loading) {
+            guard !model.photos.loading, model.writable else { return }
+            let changes = await model.db.mailCleanup(contacts: Set(model.photos.contacts.map(\.email)))
+            guard !Task.isCancelled, !changes.isEmpty else { return }
+            model.db.applyMailCleanup(changes, contacts: Set(model.photos.contacts.map(\.email)))
         }
         .task {
             model.updates.start()
@@ -340,12 +341,8 @@ struct RootView: View {
             switch key {
             case "j": model.step(1)
             case "k": model.step(-1)
-            case "r":
-                if model.item == nil { model.open(item.id) }
-                Task { @MainActor in
-                    await Task.yield()
-                    model.focusCompose += 1
-                }
+            case "r", "t":
+                model.focusComposer(for: item, team: key == "t")
             case "e": model.move(item, to: item.bucket == .closed ? .needs : .closed)
             case "l": model.move(item, to: .later, until: model.tomorrow())
             case "s": model.edit(item.id) { $0.saved.toggle() }

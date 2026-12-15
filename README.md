@@ -4,7 +4,7 @@
 
 [![Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml/badge.svg)](https://github.com/maccman/daybreak/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/maccman/daybreak)](https://github.com/maccman/daybreak/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. The pinned composer starts in team chat. Choose a customer’s message to reply by email. Follow-ups keeps track of open questions. Daybreak also collects local agent notifications, Slack, GitHub and Linear.
+A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Follow-ups keeps track of open questions. Daybreak also collects local agent notifications, Slack, GitHub and Linear.
 
 [Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Agent notifications](docs/AGENT-NOTIFICATIONS.md) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
@@ -29,8 +29,8 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 
 ## Take a two-minute tour
 
-1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write in **Team only** and click the up arrow. The message appears alongside the replies from Maya and Finance.
-2. Click the reply arrow beside the time on Anna’s message. The same composer switches to email. Write a reply, review the To, Cc and Bcc lines and choose **Simulate send**. Both sample actions stay on this Mac.
+1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team**, click **Review**, then **Simulate send**. The message appears alongside the replies from Maya and Finance.
+2. Choose **Reply All** in the composer. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply, click **Review** and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
 4. Use **All** or **Needs you** in the toolbar. Open **View → Filter** or the toolbar’s **View options** menu to filter by source, category, unread status or agent reports. Active filters appear under the window title. Press **Esc** in the list to clear them without changing the selected view. Press **L** to snooze a thread until tomorrow, **E** to archive and **Z** to undo.
 5. Use **View → Sidebar** to choose **Icons Only**, **Icons and Text** or **Automatic**. Automatic switches to a narrow rail below 1,000 points. Hover over an icon to see its name and any count. Click the gear or press **⌘,** for Settings. You can also change the sidebar in General. The account button at the bottom of the sidebar and **⌘4** open Connections directly. Connecting an account hides the samples. Show or reset them in **Settings → General**.
@@ -48,7 +48,7 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 
 ### Mail and people
 
-Connect Gmail in **Settings → Connections**. Sign-in requests read-only Google Contacts access for names, photos and address suggestions. Daybreak uses Apple Contacts photos automatically with macOS permission. Set a custom photo in **People**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
+Connect Gmail in **Settings → Connections**. Sign-in requests read-only Google Contacts access for names, photos and address suggestions. Apple Contacts photos are off by default. Enable **Use photos from Apple Contacts** in the same pane to match photos on this Mac. Set a custom photo in **People**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
 Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Choose **Review** to check the resolved recipients, Cc, text and attachments before sending. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 
@@ -58,9 +58,23 @@ Use **More → Suggest requests** to extract questions from a draft with Claude 
 
 For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its runner needs a separate mailbox. [Agent mailbox setup and pilot checklist](docs/AGENT-MAIL.md)
 
+### Reading email
+
+Conversations with six or more messages open on the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results, follow-ups and conversations with an inline draft open with the full history. Click the recipients beside a sender to check addresses. The composer starts on the most recent incoming email unless the last message was a team post. External replies default to **Reply All**. Click the reply arrow on an earlier email to answer that message instead.
+
+Daybreak folds recognized signatures and quoted replies. Click **•••** below a message or right-click and choose **Show Original** to read the full text without losing your place. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
+
+A Gmail forward that repeats a visible email can fold into one row. Added comments stay visible. Click the row to see the full forward and its files. Daybreak compares filenames, types and sizes for remote files so it can group likely copies without downloading them.
+
+On Macs with Apple Intelligence available, choose **Summarize** in a long conversation for a one-sentence update. The summary uses recent external email excerpts on this Mac. It skips team chat, drafts and attachments, and clears when the conversation changes or closes. Check the original messages before acting.
+
+Click an attachment or focus it and press **Space** for Quick Look. Drag it to Finder or choose **Save As…**. Photos and PDF pages load as you scroll. [How attachments are downloaded](docs/CONNECTIONS.md#reading-attachments)
+
 ### Automatic triage
 
-In **Settings → Triage**, choose **Codex CLI · ChatGPT** or **Claude Code** to use your signed-in plan. Click **Test**, then enable individual sources. Local sorting is the default. The separately billed OpenAI Decisions API remains available for existing setups and faster batch processing.
+Daybreak sorts Gmail locally first. Routine updates and promotions go to **View options → Hidden**. Search includes hidden messages. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.
+
+In **Settings → Triage**, choose **OpenAI Decisions · API Key** for fast, separately billed triage, or **Codex CLI · ChatGPT** or **Claude Code** to use your signed-in plan. Test the provider and enable individual sources. Only ambiguous new Gmail messages go to the provider. Daybreak keeps uncertain results visible and can hide high-confidence, low-risk automated mail.
 
 Daybreak shows incoming items immediately. For enabled sources, your provider receives the source type, subject and an excerpt of the latest message. Filter by priority and category, spot possible requests and answers in Gmail, or start with agent notifications alone. If the selected provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
@@ -83,7 +97,8 @@ Open **Inbox** with **⌘1**. Reports from agents appear among your other conver
 | ⌘K / ⌘R | Search all local threads / sync |
 | ↑ ↓ or K J | Move through the current list |
 | Return / Esc | Open / leave a thread or field, or clear list filters |
-| R / ⌘Return | Focus team chat in a mail conversation / review the focused draft or post a sample team message |
+| R / T | Reply to the latest incoming email / focus team chat when available |
+| ⌘Return | Review the focused conversation draft |
 | E / L / Z | Close or reopen / snooze / undo last move |
 | S | Toggle saved status |
 | ⌘1 / ⌘2 / ⌘4 / ⌘6 | Inbox / Drafts & saved / Connections / Follow-ups |

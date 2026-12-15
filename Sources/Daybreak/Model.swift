@@ -70,7 +70,29 @@ import SwiftUI
     var composing: MailDraft?
     var posting: UUID?
     var checking: UUID?
-    var focusCompose = 0
+    struct ComposeFocus: Equatable {
+        let thread: String
+        let audience: Audience?
+    }
+    var focusCompose: ComposeFocus?
+
+    func focusComposer(for item: Item, team: Bool) {
+        var audience: Audience?
+        if item.usesTimeline {
+            let conversation = Conversation(item: item, linked: conversations.discussions[item.id] ?? [], team: db.team)
+            if team {
+                guard !conversation.members.isEmpty else { return }
+                audience = .team
+            } else {
+                audience = conversation.latestReply ?? (conversation.internalOnly ? .team : nil)
+                guard audience != nil else { return }
+            }
+        } else if team {
+            return
+        }
+        if route.thread == nil { open(item.id) }
+        focusCompose = ComposeFocus(thread: item.id, audience: audience)
+    }
     var focusSearch = 0
     var syncing: Set<Source> = []
     var issues: [Source: String] = [:]
@@ -78,6 +100,7 @@ import SwiftUI
     var sending: Set<String> = []
     var jobs: [String: Task<Void, Never>] = [:]
     var clock = Date()
+    let attachments = AttachmentStore()
     let photos: Portraits
     let writer: InboxWriter
     let store: Persistence
@@ -93,8 +116,8 @@ import SwiftUI
     @ObservationIgnored private var cachedOverview: (generation: Int, value: InboxOverview)?
     @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
 
-    init(folder: URL = LocalPaths.support) {
-        photos = Portraits(folder: folder)
+    init(folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init()) {
+        photos = Portraits(folder: folder, permission: contactPermission)
         store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
         writer = InboxWriter(url: store.url)
         do { db = try writer.load() } catch {
@@ -104,9 +127,20 @@ import SwiftUI
                 "Couldn’t load the inbox. Your data has been preserved and saving is paused.\n\(error.localizedDescription)"
         }
         db.normalizeReportRouting()
+        db.protectExistingReplyDrafts()
         db.wakeDue(.now)
+        photos.updateLocalAccess(enabled: useMacPhotos)
         if let email = db.mailbox?.email, !paused(.gmail), let credential = try? Vault.get(.gmail) {
             photos.refresh(account: email, credential: credential)
+        }
+    }
+
+    var useMacPhotos: Bool {
+        get { db.preferences.useMacPhotos == true }
+        set {
+            db.preferences.useMacPhotos = newValue
+            photos.updateLocalAccess(enabled: newValue)
+            if newValue { Task { await photos.requestLocalPhotos() } }
         }
     }
 
@@ -129,6 +163,7 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        attachments.clear()
         decisions.cancel()
         for job in jobs.values { job.cancel() }
         save()

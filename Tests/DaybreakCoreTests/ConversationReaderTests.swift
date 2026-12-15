@@ -1,0 +1,89 @@
+import Foundation
+import Testing
+
+@testable import DaybreakCore
+
+@Test func historyProtectsUnreadMessagesAndKeepsTheWindowStable() {
+    let posts = (0..<7).map { Post("A", "Message \($0)") }
+    let window = ReaderHistory(posts: posts, unread: nil, showAll: false)
+    #expect(window.earlier(in: posts) == 4)
+    #expect(window.earlier(in: posts + [Post("B", "Arrived")]) == 4)
+    #expect(window.earlier(in: [Post("B", "Backfill")] + posts) == 5)
+    #expect(window.earlier(in: posts.filter { $0.id != posts[4].id }) == 0)
+    #expect(ReaderHistory(posts: posts, unread: posts[1].id, showAll: false).earlier(in: posts) == 1)
+    #expect(ReaderHistory(posts: posts, unread: posts[6].id, showAll: false).earlier(in: posts) == 4)
+    #expect(ReaderHistory(posts: posts, unread: "unknown", showAll: false).earlier(in: posts) == 0)
+    #expect(ReaderHistory(posts: posts, unread: nil, showAll: true).earlier(in: posts) == 0)
+    #expect(ReaderHistory(posts: Array(posts.prefix(5)), unread: nil, showAll: false).earlier(in: posts) == 0)
+}
+
+private func forwarded(
+    _ body: String, from: String = "sender@example.com", subject: String = "Details",
+    files: [MailPart] = []
+) -> Conversation {
+    var item = Samples.support()
+    item.title = "Re: Details"
+    var original = Post("Sender", "See the attached file.\n\n-- \nA. Sender\nMain Street, Town")
+    let doc = MailPart(id: "first", name: "file.pdf", size: 512, contentType: "application/pdf")
+    original.mail = Envelope(
+        from: "sender@example.com", to: ["b@example.com"], cc: ["c@example.com"],
+        replyTo: [], messageID: "m1", references: [], attachments: [doc])
+    var fwd = Post(
+        "B",
+        """
+        Please check this.
+        ---------- Forwarded message ---------
+        From: Sender <\(from)>
+        Date: Monday
+        Subject: \(subject)
+        To: b@example.com
+        Cc: c@example.com
+
+        \(body)
+        """.replacingOccurrences(of: "\n", with: "\r\n"), at: original.date.addingTimeInterval(1))
+    fwd.mail = Envelope(
+        from: "b@example.com", to: ["c@example.com"], cc: [], replyTo: [],
+        messageID: "m2", references: [], attachments: files)
+    item.posts = [original, fwd]
+    return Conversation(item: item, linked: [], team: [])
+}
+
+private let copyBody = """
+    See the attached
+    file.
+
+    --
+    A. Sender
+    Main Street
+    <https://www.google.com/maps/search/Main+Street?entry=gmail&source=g>, Town
+    """
+
+@Test func duplicateForwardKeepsCommentaryAndDistinctFiles() throws {
+    let doc = MailPart(id: "new", name: "file.pdf", size: 512, contentType: "application/pdf")
+    let changed = MailPart(id: "changed", name: "file.pdf", size: 513, contentType: "application/pdf")
+    let other = MailPart(id: "other", name: "file.pdf", size: 512, contentType: "application/pdf")
+    let c = forwarded(copyBody, files: [doc, changed, other])
+    let match = try #require(c.repeatedForward(at: 1, startingAt: 0))
+    #expect(match.introduction == "Please check this.")
+    #expect(match.repeatedParts == ["new"])
+    #expect(c.posts[1].mail?.attachments.count == 3)
+    #expect(c.audienceChanged(at: 1))
+    #expect(c.repeatedForward(at: 1, startingAt: 1) == nil)
+}
+
+@Test func changedForwardStaysVisible() {
+    for c in [
+        forwarded(copyBody + "\nAn important follow-up."),
+        forwarded(copyBody.replacingOccurrences(of: "attached", with: "new")),
+        forwarded(copyBody, from: "unrelated@example.com"),
+        forwarded(copyBody, subject: "Different thread"),
+    ] {
+        #expect(c.repeatedForward(at: 1, startingAt: 0) == nil)
+    }
+}
+
+@Test func valedictionBeforeSignatureFoldsButShortThanksStaysVisible() {
+    #expect(MailBody.visible("Done!\n\nWarm Regards,\n\n-- \nPat Smith") == "Done!")
+    #expect(MailBody.visible("Thanks!\n\n-- \nPat Smith") == "Thanks!")
+    #expect(MailBody.visible("Please send this.\n\nSincerely,\n\nPat\nP.S. Some news.").contains("Some news."))
+}

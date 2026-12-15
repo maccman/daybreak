@@ -72,8 +72,10 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var ignoredSuggestion: String?
     package var mailAccount: String?
     package var mailSignals: MailSignals?
+    var mailRoute: MailRoute?
     package var privateAsks: [String: [Ask]]?
     package var conversationDrafts: [String: String]?
+    package var draftRecipients: [String: ConversationRecipients]?
     package var teamTo: [String]?
     package var linkedResponses: [String: UUID]?
     package var unread = true
@@ -116,7 +118,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         return text
     }
     package var preview: String {
-        (posts.last?.text ?? "").singleLine
+        (posts.last?.readableText ?? "").singleLine
     }
     package var date: Date { posts.last?.date ?? .distantPast }
     package var avatarEmail: String? {
@@ -174,6 +176,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
 package struct Preferences: Codable, Sendable {
     package var agent: Source = .claude
     package var paths: [String: String] = [:]
+    // Missing in inboxes written when Apple Contacts was automatic. Only true opts in.
+    package var useMacPhotos: Bool?
     package var pausedSources: Set<Source>?
     package var voice = ""
     package var autoDraft = false
@@ -272,11 +276,15 @@ package struct Inbox: Codable, Sendable {
 
     /// Local triage survives polling. Only a new provider revision can reopen an item.
     @discardableResult
-    package mutating func merge(_ incoming: [Item]) -> [String] {
+    package mutating func merge(_ incoming: [Item], contacts: Set<String> = []) -> [String] {
         var changed: [String] = []
         guard !incoming.isEmpty else { return [] }
         var positions = itemPositions
+        let protection =
+            incoming.contains(where: { $0.source == .gmail })
+            ? MailProtection(self, incoming: incoming, contacts: contacts) : nil
         for var item in incoming {
+            let protected = protection?.contains(item) == true
             if let i = positions[item.id] {
                 let old = items[i]
                 if item.source == .gmail, old.revision == item.revision, old.posts.last?.mail == nil,
@@ -291,10 +299,10 @@ package struct Inbox: Codable, Sendable {
                 guard old.revision != item.revision,
                     item.date >= old.date || (old.posts.last?.mine == true && old.posts.last?.mail == nil)
                 else { continue }
-                item.mergeLocalState(from: old, rules: rules)
+                item.mergeLocalState(from: old, rules: rules, protectedMail: protected)
                 items[i] = item
             } else {
-                Triage.sort(&item, rules: rules)
+                Triage.sort(&item, rules: rules, protectedMail: protected)
                 positions[item.id] = items.count
                 items.append(item)
             }
@@ -354,10 +362,11 @@ package struct Inbox: Codable, Sendable {
 
 extension Item {
     /// Run routing only on a new revision, after restoring local request links.
-    fileprivate mutating func mergeLocalState(from old: Item, rules: [Rule]) {
+    fileprivate mutating func mergeLocalState(from old: Item, rules: [Rule], protectedMail: Bool) {
         linkedResponses = old.linkedResponses
         privateAsks = old.privateAsks
         conversationDrafts = old.conversationDrafts
+        draftRecipients = old.draftRecipients
         teamTo = old.teamTo
         lastReadPostID = old.lastReadPostID
         document = old.document
@@ -365,7 +374,7 @@ extension Item {
         draftedBy = old.draftedBy
         notes = old.notes
         saved = old.saved
-        Triage.sort(&self, rules: rules)
+        Triage.sort(&self, rules: rules, protectedMail: protectedMail)
 
         if let last = old.posts.last, last.mine, posts.last?.mail == nil, posts.last?.text == last.text {
             posts[posts.count - 1].mine = true

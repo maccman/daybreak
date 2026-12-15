@@ -95,6 +95,7 @@ package struct Mailbox: Codable, Equatable, Sendable {
     struct Pending: Codable, Equatable, Sendable {
         let ids: [String]
         let initial: Bool
+        var arrivals: [String: Set<String>]?
     }
     var pending: Pending?
     package var remaining: Int { pending?.ids.count ?? 0 }
@@ -110,6 +111,8 @@ package struct MailPart: Codable, Identifiable, Equatable, Sendable {
     package var name: String
     package var size: Int
     package var bytes: Data?
+    package var contentType: String?
+    package var decoration: Bool?
 }
 
 package struct Envelope: Codable, Equatable, Sendable {
@@ -123,6 +126,8 @@ package struct Envelope: Codable, Equatable, Sendable {
     package var deliveryID: UUID?
     package var record: RequestRecord?
     package var authenticated: Bool?
+    var hints: MailHints?
+    var unquotedHTMLText: String?
     package var teamReference: String?
     package var uncertainAudience: Bool?
 }

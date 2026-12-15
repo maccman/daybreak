@@ -21,6 +21,7 @@ package struct MailBatch: Sendable {
     package var mailbox: Mailbox
     package var items: [Item]
     package var initial: Bool
+    package var arrivals: Set<String> = []
 }
 
 extension Service {
@@ -41,15 +42,26 @@ extension Service {
         return ids
     }
 
-    private func changes(_ cursor: String, known: Set<String>) async throws -> (Set<String>, String) {
+    private func changes(_ cursor: String, known: Set<String>) async throws -> (
+        Set<String>, String, [String: Set<String>]
+    ) {
         var params = ["startHistoryId": cursor, "maxResults": "500"]
         var ids = Set<String>()
+        var arrivals = [String: Set<String>]()
         var next = cursor
         repeat {
             try Task.checkCancellation()
             let page = try await request(Self.google + "/history", parameters: params)
             for event in page["history"].items {
-                for change in event["messagesAdded"].items + event["labelsAdded"].items {
+                let added = event["messagesAdded"].items
+                for change in added {
+                    let message = change["message"]
+                    let messageID = message["id"].text
+                    if !messageID.isEmpty && message["labelIds"].items.contains(where: { $0.text == "INBOX" }) {
+                        arrivals[try message.required("threadId"), default: []].insert(messageID)
+                    }
+                }
+                for change in added + event["labelsAdded"].items {
                     let entry = change["message"]
                     let labels = (entry["labelIds"].items + change["labelIds"].items).map(\.text)
                     let id = try entry.required("threadId")
@@ -61,7 +73,7 @@ extension Service {
             next = try page.required("historyId")
             params["pageToken"] = page["nextPageToken"].text
         } while params["pageToken"] != ""
-        return (ids, next)
+        return (ids, next, arrivals)
     }
 
     private func mailProfile(checking previous: Mailbox?) async throws -> Mailbox {
@@ -87,12 +99,14 @@ extension Service {
         var mailbox = try await mailProfile(checking: previous)
         let first = previous?.cursor.isEmpty ?? true
         let initial = first || previous?.pending?.initial == true
+        var arrivals = previous?.pending?.arrivals ?? [:]
         var queue: [String] = []
         var needsListing = first
         if let previous, !first {
             do {
-                let (changed, cursor) = try await changes(previous.cursor, known: known)
+                let (changed, cursor, added) = try await changes(previous.cursor, known: known)
                 mailbox.cursor = cursor
+                if initial { arrivals.merge(added) { $0.union($1) } }
                 // A new arrival should not wait behind a large historical import.
                 queue = changed.sorted()
             } catch MailError.missing {
@@ -113,12 +127,21 @@ extension Service {
         queue = queue.filter { seen.insert($0).inserted }
         let batch = Set(queue.prefix(Self.mailBatchSize))
         let items = try await fetchThreads(ids: batch, account: mailbox.email)
-        // Persist the cursor, remaining IDs and downloaded threads in one SQLite transaction.
-        // If a request fails, the caller still owns the previous checkpoint.
-        if queue.count > batch.count {
-            mailbox.pending = Mailbox.Pending(ids: Array(queue.dropFirst(batch.count)), initial: initial)
+        // During backfill only an exact new INBOX message from history can opt
+        // into triage. A label change on an old message never qualifies.
+        let fresh = items.filter { item in
+            guard case .gmail(let thread, _, _, _) = item.destination else { return false }
+            return arrivals[thread]?.contains(item.revision) == true && item.posts.last?.mine == false
         }
-        return MailBatch(mailbox: mailbox, items: items, initial: initial)
+        // Save pending arrivals alongside their thread IDs and cursor so they
+        // survive a quit without treating the rest of the import as new.
+        if queue.count > batch.count {
+            for thread in batch { arrivals[thread] = nil }
+            mailbox.pending = Mailbox.Pending(
+                ids: Array(queue.dropFirst(batch.count)), initial: initial,
+                arrivals: arrivals.isEmpty ? nil : arrivals)
+        }
+        return MailBatch(mailbox: mailbox, items: items, initial: initial, arrivals: Set(fresh.map(\.id)))
     }
 
     private func fetchThreads(ids: Set<String>, account: String) async throws -> [Item] {
@@ -197,30 +220,55 @@ extension Service {
             let refs = (header("references") + " " + header("in-reply-to")).split(whereSeparator: \.isWhitespace).map(
                 String.init)
             var files = [MailPart]()
+            var inlineIDs = [Int: String]()
             var plain = [String]()
             var html = [String]()
             func read(_ p: JSON) {
                 let body = p["body"]
-                let data = Data(urlEncoded: body["data"].text)
-                if !p["filename"].text.isEmpty {
-                    let remote = body["attachmentId"].text
-                    let filename = (p["filename"].text as NSString).lastPathComponent
+                let type = p["mimeType"].text.lowercased()
+                let remote = body["attachmentId"].text
+                if !p["filename"].text.isEmpty || (!remote.isEmpty && type.hasPrefix("image/")) {
+                    let filename = (p["filename"].text as NSString).lastPathComponent.fallback("Image")
+                    if type.hasPrefix("image/"),
+                        let header = p["headers"].items.first(where: { $0["name"].text.lowercased() == "content-id" })
+                    {
+                        let cid = header["value"].text.trimmed.trimmingCharacters(in: .init(charactersIn: "<>"))
+                        if !cid.isEmpty { inlineIDs[files.count] = "cid:" + cid }
+                    }
+                    let inline = p["headers"].items.contains { header in
+                        header["name"].text.lowercased() == "content-id"
+                            || (header["name"].text.lowercased() == "content-disposition"
+                                && header["value"].text.lowercased().hasPrefix("inline"))
+                    }
+                    let decoration =
+                        type.hasPrefix("image/") && inline
+                        && (filename.lowercased().matches(
+                            #"(^|[-_. ])(?:logo|pixel|spacer|tracking|signature|beacon)[\d._ -]"#)
+                            || (body["size"].int > 0 && body["size"].int <= 160))
                     files.append(
                         MailPart(
                             id: remote.fallback("part-\(files.count)"), name: filename, size: body["size"].int,
-                            bytes: remote.isEmpty ? data : nil))
+                            bytes: remote.isEmpty ? Data(urlEncoded: body["data"].text) : nil,
+                            contentType: type, decoration: decoration))
                     return
                 }
-                if let data, !data.isEmpty {
+                if type == "text/plain" || type == "text/html", let data = Data(urlEncoded: body["data"].text),
+                    !data.isEmpty
+                {
                     let text = String(decoding: data, as: UTF8.self).trimmed
-                    if p["mimeType"].text == "text/plain" { plain.append(text) }
-                    if p["mimeType"].text == "text/html" { html.append(text) }
+                    if type == "text/plain" { plain.append(text) } else { html.append(text) }
                 }
                 for part in p["parts"].items { read(part) }
             }
             read(payload)
             let body = plain.joined(separator: "\n").fallback(Self.htmlText(html.first ?? "")).fallback(
                 message["snippet"].text)
+            let unquoted = (plain.isEmpty || !inlineIDs.isEmpty) ? html.first.flatMap(MailBody.withoutContainers) : nil
+            if let unquoted, let markup = html.first {
+                for (index, reference) in inlineIDs where markup.contains(reference) && !unquoted.contains(reference) {
+                    files[index].decoration = true
+                }
+            }
             let mid = message["id"].text
             guard !mid.isEmpty else { continue }
             var post = Post(
@@ -230,6 +278,18 @@ extension Service {
             post.mail = Envelope(
                 from: email, to: to, cc: Address.parse(header("cc")), replyTo: reply, messageID: header("message-id"),
                 references: refs, attachments: files, deliveryID: UUID(uuidString: header("x-daybreak-delivery")))
+            if plain.isEmpty, let unquoted {
+                let cleaned = Self.htmlText(unquoted)
+                if !cleaned.isEmpty && cleaned != body { post.mail?.unquotedHTMLText = cleaned }
+            }
+            let automatic = header("auto-submitted").lowercased()
+            post.mail?.hints = MailHints(
+                promoted: labels.contains("CATEGORY_PROMOTIONS"),
+                list: !header("list-unsubscribe").isEmpty || !header("list-id").isEmpty
+                    || ["bulk", "list"].contains(header("precedence").lowercased()),
+                automated: ["auto-generated", "auto-replied"].contains(automatic)
+                    || labels.contains("CATEGORY_UPDATES") || labels.contains("CATEGORY_SOCIAL"),
+                important: labels.contains("STARRED") || labels.contains("IMPORTANT"))
             let tag = header("x-daybreak-team-v1")
             if !tag.isEmpty { post.mail?.teamReference = tag }
             post.mail?.uncertainAudience = ["from", "to", "cc", "bcc", "reply-to"].contains { name in
