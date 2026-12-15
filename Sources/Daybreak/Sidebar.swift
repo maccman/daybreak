@@ -60,7 +60,13 @@ struct Sidebar: View {
                 .padding(.top, 10).padding(.bottom, -8)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 4) {
+                MailActivity(m: m, compact: compact)
+                footer
+            }
+            .padding(.horizontal, compact ? 0 : 10).padding(.bottom, 10)
+        }
     }
 
     private func row(_ page: Page, _ glyph: SidebarIcon, count: Int = 0) -> some View {
@@ -134,8 +140,10 @@ struct Sidebar: View {
                     }
                     if !compact {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(accountName).fontWeight(.medium)
-                            Text(accountStatus).font(.callout).foregroundStyle(.secondary)
+                            Text(accountName).fontWeight(.medium).truncationMode(.middle)
+                            if accountStatus != accountName {
+                                Text(accountStatus).font(.callout).foregroundStyle(.secondary).truncationMode(.middle)
+                            }
                         }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -152,6 +160,5 @@ struct Sidebar: View {
             .help("Settings  ⌘,").accessibilityLabel("Settings")
         }
         .foregroundStyle(.primary).opacity(0.8)
-        .padding(.horizontal, compact ? 0 : 10).padding(.bottom, 10)
     }
 }

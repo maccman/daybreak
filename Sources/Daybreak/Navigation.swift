@@ -50,6 +50,7 @@ struct Reversal {
     var item: Item
     var route: Route
     var rule: UUID?
+    var readFlagOnly = false
 }
 
 /// The selected thread and keyboard focus do not change the list behind a conversation.
@@ -171,6 +172,14 @@ extension Model {
         let id = list[min(max(index + delta, 0), list.count - 1)].id
         if route.thread != nil { open(id) } else { selection = id }
     }
+    func toggleRead(_ item: Item) {
+        guard let current = lookup(item.id), current.revision == item.revision else { return }
+        let undo = Reversal(item: current, route: route, readFlagOnly: true)
+        edit(current.id) { $0.unread.toggle() }
+        if selection == current.id && route.filters.unreadOnly && current.unread { selection = nil }
+        notify(current.unread ? "Marked as read" : "Marked as unread", undo: undo)
+    }
+
     func dismissFollowUp(_ item: Item) {
         guard let current = lookup(item.id), current.awaitingMe, current.revision == item.revision else { return }
         let undo = Reversal(item: current, route: route)
@@ -208,13 +217,15 @@ extension Model {
         }
         if let id = previous.rule { db.rules.removeAll { $0.id == id } }
         edit(previous.item.id) {
+            $0.unread = previous.item.unread
+            // Background triage can reclassify the same revision after a read toggle.
+            guard !previous.readFlagOnly else { return }
             $0.ignoredSuggestion = previous.item.ignoredSuggestion
             $0.historyOnly = previous.item.historyOnly
             $0.priority = previous.item.priority
             $0.bucket = previous.item.bucket
             $0.reason = previous.item.reason
             $0.wake = previous.item.wake
-            $0.unread = previous.item.unread
         }
         route = previous.route
         selection = previous.item.id

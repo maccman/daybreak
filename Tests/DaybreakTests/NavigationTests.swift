@@ -265,3 +265,51 @@ import Testing
         #expect(model.nextImport == nil)
     }
 }
+
+@Test @MainActor func markingReadFromTheUnreadListPreservesLaterTriageOnUndo() async throws {
+    try await withInbox { model in
+        model.route.filters.unreadOnly = true
+        let item = try #require(model.rows.first)
+        model.selection = item.id
+        model.toggleRead(item)
+        #expect(model.item == nil && model.selection == nil)
+        #expect(!model.rows.contains { $0.id == item.id })
+        model.edit(item.id) {
+            $0.priority = 1
+            $0.reason = "Routine update"
+        }
+        model.undo()
+        let restored = try #require(model.rows.first { $0.id == item.id })
+        #expect(restored.unread && model.selection == item.id)
+        #expect(restored.priority == 1 && restored.reason == "Routine update")
+        model.edit(item.id) { $0.revision += "-new" }
+        model.toggleRead(restored)
+        #expect(model.lookup(item.id)?.unread == true)
+    }
+}
+
+@Test @MainActor func sidebarProgressTracksImportsIndependentlyOfTheWelcomeMessage() async {
+    await withInbox { model in
+        model.db.accounts = [.gmail]
+        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "")
+        model.db.mailbox?.welcomeDismissed = true
+        model.db.preferences.refreshMinutes = 0
+        #expect(model.activeImport != nil)
+        model.restoringGmail = true
+        #expect(model.activeImport == nil)
+        model.restoringGmail = false
+        model.keychainRequired.insert(.gmail)
+        #expect(model.activeImport == nil)
+        model.keychainRequired = []
+        model.db.preferences.pausedSources = [.gmail]
+        #expect(model.activeImport == nil)
+        model.db.preferences.pausedSources = nil
+        model.issues[.gmail] = "Retry later"
+        #expect(model.activeImport == nil)
+        model.issues = [:]
+        model.syncing.insert(.gmail)
+        #expect(model.activeImport != nil)
+        model.db.mailbox?.cursor = "done"
+        #expect(model.activeImport == nil)
+    }
+}

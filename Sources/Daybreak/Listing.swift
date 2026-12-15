@@ -3,14 +3,17 @@ import SwiftUI
 
 struct Listing: View {
     @Bindable var m: Model
+    @AppStorage(ConversationLayout.preference) private var layout: ConversationLayout = .sender
+    @AppStorage(ConversationLayout.previews) private var showPreviews = true
+
     var body: some View {
         let list = m.rows
         let index = m.conversations
         VStack(spacing: 0) {
             if m.route.page == .inbox, let mailbox = m.db.mailbox, m.inboxScope == .priority,
-                mailbox.welcomeDismissed != true, m.syncWarning == nil, !filtered
+                !mailbox.preparing, mailbox.welcomeDismissed != true, m.syncWarning == nil, !filtered
             {
-                GmailWelcome(m: m, mailbox: mailbox)
+                GmailWelcome(m: m)
             }
             if m.route.page == .inbox, let source = m.syncWarning {
                 HStack {
@@ -77,26 +80,11 @@ struct Listing: View {
                         LazyVStack(spacing: 0) {
                             ForEach(list) { item in
                                 HStack(spacing: 4) {
-                                    Button {
-                                        m.open(item.id)
-                                    } label: {
-                                        let last = index.latest(in: item)
-                                        Row(
-                                            item: item, last: last, now: m.clock, summaries: m.summaries,
-                                            input: [.inbox, .followUps].contains(m.route.page)
-                                                ? m.previewInput(for: item, last: last) : nil)
-                                    }.buttonStyle(Hover(active: item.id == m.selection))
-                                        .contextMenu {
-                                            Button("Open") { m.open(item.id) }
-                                            Button(item.unread ? "Mark as Read" : "Mark as Unread") {
-                                                m.edit(item.id) { $0.unread.toggle() }
-                                            }
-                                            Button(item.saved ? "Remove Bookmark" : "Save to Workspace") {
-                                                m.edit(item.id) { $0.saved.toggle() }
-                                            }
-                                            Divider()
-                                            MoveOptions(m: m, item: item)
-                                        }
+                                    let last = index.latest(in: item)
+                                    ConversationRow(
+                                        m: m, item: item, last: last, layout: layout, showPreviews: showPreviews,
+                                        input: showPreviews && [.inbox, .followUps].contains(m.route.page)
+                                            ? m.previewInput(for: item, last: last) : nil)
                                     if m.route.page == .followUps {
                                         Tool("checkmark.circle", "Remove from Follow-ups without archiving") {
                                             m.dismissFollowUp(item)
@@ -122,29 +110,6 @@ struct Listing: View {
             if m.route.page == .search, let mailbox = m.db.mailbox {
                 MailHistoryBar(m: m, mailbox: mailbox)
             }
-            if m.route.page == .inbox || m.route.page == .followUps,
-                m.priorityRemainder == 0 || m.decisions.existingMail?.running == true
-            {
-                HStack {
-                    Spacer()
-                    if let pass = m.decisions.existingMail, pass.running {
-                        ProgressView(value: Double(pass.total - pass.remaining), total: Double(pass.total))
-                            .progressViewStyle(.circular).controlSize(.small)
-                        Button("AI triage · \(pass.remaining) left") { m.showSettings(.triage) }
-                            .buttonStyle(.link).font(.callout).help("View progress or stop triage")
-                    } else {
-                        let unread = list.count(where: \.unread)
-                        Text(
-                            "\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread"
-                        )
-                        .font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }.frame(height: 32).background(.bar)
-                    .overlay(alignment: .trailing) {
-                        Tool("keyboard", "Keyboard shortcuts") { m.showKeys = true }.padding(.trailing, 12)
-                    }
-            }
         }.toolbar {
             if m.route.page == .inbox, m.db.mailbox != nil {
                 ToolbarItem(placement: .principal) {
@@ -165,6 +130,13 @@ struct Listing: View {
                     Button("Sync now", systemImage: "arrow.clockwise") { m.refresh(manual: true) }.help("Sync now  ⌘R")
                 }
                 Menu {
+                    if (m.route.page == .inbox || m.route.page == .followUps) && m.priorityRemainder == 0 {
+                        let unread = list.count(where: \.unread)
+                        Text("\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread")
+                        Divider()
+                    }
+                    ConversationLayoutMenu()
+                    Divider()
                     ConversationFilterMenu(m: m)
                     Divider()
                     Picker("Sort", selection: $m.newest) {
@@ -266,106 +238,6 @@ struct ConversationFilterMenu: View {
                 Text(category.rawValue).tag(Optional(category))
             }
         }
-    }
-}
-
-struct Row: View {
-    @Environment(\.pixelLength) private var pixelLength
-    let item: Item
-    let last: Post?
-    private var date: Date { last?.date ?? item.date }
-    private var excerpt: String {
-        guard item.usesTimeline, let last else { return item.preview }
-        let body = last.readableText.singleLine
-        if last.mine { return "You: " + body }
-        return last.author == item.sender ? body : last.author + ": " + body
-    }
-    let now: Date
-    let summaries: SummaryQueue
-    let input: SummaryInput?
-    @State private var job: SummaryQueue.Job?
-    var body: some View {
-        HStack(spacing: 10) {
-            Circle().fill(item.unread ? Color.blue : Color.clear)
-                .frame(width: 8, height: 8).accessibilityHidden(!item.unread).accessibilityLabel("Unread")
-            if item.source.agent {
-                Mark(source: item.source, size: 21)
-                    .frame(width: 36, height: 36).background(Color.secondary.opacity(0.09), in: .circle)
-            } else {
-                ContactAvatar(
-                    name: item.sender, email: item.avatarEmail, brandDomain: item.brandDomain(for: item.posts.last),
-                    size: 36
-                )
-                .overlay(alignment: .bottomTrailing) {
-                    Mark(source: item.source, size: 12).padding(3)
-                        .background(Color.paper, in: .circle).offset(x: 3, y: 3)
-                }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(item.sender).font(.body.weight(.semibold)).layoutPriority(1)
-                    if item.isNotification && item.posts.count > 1 {
-                        Text("\(item.posts.count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    } else if !item.context.isEmpty && !item.usesTimeline {
-                        Text(item.context).foregroundStyle(.secondary).font(.callout)
-                    }
-                    Spacer(minLength: 4)
-                    if let decision = item.decision {
-                        Label(decision.category.rawValue, systemImage: "tag")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .help(
-                                "Triage category · \(decision.categoryConfidence.formatted(.percent.precision(.fractionLength(0)))) confidence"
-                            )
-                    }
-                    if item.hasConversationDraft || !item.draft.isEmpty {
-                        Image(systemName: "pencil").help("Draft").accessibilityLabel("Draft")
-                    }
-                    if item.saved {
-                        Image(systemName: "bookmark.fill").foregroundStyle(.orange).accessibilityLabel("Saved")
-                    }
-                    Priority(item: item)
-                    Text(age).monospacedDigit().foregroundStyle(.secondary).fixedSize()
-                }.font(.callout)
-                HStack(spacing: 6) {
-                    Text(item.title).fontWeight(item.unread ? .semibold : .regular).layoutPriority(1)
-                    if let input, let job, job.input == input, case .ready(let summary) = job.state {
-                        Label {
-                            Text(verbatim: summary)
-                        } icon: {
-                            Image(systemName: "sparkles").font(.caption)
-                        }
-                        .layoutPriority(1)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("On-device summary. " + summary)
-                        .help("Original preview: " + excerpt)
-                    } else {
-                        Text(excerpt).foregroundStyle(.secondary)
-                    }
-                }.font(.body)
-            }.padding(.leading, 4)
-        }.lineLimit(1).padding(.horizontal, 10).padding(.vertical, 12)
-            .contentShape(Rectangle())
-            .background(alignment: .bottom) {
-                Rectangle().fill(.separator).frame(height: pixelLength)
-                    .padding(.leading, 78).padding(.trailing, 8)
-            }
-            .task(id: input) {
-                guard let input else {
-                    job = nil
-                    return
-                }
-                // Avoid queuing messages that only flash past during a fast scroll.
-                try? await Task.sleep(for: .milliseconds(150))
-                if !Task.isCancelled { job = summaries.request(input) }
-            }
-    }
-    var age: String {
-        if let date = item.wake { return date.formatted(.dateTime.month(.abbreviated).day().hour().minute()) }
-        let calendar = Calendar.current
-        if calendar.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
-        if now.timeIntervalSince(date) < 604800 { return date.formatted(.dateTime.weekday(.wide)) }
-        return date.formatted(.dateTime.month(.abbreviated).day())
     }
 }
 

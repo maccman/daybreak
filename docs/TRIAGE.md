@@ -63,7 +63,7 @@ To start a manual pass, choose **Triage Mail** in the Priority introduction afte
 
 Choose **Newest 25** for a smaller pass or triage the full count shown. If there are 25 or fewer, a single option covers them all. With **On-device AI**, d3 processes the excerpts on this Mac. Cloud providers receive the same excerpts as for new mail and the same quota and billing terms apply. This action only covers the mail already synced when you open the confirmation. If the first import is still running, you can return for the rest later.
 
-Daybreak skips hidden, archived, snoozed, manually moved and rule-sorted conversations. Team discussions, drafts and other work in progress stay protected. On-device review can revisit older predictions and mail from contacts. New arrivals go ahead of waiting older mail. Progress appears in Settings and at the bottom of the inbox. **Stop** keeps completed results and cancels outstanding work. A provider may already have processed requests in flight. Run the action again to sort remaining eligible messages.
+Daybreak skips hidden, archived, snoozed, manually moved and rule-sorted conversations. Team discussions, drafts and other work in progress stay protected. On-device review can revisit older predictions and mail from contacts. New arrivals go ahead of waiting older mail. Progress appears in Settings and above the account in the sidebar. Click **AI triage** to open its settings. **Stop** keeps completed results and cancels outstanding work. A provider may already have processed requests in flight. Run the action again to sort remaining eligible messages.
 
 ## Timing and routing
 
