@@ -107,7 +107,7 @@ struct TriageSettings: View {
                     }
                 }.overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.edge) }
                 Text(
-                    "Agent notifications keep their unread badge. Informational messages from accounts can move to Following. Your rules and snoozes take precedence."
+                    "Gmail triage also flags possible requests and answers. Agent notifications keep their unread badge. Informational messages from accounts can move to Following. Your rules and snoozes take precedence."
                 )
                 .font(.callout).foregroundStyle(Color.dim).lineSpacing(2)
                 Link(

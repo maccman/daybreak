@@ -158,3 +158,163 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     start.record.asks[0].due = "2026-02-30"
     #expect(throws: Problem.self) { try start.prepared(people: [], account: alex) }
 }
+
+@Test func privateTrackingSurvivesRefreshWithoutChangingTheWire() throws {
+    let start = try budget()
+    let first = try mailbox([start], strip: [0])
+    var db = Inbox()
+    db.merge([first])
+    let post = first.posts[0]
+    #expect(first.localOwners(for: post) == [cfo, cmo])
+    let ask = Ask(owner: cfo, title: "Private projection")
+    try db.items[0].track(ask, postID: post.id)
+    #expect(db.items[0].localOwners(for: post) == [cmo])
+    #expect(throws: Problem.self) { try db.items[0].track(ask, postID: post.id) }
+    #expect(throws: Problem.self) {
+        try db.items[0].track(Ask(owner: "other@example.org", title: "Unrelated"), postID: post.id)
+    }
+    let next = try reply(cfo, start, "Here is the model")
+    db.merge([try mailbox([start, next], strip: [0, 1])])
+    let restored = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
+    let item = restored.items[0]
+    #expect(item.requests[0].privateOnly && item.requests[0].status == .review)
+    #expect(item.searchText.contains("Private projection"))
+    #expect(!item.posts[0].text.contains("Private projection"))
+    #expect(throws: Problem.self) { try publish(.resolve, 0, item, "Private update") }
+    #expect(throws: Problem.self) { try publish(.followUp, 0, item, "Private update") }
+    db.items[0].stopTracking(ask.id)
+    #expect(db.items[0].requests.isEmpty)
+    #expect(db.items[0].posts == item.posts)
+}
+
+@Test func privateIncomingRequestStaysPrivate() throws {
+    let start = try budget()
+    var item = try mailbox([start], user: cmo, strip: [0])
+    #expect(item.localOwners(for: item.posts[0]) == [cmo])
+    let ask = Ask(owner: cmo, title: "Plan next month")
+    try item.track(ask, postID: item.posts[0].id)
+    #expect(item.directAsk)
+    #expect(throws: Problem.self) { try publish(.answer, 0, item, "Private", from: cmo) }
+    let shared = try mailbox([start], user: cmo)
+    #expect(shared.localOwners(for: shared.posts[0]).isEmpty)
+    item.stopTracking(ask.id)
+    #expect(!item.directAsk && item.requests.isEmpty)
+}
+
+@Test func classificationCannotDemoteAnAssignedRequest() throws {
+    let start = try budget()
+    var db = Inbox()
+    db.merge([try mailbox([start], user: cfo)])
+    db.preferences.decisionSources = [.gmail]
+    let input = try #require(db.candidate(db.items[0]))
+    let result = InboxDecision(
+        attention: .routine, category: .update, confidence: 1, categoryConfidence: 1,
+        signals: MailSignals(request: 0, response: 1))
+    #expect(db.apply(result, for: input) == true)
+    #expect(db.items[0].priority == 4 && db.items[0].bucket == .needs)
+    #expect(db.items[0].requests.allSatisfy { $0.status == .waiting })
+}
+
+@Test func suggestionInputsAndOwnersAreBoundToReviewedDraft() throws {
+    var draft = try budget()
+    draft.cc = "excluded@example.org"
+    draft.record.asks = []
+    draft.to = "@cfo, @cmo"
+    draft.files = [MailFile(name: "excluded-file", data: Data("excluded-body".utf8))]
+    var contacts = [
+        Identity(name: "excluded-name", handle: "cfo", email: cfo, kind: .agent),
+        Identity(name: "Sarah", handle: "cmo", email: cmo),
+    ]
+    let plan = try RequestSuggestions(draft: draft, people: contacts, preferences: Preferences())
+    let prompt = try plan.prompt()
+    #expect(!prompt.contains("excluded") && !prompt.contains(draft.id.uuidString))
+    #expect(prompt.contains(cfo) && prompt.contains(cmo) && prompt.contains(draft.text))
+    let suggestions = try plan.parse(
+        #"[{"ownerIndex":0,"title":"Model impact","due":"2027-01-08"},{"ownerIndex":1,"title":"Propose allocation","due":null}]"#
+    )
+    #expect(suggestions.map(\.owner) == [cfo, cmo])
+    #expect(suggestions.map(\.due) == ["2027-01-08", nil])
+    #expect(draft.record.asks.isEmpty && plan.matches(draft, people: contacts))
+    contacts[1].email = "different@example.org"
+    #expect(!plan.matches(draft, people: contacts))
+    contacts[1].email = cmo
+    draft.text += " Edited."
+    #expect(!plan.matches(draft, people: contacts))
+}
+
+@Test func suggestionsFailClosedForUnknownOwnersAndInvalidAsks() throws {
+    var draft = try budget()
+    let plan = try RequestSuggestions(draft: draft, people: [], preferences: Preferences())
+    #expect(try plan.parse("[]").isEmpty)
+    for result in [
+        #"{"ownerIndex":0,"title":"Unwrapped"}"#,
+        #"[{"ownerIndex":2,"title":"Unknown"}]"#,
+        #"[{"ownerIndex":-1,"title":"Invalid"}]"#,
+        #"[{"ownerIndex":0,"title":"Oops\ncc: another@example.org"}]"#,
+        #"[{"ownerIndex":0,"title":"Test","due":"2027-02-29"}]"#,
+        #"[{"ownerIndex":0,"title":"Test"},{"ownerIndex":0,"title":"Test"}]"#,
+        #"[{"ownerIndex":0,"title":"   "}]"#,
+        #"[{"ownerIndex":0,"title":"Fine"},{"ownerIndex":8,"title":"Unknown"}]"#,
+    ] {
+        #expect(throws: Problem.self) { try plan.parse(result) }
+    }
+    draft.attempted = .now
+    #expect(throws: Problem.self) { try RequestSuggestions(draft: draft, people: [], preferences: Preferences()) }
+}
+
+@Test func teamAudiencesHaveIndependentViews() throws {
+    var start = try budget()
+    let observer = "support@example.org"
+    start.cc = observer
+    var observerInbox = Inbox()
+    observerInbox.preferences.decisionSources = [.gmail]
+    observerInbox.merge([try mailbox([start], user: observer)])
+    #expect(observerInbox.items[0].bucket == .seeing)
+    #expect(observerInbox.items[0].requests.allSatisfy { !$0.outgoing })
+    let input = try #require(observerInbox.candidate(observerInbox.items[0]))
+    let urgent = InboxDecision(attention: .urgent, category: .task, confidence: 1, categoryConfidence: 1)
+    #expect(observerInbox.apply(urgent, for: input) == true)
+    #expect(observerInbox.items[0].bucket == .seeing)
+    let finance = try reply(cfo, start, "The estimate is ready.")
+    var requester = Inbox()
+    requester.merge([try mailbox([start, finance])])
+    #expect(requester.items[0].bucket == .needs)
+    let decision = try publish(.resolve, 0, requester.items[0], "Proceed with planning.")
+    #expect(decision.cc == observer)
+    observerInbox.merge([try mailbox([start, decision], user: observer)])
+    #expect(observerInbox.items[0].bucket == .seeing)
+    #expect(observerInbox.items[0].requests[0].status == .resolved)
+    #expect(observerInbox.items[0].posts.count == 2)
+    var marketing = Inbox()
+    marketing.merge([try mailbox([start, decision], user: cmo)])
+    #expect(marketing.items[0].bucket == .needs)
+}
+
+@Test func sampleRequestBoardUsesOnlySyntheticMail() throws {
+    let example = try #require(Samples.make().first { !$0.requests.isEmpty })
+    #expect(example.sample)
+    #expect(example.requests.map(\.status) == [.review, .waiting])
+    #expect(throws: Problem.self) { try MailDraft(reply: example, from: alex, all: true) }
+}
+
+@Test func normalRepliesAndDecisionDraftsStayIndependent() throws {
+    let start = try budget()
+    let answer = try reply(cfo, start, "The spreadsheet is attached.")
+    var db = Inbox()
+    db.merge([try mailbox([start, answer])])
+    db.items[0].draft = "Private reply in progress"
+    let decision = try publish(.resolve, 0, db.items[0], "Publish this.")
+    db.keep(decision)
+    #expect(db.items[0].draft == "Private reply in progress")
+    #expect(db.replyDraft(for: db.items[0]) == nil)
+    var full = try MailDraft(reply: db.items[0], from: alex, all: false)
+    full.text += " (edited)"
+    db.keep(full)
+    #expect(db.items[0].draft.isEmpty)
+    #expect(db.replyDraft(for: db.items[0]) == full)
+    #expect(db.drafts.count == 2)
+    let final = try mailbox([start, answer, decision])
+    db.merge([final])
+    db.merge([try mailbox([start, answer])])
+    #expect(db.items[0].requests[0].status == .resolved)
+}

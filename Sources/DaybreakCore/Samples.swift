@@ -75,9 +75,7 @@ package enum Samples {
             .claude, "Claude", "Compare customer interviews",
             "Here are the recurring themes so far. Speed, setup time, and control over notifications came up in all three interviews.",
             42, 2, bucket: .active, read: true)
-        add(
-            .gmail, "Vera Kim", "Partner introduction", "I’ll follow up on Friday with a couple of times.", 85, 2,
-            bucket: .active, read: true)
+        items.append(teamExample(now: now))
         add(
             .slack, "Ben Liu", "Office moves next week", "Our new address is in the team handbook.", 68, 2, "#general",
             bucket: .seeing)
@@ -110,5 +108,39 @@ package enum Samples {
                 """
         }
         return items
+    }
+
+    private static func teamExample(now: Date) -> Item {
+        let me = "alex@example.org"
+        let finance = "cfo@example.org"
+        let marketing = "cmo@example.org"
+        let origin = "<sample-budget@example.org>"
+        var record = RequestRecord()
+        record.asks = [
+            Ask(owner: finance, title: "Estimate the impact on runway"),
+            Ask(owner: marketing, title: "Propose a channel mix"),
+        ]
+        var first = Post(
+            "You", "Can we increase next month’s marketing budget?\n\n" + record.footer,
+            at: now.addingTimeInterval(-7200), mine: true)
+        first.mail = Envelope(
+            from: me, to: [finance, marketing], cc: [], replyTo: [me], messageID: origin, references: [],
+            attachments: [], record: record)
+        var answer = Post(
+            "Finance · Agent", "An extra $10,000 would shorten runway by about a week. This assumes sales stay flat.",
+            at: now.addingTimeInterval(-5100))
+        answer.mail = Envelope(
+            from: finance, to: [me], cc: [], replyTo: [finance], messageID: "<sample-reply@example.org>",
+            references: [origin], attachments: [])
+        var item = Item(
+            id: "sample-budget", source: .gmail, sender: answer.author, title: "Marketing budget",
+            context: "Finance and Marketing", posts: [first, answer], destination: .sample)
+        item.bucket = .active
+        item.reason = "Reply ready for review"
+        item.priority = 2
+        item.mailAccount = me
+        item.unread = false
+        item.revision = answer.id
+        return item
     }
 }

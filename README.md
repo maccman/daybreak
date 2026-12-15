@@ -4,7 +4,7 @@
 
 [![Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml/badge.svg)](https://github.com/maccman/daybreak/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/maccman/daybreak)](https://github.com/maccman/daybreak/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A native Mac inbox for local agents, scheduled tasks, Gmail, Slack, GitHub and Linear. Triage requests, edit a reply and prepare the work behind it in the same thread.
+A native Mac inbox for people and agents. Send a single email to your finance agent and marketing lead, track each answer separately, then publish the decision in the same thread. Teammates can reply from any email client. Daybreak also collects local agent notifications, Slack, GitHub and Linear.
 
 [Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Agent notifications](docs/AGENT-NOTIFICATIONS.md) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
@@ -32,7 +32,8 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 1. Open the first sample email, press **R**, change the suggested response and use **⌘Return**. A sample reply stays on this Mac. On a connected account the same shortcut opens a review sheet showing the destination and message.
 2. Return to the list and press **L** to snooze a thread until 9 AM tomorrow. Press **Z** to undo. **E** closes or reopens a thread. These actions affect Daybreak’s local view.
 3. In **In progress**, open **Write the launch brief**. Edit the Markdown document and share or export it independently of the reply.
-4. Choose **Connections** to add your own accounts. The first successful connection hides the sample inbox. Restore it in Connections or reset it in Settings.
+4. Open **Waiting on** to see a sample marketing budget. Finance has replied and Marketing still has a question to answer.
+5. Choose **Connections** to add your own accounts. The first successful connection hides the sample inbox. Restore it in Connections or reset it in Settings.
 
 ![A sample Gmail message with an editable draft and a separate agent composer](docs/thread.png)
 
@@ -51,9 +52,13 @@ Press **⌘N** to compose a message. Enter email addresses or add contacts in **
 
 Select text and choose **Add request** to give each recipient a separate question and due date. Track replies in **Waiting on**, then **Resolve** to share the outcome with the original recipients. Search published outcomes in **Decisions**. Anyone can answer with ordinary email. [Try a two-owner request](docs/REQUESTS.md)
 
+Use **Suggest requests** to extract questions from a draft with Claude Code or Codex. Check the owners and dates before adding them. On ordinary mail, **Track privately** keeps a reminder on this Mac.
+
+For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its runner needs a separate mailbox. [Agent mailbox setup and pilot checklist](docs/AGENT-MAIL.md)
+
 ### OpenAI triage
 
-In **Settings → Triage**, test a project API key and enable individual sources. Daybreak shows incoming items immediately, then asks OpenAI’s Decisions API for priority and category in one request. Filter for blockers, decisions, reviews and other categories. Local agent notifications retain their unread badge even when ranked as routine.
+In **Settings → Triage**, test a project API key and enable individual sources. Daybreak shows incoming items immediately, then asks OpenAI’s Decisions API for priority and category in one request. For Gmail it also checks for likely questions and answers. Filter for blockers, decisions, reviews and other categories. Local agent notifications retain their unread badge even when ranked as routine.
 
 Cloud triage starts off. Enabling it sends the source type, subject and an excerpt of the newest message to OpenAI. The native client works without an additional CLI. [Setup, privacy, timing and a CLI example](docs/TRIAGE.md)
 
@@ -85,7 +90,7 @@ Open **Notifications** with ⌘5. Each recurring task can keep one thread, inclu
 
 ## Scope of this release
 
-One account per service. Sync imports bounded recent results and keeps a local history. It does not mirror every change in a remote mailbox. See [the exact import and reply behavior](docs/CONNECTIONS.md). There is no shared team server or hosted co-editing. This initial release uses explicit sorting rules and optional examples from previous replies. It does not train a personal model.
+One account per service. Sync imports bounded recent results and keeps a local history. It does not mirror every change in a remote mailbox. See [the exact import and reply behavior](docs/CONNECTIONS.md). There is no shared team server or hosted co-editing. Shared requests use Gmail for delivery. Each Mac rebuilds its own view from the messages that reached its mailbox. It does not train a personal model.
 
 ## Development
 

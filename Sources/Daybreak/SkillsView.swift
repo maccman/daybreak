@@ -14,6 +14,7 @@ extension InboxSkill {
         case .notify: "bell"
         case .scheduled: "calendar.badge.clock"
         case .decision: "checklist"
+        case .mail: "envelope"
         }
     }
     fileprivate var summary: String {
@@ -21,6 +22,7 @@ extension InboxSkill {
         case .notify: "Send a single result to your inbox."
         case .scheduled: "Keep recurring reports together in one thread."
         case .decision: "Flag a blocker and ask for a decision."
+        case .mail: "Answer team requests from an agent’s own mailbox."
         }
     }
 }
@@ -76,7 +78,7 @@ struct SkillsView: View {
                     Tool("arrow.clockwise", "Check local skills again") { refresh() }
                 }
                 Text(
-                    "Give local agents a way to post to Daybreak. Sync each folder you use, then ask your agent to use a skill by name."
+                    "Post local notifications or handle requests from a separate mailbox. Sync each folder you use, then ask your agent to use a skill by name."
                 )
                 .foregroundStyle(Color.dim).lineSpacing(2)
                 HStack(spacing: 10) {
@@ -113,7 +115,7 @@ struct SkillsView: View {
                     Text(
                         changes.contains(where: \.overwrites)
                             ? "Resync saves a backup before replacing SKILL.md."
-                            : "Only these three SKILL.md files are managed by Daybreak."
+                            : "Only these four SKILL.md files are managed by Daybreak."
                     )
                     .font(.callout).foregroundStyle(Color.dim)
                     Spacer()
@@ -238,7 +240,7 @@ struct SkillsView: View {
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Use Folder"
-        panel.message = "Choose the folder that will contain the three skill directories."
+        panel.message = "Choose the folder that will contain the four skill directories."
         if panel.runModal() == .OK, let url = panel.url {
             custom = url.resolvingSymlinksInPath().path
             folder = .custom

@@ -30,7 +30,7 @@ extension Model {
             if let matched = items.first(where: { $0.posts.contains(where: draft.matches) }) {
                 db.outbox?.removeAll { $0.id == draft.id }
                 edit(matched.id) {
-                    if $0.draft == draft.text {
+                    if draft.record.update == nil && $0.draft == draft.text {
                         $0.draft = ""
                         $0.draftedBy = nil
                     }
@@ -46,7 +46,7 @@ extension Model {
             draft.to = address
             if let reply {
                 draft = try MailDraft(reply: reply, from: draft.from, all: all)
-                if let existing = db.drafts.first(where: { $0.thread == draft.thread && $0.record.update == nil }) {
+                if let existing = db.replyDraft(for: reply) {
                     guard existing.attempted == nil else {
                         throw Problem("Check delivery in Drafts & saved before replying again.")
                     }

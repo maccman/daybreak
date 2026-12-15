@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 resources="$PWD/build/Daybreak.app/Contents/Resources"
-for skill in daybreak-notify daybreak-scheduled-report daybreak-decision; do
+for skill in daybreak-notify daybreak-scheduled-report daybreak-decision daybreak-mail; do
   cmp "Resources/Skills/$skill/SKILL.md" "$resources/Skills/$skill/SKILL.md"
 done
 sandbox=$(mktemp -d)

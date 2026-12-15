@@ -20,7 +20,7 @@ Select **Notifications** (⌘5). Use the category menu to focus on a single type
 
 The app imports new items immediately using its local rules. A running Daybreak receives a signal from the local command. If the app is closed, processing starts on its next launch. Connected accounts use their own sync interval. Set **Settings → General → Check for messages** to **Every minute** for faster polling, or press ⌘R. The default is ten minutes.
 
-For each eligible new or changed thread, Daybreak asks two independent multiple-choice questions in a single [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions) request using `gpt-6-luna`. The native Swift client shares its HTTP session across requests. Up to four requests can run concurrently. Local notifications go ahead of waiting account imports.
+For each eligible new or changed thread, Daybreak asks two independent multiple-choice questions in a single [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions) request using `gpt-6-luna`. Gmail adds two probability questions to the same request, one for a direct request and one for a substantive response. At 85% or higher the thread can flag a possible request or an answer to an open request. These hints never assign an owner, link a reply or resolve a request. Explicit [email requests](REQUESTS.md), matching replies and authenticated observer updates keep their local routing. The native Swift client shares its HTTP session across requests. Up to four requests can run concurrently. Local notifications go ahead of waiting account imports.
 
 | Attention | Priority | Account messages | Agent notifications |
 | --- | --- | --- | --- |

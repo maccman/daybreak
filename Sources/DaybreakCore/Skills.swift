@@ -6,6 +6,7 @@ package enum InboxSkill: String, CaseIterable, Identifiable, Sendable {
     case notify = "daybreak-notify"
     case scheduled = "daybreak-scheduled-report"
     case decision = "daybreak-decision"
+    case mail = "daybreak-mail"
     package var id: String { rawValue }
 }
 

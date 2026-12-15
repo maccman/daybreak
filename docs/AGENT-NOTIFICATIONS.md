@@ -16,6 +16,7 @@ A scheduled check can leave a message in Daybreak even if the app is closed. Any
 | [daybreak-notify](../Resources/Skills/daybreak-notify/SKILL.md) | One result, reminder or handoff |
 | [daybreak-scheduled-report](../Resources/Skills/daybreak-scheduled-report/SKILL.md) | Recurring checks and digests in a stable thread |
 | [daybreak-decision](../Resources/Skills/daybreak-decision/SKILL.md) | A blocker, options and a request for a decision |
+| [daybreak-mail](../Resources/Skills/daybreak-mail/SKILL.md) | Receive and answer [email requests](AGENT-MAIL.md) in an agent’s own mailbox |
 
 Example instruction for an existing [Claude Code Desktop scheduled task](https://code.claude.com/docs/en/desktop-scheduled-tasks)
 

@@ -137,7 +137,8 @@ struct Reversal {
         case .workspace: return items.filter { $0.saved || !$0.draft.isEmpty || $0.document != nil }
         case .notifications: return items.filter { $0.isNotification && (!route.unreadOnly || $0.unread) }
         case .chats: return items.filter { ($0.source.agent && !$0.isNotification) || !$0.notes.isEmpty }
-        case .waiting, .decisions: return items.filter { $0.source == .gmail && !$0.requests.isEmpty }
+        case .waiting: return items.filter { $0.requests.contains { $0.open && $0.outgoing } }
+        case .decisions: return items.filter { $0.requests.contains { $0.status == .resolved } }
         case .connections, .settings, .people: return []
         default: return items
         }
@@ -367,7 +368,9 @@ struct Reversal {
         guard automate else { return }
         classify(Set(changed))
         guard db.preferences.autoDraft else { return }
-        for item in db.items.filter({ changed.contains($0.id) && $0.bucket == .needs && $0.draft.isEmpty }).prefix(3) {
+        for item in db.items.filter({
+            changed.contains($0.id) && $0.bucket == .needs && $0.draft.isEmpty && db.replyDraft(for: $0) == nil
+        }).prefix(3) {
             ask(item, instruction: "Draft a concise reply.", draft: true)
         }
     }

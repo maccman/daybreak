@@ -20,3 +20,13 @@ Done, snooze, rules, notes, the workspace document and saved drafts are personal
 Ordinary plain-text mail carries the request list or update as a visible footer. A folded `X-Daybreak-Requests-V1` header contains unpadded base64url JSON. An initial message contains `asks`, each with a UUID `id`, `owner` email address, single-line `title` and optional calendar date `due` (YYYY-MM-DD). Updates carry an empty list and an `update` with the original `ask` and one `action` of `answer`, `followUp`, `resolve` or `cancel`. Updates reply to the original Message-ID. Changing a directory entry does not reassign existing requests.
 
 Daybreak reconstructs each mailbox's view from the messages it can see. The sender's private discussions may be absent from another person's mailbox. The header must agree with the visible text. Missing, changed or unrecognized metadata leaves readable mail. A provider may remove headers, rewrite IDs or signatures, split threads or withhold messages. An ordinary answer from the owner can move an item into review, never close it. Incoming shared resolutions require the original sender address, request, reference and a matching Gmail authentication result. These checks do not establish an individual’s identity. Confirm sensitive decisions independently.
+
+## Optional suggestions and personal tracking
+
+**Suggest requests** in the composer shows what will be sent to your selected Claude Code or Codex CLI. If you continue, the assistant receives the typed To field, its resolved addresses, the subject and body. It may use your provider’s cloud service. Cc, attachments and private notes stay out of this prompt. Proposals must refer to a To recipient. Edit or remove them, choose **Add to draft**, then check the **Review** screen. Manual selection and Add request work without an assistant.
+
+On an ordinary message, **Track privately** creates a personal reminder. Choose a To recipient on sent mail to track it in Waiting on. On incoming mail you can track your own response in Needs you. Stop tracking removes the reminder. Both actions stay on the current Mac. This is also useful when a gateway strips a request header.
+
+With [Gmail triage](TRIAGE.md) enabled, new messages can show **Possible request** or **Possible answer**. These are hints. Named owners and matching replies take priority over model routing. A verified request for other people goes to Following unless your local rules say otherwise.
+
+See [agent mailboxes](AGENT-MAIL.md) for setup and a pilot checklist.

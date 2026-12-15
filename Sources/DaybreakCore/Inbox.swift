@@ -68,6 +68,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var priority: Int = 3
     package var decision: InboxDecision?
     package var mailAccount: String?
+    package var mailSignals: MailSignals?
+    package var privateAsks: [String: [Ask]]?
     package var linkedResponses: [String: UUID]?
     package var unread = true
     package var wake: Date?
@@ -82,7 +84,9 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         let names =
             [sender, source.rawValue, title, context, draft, document ?? "", decision?.category.rawValue ?? ""]
             + posts.compactMap { $0.mail?.from }
-        return (names + posts.flatMap { [$0.subject ?? "", $0.text] } + notes.map(\.text)).joined(separator: " ")
+        let tracked = privateAsks?.values.flatMap { $0.map(\.line) }.sorted() ?? []
+        return (names + tracked + posts.flatMap { [$0.subject ?? "", $0.text] } + notes.map(\.text)).joined(
+            separator: " ")
     }
     package var preview: String {
         (posts.last?.text ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -159,7 +163,8 @@ package enum Triage {
     package static let moved = "Moved by you"
     static let automated = "Looks like an automated update"
     package static func sort(_ item: inout Item, rules: [Rule]) {
-        if item.directAsk {
+        let routing = item.requestRouting
+        if routing == .assigned {
             item.bucket = .needs
             item.reason = "Request for you"
             item.priority = 4
@@ -170,6 +175,14 @@ package enum Triage {
             item.bucket = rule.bucket
             item.reason = "Your rule for \(rule.subject)"
             item.priority = rule.bucket == .needs ? 4 : 1
+        } else if routing == .following {
+            item.bucket = .seeing
+            item.priority = 2
+            item.reason = "Following a team request"
+        } else if routing == .review {
+            item.bucket = .needs
+            item.priority = 3
+            item.reason = "Reply ready for review"
         } else if item.posts.last?.mine == true {
             item.bucket = .active
             item.priority = 2
@@ -226,7 +239,20 @@ package struct Inbox: Codable, Sendable {
     package var outbox: [MailDraft]?
     package var people: [Identity] { directory ?? [] }
     package var drafts: [MailDraft] { outbox ?? [] }
+    package func replyDraft(for item: Item) -> MailDraft? {
+        guard case .gmail(let thread, _, _, _) = item.destination else { return nil }
+        return drafts.first { $0.thread == thread && $0.record.update == nil }
+    }
     package mutating func keep(_ draft: MailDraft) {
+        // Once the full editor owns the reply, keep only one editable copy.
+        // An explicit request update is independent of a regular reply.
+        if let thread = draft.thread, draft.record.update == nil,
+            let index = items.firstIndex(where: { $0.id == "gmail:" + thread }),
+            items[index].revision == draft.revision, !draft.isEmpty
+        {
+            items[index].draft = ""
+            items[index].draftedBy = nil
+        }
         var pending = drafts.filter { $0.id != draft.id }
         if !draft.isEmpty { pending.insert(draft, at: 0) }
         outbox = pending
@@ -237,9 +263,17 @@ package struct Inbox: Codable, Sendable {
     @discardableResult
     package mutating func merge(_ incoming: [Item]) -> [String] {
         var changed: [String] = []
+        guard !incoming.isEmpty else { return [] }
+        var positions = [String: Int]()
+        for i in items.indices { positions[items[i].id] = i }
         for var item in incoming {
+            let previous = positions[item.id]
+            if let previous {
+                item.linkedResponses = items[previous].linkedResponses
+                item.privateAsks = items[previous].privateAsks
+            }
             Triage.sort(&item, rules: rules)
-            if let i = items.firstIndex(where: { $0.id == item.id }) {
+            if let i = previous {
                 let old = items[i]
                 if item.source == .gmail, old.revision == item.revision, old.posts.last?.mail == nil,
                     item.posts.last?.mail != nil
@@ -250,10 +284,11 @@ package struct Inbox: Codable, Sendable {
                     items[i].mailAccount = item.mailAccount
                     continue
                 }
-                guard old.revision != item.revision, item.date >= old.date || old.posts.last?.mine == true else {
+                guard old.revision != item.revision,
+                    item.date >= old.date || (old.posts.last?.mine == true && old.posts.last?.mail == nil)
+                else {
                     continue
                 }
-                item.linkedResponses = old.linkedResponses
                 item.document = old.document
                 item.draft = old.draft
                 item.draftedBy = old.draftedBy
@@ -274,6 +309,7 @@ package struct Inbox: Codable, Sendable {
                 }
                 items[i] = item
             } else {
+                positions[item.id] = items.count
                 items.append(item)
             }
             changed.append(item.id)

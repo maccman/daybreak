@@ -81,7 +81,9 @@ package final class Persistence {
                 try db.write(
                     "INSERT INTO threads VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
                     [item.id], blob: JSONEncoder().encode(item))
-                try db.write("DELETE FROM search WHERE id=?", [item.id])
+                if !fresh && previous[item.id] != nil {
+                    try db.write("DELETE FROM search WHERE id=?", [item.id])
+                }
                 try db.write("INSERT INTO search(id,words) VALUES(?,?)", [item.id, item.searchText])
             }
             try db.write("COMMIT")

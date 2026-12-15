@@ -33,6 +33,7 @@ struct ThreadView: View {
                             postView(post, agent: item.source.agent && !post.mine)
                             if let mail = post.mail {
                                 MailDetails(m: m, mail: mail, post: post.id)
+                                if mail.record == nil { PrivateTracking(m: m, item: item, post: post) }
                             }
                         }
                         if let document = item.document {
@@ -56,7 +57,20 @@ struct ThreadView: View {
                                 }.padding(15).background(Color.shell, in: .rect(cornerRadius: 12))
                             }.buttonStyle(.plain)
                         }
-                        if !item.source.agent { composer }
+                        if let saved = m.db.replyDraft(for: item) {
+                            HStack {
+                                Image(systemName: saved.attempted == nil ? "doc" : "paperplane")
+                                Text(saved.text.isEmpty ? "Saved reply" : saved.text).lineLimit(1)
+                                Spacer()
+                                if saved.attempted == nil {
+                                    Button("Continue reply") { m.composing = saved }
+                                } else {
+                                    Button("View delivery") { m.navigate(Route(page: .workspace)) }
+                                }
+                            }.padding(15).background(Color.shell, in: .rect(cornerRadius: 12))
+                        } else if !item.source.agent {
+                            composer
+                        }
                         if !item.notes.isEmpty {
                             Label("Private agent chat", systemImage: "lock").font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(Color.faint)

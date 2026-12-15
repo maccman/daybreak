@@ -7,6 +7,7 @@ struct ComposeView: View {
     @State var draft: MailDraft
     @State var warning: String?
     @State private var review: MailDraft?
+    @State private var suggestions: RequestSuggestions?
     @State private var selection: TextSelection?
     private var recipients: [String] { (try? Address.resolve(draft.to, people: m.db.people)) ?? [] }
     private func addRequest() {
@@ -143,6 +144,14 @@ struct ComposeView: View {
                         }
                         .help("Select message text first to use it as the request")
                         .disabled(draft.record.asks.count >= 12)
+                        Button {
+                            do {
+                                suggestions = try RequestSuggestions(
+                                    draft: draft, people: m.db.people, preferences: m.db.preferences)
+                            } catch { warning = error.localizedDescription }
+                        } label: {
+                            Label("Suggest requests…", systemImage: "sparkles")
+                        }.disabled(draft.record.asks.count >= 12)
                     }
                     Spacer()
                     if !m.db.accounts.contains(.gmail) {
@@ -163,6 +172,20 @@ struct ComposeView: View {
             }.padding(.top, 15)
         }.padding(22).frame(width: 740, height: 536).background(Color.paper)
             .interactiveDismissDisabled()
+            .sheet(item: $suggestions) { snapshot in
+                SuggestionView(snapshot: snapshot) { proposed in
+                    guard snapshot.matches(draft, people: m.db.people) else {
+                        warning = "The recipients or message changed. Review your draft and try again."
+                        return
+                    }
+                    for ask in proposed
+                    where !draft.record.asks.contains(where: {
+                        $0.owner == ask.owner && $0.title == ask.title && $0.due == ask.due
+                    }) {
+                        draft.record.asks.append(ask)
+                    }
+                }
+            }
             .onAppear { focus = draft.to.isEmpty ? .to : (draft.subject.isEmpty ? .subject : .body) }
             .onChange(of: draft) { _, value in
                 m.db.keep(value)

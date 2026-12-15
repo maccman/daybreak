@@ -20,7 +20,7 @@ extension Model {
     }
 
     var openRequests: Int {
-        db.items.lazy.filter { $0.source == .gmail }.reduce(0) { total, item in
+        db.items.filter { $0.source == .gmail && (db.preferences.showSample || !$0.sample) }.reduce(0) { total, item in
             total + item.requests.filter { $0.open && $0.outgoing }.count
         }
     }
@@ -84,6 +84,9 @@ struct ThreadRequests: View {
                     .foregroundStyle(request.status == .review ? Color.sun : Color.dim)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(request.ask.title).fontWeight(.medium).textSelection(.enabled)
+                        if request.privateOnly {
+                            Label("Only on this Mac", systemImage: "lock").font(.caption).foregroundStyle(Color.dim)
+                        }
                         Text(request.ask.owner + (request.ask.due.map { "  ·  Due " + $0 } ?? ""))
                             .font(.callout).foregroundStyle(Color.dim)
                         if let outcome = request.outcome {
@@ -109,7 +112,12 @@ struct ThreadRequests: View {
                         Text(request.status.rawValue).font(.callout).foregroundStyle(
                             request.status == .review ? Color.sun : Color.dim)
                         if request.open && !item.sample {
-                            if request.outgoing {
+                            if request.privateOnly {
+                                Button("Stop tracking") {
+                                    m.edit(item.id) { $0.stopTracking(request.id) }
+                                    m.notify("Stopped tracking on this Mac")
+                                }
+                            } else if request.outgoing {
                                 HStack {
                                     Button("Resolve…") { m.act(.resolve, on: request, in: item) }
                                     Menu {
@@ -188,8 +196,12 @@ struct RequestBoard: View {
                                             )
                                             .foregroundStyle(section == .review ? Color.sun : Color.dim)
                                             VStack(alignment: .leading, spacing: 5) {
-                                                Text(request.ask.title).fontWeight(.medium)
-                                                Text(request.ask.owner + "  ·  " + entry.item.title).foregroundStyle(
+                                                Text((entry.item.sample ? "Sample · " : "") + request.ask.title)
+                                                    .fontWeight(.medium)
+                                                Text(
+                                                    (request.privateOnly ? "Private  ·  " : "") + request.ask.owner
+                                                        + "  ·  " + entry.item.title
+                                                ).foregroundStyle(
                                                     Color.dim
                                                 ).lineLimit(1)
                                                 if let outcome = request.outcome {

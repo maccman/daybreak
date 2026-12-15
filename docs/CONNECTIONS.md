@@ -49,7 +49,7 @@ Daybreak queries the 40 most recently updated assignments, skips completed or ca
 
 Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/DaybreakCore/Agent.swift) are required. In Settings, select the writing assistant and optionally enter an absolute executable path. Detection checks for a binary only. It doesn’t verify login or quota.
 
-A request includes up to 20 recent messages and side-chat entries, the current reply draft and your writing preferences. Style matching may add up to three previous replies to the same correspondent in that service. Automatic drafting submits up to three changed priority threads per service per sync, including the initial sync if enabled. Both options default off. Your CLI may contact its model provider and use your plan or API quota.
+A request includes up to 20 recent messages and side-chat entries, the current reply draft and your writing preferences. Style matching may add up to three previous replies to the same correspondent in that service. Automatic drafting submits up to three changed priority threads per service per sync, excluding the initial Gmail sync. Both options default off. Your CLI may contact its model provider and use your plan or API quota.
 
 ## Disconnecting
 

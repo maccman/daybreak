@@ -160,3 +160,25 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
         try await api.syncMail(previous: Mailbox(email: "other@example.org", cursor: "88"), known: [])
     }
 }
+
+@Test func deliveryCheckOnlyMatchesASentCopy() async throws {
+    var draft = MailDraft()
+    draft.to = "recipient@example.org"
+    draft.subject = "Budget"
+    draft.text = "Review when ready"
+    let mail = try draft.prepared(people: [], account: mailboxUser)
+    let api = service { path, query in
+        switch path {
+        case "messages":
+            #expect(query["q"] == "in:sent rfc822msgid:\(mail.messageID)")
+            return #"{"messages":[{"threadId":"received"},{"threadId":"out"}]}"#
+        case "received", "out":
+            return fixture(path, sent: path == "out").replacingOccurrences(
+                of: "<\(path)@example.org>", with: mail.messageID)
+        default: throw Problem("Check Sent must never attempt a delivery.")
+        }
+    }
+    let found = try await api.lookup(mail)
+    #expect(found?.id == "gmail:out")
+    #expect(found?.posts.first?.mine == true)
+}
