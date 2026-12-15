@@ -104,7 +104,7 @@ enum Vault {
     private let state = UUID().uuidString
     private var redirect = ""
 
-    func signIn(id: String, secret: String, contacts: Bool) async throws -> Credential {
+    func signIn(id: String, secret: String) async throws -> Credential {
         let verifier = UUID().uuidString + UUID().uuidString
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
         let params = NWParameters.tcp
@@ -126,7 +126,7 @@ enum Vault {
                         guard
                             let address = try? GoogleAccess.authorization(
                                 clientID: id, port: port, state: self.state,
-                                challenge: challenge, contacts: contacts), NSWorkspace.shared.open(address)
+                                challenge: challenge), NSWorkspace.shared.open(address)
                         else {
                             self.cancel()
                             return

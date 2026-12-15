@@ -7,14 +7,16 @@ private func fixture() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
 }
 
-@Test func googleDesktopAndOptionalContacts() throws {
+@Test func googleDesktopRequestsReadOnlyContactsByDefault() throws {
     let json = #"{"installed":{"client_id":"example.apps.googleusercontent.com","client_secret":"sample"}}"#
     #expect(try DesktopClient.read(Data(json.utf8)).secret == "sample")
     #expect(throws: Problem.self) {
         try DesktopClient.read(Data(json.replacingOccurrences(of: "installed", with: "web").utf8))
     }
-    #expect(GoogleAccess.requested(includeContacts: false) == "\(GoogleAccess.mail) \(GoogleAccess.profile)")
-    #expect(GoogleAccess.requested(includeContacts: true).hasSuffix(" " + GoogleAccess.contacts))
+    #expect(
+        GoogleAccess.requestedScopes
+            == [GoogleAccess.mail, GoogleAccess.profile, GoogleAccess.contacts].joined(separator: " "))
+    #expect(GoogleAccess.contacts.hasSuffix("/contacts.readonly"))
     for value in [
         "https://lh3.googleusercontent.com.other.org/a", "http://lh3.googleusercontent.com/a",
         "https://a@lh3.googleusercontent.com/a", "file:///tmp/portrait",
@@ -196,12 +198,12 @@ private func fixture() -> URL {
 
 @Test func oauthUsesLoopbackAndRejectsAmbiguousCallbacks() throws {
     let address = try GoogleAccess.authorization(
-        clientID: "example", port: 5789, state: "nonce", challenge: "test", contacts: false)
+        clientID: "example", port: 5789, state: "nonce", challenge: "test")
     let fields = try #require(URLComponents(url: address, resolvingAgainstBaseURL: false)?.queryItems)
     let params = Dictionary(uniqueKeysWithValues: fields.map { ($0.name, $0.value ?? "") })
     #expect(address.host == "accounts.google.com")
     #expect(params["redirect_uri"] == "http://127.0.0.1:5789/")
-    #expect(params["scope"] == GoogleAccess.requested(includeContacts: false))
+    #expect(params["scope"] == GoogleAccess.requestedScopes)
     #expect(params["access_type"] == "offline" && params["code_challenge_method"] == "S256")
     #expect(params["client_secret"] == nil && params["code_verifier"] == nil)
     func parse(_ query: String) -> GoogleAccess.Callback? {

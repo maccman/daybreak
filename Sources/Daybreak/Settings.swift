@@ -49,10 +49,20 @@ struct Connections: View {
             Section {
                 ForEach(Source.services) { source in
                     let linked = m.db.accounts.contains(source)
+                    let account = source == .gmail ? m.db.mailbox?.email : nil
                     HStack(spacing: 12) {
-                        Mark(source: source, size: 23).frame(width: 29)
+                        if let account {
+                            ContactAvatar(name: m.photos.profile?.name ?? account, email: account, size: 29)
+                        } else {
+                            Mark(source: source, size: 23).frame(width: 29)
+                        }
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(source.rawValue).fontWeight(.medium)
+                            HStack(spacing: 6) {
+                                Text(source.rawValue).fontWeight(.medium)
+                                if let account {
+                                    Text(account).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                }
+                            }
                             if m.paused(source) {
                                 Text("Sync paused").foregroundStyle(.secondary).font(.callout)
                             } else if let problem = m.issues[source] {
@@ -70,13 +80,25 @@ struct Connections: View {
                                 Text(m.db.synced[source.rawValue].map { "Synced \($0.formatted())" } ?? source.scope)
                                     .foregroundStyle(.secondary).font(.callout)
                             }
+                            if account != nil, let issue = m.photos.issue {
+                                Text(issue).foregroundStyle(.secondary).font(.callout)
+                            }
                         }
                         Spacer()
-                        if m.syncing.contains(source) { ProgressView().controlSize(.small) }
+                        if m.syncing.contains(source) || (account != nil && m.photos.loading) {
+                            ProgressView().controlSize(.small)
+                        }
                         Group {
                             if linked {
                                 Menu("Manage") {
                                     Button(m.paused(source) ? "Resume Sync" : "Pause Sync") { m.toggleSync(source) }
+                                    if let account {
+                                        Button("Refresh Contacts") {
+                                            do {
+                                                m.photos.refresh(account: account, credential: try Vault.get(.gmail))
+                                            } catch { m.error = error.localizedDescription }
+                                        }.disabled(m.photos.loading || m.paused(.gmail))
+                                    }
                                     Button("Reconnect…") { selected = source }
                                     Button("Disconnect and Remove Data…", role: .destructive) { removing = source }
                                 }.fixedSize()
@@ -104,46 +126,6 @@ struct Connections: View {
                 Text("Daybreak stores credentials in Keychain. You review each reply before sending.")
             }
 
-            Section {
-                if let email = m.db.mailbox?.email {
-                    HStack {
-                        ContactAvatar(name: m.photos.profile?.name ?? email, email: email, size: 32)
-                        VStack(alignment: .leading) {
-                            Text(m.photos.profile?.name ?? email)
-                            Text(
-                                m.photos.contacts.isEmpty
-                                    ? email : "\(m.photos.contacts.count) Google contact addresses"
-                            ).font(.callout).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if m.photos.loading { ProgressView().controlSize(.small) }
-                        Button("Refresh Photos") {
-                            do { m.photos.refresh(account: email, credential: try Vault.get(.gmail)) } catch {
-                                m.error = error.localizedDescription
-                            }
-                        }.disabled(m.photos.loading || m.paused(.gmail))
-                    }
-                    if let issue = m.photos.issue { Text(issue).foregroundStyle(.secondary) }
-                }
-                Toggle(
-                    "Use photos from Contacts on this Mac",
-                    isOn: Binding(
-                        get: { m.photos.local },
-                        set: { enabled in
-                            Task {
-                                do {
-                                    try await m.photos.setLocal(enabled)
-                                    m.db.preferences.useMacPhotos = enabled
-                                } catch { m.error = error.localizedDescription }
-                            }
-                        }))
-            } header: {
-                Text("Contact photos")
-            } footer: {
-                Text(
-                    "To change Google Contacts access, choose Manage → Reconnect. Custom photos in People take precedence."
-                )
-            }
             if m.db.accounts.contains(.slack) {
                 Section {
                     TextField("Slack search", text: $m.db.preferences.slackSearch, prompt: Text("to:me"))
@@ -188,7 +170,6 @@ struct AccountSheet: View {
     @State private var login: GoogleLogin?
     @State private var issue: String?
     @State private var advanced = false
-    @State private var contacts = false
     private let desktop = Credential.desktopClient
     private var google: Bool { source == .gmail && oauth }
     private var builtIn: Bool { source == .gmail && !advanced && desktop != nil }
@@ -212,10 +193,8 @@ struct AccountSheet: View {
             Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if source == .gmail {
                 if google {
-                    Toggle("Use Google Contacts for names and photos", isOn: $contacts).disabled(task != nil)
-                    Text(
-                        "Google Contacts is read-only. Daybreak matches photos by email address and never adds contacts to your team automatically."
-                    ).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("Google Contacts is read-only. Daybreak uses it for names, photos and address suggestions.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if desktop != nil {
                     Button(advanced ? "Use Daybreak sign-in" : "Use a custom client or token…") {
@@ -302,16 +281,11 @@ struct AccountSheet: View {
                                 let selectedClient = builtIn ? desktop : nil
                                 credential = try await auth.signIn(
                                     id: selectedClient?.id ?? client.trimmed,
-                                    secret: selectedClient?.secret ?? secret.trimmed, contacts: contacts)
-                                if !contacts { credential.scopes?.remove(GoogleAccess.contacts) }
+                                    secret: selectedClient?.secret ?? secret.trimmed)
                             }
                             try Task.checkCancellation()
                             try await m.connect(
                                 source, credential: credential, slackQuery: source == .slack ? slackSearch : nil)
-                            if google && contacts && credential.scopes?.contains(GoogleAccess.contacts) != true {
-                                m.error =
-                                    "Gmail is connected. Google Contacts was declined. Reconnect to allow contact photos."
-                            }
                             dismiss()
                         } catch { issue = error.localizedDescription }
                     }

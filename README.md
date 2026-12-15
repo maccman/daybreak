@@ -48,7 +48,7 @@ This produces an ad hoc signed app. Swift Package Manager resolves a pinned vers
 
 ### Mail and people
 
-Connect Gmail in **Settings → Connections**. You can opt into Google Contacts for address suggestions and photos, use Mac Contacts separately, or set a custom photo in **People**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
+Connect Gmail in **Settings → Connections**. Sign-in requests read-only Google Contacts access for names, photos and address suggestions. Daybreak uses Apple Contacts photos automatically with macOS permission. Set a custom photo in **People**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
 Press **⌘N** to compose a message. Enter email addresses or add contacts in **People** and type their @handles. An agent, colleague, group or role can receive ordinary email. Choose **Review** to check the resolved recipients, Cc, text and attachments before sending. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup, directory format and migration](docs/CONNECTIONS.md)
 

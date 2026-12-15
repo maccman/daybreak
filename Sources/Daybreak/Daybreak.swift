@@ -249,6 +249,12 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.importReports()
+            model.photos.updateLocalAccess()
+        }
+        .task(id: model.db.mailbox != nil || !model.db.people.isEmpty) {
+            if model.db.mailbox != nil || !model.db.people.isEmpty {
+                await model.photos.requestLocalPhotos()
+            }
         }
         .task {
             model.updates.start()

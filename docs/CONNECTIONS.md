@@ -4,13 +4,13 @@ Open **Settings → Connections** with ⌘4. The Settings window opens alongside
 
 ## Gmail
 
-1. Choose **Gmail → Connect**. Check **Use Google Contacts for names and photos** if you want suggestions in To and Cc and photos matched by email. You can change that choice later with **Manage → Reconnect**.
+1. Choose **Gmail → Connect**. Google sign-in requests read-only Google Contacts access for names, photos and address suggestions. If you previously declined it, choose **Manage → Reconnect** to grant access.
 2. Choose **Sign In with Google** and complete the browser prompt. A build without a configured client asks for a [desktop client](GOOGLE.md). Use **Import Desktop Client** to load its JSON. For temporary connections you can use an access token that cannot refresh itself.
-3. Daybreak requests offline Gmail read/write access and your profile. Google Contacts is read-only and optional. Connecting does not enable Gmail triage. The browser redirects to an ephemeral loopback port. Daybreak checks the state value and uses PKCE.
+3. Daybreak requests offline Gmail read/write access and your profile. You can decline Contacts and still use Gmail. Connecting does not enable Gmail triage. The browser redirects to an ephemeral loopback port. Daybreak checks the state value and uses PKCE.
 
 The first import uses Gmail’s unread labels. Opening, archiving and snoozing in Daybreak are local actions. To explicitly change read status for an entire Gmail thread, open **More actions → Gmail Read Status**. Reconnect older read/send-only accounts for that capability.
 
-Choose **Settings → Connections → Contact photos** to refresh Google photos or opt into Mac Contacts. In **People**, choose **… → Choose Photo** to set a local override for a person or agent. Daybreak prefers a custom photo, then a unique Mac Contacts match, then a Google photo. Matching is by address. Your team list remains a separate, explicit choice.
+Daybreak refreshes Google contacts when you connect or open the app. Use **Gmail → Manage → Refresh Contacts** to refresh them manually. When you connect Gmail or add people, Daybreak asks macOS for Apple Contacts access to match photos. You can change access in **System Settings → Privacy & Security → Contacts**. In **People**, choose **… → Choose Photo** to set a local override for a person or agent. Daybreak prefers a custom photo, then a unique Mac Contacts match, then a Google photo. Matching is by address. Your team list remains a separate, explicit choice.
 
 Daybreak pages through the last 30 days of Inbox and Sent and refreshes previously known threads. It downloads up to 16 threads at a time and saves the remaining IDs with the history cursor. Settings shows how many threads remain. New arrivals take priority. If Google limits the import, Daybreak keeps the connection and retries after a delay. In manual mode, use **Sync Now** for each subsequent batch. It stores full returned conversations including sent-only messages. Later syncs use Gmail history. If the cursor expires, the app reloads the window, extending it back to the previous sync, and checks known conversations. Local history survives upstream archival. The first import skips automatic model calls. [Gmail synchronization](https://developers.google.com/workspace/gmail/api/guides/sync)
 

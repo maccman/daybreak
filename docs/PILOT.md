@@ -13,7 +13,7 @@ Use fictional messages, accounts approved for the exercise and a separate data d
 
 ## Controlled Google accounts
 
-- Check sign-in, partial consent, profile photos, read-only Contacts, cancellation, token expiry and reconnect. Try duplicate addresses and a missing photo. Confirm photo suggestions cannot authorize recipients. Test a Gmail read-status change and reversal on a test conversation.
+- Check sign-in, partial consent, profile photos, read-only Google Contacts, cancellation, token expiry and reconnect. Grant and revoke Apple Contacts access and check that photos fall back correctly. Try duplicate addresses and a missing photo. Confirm photo suggestions cannot authorize recipients. Test a Gmail read-status change and reversal on a test conversation.
 - Use a customer, support owner and teammate mailbox. Repeat with a controlled agent mailbox as the teammate. Compare actual received headers, recipients, bodies and attachments. Ensure team discussion and private notes stay off the customer wire. Check Cc for visible teammates and Bcc for private ones.
 - Repeat with changed Reply-To, absent or ambiguous references and two concurrent drafts. New team mail must invalidate the prior review. Check that the ownership note remains advisory.
 - Simulate a timeout after provider acceptance, delayed Sent indexing, an expired history cursor, disconnects, sleep and wake. Never retry delivery automatically. Review the delivery record after relaunch.

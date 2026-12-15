@@ -66,7 +66,7 @@ private enum Thumbnails {
     private(set) var contacts: [PhotoContact] = []
     private var directory: [String: PhotoContact] = [:]
     private(set) var revision = 0
-    private(set) var local = false
+    private var local = false
     var issue: String?
     private(set) var loading = false
     @ObservationIgnored private var job: Task<Void, Never>?
@@ -93,19 +93,19 @@ private enum Thumbnails {
         reset()
     }
 
-    func setLocal(_ value: Bool) async throws {
-        if value {
-            guard try await CNContactStore().requestAccess(for: .contacts) else {
-                throw Problem("Allow Contacts in System Settings → Privacy & Security → Contacts.")
-            }
+    // Let macOS own the permission. Avoid prompting for a sample-only inbox.
+    func requestLocalPhotos() async {
+        if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
+            _ = try? await CNContactStore().requestAccess(for: .contacts)
         }
-        local = value
-        reset()
+        updateLocalAccess()
     }
 
-    func configureLocal(_ enabled: Bool) {
+    func updateLocalAccess() {
         let status = CNContactStore.authorizationStatus(for: .contacts)
-        local = enabled && (status == .authorized)
+        let allowed = status == .authorized
+        guard local != allowed else { return }
+        local = allowed
         reset()
     }
 
@@ -135,11 +135,11 @@ private enum Thumbnails {
                 contacts = entries
                 directory = Dictionary(uniqueKeysWithValues: entries.map { ($0.email, $0) })
                 if permissions.contains(GoogleAccess.profile), own == nil {
-                    issue = "Profile unavailable. Refresh photos to try again."
+                    issue = "Profile unavailable. Choose Manage → Refresh Contacts to try again."
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                issue = "Couldn’t load Google photos. Check Google Contacts access and try again."
+                issue = "Couldn’t load Google Contacts. Choose Manage → Refresh Contacts to try again."
             }
             if !Task.isCancelled {
                 loading = false

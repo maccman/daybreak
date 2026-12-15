@@ -22,7 +22,7 @@ package enum GoogleAccess {
     package static let mail = "https://www.googleapis.com/auth/gmail.modify"
     package static let contacts = "https://www.googleapis.com/auth/contacts.readonly"
     package static let profile = "https://www.googleapis.com/auth/userinfo.profile"
-    package static func authorization(clientID: String, port: UInt16, state: String, challenge: String, contacts: Bool)
+    package static func authorization(clientID: String, port: UInt16, state: String, challenge: String)
         throws -> URL
     {
         guard !clientID.isEmpty, !state.isEmpty, !challenge.isEmpty, port != 0,
@@ -32,7 +32,7 @@ package enum GoogleAccess {
         }
         let parameters = [
             "client_id": clientID, "redirect_uri": "http://127.0.0.1:\(port)/", "response_type": "code",
-            "scope": requested(includeContacts: contacts), "code_challenge_method": "S256",
+            "scope": requestedScopes, "code_challenge_method": "S256",
             "code_challenge": challenge, "state": state, "access_type": "offline", "prompt": "consent",
         ]
         url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
@@ -57,9 +57,7 @@ package enum GoogleAccess {
         return .granted(value)
     }
 
-    package static func requested(includeContacts: Bool) -> String {
-        ([mail, profile] + (includeContacts ? [contacts] : [])).joined(separator: " ")
-    }
+    package static let requestedScopes = [mail, profile, contacts].joined(separator: " ")
 }
 
 package struct PhotoContact: Codable, Equatable, Sendable, Identifiable {

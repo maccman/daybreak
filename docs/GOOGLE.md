@@ -8,15 +8,15 @@ Configured builds offer **Sign In with Google** under **Settings → Connections
 2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure the app name, support email, audience and developer email. Review the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy). For external testing, keep the audience in **Testing** and add each approved tester in [Audience](https://console.cloud.google.com/auth/audience).
 3. Configure the following scopes under [Data Access](https://console.cloud.google.com/auth/scopes). Use the exact values requested by [GoogleAccess](../Sources/DaybreakCore/Google.swift).
 4. In [Clients](https://console.cloud.google.com/auth/clients), create a **Desktop app** client. Download its JSON into a private location outside the checkout. Import it in Daybreak. A web client or service account cannot be substituted.
-5. Test both choices for Contacts. Verify that cancelling consent leaves prior credentials intact. Use a controlled mailbox to verify a send and a reversible Gmail read-status change before a pilot. For first sign-in, leave Gmail triage and automatic drafting off.
+5. Test granting and declining Contacts during Google consent. Verify that cancelling consent leaves prior credentials intact. Use a controlled mailbox to verify a send and a reversible Gmail read-status change before a pilot. For first sign-in, leave Gmail triage and automatic drafting off.
 
 | OAuth scope | Use in Daybreak |
 | --- | --- |
 | `https://www.googleapis.com/auth/gmail.modify` | Read Inbox and Sent, refresh threads, download attachments, send reviewed messages, and explicitly mark Gmail threads read or unread. |
 | `https://www.googleapis.com/auth/userinfo.profile` | Read the account holder’s name and profile photo from the People API. |
-| `https://www.googleapis.com/auth/contacts.readonly` | Optional. Read saved contacts’ names, addresses and photos for exact matches and recipient suggestions. |
+| `https://www.googleapis.com/auth/contacts.readonly` | Requested by default. Read saved contacts’ names, addresses and photos for exact matches and recipient suggestions. |
 
-Signing in uses the [installed-app browser flow](https://developers.google.com/identity/protocols/oauth2/native-app) with an ephemeral IPv4 loopback port, PKCE and a fresh state value. Daybreak keeps grants in macOS Keychain. A declined Contacts grant leaves Gmail usable. Reconnect to change Daybreak’s use of Contacts. To revoke the grant itself, use [Google Account connections](https://myaccount.google.com/connections).
+Signing in uses the [installed-app browser flow](https://developers.google.com/identity/protocols/oauth2/native-app) with an ephemeral IPv4 loopback port, PKCE and a fresh state value. Daybreak keeps grants in macOS Keychain. A declined Contacts grant leaves Gmail usable. Reconnect to request Contacts again. To revoke the grant itself, use [Google Account connections](https://myaccount.google.com/connections).
 
 ## Packaging
 

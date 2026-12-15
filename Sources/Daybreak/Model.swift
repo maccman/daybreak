@@ -105,7 +105,6 @@ import SwiftUI
         }
         db.normalizeReportRouting()
         db.wakeDue(.now)
-        photos.configureLocal(db.preferences.useMacPhotos == true)
         if let email = db.mailbox?.email, !paused(.gmail), let credential = try? Vault.get(.gmail) {
             photos.refresh(account: email, credential: credential)
         }
