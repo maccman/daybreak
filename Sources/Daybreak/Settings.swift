@@ -8,7 +8,7 @@ extension Source {
     var guidance: String {
         switch self {
         case .gmail:
-            "Daybreak can read and send Gmail and update read status. It imports 30 days of Inbox and Sent. You review mail before sending. Gmail triage is a separate opt-in."
+            "Start with recent conversations, requests and alerts. Daybreak sorts 30 days of Inbox and Sent on this Mac. You can load older mail in Search and choose AI triage separately."
         case .slack:
             "Paste a Slack user OAuth token (xoxp) with search:read. Add chat:write to reply. The search query controls which messages you import."
         case .github:
@@ -44,6 +44,8 @@ struct Connections: View {
     @Bindable var m: Model
     @State private var selected: Source?
     @State private var removing: Source?
+    @State private var openingInbox = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Form {
@@ -72,11 +74,9 @@ struct Connections: View {
                                 }
                                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                                     .font(.callout).textSelection(.enabled)
-                            } else if source == .gmail, let mailbox = m.db.mailbox, mailbox.remaining > 0 {
-                                Text("Importing mail · \(mailbox.remaining) threads remaining")
+                            } else if source == .gmail, let mailbox = m.db.mailbox, mailbox.importing {
+                                Text(mailbox.importDescription)
                                     .foregroundStyle(.secondary).font(.callout)
-                            } else if source == .gmail, linked, m.db.mailbox?.cursor.isEmpty == true {
-                                Text("Connected · Preparing inbox…").foregroundStyle(.secondary).font(.callout)
                             } else {
                                 Text(m.db.synced[source.rawValue].map { "Synced \($0.formatted())" } ?? source.scope)
                                     .foregroundStyle(.secondary).font(.callout)
@@ -104,7 +104,10 @@ struct Connections: View {
                                     Button("Disconnect and Remove Data…", role: .destructive) { removing = source }
                                 }.fixedSize()
                             } else {
-                                Button("Connect…") { selected = source }
+                                Button("Connect…") {
+                                    openingInbox = source == .gmail
+                                    selected = source
+                                }
                             }
                         }.disabled(
                             m.syncing.contains(source)
@@ -129,7 +132,9 @@ struct Connections: View {
 
             Section {
                 Toggle("Use photos from Apple Contacts", isOn: $m.useMacPhotos)
-                if m.db.mailbox != nil && !m.photos.hasOtherContactsAccess && !m.paused(.gmail) {
+                if m.db.mailbox != nil && !m.photos.hasOtherContactsAccess && !m.paused(.gmail)
+                    && !m.restoringGmail && !m.keychainRequired.contains(.gmail)
+                {
                     Text("For photos of unsaved senders, choose Gmail → Manage → Reconnect and allow Other contacts.")
                         .foregroundStyle(.secondary)
                 }
@@ -170,18 +175,24 @@ struct Connections: View {
                     Text("Connecting an account hides sample conversations. You can show them again in General.")
                 }
             }
-        }.sheet(item: $selected) { src in AccountSheet(m: m, source: src, slackSearch: m.db.preferences.slackSearch) }
-            .alert(
-                "Disconnect \(removing?.rawValue ?? "account")?",
-                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing
-            ) { source in
-                Button("Disconnect", role: .destructive) { m.disconnect(source) }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text(
-                    "This removes the saved credential, imported threads, rules, private notes and unsent drafts for this account from your Mac. The originals stay with the provider."
-                )
+        }.sheet(
+            item: $selected,
+            onDismiss: {
+                if openingInbox && m.db.mailbox != nil { dismiss() }
+                openingInbox = false
             }
+        ) { src in AccountSheet(m: m, source: src, slackSearch: m.db.preferences.slackSearch) }
+        .alert(
+            "Disconnect \(removing?.rawValue ?? "account")?",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing
+        ) { source in
+            Button("Disconnect", role: .destructive) { m.disconnect(source) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(
+                "This removes the saved credential, imported threads, rules, private notes and unsent drafts for this account from your Mac. The originals stay with the provider."
+            )
+        }
     }
 }
 
@@ -221,7 +232,7 @@ struct AccountSheet: View {
             if source == .gmail {
                 if google {
                     Text(
-                        "Google Contacts supplies names, photos and address suggestions. Allow Other contacts for photos of unsaved senders. Both permissions are read-only and optional."
+                        "Daybreak can read and send Gmail and update read status. You review mail before sending. Google Contacts provides names, photos and address suggestions. Allow Other contacts for photos of unsaved senders. Both contact permissions are read-only and optional."
                     )
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }

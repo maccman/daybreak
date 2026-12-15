@@ -251,14 +251,15 @@ struct RootView: View {
             model.importReports()
             model.photos.updateLocalAccess(enabled: model.useMacPhotos)
         }
-        .task(id: model.photos.loading) {
-            guard !model.photos.loading, model.writable else { return }
+        .task(id: model.canCleanUpMail) {
+            guard model.canCleanUpMail else { return }
             let changes = await model.db.mailCleanup(contacts: Set(model.photos.contacts.map(\.email)))
             guard !Task.isCancelled, !changes.isEmpty else { return }
             model.db.applyMailCleanup(changes, contacts: Set(model.photos.contacts.map(\.email)))
         }
         .task {
             model.updates.start()
+            await model.restoreGmail()
             let network = NWPathMonitor()
             network.pathUpdateHandler = { path in
                 guard path.status == .satisfied else { return }

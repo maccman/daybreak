@@ -94,6 +94,8 @@ import SwiftUI
         focusCompose = ComposeFocus(thread: item.id, audience: audience)
     }
     var focusSearch = 0
+    var restoringGmail = false
+    var keychainRequired: Set<Source> = []
     var syncing: Set<Source> = []
     var issues: [Source: String] = [:]
     var retries: [Source: SyncRetry] = [:]
@@ -113,7 +115,7 @@ import SwiftUI
 
     @ObservationIgnored private var positions: [String: Int] = [:]
     @ObservationIgnored private var cachedIndex: (generation: Int, value: ConversationIndex)?
-    @ObservationIgnored private var cachedOverview: (generation: Int, value: InboxOverview)?
+    @ObservationIgnored private var cachedOverview: (generation: Int, clock: Date, value: InboxOverview)?
     @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
 
     init(folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init()) {
@@ -130,18 +132,20 @@ import SwiftUI
         db.protectExistingReplyDrafts()
         db.wakeDue(.now)
         photos.updateLocalAccess(enabled: useMacPhotos)
-        photos.useBrandLogos = useBrandLogos && !paused(.gmail)
-        if let email = db.mailbox?.email, !paused(.gmail), let credential = try? Vault.get(.gmail) {
-            photos.refresh(account: email, credential: credential)
-        }
+        restoringGmail = db.mailbox != nil && db.accounts.contains(.gmail) && !paused(.gmail)
+        updateBrandAccess()
     }
 
     var useBrandLogos: Bool {
         get { db.preferences.useBrandLogos == true }
         set {
             db.preferences.useBrandLogos = newValue
-            photos.useBrandLogos = newValue && !paused(.gmail)
+            updateBrandAccess()
         }
+    }
+
+    func updateBrandAccess() {
+        photos.useBrandLogos = useBrandLogos && !paused(.gmail) && !restoringGmail && !keychainRequired.contains(.gmail)
     }
 
     var useMacPhotos: Bool {
@@ -213,13 +217,32 @@ import SwiftUI
     }
 
     var overview: InboxOverview {
-        if let cachedOverview, cachedOverview.generation == dbGeneration { return cachedOverview.value }
-        let value = InboxOverview(inbox: db, index: conversations)
-        cachedOverview = (dbGeneration, value)
+        if let cachedOverview, cachedOverview.generation == dbGeneration, cachedOverview.clock == clock {
+            return cachedOverview.value
+        }
+        let value = InboxOverview(inbox: db, index: conversations, now: clock)
+        cachedOverview = (dbGeneration, clock, value)
         return value
     }
 
+    /// Give the first screen a clear end without changing routing, search or read state.
+    static let priorityPageSize = 12
+    var priorityRemainder: Int {
+        guard inboxScope == .priority, !route.expandedPriority, route.filters == .init() else { return 0 }
+        return max(0, allRows.count - Self.priorityPageSize)
+    }
+
     var rows: [Item] {
+        let list = allRows
+        if inboxScope == .priority, !route.expandedPriority, route.filters == .init(),
+            list.count > Self.priorityPageSize
+        {
+            return Array(list.prefix(Self.priorityPageSize))
+        }
+        return list
+    }
+
+    private var allRows: [Item] {
         if route.page == .search, route.thread != nil, !route.query.trimmed.isEmpty {
             return results.prefix(searchLimit).compactMap { lookup($0.id) }
         }
@@ -227,11 +250,12 @@ import SwiftUI
             return resultsFor == key ? Array(results.prefix(searchLimit)) : []
         }
         if route.page == .people { return [] }
-        let key = ListRequest(route, newest: newest)
+        let key = ListRequest(route, newest: newest, scope: inboxScope, now: clock)
         if let cachedList, cachedList.generation == dbGeneration, cachedList.key == key { return cachedList.items }
         let items = db.filtered(
-            bucket: key.needsOnly ? .needs : key.page.bucket, filters: key.filters,
-            newest: key.newest, index: conversations, including: key.includes)
+            bucket: key.scope == .needs ? .needs : key.page.bucket, filters: key.filters,
+            newest: key.newest, index: conversations, priorityAt: key.scope == .priority && !key.newest ? clock : nil,
+            including: key.includes)
         cachedList = (dbGeneration, key, items)
         return items
     }

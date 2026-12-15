@@ -73,6 +73,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var mailAccount: String?
     package var mailSignals: MailSignals?
     var mailRoute: MailRoute?
+    // Older mail requested from Search should not count as a new inbox arrival.
+    package var historyOnly: Bool?
     package var privateAsks: [String: [Ask]]?
     package var conversationDrafts: [String: String]?
     package var draftRecipients: [String: ConversationRecipients]?
@@ -95,7 +97,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var document: String?
     package var notes: [Post] = []
     package var saved = false
-    package var inInbox: Bool { [.needs, .active, .seeing].contains(bucket) }
+    package var inInbox: Bool { historyOnly != true && [.needs, .active, .seeing].contains(bucket) }
     package var isNotification: Bool { id.hasPrefix("report:") || id.hasPrefix("notification:") }
     package var sample: Bool { destination == .sample }
     package var searchText: String {
@@ -338,7 +340,7 @@ package struct Inbox: Codable, Sendable {
 
     package func filtered(
         bucket: Bucket? = nil, filters: InboxFilters = .init(), search: String = "", newest: Bool = false,
-        index: ConversationIndex? = nil, including: (Item) -> Bool = { _ in true }
+        index: ConversationIndex? = nil, priorityAt: Date? = nil, including: (Item) -> Bool = { _ in true }
     ) -> [Item] {
         // Sort lightweight keys, avoiding repeated timeline lookups and copies of full items.
         var matches: [(position: Int, priority: Int, date: Date)] = []
@@ -351,7 +353,8 @@ package struct Inbox: Codable, Sendable {
                 let text = item.searchText
                 guard words.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { continue }
             }
-            matches.append((position, item.priority, index?.latestDate(in: item) ?? item.date))
+            let rank = priorityAt.map { item.priorityRank(at: $0) } ?? item.priority
+            matches.append((position, rank, index?.latestDate(in: item) ?? item.date))
         }
         matches.sort {
             if !newest && $0.priority != $1.priority { return $0.priority > $1.priority }
