@@ -1,5 +1,6 @@
 import AppKit
 import DaybreakCore
+import DaybreakMetal
 import SwiftUI
 
 @MainActor @Observable final class Model {
@@ -61,7 +62,8 @@ import SwiftUI
     var selection: String?
     var newest = false
     let updates = Updates()
-    let decisions = DecisionQueue { try Vault.get(Vault.decisions).token }
+    let deviceModel: DeviceModel
+    let decisions: DecisionQueue
     var message: String?
     var error: String?
     var reversal: Reversal?
@@ -117,6 +119,11 @@ import SwiftUI
     @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
 
     init(folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init()) {
+        let classifier = DeviceClassifier(folder: folder)
+        deviceModel = DeviceModel(classifier: classifier)
+        decisions = DecisionQueue(onDevice: { try await classifier.classify($0) }) {
+            try Vault.get(Vault.decisions).token
+        }
         photos = Portraits(folder: folder, permission: contactPermission)
         store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
         writer = InboxWriter(url: store.url)
@@ -165,6 +172,7 @@ import SwiftUI
     func stop() {
         attachments.clear()
         decisions.cancel()
+        deviceModel.cancel()
         for job in jobs.values { job.cancel() }
         save()
     }

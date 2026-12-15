@@ -59,8 +59,12 @@ package struct InboxDecision: Codable, Equatable, Sendable {
     package let confidence: Double
     package let categoryConfidence: Double
     package var signals: MailSignals?
+    // Only the native model reports the combined probability of the two Needs you labels.
+    package var actionProbability: Double?
+    static let deviceThreshold = 0.80
     var canHide: Bool {
-        attention == .routine && confidence >= 0.95 && signals?.lowRisk == true
+        guard actionProbability == nil else { return false }
+        return attention == .routine && confidence >= 0.95 && signals?.lowRisk == true
             && categoryConfidence >= 0.7 && [.update, .finance, .other].contains(category)
     }
 
@@ -76,10 +80,16 @@ package struct InboxDecision: Codable, Equatable, Sendable {
 
 /// A snapshot identifies one incoming revision. Only Evidence is sent over the network.
 package struct DecisionInput: Equatable, Sendable {
-    struct Evidence: Encodable, Equatable, Sendable {
-        let source: String
-        let subject: String
-        let message: String
+    package struct Evidence: Encodable, Equatable, Sendable {
+        package let source: String
+        package let subject: String
+        package let message: String
+
+        package init(source: String, subject: String, message: String) {
+            self.source = source
+            self.subject = subject
+            self.message = message
+        }
     }
     package let id: String
     package let source: Source
@@ -167,7 +177,17 @@ extension Inbox {
         // Category and attention have independent confidence estimates.
         if item.source == .gmail { item.mailSignals = result.signals }
         if result.categoryConfidence >= 0.7 { item.decision = result }
-        if result.confidence >= 0.8 && item.requestRouting == nil {
+        if input.engine == .onDevice {
+            // Positive routing only. Do not demote local requests or hide any mail.
+            if item.requestRouting == nil, let probability = result.actionProbability,
+                (InboxDecision.deviceThreshold...1).contains(probability),
+                result.attention == .action || result.attention == .urgent
+            {
+                item.bucket = .needs
+                item.priority = max(item.priority, result.attention == .urgent ? 4 : 3)
+                item.reason = "On-device · " + result.label
+            }
+        } else if result.confidence >= 0.8 && item.requestRouting == nil {
             switch result.attention {
             case .urgent, .action:
                 item.bucket = .needs
@@ -256,19 +276,24 @@ package struct Decisions: Sendable {
         return result
     }
 
-    private struct Payload: Encodable {
-        struct Question: Encodable {
-            let type: String
-            let name: String
-            let instructions: String
-            let choices: [[String: String]]?
-            init(name: String, instructions: String, choices: [[String: String]]? = nil) {
-                self.type = choices == nil ? "predicate" : "choice"
-                self.name = name
-                self.instructions = instructions
-                self.choices = choices
-            }
+    package struct Question: Encodable, Sendable {
+        package let type: String
+        package let name: String
+        package let instructions: String
+        package let choices: [[String: String]]?
+        init(name: String, instructions: String, choices: [[String: String]]? = nil) {
+            self.type = choices == nil ? "predicate" : "choice"
+            self.name = name
+            self.instructions = instructions
+            self.choices = choices
         }
+    }
+
+    static func questions(for evidence: DecisionInput.Evidence) -> [Question] {
+        payload(evidence).questions
+    }
+
+    private struct Payload: Encodable {
         struct Message: Encodable {
             struct Part: Encodable {
                 let type = "input_json"

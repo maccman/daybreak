@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Use one CLI process at a time or up to four API requests. Replacing one thread
+/// Use one native classification or CLI process at a time or up to four API requests. Replacing one thread
 /// invalidates its old callback, even if the transport completes after cancellation.
 @Observable @MainActor package final class DecisionQueue {
     private struct Job {
@@ -17,6 +17,7 @@ import Observation
     }
 
     private let client: Decisions
+    private let onDevice: @Sendable (DecisionInput.Evidence) async throws -> InboxDecision
     private let key: @Sendable () async throws -> String
     @ObservationIgnored private var pending: [Job] = []
     @ObservationIgnored private var active: [String: Active] = [:]
@@ -37,7 +38,14 @@ import Observation
     package private(set) var issue: String?
     package private(set) var lastMilliseconds: Int?
 
-    package init(client: Decisions = Decisions(), key: @escaping @Sendable () async throws -> String) {
+    package init(
+        client: Decisions = Decisions(),
+        onDevice: @escaping @Sendable (DecisionInput.Evidence) async throws -> InboxDecision = { _ in
+            throw Problem("On-device triage is unavailable.")
+        },
+        key: @escaping @Sendable () async throws -> String
+    ) {
+        self.onDevice = onDevice
         self.client = client
         self.key = key
     }
@@ -154,7 +162,10 @@ import Observation
         do {
             let work: [Job]
             let results: [Decisions.Outcome]
-            if let agent = first.input.engine.agent {
+            if first.input.engine == .onDevice {
+                work = [first]
+                results = [.decision(try await onDevice(first.input.evidence))]
+            } else if let agent = first.input.engine.agent {
                 work = [first]
                 let cli = CLITriage(agent: agent, path: first.input.path)
                 results = [.decision(try await cli.classify(first.input.evidence))]
@@ -195,7 +206,7 @@ import Observation
         } catch {
             guard jobs.contains(where: live) else { return }
             issue =
-                first.input.engine.agent != nil
+                first.input.engine != .api
                 ? error.localizedDescription : (error as? DecisionError ?? .noKey).localizedDescription
             // Do not fan out transport, authentication or quota failures.
             retryAfter = Date.now.addingTimeInterval(60)

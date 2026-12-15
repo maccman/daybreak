@@ -42,6 +42,14 @@ cp "$bin/Daybreak" "$app/Contents/MacOS/"
 mkdir -p "$app/Contents/Frameworks"
 framework="$app/Contents/Frameworks/Sparkle.framework"
 ditto "$bin/Sparkle.framework" "$framework"
+metal="$app/Contents/Frameworks/llama.framework"
+ditto "$bin/llama.framework" "$metal"
+if [[ "$identity" == "-" ]]; then
+  codesign --force --sign - "$metal"
+else
+  codesign --force --timestamp --options runtime --sign "$identity" "$metal"
+fi
+cp Resources/{llama-LICENSE,d3-LICENSE,d3-NOTICE} "$app/Contents/Resources/"
 cp .build/artifacts/sparkle/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
 cp -R Resources/Marks "$app/Contents/Resources/"
 cp Resources/Sidebar.png "$app/Contents/Resources/"
