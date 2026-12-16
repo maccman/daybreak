@@ -13,28 +13,22 @@ extension Item {
             || posts.last?.mail?.hints?.starred == true
     }
 
-    // Give real exchanges and requests precedence over standalone notifications.
-    package func priorityRank(at now: Date) -> Int {
-        guard source == .gmail, !sample else { return priority * 2 }
-        if keepInPriority { return 10 }
-        let recent = now.timeIntervalSince(date) < 2 * 86400
+    // Use the full model score for ordering. Explicit choices outrank
+    // predictions. Only unscored mail falls back to delivery metadata.
+    package func priorityRank(at now: Date) -> Double {
+        guard source == .gmail, !sample else { return Double(priority * 2) }
+        if keepInPriority { return 11 }
+        let freshness = 1 - min(1, max(0, now.timeIntervalSince(date) / (7 * 86400)))
         let exchange = posts.contains(where: \.mine)
-        let automated =
-            !exchange
-            && (hasAutomationHints
-                || (mailSignals?.priority == nil
-                    && MailRoute.offer.matches(
-                        String(title.prefix(250)) + " "
-                            + String(decoding: (posts.last?.text ?? "").utf8.prefix(420), as: UTF8.self))))
-        let bonus = recent ? 1 : 0
-        if bucket == .needs {
-            if !automated { return (exchange || priority == 4 ? 8 : 7) + bonus }
-            return (priority == 4 ? 6 : 4) + bonus
+        if let score = mailSignals?.priority {
+            // Six points for relevance, up to two for urgency and one each
+            // for an established exchange and recency.
+            return 6 * score + Double(max(0, priority - 2)) + (exchange ? 1 : 0) + freshness
         }
-        if exchange || mailSignals?.possibleAnswer == true { return 6 + bonus }
-        if (mailSignals?.priority ?? 0) >= 0.8 { return 5 + bonus }
-        if automated { return 1 + bonus }
-        return (mailRoute == .correspondence ? 4 : 3) + bonus
+        if bucket == .needs { return Double(priority * 2) + freshness }
+        if exchange || mailSignals?.possibleAnswer == true { return 6 + freshness }
+        if hasAutomationHints { return 1 + freshness }
+        return (mailRoute == .correspondence ? 4 : 3) + freshness
     }
 
     /// A view over the inbox, never a move. Explicit FYIs stay in All and Following.
@@ -45,16 +39,11 @@ extension Item {
         if keepInPriority { return true }
         guard posts.last?.mine == false, now.timeIntervalSince(date) <= 7 * 86400 else { return false }
         if bucket == .needs { return true }
-        if let score = mailSignals?.priority {
-            let automated = hasAutomationHints && !posts.contains(where: \.mine)
-            return score >= (automated ? 0.85 : 0.5) || (!automated && mailSignals?.possibleAnswer == true)
-        }
+        if let signals = mailSignals, signals.priority != nil { return signals.worthSeeing }
         if let decision, decision.confidence >= 0.8, decision.actionProbability == nil {
-            return decision.signals?.possibleAnswer == true
+            return decision.signals?.possibleAnswer == true || (decision.signals?.important ?? 0) >= 0.8
         }
-        if mailRoute == .mixed || mailRoute == .bulk { return false }
-        if posts.contains(where: \.mine) || mailRoute == .correspondence { return true }
-        if mailRoute == .important { return true }
-        return !hasAutomationHints
+        if posts.contains(where: \.mine) { return true }
+        return !hasAutomationHints && mailRoute != .mixed && mailRoute != .bulk
     }
 }

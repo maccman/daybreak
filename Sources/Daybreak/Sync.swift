@@ -2,26 +2,20 @@ import DaybreakCore
 import Foundation
 
 extension Model {
-    var canCleanUpMail: Bool {
+    var canPrepareMail: Bool {
         writable && !restoringGmail && !photos.loading && !keychainRequired.contains(.gmail)
     }
 
-    enum MailPreparation { case waiting, local, device }
-    var mailPreparation: MailPreparation {
-        guard canCleanUpMail, db.mailbox != nil else { return .waiting }
-        return db.preferences.triage == .onDevice && db.preferences.triageSources?.contains(.gmail) == true
-            && !paused(.gmail) ? .device : .local
+    var shouldReviewMail: Bool {
+        canPrepareMail && db.mailbox != nil && db.preferences.triage == .onDevice
+            && db.preferences.triageSources?.contains(.gmail) == true && !paused(.gmail)
     }
 
     func prepareMail() async {
-        guard mailPreparation != .waiting else { return }
-        let changes = await db.mailCleanup(contacts: Set(photos.contacts.map(\.email)))
-        guard !Task.isCancelled else { return }
-        if !changes.isEmpty { db.applyMailCleanup(changes, contacts: Set(photos.contacts.map(\.email))) }
         // Resume only on this Mac. A stopped pass stays stopped for this session.
-        guard mailPreparation == .device, decisions.existingMail?.stopped != true else { return }
+        guard shouldReviewMail, decisions.existingMail?.stopped != true else { return }
         let inputs = await db.existingMail(contacts: [], automaticSince: clock.addingTimeInterval(-30 * 86400))
-        guard !Task.isCancelled, mailPreparation == .device, !inputs.isEmpty else { return }
+        guard !Task.isCancelled, shouldReviewMail, !inputs.isEmpty else { return }
         try? triageExistingMail(inputs, automatic: true)
     }
 

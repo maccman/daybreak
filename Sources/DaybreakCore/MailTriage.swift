@@ -10,114 +10,44 @@ struct MailHints: Codable, Equatable, Sendable {
     var unsubscribe: Bool?
 }
 
-/// Snapshot of the local fallback for this revision. Only unresolved mail
-/// can go to a cloud provider. On-device review also covers local predictions.
+/// Retain the old keyword routes so existing inboxes still decode. New mail
+/// starts in Following. Only explicit requests, user rules or AI assign work.
 enum MailRoute: String, Codable, Sendable {
     case urgent, request, important, correspondence, bulk, question, uncertain, mixed
 
     var unresolved: Bool { self == .uncertain || self == .question || self == .mixed }
 
-    func apply(to item: inout Item, keepVisible: Bool = false) {
-        item.mailRoute = self
-        switch self {
-        case .urgent: (item.bucket, item.priority, item.reason) = (.needs, 4, "Time-sensitive request")
-        case .request, .question: (item.bucket, item.priority, item.reason) = (.needs, 3, "Asks you")
-        case .important: (item.bucket, item.priority, item.reason) = (.seeing, 2, "Important notice")
-        case .correspondence: (item.bucket, item.priority, item.reason) = (.seeing, 2, "Personal correspondence")
-        case .bulk:
-            (item.bucket, item.priority, item.reason) =
-                keepVisible ? (.seeing, 1, "Routine update") : (.hidden, 1, Triage.automated)
-        case .mixed: (item.bucket, item.priority, item.reason) = (.seeing, 2, "Possibly automated")
-        case .uncertain: (item.bucket, item.priority, item.reason) = (.seeing, 2, "No direct request detected")
+    private static func classify(_ item: Item, protected: Bool) -> Self {
+        if item.posts.last?.mail?.hints?.important == true { return .important }
+        if protected || item.keepMailLocal { return .correspondence }
+        return item.hasAutomationHints ? .mixed : .uncertain
+    }
+
+    static func sort(_ item: inout Item, protected: Bool) {
+        let route = classify(item, protected: protected)
+        item.mailRoute = route
+        item.bucket = .seeing
+        item.priority = 2
+        switch route {
+        case .important: item.reason = "Starred or marked important in Gmail"
+        case .correspondence: item.reason = "Known sender or conversation"
+        case .mixed: item.reason = "Possible automated message"
+        default: item.reason = "Incoming email"
         }
     }
 
-    // A fast fallback while the model runs, or when no provider is enabled.
-    // A Gmail importance prediction protects visibility, never implies a request.
-    static func classify(_ item: Item, protected: Bool) -> Self {
-        guard let post = item.posts.last else { return .uncertain }
-        let hints = post.mail?.hints
-        let subject = cleaned(String(item.title.prefix(512))).singleLine
-        let body = String(decoding: post.readableText.utf8.prefix(24_000), as: UTF8.self)
-        let text = cleaned(body).singleLine
-        let lead = String(text.prefix(600))
-        let sender = post.mail?.from ?? item.correspondent
-        let machine = hints?.automated == true || robot.matches(sender)
-        let list = hints?.list == true || footer.matches(text) || item.hasUnsubscribeLink
-        let platform = campaign.matches(body)
-        let promotion = hints?.promoted == true || offer.matches(subject) || offer.matches(lead)
-        let bulk = list && (machine || platform || promotion) || promotion && (machine || platform)
-        let automated = machine || list || promotion || platform
-        let personal = item.posts.contains(where: \.mine) || (protected && !bulk && !machine && !promotion)
-        let keep = protected || item.protectMailFromHiding
-
-        if intervention.matches(subject) || failedPayment.matches(lead) { return .urgent }
-        if accessCode.matches(subject) || accessCode.matches(String(text.prefix(1600))) { return .important }
-        if automated && !personal {
-            // Only treat an explicit obligation in the subject as a local task.
-            // Ignore sales prompts, questions and deadlines in the body.
-            if obligation.matches(subject) {
-                return timing.matches(subject) ? .urgent : .request
-            }
-            if notice.matches(subject) { return .important }
-            if !keep && (ask.matches(lead) || ask.matches(subject) || timing.matches(subject)) { return .mixed }
-            if bulk || keep || (machine && receipt.matches(subject)) { return .bulk }
-            return .mixed
-        }
-
-        if bulletin.matches(subject) || bulletin.matches(String(body.prefix(120))) { return .bulk }
-        let headline = subject + " " + lead
-        let deadline = timing.matches(headline)
-        if ask.matches(headline) { return deadline ? .urgent : .request }
-        let question = headline.contains("?") || text.hasSuffix("?")
-        if question && deadline { return .urgent }
-        if question { return keep ? .request : .question }
-        if notice.matches(subject) { return .important }
-        return keep ? .correspondence : .uncertain
-    }
-
+    // URL removal and passcode detection protect excerpts. Neither assigns priority.
     static func cleaned(_ text: String) -> String {
         let range = NSRange(text.startIndex..., in: text)
         return links.stringByReplacingMatches(in: text, range: range, withTemplate: " ")
     }
 
     private static let links = pattern(#"(?i)\b(?:https?://|www\.)[^\s<>]+"#)
-    // Minimal fallback for mail that arrives before a model is available.
-    private static let ask = pattern(
-        #"\b(?:(?:can|could|would) you|please (?:send|reply|confirm|review|approve|sign)|let me know|review requested)\b"#
-    )
-    private static let obligation = pattern(
-        #"\b(?:approval (?:needed|required)|review requested|(?:please|can you|could you) (?:approve|review|sign|pay))\b"#
-    )
-    private static let timing = pattern(
-        #"\b(?:urgent|asap|deadline|review requested|(?:before|by) (?:noon|today|tomorrow|tonight|\w+day|eod))\b"#)
-    private static let intervention = pattern(
-        #"\b(?:action (?:required|needed)|payment (?:due|failed|declined)|overdue|(?:deployment|delivery|transfer) failed|failed (?:payment|delivery)|fraud alert|account (?:was )?(?:locked|suspended))\b"#
-    )
-    // Require a direct statement. Advice like “if your payment failed” is common in bulk mail.
-    private static let failedPayment = pattern(
-        #"(?:^|[.!?,:] )(?:(?:your|the) (?:last |recent )?)?payment (?:failed|has failed|was declined|declined)\b(?!\?)"#
-    )
     static let accessCode = pattern(
         #"\b(?:one[\p{Pd} ]time (?:pass[\p{Pd} ]?code|code|password)|(?:verification|login|sign[\p{Pd} ]?in) code|passcode)\b"#
     )
-    private static let notice = pattern(
-        #"\b(?:security alert|password reset|outage|flight .{0,40}cancell?ed|assigned to you|mentioned you)\b"#
-    )
-    private static let robot = pattern(
-        #"^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|notifications?|newsletters?|alerts?|receipts?)@"#)
-    static let unsubscribe = pattern(#"\bunsubscribe\b|https?://[^\s<>"]{0,1024}(?:unsubscribe|opt[-_]?out)"#)
-    fileprivate static let footer = pattern(
-        #"\b(?:unsubscribe|manage (?:your )?(?:email |notification )?preferences|opt out|view (?:this (?:email )?)?in (?:a |your )?browser|receiving this (?:email|message)|stop receiving|view this post on the web)\b"#
-    )
-    fileprivate static let campaign = pattern(
-        #"https?://(?:[\w.-]+\.)?(?:substack\.com/redirect|beehiiv\.com/|klaviyo\.com/|mailchi\.mp/|list-manage\.com/|km[a-z]+-lists\.com/)"#
-    )
-    static let offer = pattern(#"\b(?:newsletter|shop now|sale ends|\d+% off|view this post on the web)\b"#)
-    private static let bulletin = pattern(#"^(?:your )?(?:daily|weekly|monthly) digest[.!]?$"#)
-    private static let receipt = pattern(
-        #"\b(?:package (?:has been )?delivered|your order (?:has been |is )?(?:confirmed|delivered)|shipment delivered|your receipt|delivery confirmation|build passed|successfully deployed)\b"#
-    )
+    static let unsubscribe = pattern(
+        #"(?:https?://|mailto:)[^\s<>\"]{0,1024}(?:unsubscribe|opt[-_]?out)|<a\b[^>]*>\s*(?:unsubscribe|opt out)\b"#)
 
     private static func pattern(_ text: String) -> NSRegularExpression {
         // All patterns are fixed at compile time. Compile once per process.
@@ -147,22 +77,26 @@ extension Item {
         mailRoute = .correspondence
     }
 
-    // Legacy imports discarded HTML and some headers. Inspect the plain-text
-    // footer as well, without retaining or following personalized links.
+    // Older imports only have the plain-text footer. Never follow the link.
     var hasUnsubscribeLink: Bool {
         guard let post = posts.last else { return false }
         if let stored = post.mail?.hints?.unsubscribe { return stored }
         return MailRoute.unsubscribe.matches(String(decoding: post.text.utf8.suffix(4000), as: UTF8.self))
     }
 
-    // Protecting a thread from Hidden is independent of whether it warrants attention.
-    var protectMailFromHiding: Bool {
-        if hasMailActivity || posts.last?.mail?.hints?.important == true || title.lowercased().hasPrefix("re:") {
-            return true
-        }
-        guard let post = posts.last, post.mail?.references.isEmpty == false else { return false }
-        let body = String(decoding: post.text.utf8.prefix(24_000), as: UTF8.self)
-        return !(MailRoute.campaign.matches(body) && (post.mail?.hints?.list == true || MailRoute.footer.matches(body)))
+    // Keep correspondence and Gmail importance out of cloud review, including
+    // older items whose stored route predates the current delivery hints.
+    var keepMailLocal: Bool {
+        hasMailActivity || posts.last?.mail?.hints?.important == true
+            || posts.last?.mail?.references.isEmpty == false || title.lowercased().hasPrefix("re:")
+    }
+
+    /// An earlier build could hide a message before d3 saw it. Only an untouched
+    /// automatic hide can be reconsidered, and only on this Mac.
+    var legacyAutomaticHide: Bool {
+        source == .gmail && bucket == .hidden && reason == Triage.automated
+            && (mailRoute == .bulk || mailRoute == nil) && decision == nil && mailSignals == nil
+            && !hasLocalMailWork
     }
 
     var hasMailActivity: Bool {
@@ -217,59 +151,6 @@ package struct MailProtection {
     func contains(_ item: Item) -> Bool {
         conversations.contains(item.id) || senders.contains(item.correspondent.lowercased())
             || senders.contains(item.posts.last?.mail?.from.lowercased() ?? "")
-    }
-}
-
-extension Inbox {
-    package struct MailCleanup: Sendable {
-        let before: Item
-        let route: MailRoute
-    }
-
-    /// Refresh the fallback for untouched imports. Leave actual conversations,
-    /// user decisions and completed provider results alone.
-    @concurrent package func mailCleanup(contacts: Set<String> = []) async -> [MailCleanup] {
-        let reasons: Set<String> = [
-            "Time-sensitive request", "Asks you", "No direct request detected", Triage.automated,
-            "Important notice", "Personal correspondence",
-        ]
-        let protection = MailProtection(self, contacts: contacts)
-        var changes = [MailCleanup]()
-        for item in items {
-            if Task.isCancelled { return [] }
-            guard item.source == .gmail, !item.sample, item.historyOnly != true,
-                item.bucket == .needs || item.bucket == .seeing
-                    || (item.bucket == .hidden && item.reason == Triage.automated && item.mailRoute == nil),
-                reasons.contains(item.reason), item.decision == nil, item.mailSignals == nil,
-                item.mailRoute == nil || item.hasAutomationHints || item.posts.last?.mail?.hints == nil,
-                item.posts.last?.mine == false, !item.hasLocalMailWork, item.requestRouting == nil,
-                !item.posts.contains(where: \.mine), !protection.hasConversation(item),
-                !rules.contains(where: { $0.matches(item) })
-            else { continue }
-            let route = MailRoute.classify(item, protected: protection.contains(item))
-            guard item.mailRoute != route else { continue }
-            if item.mailRoute != nil && route != .mixed && route != .bulk { continue }
-            let restore = route == .urgent || route == .request || route == .important
-            changes.append(MailCleanup(before: item, route: item.bucket == .hidden && !restore ? .bulk : route))
-        }
-        return changes
-    }
-
-    package mutating func applyMailCleanup(_ changes: [MailCleanup], contacts: Set<String> = []) {
-        let positions = itemPositions
-        let protection = MailProtection(self, contacts: contacts)
-        for change in changes {
-            let before = change.before
-            guard let i = positions[before.id], items[i] == before,
-                !rules.contains(where: { $0.matches(before) }),
-                !protection.hasConversation(before),
-                change.route != .mixed || !protection.contains(before)
-            else { continue }
-            let keep =
-                before.inInbox
-                && (before.mailRoute != nil || before.protectMailFromHiding || protection.contains(before))
-            change.route.apply(to: &items[i], keepVisible: keep)
-        }
     }
 }
 

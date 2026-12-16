@@ -34,7 +34,7 @@ private func jevInbox(count: Int = 1) -> Inbox {
             destination: .gmail(
                 thread: "private-thread", to: "sender\(i)@example.org", messageID: "private-id", subject: ""))
         item.mailAccount = db.mailbox?.email
-        MailRoute.uncertain.apply(to: &item)
+        Triage.sort(&item, rules: [])
         db.items.append(item)
     }
     return db

@@ -204,10 +204,23 @@ package struct Preferences: Codable, Sendable {
     // Like on-device triage, Jev must look like local rules to builds that predate it.
     private var jevSources: Set<Source>?
 
+    // Earlier builds only submitted Gmail after a keyword filter. With that
+    // filter removed, require a fresh Gmail opt-in for each cloud provider.
+    private var cloudGmailConsent: TriageEngine?
+
+    private var selectedSources: Set<Source>? {
+        jevSources ?? deviceSources ?? (triage.agent == nil ? decisionSources : cliSources)
+    }
+
+    package var needsGmailConsent: Bool {
+        triage != .onDevice && selectedSources?.contains(.gmail) == true && cloudGmailConsent != triage
+    }
+
     // Keep CLI consent out of the legacy field. Older builds interpret it as API consent.
     package var triageSources: Set<Source>? {
-        get { jevSources ?? deviceSources ?? (triage.agent == nil ? decisionSources : cliSources) }
+        get { needsGmailConsent ? selectedSources?.subtracting([.gmail]) : selectedSources }
         set {
+            cloudGmailConsent = triage != .onDevice && newValue?.contains(.gmail) == true ? triage : nil
             switch triage {
             case .jev: jevSources = newValue ?? []
             case .onDevice: deviceSources = newValue ?? []
@@ -226,6 +239,7 @@ package struct Preferences: Codable, Sendable {
 
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
+        cloudGmailConsent = nil
         decisionEngine = engine == .onDevice || engine == .jev ? .local : engine
         jevSources = engine == .jev ? [] : nil
         deviceSources = engine == .onDevice ? [] : nil
@@ -236,7 +250,7 @@ package struct Preferences: Codable, Sendable {
     package mutating func setPath(_ path: String, for source: Source) {
         let value = path.trimmed.isEmpty ? nil : path
         guard value != paths[source.rawValue] else { return }
-        if triage.agent == source { cliSources = nil }
+        if triage.agent == source { triageSources = nil }
         paths[source.rawValue] = value
     }
 }
@@ -362,7 +376,7 @@ package struct Inbox: Codable, Sendable {
         index: ConversationIndex? = nil, priorityAt: Date? = nil, including: (Item) -> Bool = { _ in true }
     ) -> [Item] {
         // Sort lightweight keys, avoiding repeated timeline lookups and copies of full items.
-        var matches: [(position: Int, priority: Int, date: Date)] = []
+        var matches: [(position: Int, priority: Double, date: Date)] = []
         let words = search.split(whereSeparator: \.isWhitespace)
         for (position, item) in items.enumerated() {
             guard isVisible(item, index: index), bucket == nil || bucket == item.bucket,
@@ -372,7 +386,7 @@ package struct Inbox: Codable, Sendable {
                 let text = item.searchText
                 guard words.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { continue }
             }
-            let rank = priorityAt.map { item.priorityRank(at: $0) } ?? item.priority
+            let rank = priorityAt.map { item.priorityRank(at: $0) } ?? Double(item.priority)
             matches.append((position, rank, index?.latestDate(in: item) ?? item.date))
         }
         matches.sort {

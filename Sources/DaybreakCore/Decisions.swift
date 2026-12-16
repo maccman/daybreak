@@ -56,6 +56,7 @@ package struct MailSignals: Codable, Equatable, Sendable {
 
     package var possibleRequest: Bool { request >= 0.85 }
     package var possibleAnswer: Bool { response >= 0.85 }
+    var worthSeeing: Bool { (priority ?? 0) >= 0.5 || possibleAnswer }
 }
 
 package struct InboxDecision: Codable, Equatable, Sendable {
@@ -120,7 +121,9 @@ package struct DecisionInput: Equatable, Sendable {
             let post = item.posts.last, !post.mine,
             !item.isNotification || post.id == item.revision || item.id.hasPrefix("report:"),
             item.bucket == .needs || item.bucket == .seeing
-                || (item.bucket == .hidden && !item.isNotification && item.reason == Triage.automated),
+                || (preferences.triage == .onDevice && item.legacyAutomaticHide)
+                || (item.source != .gmail && item.bucket == .hidden && !item.isNotification
+                    && item.reason == Triage.automated),
             item.reason != Triage.moved, !rules.contains(where: { $0.matches(item) })
         else { return nil }
         engine = preferences.triage
@@ -132,26 +135,28 @@ package struct DecisionInput: Equatable, Sendable {
         postID = post.id
         bucket = item.bucket
         reason = item.reason
-        func excerpt(_ value: String, limit: Int) -> String {
-            let text =
-                item.source == .gmail
+        func cleaned(_ value: String, limit: Int) -> String {
+            item.source == .gmail
                 ? MailRoute.cleaned(String(decoding: value.utf8.prefix(limit * 5), as: UTF8.self)) : value
+        }
+        func excerpt(_ text: String, limit: Int) -> String {
             if text.utf8.count <= limit { return text }
             // Round down to the last complete Unicode scalar.
             var end = text.utf8.index(text.startIndex, offsetBy: limit)
             while end.samePosition(in: text.unicodeScalars) == nil { end = text.utf8.index(before: end) }
             return String(text.unicodeScalars[..<end])
         }
+        let subject = cleaned(item.title, limit: 320)
+        let message = cleaned(source == .gmail ? post.readableText : post.text, limit: 1600)
         var excerpted = Evidence(
             source: item.isNotification ? "Agent notification" : item.source.rawValue,
-            subject: excerpt(item.title, limit: 320),
-            message: excerpt(source == .gmail ? post.readableText : post.text, limit: 1600))
-        // Check the actual outgoing excerpts even for mail with a cached, unresolved route.
-        if source == .gmail, engine != .onDevice,
-            MailRoute.accessCode.matches(excerpted.subject.singleLine)
-                || MailRoute.accessCode.matches(excerpted.message.singleLine)
-        {
-            return nil
+            subject: excerpt(subject, limit: 320), message: excerpt(message, limit: 1600))
+        // Check the outgoing text and the longer input in case a description
+        // like "your one-time code" falls just beyond the excerpt.
+        if source == .gmail, engine != .onDevice {
+            for value in [excerpted.subject, excerpted.message, subject, message] {
+                if MailRoute.accessCode.matches(value.singleLine) { return nil }
+            }
         }
         if source == .gmail && engine == .onDevice {
             var hints = [String]()
@@ -167,7 +172,7 @@ package struct DecisionInput: Equatable, Sendable {
                 hints.append("received " + post.date.formatted(.iso8601.year().month().day()))
                 if let prior = item.posts.dropLast().last, prior.mail != nil, prior.mail?.teamReference == nil {
                     let role = prior.mine ? "You wrote: " : "They wrote: "
-                    excerpted.previousMessage = role + excerpt(prior.readableText, limit: 384)
+                    excerpted.previousMessage = role + excerpt(cleaned(prior.readableText, limit: 384), limit: 384)
                 }
             }
             if !hints.isEmpty { excerpted.gmailContext = hints.joined(separator: ", ") }
@@ -196,21 +201,21 @@ extension Inbox {
             preferences.triageSources?.contains(item.source.agent ? .local : item.source) == true
         else { return nil }
         if item.source == .gmail {
-            guard item.inInbox, item.requestRouting == nil, !item.hasMailEdits,
+            let device = preferences.triage == .onDevice
+            guard item.historyOnly != true, item.inInbox || (device && item.legacyAutomaticHide),
+                item.requestRouting == nil, !item.hasMailEdits, !item.reason.hasPrefix("Your rule for "),
                 item.reason != "Team reply", item.reason != "Snooze ended", replyDraft(for: item) == nil,
                 !drafts.contains(where: { $0.intent?.root == item.id })
             else { return nil }
-            if preferences.triage == .onDevice {
-                // Contacts, attachments, prior replies and Gmail importance are
-                // evidence, not final decisions. Keep cloud eligibility unchanged.
+            if device {
+                // On-device review can include contacts, attachments and prior replies.
                 guard item.mailAccount == mailbox?.email || mailbox == nil,
                     preferences.pausedSources?.contains(.gmail) != true,
-                    !item.reason.hasPrefix("Your rule for "), item.posts.last?.mail?.teamReference == nil,
+                    item.posts.last?.mail?.teamReference == nil,
                     item.ignoredSuggestion != item.revision
                 else { return nil }
             } else {
-                guard !item.hasMailActivity,
-                    (item.mailRoute ?? MailRoute.classify(item, protected: false)).unresolved
+                guard !item.keepMailLocal, item.mailRoute?.unresolved != false
                 else { return nil }
             }
         }
@@ -233,17 +238,14 @@ extension Inbox {
         item.decision = result.categoryConfidence >= 0.7 ? result : nil
         if input.engine == .onDevice {
             if item.source == .gmail, let score = result.signals?.priority, let action = result.actionProbability {
-                // An imperative in a routine campaign (e.g. a survey) often
-                // scores highly for action. Check relevance independently.
-                let automated = item.hasAutomationHints && !item.posts.contains(where: \.mine)
-                let relevant = score >= (automated ? 0.4 : 0.15)
-                let threshold = automated ? 0.90 : InboxDecision.deviceThreshold
-                let asks = !automated && action >= 0.70 && result.signals?.possibleRequest == true
-                if relevant && (action >= threshold || asks) && result.actionable {
+                // The model already saw delivery hints. Do not penalize the same
+                // alert again because the sender supplied an unsubscribe link.
+                let asks = action >= 0.70 && result.signals?.possibleRequest == true
+                if score >= 0.15 && (action >= InboxDecision.deviceThreshold || asks) && result.actionable {
                     item.bucket = .needs
                     item.priority = result.attention == .urgent ? 4 : 3
                     item.reason = "On-device · " + result.label
-                } else if action <= 0.35 || !relevant || (automated && item.priority < 4) {
+                } else if input.bucket != .hidden || result.signals?.worthSeeing == true {
                     item.bucket = .seeing
                     item.priority = result.attention == .routine ? 1 : 2
                     item.reason =

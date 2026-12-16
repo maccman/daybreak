@@ -134,7 +134,7 @@ struct TriageSettings: View {
                 }
                 if engine != .onDevice && m.db.accounts.contains(.gmail) {
                     Text(
-                        "Daybreak sorts Gmail locally first. Find routine updates and promotions in View options → Hidden. Your Gmail inbox stays unchanged."
+                        "New Gmail stays in All unless you move it, a rule applies or a cloud provider identifies a routine update. Your Gmail inbox stays unchanged."
                     )
                 }
             }
@@ -290,14 +290,15 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine == .onDevice {
                     Text(
-                        "For Gmail, d3 checks incoming mail and the last 30 days of your inbox on this Mac. It uses the previous email and Gmail delivery hints to find priority messages and outstanding follow-ups. Only local filters and your rules can hide mail."
-                    )
-                } else if m.db.accounts.contains(.gmail) {
-                    Text(
-                        "Gmail triage runs on new mail automatically. You can also sort existing inbox mail that local rules couldn’t classify. Only high-confidence, low-risk automated mail moves to Hidden."
+                        "For Gmail, d3 reviews new mail and the last 30 days on this Mac, including messages older filters hid automatically. It can bring mail back into your inbox. It never hides mail."
                     )
                 } else {
-                    Text("Rules and snoozes take priority. If triage fails, Daybreak keeps sorting locally.")
+                    if m.db.preferences.needsGmailConsent {
+                        Text("Gmail triage is paused because more mail now qualifies. Turn Gmail on again to resume.")
+                    }
+                    Text(
+                        "Enabling Gmail sends excerpts of eligible new mail automatically, including alerts and promotions. Known contacts, existing exchanges and recognized passcodes stay local. Sorting older mail requires confirmation."
+                    )
                 }
                 Link(
                     "How Triage Works",

@@ -31,7 +31,8 @@ private func mail(_ id: String = "thread") -> Item {
 
 private func testInbox() -> Inbox {
     var db = Inbox()
-    db.preferences.decisionSources = [.gmail, .local]
+    db.preferences.selectTriage(.api)
+    db.preferences.triageSources = [.gmail, .local]
     db.merge([mail()])
     return db
 }
@@ -110,7 +111,7 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
     #expect(db.candidate(db.items[0]) == nil)
     db.preferences.decisionSources = [.local]
     #expect(db.candidate(db.items[0]) == nil)
-    db.preferences.decisionSources = Set(Source.allCases)
+    db.preferences.triageSources = Set(Source.allCases)
     var chat = mail()
     chat.source = .codex
     chat.destination = .agent
