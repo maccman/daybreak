@@ -18,6 +18,7 @@ struct ThreadView: View {
 
     var body: some View {
         let outgoing = m.outgoing(in: item)
+        let unread = m.unreadRange(for: item)
         VStack(spacing: 0) {
             ReaderBar(
                 m: m, conversation: Conversation(item: item, linked: [], team: []),
@@ -28,7 +29,7 @@ struct ThreadView: View {
                         metadata
                         if !item.requests.isEmpty { ThreadRequests(m: m, item: item, requests: item.requests) }
                         ForEach(item.posts) { post in
-                            if m.boundary(for: item) == post.id { UnreadDivider() }
+                            if unread?.first == post.id { UnreadDivider() }
                             postView(post, agent: item.source.agent && !post.mine)
                             if let mail = post.mail {
                                 MailAttachments(
@@ -86,7 +87,7 @@ struct ThreadView: View {
                 }
                 .modifier(
                     ReadingPosition(
-                        reader: reader, posts: item.posts, firstUnread: m.boundary(for: item),
+                        reader: reader, posts: item.posts, latestUnread: unread?.latest,
                         startAtEnd: item.isNotification && item.posts.count > 1, outgoingID: outgoing?.post.id)
                 )
                 .safeAreaInset(edge: .bottom, spacing: 0) {
