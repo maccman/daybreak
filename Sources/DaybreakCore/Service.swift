@@ -166,7 +166,7 @@ package struct Service: Sendable {
 
     package func sync(_ source: Source, slackQuery: String = "to:me") async throws -> [Item] {
         switch source {
-        case .gmail: return try await gmail()
+        case .gmail: return try await syncMail(previous: nil, known: []).items
         case .github: return try await github()
         case .slack: return try await slack(slackQuery)
         case .linear: return try await linear()
