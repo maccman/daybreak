@@ -265,7 +265,7 @@ struct AccountSheet: View {
     @State private var oauth = true
     @State private var task: Task<Void, Never>?
     @State private var login: GoogleLogin?
-    @State private var issue: String?
+    @State private var issue: (any Error)?
     @State private var advanced = false
     private let desktop = Credential.desktopClient
     private var google: Bool { source == .gmail && oauth }
@@ -340,7 +340,7 @@ struct AccountSheet: View {
                                         client = imported.id
                                         secret = imported.secret
                                         issue = nil
-                                    } catch { issue = error.localizedDescription }
+                                    } catch { issue = error }
                                 }
                             }
                             GridRow {
@@ -365,8 +365,16 @@ struct AccountSheet: View {
                 }.disabled(task != nil).textFieldStyle(.roundedBorder)
             }
             if let issue {
-                Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(issue.localizedDescription).fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                        if let url = (issue as? SyncFailure)?.gmailSetupURL {
+                            Link("Open Gmail API in Google Cloud", destination: url)
+                        }
+                    }
+                }
             }
             HStack {
                 if task != nil {
@@ -398,7 +406,7 @@ struct AccountSheet: View {
                                 source, credential: credential, slackQuery: source == .slack ? slackSearch : nil,
                                 reconnecting: reconnecting)
                             dismiss()
-                        } catch { issue = error.localizedDescription }
+                        } catch { issue = error }
                     }
                 }.keyboardShortcut(.defaultAction).disabled(
                     task != nil || (!builtIn && (secret.trimmed.isEmpty || (google && client.trimmed.isEmpty))))

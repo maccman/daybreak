@@ -7,13 +7,24 @@ package struct Problem: LocalizedError, Sendable {
 
 package enum SyncFailure: LocalizedError, Sendable {
     case signIn
+    case gmailAPIDisabled(project: UInt64?)
     case throttle(TimeInterval)
 
     package var errorDescription: String? {
         switch self {
         case .signIn: "Access expired or was denied. Reconnect in Settings → Connections."
+        case .gmailAPIDisabled(let project?):
+            "Enable the Gmail API in Google Cloud project \(project), then wait a few minutes and try again."
+        case .gmailAPIDisabled(nil):
+            "Enable the Gmail API in the OAuth client’s Google Cloud project, then wait a few minutes and try again."
         case .throttle: "Rate limit reached. Daybreak will wait before retrying."
         }
+    }
+
+    package var gmailSetupURL: URL? {
+        guard case .gmailAPIDisabled(let project) = self else { return nil }
+        let base = "https://console.cloud.google.com/apis/library/gmail.googleapis.com"
+        return URL(string: base + (project.map { "?project=\($0)" } ?? ""))
     }
 }
 
@@ -30,7 +41,7 @@ package struct SyncRetry: Sendable {
         var delay = min(900, 30 * pow(2.0, Double(min(attempts - 1, 5))))
         if let problem = error as? SyncFailure {
             switch problem {
-            case .signIn:
+            case .signIn, .gmailAPIDisabled:
                 retryAt = nil
                 return
             case .throttle(let seconds):
@@ -58,13 +69,19 @@ package struct Transport: Sendable {
     package static let live = Transport { request in
         let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw Problem("Invalid response.") }
+        return try checked(data, response: response)
+    }
+
+    static func checked(_ data: Data, response: HTTPURLResponse) throws -> Data {
         switch response.statusCode {
         case 200..<300: return data
-        case 400 where request.url?.host == "oauth2.googleapis.com": throw SyncFailure.signIn
+        case 400 where response.url?.host == "oauth2.googleapis.com": throw SyncFailure.signIn
         case 403 where String(decoding: data, as: UTF8.self).lowercased().contains("ratelimitexceeded"):
             throw SyncFailure.throttle(60)
+        case 403 where response.url?.host == "gmail.googleapis.com":
+            throw GoogleAccess.gmailForbidden(data)
         case 401, 403: throw SyncFailure.signIn
-        case 404 where request.url?.host == "gmail.googleapis.com": throw MailError.missing
+        case 404 where response.url?.host == "gmail.googleapis.com": throw MailError.missing
         case 429:
             throw SyncFailure.throttle(TimeInterval(response.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60)
         default: throw Problem("The service returned HTTP \(response.statusCode). Check your connection settings.")
