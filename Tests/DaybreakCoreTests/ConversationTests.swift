@@ -279,6 +279,7 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
             let wire = try #require(Data(urlEncoded: payload["raw"].text))
             let parts = String(decoding: wire, as: UTF8.self).components(separatedBy: "\r\n\r\n")
             let headers = parts[0].components(separatedBy: "\r\n")
+            #expect(headers.contains("From: Studio Support <\(support)>"))
             #expect(headers.contains("To: " + anna))
             #expect(parts[0].contains("Cc: another@other.example,\r\n " + maya + "\r\n"))
             #expect(headers.contains("Bcc: " + finance))
@@ -287,7 +288,7 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
             #expect(Data(base64Encoded: parts.last ?? "") == Data("Customer message".utf8))
             return Data(#"{"id":"sent", "threadId":"customer"}"#.utf8)
         })
-    let sent = try await service.deliver(db.verifiedConversationDraft(draft))
+    let sent = try await service.deliver(db.verifiedConversationDraft(draft), senderName: "Studio Support")
     #expect(sent.id == "sent")
 }
 

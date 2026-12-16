@@ -41,16 +41,22 @@ private func payload(_ request: URLRequest) throws -> JSON {
                   "parts":[{"mimeType":"text/plain","body":{"data":"SGVsbG8_"}}]}},
                   {"id":"m2","labelIds":["DRAFT"],"snippet":"Ignore me"}]}
                 """#
+        case "sendAs":
+            #expect(request.httpMethod == "GET")
+            return #"""
+                {"sendAs":[
+                  {"sendAsEmail":"other@example.org","displayName":"Other","isDefault":true},
+                  {"sendAsEmail":"ME@example.org","displayName":"Sam Taylor","isPrimary":true}]}
+                """#
         case "send":
             let body = try payload(request)
             #expect(body["threadId"].text == "thread1")
-            var raw = body["raw"].text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-            while raw.count % 4 != 0 { raw += "=" }
-            let content = String(decoding: try #require(Data(base64Encoded: raw)), as: UTF8.self)
+            let content = String(decoding: try #require(Data(urlEncoded: body["raw"].text)), as: UTF8.self)
+            #expect(content.hasPrefix("From: Sam Taylor <me@example.org>\r\n"))
             #expect(content.contains("To: priya@example.org\r\n"))
             #expect(content.contains("In-Reply-To: <test@example.org>"))
             #expect(content.contains(Data("Looks good".utf8).base64EncodedString()))
-            return #"{"id":"sent1"}"#
+            return #"{"id":"sent1","threadId":"thread1"}"#
         default: throw Problem("Unexpected path")
         }
     }
@@ -60,6 +66,35 @@ private func payload(_ request: URLRequest) throws -> JSON {
     #expect(item.preview == "Hello?")
     #expect(item.posts.count == 1)
     try await service.reply(to: item, text: "Looks good")
+}
+
+@Test func gmailSenderUsesOnlyTheMatchingOwnerProfileWhenThePrimaryNameIsEmpty() async throws {
+    let account = "me@example.org"
+    let api = mock { request in
+        #expect(request.httpMethod == "GET")
+        if request.url?.path == "/v1/people/me" { throw SyncFailure.signIn }
+        #expect(request.url?.path == "/gmail/v1/users/me/settings/sendAs")
+        return #"{"sendAs":[{"sendAsEmail":"me@example.org","isPrimary":true,"displayName":" "}]}"#
+    }
+    let owner = PhotoContact(email: account, name: "Sam Taylor")
+    let cached = try await api.mailSender(account: account, profile: owner)
+    #expect(cached.email == account && cached.name == "Sam Taylor")
+    let other = PhotoContact(email: "other@example.org", name: "Another Owner")
+    let missing = try await api.mailSender(account: account, profile: other)
+    #expect(missing.email == account && missing.name == nil)
+}
+
+@Test func missingGmailSettingsCanOnlyFallBackToTheKnownMailbox() async throws {
+    let api = mock { request in
+        #expect(request.url?.lastPathComponent == "sendAs")
+        throw URLError(.timedOut)
+    }
+    let owner = PhotoContact(email: "me@example.org", name: "Sam Taylor")
+    let cached = try await api.mailSender(account: owner.email, profile: owner)
+    #expect(cached.email == owner.email && cached.name == owner.name)
+    let bare = try await api.mailSender(account: owner.email)
+    #expect(bare.email == owner.email && bare.name == nil)
+    await #expect(throws: Problem.self) { try await api.mailSender(account: nil, profile: owner) }
 }
 
 @Test func mailHeadersAreValidated() {

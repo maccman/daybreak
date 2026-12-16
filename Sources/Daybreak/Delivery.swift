@@ -155,7 +155,10 @@ extension Model {
                 try self.validateSend(draft, message: message)
                 let gmail = try await service()
                 try self.validateSend(draft, message: message)
-                try await self.deliver(message, with: gmail)
+                let sender = try await gmail.mailSender(account: message.from, profile: self.photos.profile)
+                try Task.checkCancellation()
+                try self.validateSend(draft, message: message)
+                try await self.deliver(message, senderName: sender.name, with: gmail)
             } catch { self.error = "Message not sent. \(error.localizedDescription)" }
         }
         pendingSend = PendingSend(message: message, sample: sample, deadline: deadline, job: job)
@@ -197,7 +200,7 @@ extension Model {
     }
 
     // Once the attempt is on disk, a failed request might still have reached Gmail.
-    private func deliver(_ message: MailDraft, with service: Service) async throws {
+    private func deliver(_ message: MailDraft, senderName: String?, with service: Service) async throws {
         var frozen = message
         frozen.attempted = .now
         var updated = db
@@ -205,7 +208,7 @@ extension Model {
         try writer.save(updated)
         db = updated
         do {
-            let sent = try await service.deliver(frozen)
+            let sent = try await service.deliver(frozen, senderName: senderName)
             frozen.accepted = sent.id
             if db.drafts.contains(where: { $0.id == message.id }) { db.keep(frozen) }
             save()

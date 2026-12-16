@@ -257,8 +257,34 @@ extension Service {
         return Self.parseThread(data, id: id, account: account)
     }
 
-    package func deliver(_ draft: MailDraft) async throws -> (id: String, thread: String) {
-        var body = ["raw": try draft.raw()]
+    // Daybreak sends from the connected primary address, even when another alias is the Gmail default.
+    package func mailSender(account: String?, profile: PhotoContact? = nil) async throws -> (
+        email: String, name: String?
+    ) {
+        let settings = try? await request(
+            Self.google + "/settings/sendAs", parameters: ["fields": "sendAs(sendAsEmail,isPrimary,displayName)"])
+        try Task.checkCancellation()
+        let primary = settings?["sendAs"].items.first(where: { $0["isPrimary"].bool })
+        // Missing settings shouldn't block a draft from an already verified mailbox.
+        let email = try Address.email(primary?["sendAsEmail"].text ?? account ?? "")
+        if let account, !account.isEmpty, account != email {
+            throw Problem("This draft belongs to another account.")
+        }
+        if let name = MailDraft.displayName(primary?["displayName"].text, for: email) {
+            return (email, name)
+        }
+        // The primary displayName can be blank. Use only the account owner's profile.
+        if let profile, profile.email == email, let name = MailDraft.displayName(profile.name, for: email) {
+            return (email, name)
+        }
+        guard primary != nil else { return (email, nil) }
+        let owner = try? await ownProfile(account: email)
+        try Task.checkCancellation()
+        return (email, MailDraft.displayName(owner?.name, for: email))
+    }
+
+    package func deliver(_ draft: MailDraft, senderName: String?) async throws -> (id: String, thread: String) {
+        var body = ["raw": try draft.raw(senderName: senderName)]
         if let thread = draft.thread { body["threadId"] = thread }
         let response = try await request(Self.google + "/messages/send", body: body)
         return (try response.required("id"), try response.required("threadId"))
@@ -442,20 +468,17 @@ extension Service {
         return result.trimmed
     }
 
-    static func mail(to: String, id: String, subject: String, text: String) throws -> String {
+    static func mail(to: String, id: String, subject: String, text: String) throws -> MailDraft {
         guard MailDraft.validID(id), !subject.contains(where: \.isNewline) else {
             throw Problem("Invalid reply reference.")
         }
-        let title = subject.lowercased().hasPrefix("re:") ? subject : "Re: " + subject
-        let raw = [
-            "To: \(try Address.email(to))", "Subject: \(MailDraft.encoded(title))", "In-Reply-To: \(id)",
-            "References: \(id)", "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8",
-            "Content-Transfer-Encoding: base64", "",
-            Data(text.utf8).base64EncodedString(options: [
-                .lineLength76Characters, .endLineWithCarriageReturn, .endLineWithLineFeed,
-            ]),
-        ].joined(separator: "\r\n")
-        return Data(raw.utf8).base64URL
+        var draft = MailDraft()
+        draft.to = try Address.email(to)
+        draft.subject = subject.lowercased().hasPrefix("re:") ? subject : "Re: " + subject
+        draft.parent = id
+        draft.references = [id]
+        draft.text = text
+        return draft
     }
 }
 

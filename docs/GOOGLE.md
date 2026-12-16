@@ -23,7 +23,7 @@ If a grant expires or is revoked, choose **Change…** and sign in again. **Disc
 
 | OAuth scope | Use in Daybreak |
 | --- | --- |
-| `https://www.googleapis.com/auth/gmail.modify` | Read Inbox and Sent, refresh threads, download attachments, send messages after the Undo countdown, and explicitly mark Gmail threads read or unread. |
+| `https://www.googleapis.com/auth/gmail.modify` | Read Inbox and Sent, refresh threads, download attachments, check the primary [sending address and name](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.sendAs/list), send messages after the Undo countdown, and explicitly mark Gmail threads read or unread. |
 | `https://www.googleapis.com/auth/userinfo.profile` | Read the account holder’s name and profile photo from the People API. |
 | `https://www.googleapis.com/auth/contacts.readonly` | Requested by default. Read saved contacts’ names, addresses and photos for exact matches and recipient suggestions. |
 | `https://www.googleapis.com/auth/contacts.other.readonly` | Read email addresses and profile photos from [Other contacts](https://developers.google.com/people/api/rest/v1/otherContacts/list) for photo matching only. |
