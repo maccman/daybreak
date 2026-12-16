@@ -323,17 +323,22 @@ package struct Inbox: Codable, Sendable {
             let protected = protection?.contains(item) == true
             if let i = positions[item.id] {
                 let old = items[i]
-                if item.source == .gmail, old.revision == item.revision, old.posts.last?.mail == nil,
-                    item.posts.last?.mail != nil
-                {
+                if old.revision == item.revision {
+                    guard item.source == .gmail, let mail = item.posts.last?.mail else { continue }
                     // A header-only backfill must preserve all local state.
-                    items[i].posts = item.posts
-                    items[i].destination = item.destination
-                    items[i].mailAccount = item.mailAccount
+                    if old.posts.last?.mail == nil {
+                        items[i].posts = item.posts
+                        items[i].destination = item.destination
+                        items[i].mailAccount = item.mailAccount
+                    } else if mail.hasPasscodeHeader == true, let last = old.posts.indices.last,
+                        old.posts[last].id == item.posts.last?.id, old.posts[last].mail?.hasPasscodeHeader != true
+                    {
+                        // A normal refetch can reveal a header older builds discarded.
+                        items[i].posts[last].mail?.hasPasscodeHeader = true
+                    }
                     continue
                 }
-                guard old.revision != item.revision,
-                    item.date >= old.date || (old.posts.last?.mine == true && old.posts.last?.mail == nil)
+                guard item.date >= old.date || (old.posts.last?.mine == true && old.posts.last?.mail == nil)
                 else { continue }
                 item.mergeLocalState(from: old, rules: rules, protectedMail: protected)
                 items[i] = item

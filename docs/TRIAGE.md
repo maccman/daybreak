@@ -12,7 +12,9 @@ With **Local Rules Only**, Daybreak uses this initial view. Enable AI to identif
 
 **Follow-ups** (⌘6) lists only email where AI identifies a specific action still waiting on you in the current message. Reading it leaves it there. Reply, archive or choose **Done** to clear it. Use **Go → Tracked Requests** for explicitly tracked work and its history.
 
-A Gmail star keeps a conversation in Priority. Gmail’s Important label alone cannot flag a task. The app uses available contacts and recipients of past messages to identify known senders. Known senders, existing exchanges, attachments, stars and Gmail importance flags protect mail from cloud review. Daybreak also checks for recognizable passcodes before sharing an excerpt. This cannot catch every sensitive message.
+A Gmail star keeps a conversation in Priority. Gmail’s Important label alone cannot flag a task. The app uses available contacts and recipients of past messages to identify known senders. Known senders, existing exchanges, attachments, stars and Gmail importance flags protect mail from cloud review. Daybreak also checks for recognizable passcodes before sharing an excerpt.
+
+When Gmail supplies an [`OTP-Token` header](https://datatracker.ietf.org/doc/draft-goto-otp-token/) or the earlier [`One-Time-Code` header](https://datatracker.ietf.org/doc/html/draft-wells-origin-bound-one-time-codes-00), Daybreak skips cloud triage for that message. It saves only a flag for the header. The header has no effect on urgency, sender trust or on-device triage. The original subject and body may still contain the code. Mail without a header and older imports still get a text check, which can miss sensitive messages.
 
 When you enable Gmail for a cloud provider, more new messages can qualify than in older builds, including alerts, promotions and requests that previously matched a keyword. **If you previously used cloud triage for Gmail, turn Gmail on again in Settings → Triage to resume.** Other sources and on-device permissions stay as they were. Cloud providers assess attention, category, automation, consequences of missing a message, direct requests and substantive answers.
 

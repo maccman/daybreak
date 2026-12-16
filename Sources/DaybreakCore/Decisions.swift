@@ -127,6 +127,7 @@ package struct DecisionInput: Equatable, Sendable {
             item.reason != Triage.moved, !rules.contains(where: { $0.matches(item) })
         else { return nil }
         engine = preferences.triage
+        if item.source == .gmail, engine != .onDevice, post.mail?.hasPasscodeHeader == true { return nil }
         path = engine.agent.flatMap { preferences.paths[$0.rawValue] } ?? ""
         id = item.id
         source = item.source

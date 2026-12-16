@@ -5,7 +5,8 @@ import Testing
 
 private func incoming(
     _ title: String = "A short update", body: String = "Here is the latest.",
-    from: String = "sender@example.org", labels: [String] = [], list: Bool = false
+    from: String = "sender@example.org", labels: [String] = [], list: Bool = false,
+    extraHeaders: [[String: String]] = []
 ) throws -> Item {
     let headers =
         [
@@ -15,7 +16,9 @@ private func incoming(
         ] + (list ? [["name": "List-Unsubscribe", "value": "<https://example.org/private-token>"]] : [])
     let message: [String: Any] = [
         "id": "revision", "labelIds": ["INBOX", "UNREAD"] + labels, "internalDate": "1780000000000",
-        "payload": ["headers": headers, "mimeType": "text/plain", "body": ["data": Data(body.utf8).base64URL]],
+        "payload": [
+            "headers": headers + extraHeaders, "mimeType": "text/plain", "body": ["data": Data(body.utf8).base64URL],
+        ],
     ]
     let thread = try JSON(data: JSONSerialization.data(withJSONObject: ["messages": [message]]))
     return try #require(Service.parseThread(thread, id: "thread", account: "me@example.org"))
@@ -49,6 +52,52 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
         #expect(inbox.filtered(search: item.title).first?.id == item.id)
         #expect(!String(decoding: try JSONEncoder().encode(result), as: UTF8.self).contains("private-token"))
     }
+}
+
+@Test func passcodeHeadersWithholdExcerptsWithoutStoringTokensOrChangingPriority() async throws {
+    let body = "Utilisez 101010 pour continuer."
+    let plain = try incoming("Connexion", body: body)
+    let baseline = localReview(plain)
+    let baselineInput = try #require(baseline.candidate(baseline.items[0]))
+    for name in ["OTP-Token", "oTp-ToKeN", "One-Time-Code", "ONE-TIME-CODE"] {
+        let item = try incoming(
+            "Connexion", body: body,
+            extraHeaders: [
+                ["name": name, "value": #""101010"; origin="https://private-origin.example"; token=:cHJpdmF0ZQ==:"#]
+            ])
+        let data = try JSONEncoder().encode(item)
+        let encoded = String(decoding: data, as: UTF8.self)
+        #expect(!encoded.contains("private-origin") && !encoded.contains("cHJpdmF0ZQ"))
+        let restored = try JSONDecoder().decode(Item.self, from: data)
+        let local = localReview(restored)
+        let input = try #require(local.candidate(local.items[0]))
+        #expect(input.evidence == baselineInput.evidence)
+        #expect(local.items[0].priorityRank(at: item.date) == baseline.items[0].priorityRank(at: plain.date))
+        for engine in [TriageEngine.api, .jev, .claude, .codex] {
+            var cloud = local
+            cloud.preferences.selectTriage(engine)
+            cloud.preferences.triageSources = [.gmail]
+            #expect(cloud.candidate(cloud.items[0]) == nil)
+            #expect(await cloud.existingMail(contacts: []).isEmpty)
+        }
+    }
+}
+
+@Test func refetchedPasscodeHeaderInvalidatesQueuedCloudReview() throws {
+    let ordinary = try incoming(extraHeaders: [["name": "X-OTP-Token-Info", "value": "receipt"]])
+    var db = sorted(ordinary)
+    let queued = try #require(db.candidate(db.items[0]))
+    let refreshed = try incoming(extraHeaders: [
+        ["name": "OTP-Token", "value": ""], ["name": "OTP-Token", "value": "malformed"],
+    ])
+    var expected = db.items[0]
+    expected.posts[0].mail?.hasPasscodeHeader = true
+    #expect(db.merge([refreshed]).isEmpty)
+    #expect(db.items[0] == expected)
+    #expect(!db.isCurrent(queued))
+    #expect(db.apply(routine(), for: queued) == false)
+    #expect(db.merge([ordinary]).isEmpty)
+    #expect(db.items[0] == expected)
 }
 
 @Test func accessCodeNoticesStayOutOfCloudTriageEvenWithAnOlderRoute() throws {

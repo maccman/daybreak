@@ -370,6 +370,14 @@ extension Service {
             post.mail = Envelope(
                 from: email, to: to, cc: Address.parse(header("cc")), replyTo: reply, messageID: header("message-id"),
                 references: refs, attachments: files, deliveryID: UUID(uuidString: header("x-daybreak-delivery")))
+            // Treat even malformed or repeated fields as a reason to withhold
+            // the excerpt. Never parse the token or trust the claimed origin.
+            if payload["headers"].items.contains(where: {
+                let name = $0["name"].text.lowercased()
+                return name == "otp-token" || name == "one-time-code"
+            }) {
+                post.mail?.hasPasscodeHeader = true
+            }
             if plain.isEmpty, let unquoted {
                 let cleaned = Self.htmlText(unquoted)
                 if !cleaned.isEmpty && cleaned != body { post.mail?.unquotedHTMLText = cleaned }

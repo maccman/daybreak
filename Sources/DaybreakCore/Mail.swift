@@ -147,6 +147,8 @@ package struct Envelope: Codable, Equatable, Sendable {
     package var authenticated: Bool?
     // Older inboxes discarded the selector. Wait for Gmail to refresh those headers.
     var allowsDefaultBrand: Bool?
+    // Store presence only. The header itself can contain a login secret.
+    var hasPasscodeHeader: Bool?
     var hints: MailHints?
     var unquotedHTMLText: String?
     package var teamReference: String?
