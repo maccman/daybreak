@@ -173,7 +173,7 @@ extension Inbox {
         guard item.source == .gmail, item.mailAccount == mailbox?.email,
             !protection.hasConversation(item)
         else { return nil }
-        if preferences.triage == .onDevice {
+        if preferences.triage.runsOnMac {
             // Upgrade older action predictions once. Cloud decisions that left
             // the inbox alone are never submitted again by this pass.
             guard item.mailSignals?.priority == nil,
@@ -188,7 +188,7 @@ extension Inbox {
     }
 
     @concurrent package func existingMail(contacts: Set<String>, automaticSince: Date? = nil) async -> [DecisionInput] {
-        guard canTriageExistingMail, automaticSince == nil || preferences.triage == .onDevice else { return [] }
+        guard canTriageExistingMail, automaticSince == nil || preferences.triage.runsOnMac else { return [] }
         let protection = MailProtection(self, contacts: contacts)
         var results: [(tier: Int, date: Date, input: DecisionInput)] = []
         for item in items {

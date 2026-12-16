@@ -28,7 +28,7 @@ extension Model {
             isHidden: { [weak self] in self?.lookup($0.id)?.bucket == .hidden },
             current: { [weak self] input in
                 guard let self, self.writable else { return false }
-                if self.db.preferences.triage == .onDevice {
+                if self.db.preferences.triage.runsOnMac {
                     return self.db.isCurrent(input) && self.conversations.discussions[input.id] == nil
                         && self.conversations.parent[input.id] == nil
                 }

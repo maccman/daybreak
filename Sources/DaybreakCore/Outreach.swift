@@ -67,7 +67,7 @@ package struct OutreachInput: Equatable, Sendable {
             || (!mail.references.isEmpty || item.posts.count > 1) && !item.hasAutomationHints
         guard
             (reviewed && (item.bucket == .needs || !item.hasAutomationHints))
-                || (preferences.triage != .onDevice && localOnly),
+                || (!preferences.triage.runsOnMac && localOnly),
             item.canBeColdOutreach, !protection.contains(item),
             !inbox.rules.contains(where: { $0.matches(item) })
         else { return nil }

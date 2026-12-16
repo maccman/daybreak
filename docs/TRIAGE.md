@@ -26,7 +26,7 @@ When you enable Gmail for a cloud provider, more new messages can qualify than i
 
 **Settings → Triage → Hide cold outreach** is on by default when Gmail AI triage is enabled. Daybreak looks for unsolicited sales, recruiting or fundraising pitches. A shared background, a personal greeting or a question about scheduling an introduction can all be part of a pitch. The model is instructed to keep referrals, requested proposals, customer inquiries and uncertain cases visible.
 
-The selected provider must identify outreach with at least 85% confidence. Daybreak checks available contacts, the local directory and addresses in To and Cc on synced messages you sent. A first message alone never triggers a hide. Daybreak also protects common signs of a prospective customer, such as asking for a demo of your product. Starred mail, threads you replied to, drafts, team discussions and manual choices stay protected. Correspondence outside the synced history may be missing.
+Providers with confidence scores must identify outreach with at least 85% confidence. Apple Intelligence requires agreement between the initial classification and a separate check for unsolicited pitches. Daybreak checks available contacts, the local directory and addresses in To and Cc on synced messages you sent. A first message alone never triggers a hide. Daybreak also protects common signs of a prospective customer, such as asking for a demo of your product. Starred mail, threads you replied to, drafts, team discussions and manual choices stay protected. Correspondence outside the synced history may be missing.
 
 When Apple Intelligence is available, Daybreak can also check eligible inbox messages from the last 30 days on this Mac. This covers earlier predictions without a mail kind and some mail excluded from cloud review, including attached proposals. It uses the subject and latest message excerpt. Attachment contents stay out of classification. This local check requires a clear pitch without signs of a referral, invitation or customer inquiry. Unavailable or refused results leave mail in place.
 
@@ -43,6 +43,14 @@ Open **Settings → Triage → Sort with**. New inboxes offer **Gemini Decision 
 Choose **Google sign-in** and follow the [Cloud project and desktop client setup](GOOGLE.md#gemini-decision-2). Check the project ID, then click **Sign In with Google**. Daybreak tests a fictional message before saving the grant to Keychain. Google Cloud bills that project. Gmail sign-in stays separate. Switching from d3 unloads the local model and leaves the downloaded file on your Mac.
 
 For an [AI Studio key](https://aistudio.google.com/apikey), choose **API key** and click **Test and Save**. [Gemini API pricing](https://aistudio.google.com/docs/pricing#gemini-decision-2) applies, including the test. A successful test confirms access only. Check the project’s billing status before enabling sources. Under [Google’s unpaid service terms](https://aistudio.google.com/docs/terms#unpaid-services), reviewers may read inputs and Google may use them to improve products. Keep personal, confidential and sensitive information out of unpaid services.
+
+### Apple Intelligence
+
+1. Select **Apple Intelligence** under **Settings → Triage → Sort with**. Daybreak shows whether the system model is ready on this Mac. No API key or separate Daybreak model download is required.
+2. Click **Test** to classify a fictional message. You can do this before enabling any sources.
+3. Enable the sources you want. Apple Intelligence uses the same local Gmail eligibility and history window as d3. It can see short excerpts from the latest and previous messages, plus delivery hints. Attachment contents stay out of classification.
+
+Apple Intelligence returns labels. Daybreak shows the category without a confidence percentage. Follow-ups requires both an outstanding request and an action or urgent label. Newsletter questions and cold pitches are excluded. Apple Intelligence may misclassify or decline a message. A refusal leaves the conversation in place and the queue continues. If the model becomes unavailable, Daybreak keeps local sorting and never sends the message to a different provider.
 
 ### On-device AI
 
@@ -85,11 +93,11 @@ Open **Inbox** (⌘1). In **View options**, choose **Agent reports only**. Use t
 
 ## Sort mail already in Daybreak
 
-With Gmail enabled for on-device AI, Daybreak automatically reviews eligible inbox conversations from the last 30 days on this Mac. It starts with likely personal conversations and adds more mail as the Gmail import continues.
+With Gmail enabled for Apple Intelligence or d3, Daybreak automatically reviews eligible inbox conversations from the last 30 days on this Mac. It starts with likely personal conversations and adds more mail as the Gmail import continues.
 
 To start a manual pass, choose **Triage Mail** in the Priority introduction after the initial import, or open **Settings → Triage → Triage Existing Mail**. You can also reach this setting from the inbox’s **View options → Triage Existing Gmail** menu. Daybreak counts eligible conversations on your Mac. Sending existing mail to a cloud provider requires confirmation.
 
-Choose **Newest 25** for a smaller pass or triage the full count shown. If there are 25 or fewer, a single option covers them all. With **On-device AI**, d3 processes the excerpts on this Mac. Cloud providers receive the same excerpts as for new mail and the same quota and billing terms apply. This action only covers the mail already synced when you open the confirmation. If the first import is still running, you can return for the rest later.
+Choose **Newest 25** for a smaller pass or triage the full count shown. If there are 25 or fewer, a single option covers them all. Apple Intelligence and d3 process the excerpts on this Mac. Cloud providers receive the same excerpts as for new mail and the same quota and billing terms apply. This action only covers the mail already synced when you open the confirmation. If the first import is still running, you can return for the rest later.
 
 Daybreak skips manually hidden, archived, snoozed, moved and rule-sorted conversations. Team discussions, drafts and other work in progress stay protected. On-device review can revisit older predictions, mail from contacts and untouched mail hidden by the old keyword filters. It restores the latter to the inbox only when it finds work or relevant news. Cloud providers never review hidden Gmail.
 
@@ -115,7 +123,7 @@ Each eligible new or changed thread gets a priority and category. With Gmail, th
 | For information | 2 | Following | Following |
 | Routine update | 1 | Following, or Hidden for low-risk Gmail | Following |
 
-Daybreak uses a category at 70% confidence or higher. For cloud providers it applies priority and routing at 80% confidence or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. Separately from cold outreach, cloud providers can hide routine mail when all of these checks pass.
+For providers with numeric confidence scores, Daybreak uses a category at 70% confidence or higher. For cloud providers it applies priority and routing at 80% confidence or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. Separately from cold outreach, cloud providers can hide routine mail when all of these checks pass.
 
 - Routine and automated each score at least 95%.
 - A consequential miss scores at most 5%. A direct request and a substantive answer each score at most 10%.

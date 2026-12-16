@@ -112,8 +112,12 @@ struct ConversationRow: View {
     private var details: String {
         var lines = [item.source.rawValue, "Priority \(item.priority) of 4"]
         if let decision = item.decision {
-            let confidence = decision.categoryConfidence.formatted(.percent.precision(.fractionLength(0)))
-            lines.append("\(decision.category.rawValue) · \(confidence) confidence")
+            if decision.categorical == true {
+                lines.append(decision.category.rawValue)
+            } else {
+                let confidence = decision.categoryConfidence.formatted(.percent.precision(.fractionLength(0)))
+                lines.append("\(decision.category.rawValue) · \(confidence) confidence")
+            }
         }
         if !item.reason.isEmpty { lines.append(item.reason) }
         return lines.joined(separator: "\n")

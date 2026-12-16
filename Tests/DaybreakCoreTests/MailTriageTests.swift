@@ -3,7 +3,7 @@ import Testing
 
 @testable import DaybreakCore
 
-private let cloudEngines = TriageEngine.allCases.filter { $0 != .local && $0 != .onDevice }
+private let cloudEngines = TriageEngine.allCases.filter { $0 != .local && !$0.runsOnMac }
 
 private func incoming(
     _ title: String = "A short update", body: String = "Here is the latest.",
@@ -773,7 +773,7 @@ private func unsolicited(_ confidence: Double = 0.96) -> InboxDecision {
         db.preferences.triageSources = [.gmail]
         let input = try #require(db.candidate(db.items[0]))
         var pitch = unsolicited()
-        if engine == .onDevice { pitch.actionProbability = 0.99 }
+        if engine.runsOnMac { pitch.actionProbability = 0.99 }
         #expect(db.apply(pitch, for: input) == true)
         let row = db.items[0]
         #expect(row.bucket == .hidden && row.unread && row.reason == Triage.coldOutreach)
