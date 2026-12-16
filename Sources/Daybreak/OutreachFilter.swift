@@ -9,7 +9,7 @@ extension Model {
     }
 
     var outreachScan: OutreachScan? {
-        guard canPrepareMail, db.canReviewOutreach,
+        guard canPrepareMail, db.canTriageExistingMail,
             decisions.existingMail?.stopped != true
         else { return nil }
         let ready = db.activeMailboxes.filter { !$0.importing && !keychainRequired.contains($0.id) }

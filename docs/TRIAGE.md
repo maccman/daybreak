@@ -24,13 +24,13 @@ If Settings → Triage shows that Gmail triage is paused after an upgrade from a
 
 ### Cold outreach
 
-**Settings → Triage → Hide cold outreach** is on by default when Gmail AI triage is enabled. Daybreak looks for unsolicited sales, recruiting or fundraising pitches. A shared background, a personal greeting or a question about scheduling an introduction can all be part of a pitch. The model is instructed to keep referrals, requested proposals, customer inquiries and uncertain cases visible.
+Gmail AI triage moves clear unsolicited sales, recruiting or fundraising pitches to **Hidden**. A shared background, a personal greeting or a question about scheduling an introduction can all be part of a pitch. The model is instructed to keep referrals, requested proposals, customer inquiries and uncertain cases visible.
 
 Providers with confidence scores must identify outreach with at least 85% confidence. Apple Intelligence requires agreement between the initial classification and a separate check for unsolicited pitches. Daybreak checks available contacts, the local directory and addresses in To and Cc on synced messages you sent. A first message alone never triggers a hide. Daybreak also protects common signs of a prospective customer, such as asking for a demo of your product. Starred mail, threads you replied to, drafts, team discussions and manual choices stay protected. Correspondence outside the synced history may be missing.
 
 When Apple Intelligence is available, Daybreak can also check eligible inbox messages from the last 30 days on this Mac. This check covers older predictions that lack a mail kind. It uses the subject and latest message excerpt. Attachment contents stay out of classification. This local check requires a clear pitch without signs of a referral, invitation or customer inquiry. Unavailable or refused results leave mail in place.
 
-Filtered pitches stay out of Inbox, Follow-ups, Newsletters and Updates. Disabling the setting stops new outreach filtering and preserves earlier moves.
+Filtered pitches stay out of Inbox, Follow-ups, Newsletters and Updates. Turning off Gmail in **Settings → Triage** stops new classifications and preserves earlier moves.
 
 **Hidden** is a local view. Sorting leaves Gmail labels and unread status alone. Open **Go → Hidden** or use search. Choose **Move to Inbox** on a hidden conversation to restore it. To apply the correction to future messages, choose **Always sort** for that sender and select **Following** or **Needs you**.
 
@@ -60,7 +60,7 @@ Apple Intelligence returns labels. Daybreak shows the category without a confide
 
 Daybreak calls llama.cpp through Metal in the app. After setup, classification works offline. There is no API key, server or provider fallback. Gmail synchronization and optional drafting are separate. Leave automatic drafting off if you want to avoid sharing mail with a writing assistant.
 
-For Gmail, d3 scores attention, category, kind of email, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. Only the cold outreach setting allows d3 to move visible mail to Hidden.
+For Gmail, d3 scores attention, category, kind of email, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. Only clear cold pitches can move from the inbox to Hidden with d3.
 
 In Priority, your explicit choices and tracked work come first. For reviewed mail, the full d3 relevance score contributes up to six points. Action needed adds one point and time-sensitive work adds two. A prior reply from you adds one. Recency adds up to one point, declining over seven days. The most recent conversation wins a tie. Choose **Most recent** to sort by date instead.
 

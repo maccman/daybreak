@@ -54,7 +54,7 @@ package struct OutreachInput: Equatable, Sendable {
 
     init?(_ item: Item, inbox: Inbox, protection: MailProtection) {
         // Only backfill older predictions. A local check must not hide mail awaiting cloud triage.
-        guard inbox.canReviewOutreach,
+        guard inbox.canTriageExistingMail,
             let account = item.mailAccount, let owner = inbox.mailbox(for: account), !inbox.paused(owner.id),
             !owner.importing,
             item.outreachCheckedRevision != item.revision, item.mailSignals?.kind == nil,
@@ -80,12 +80,8 @@ package struct OutreachInput: Equatable, Sendable {
 }
 
 extension Inbox {
-    package var canReviewOutreach: Bool {
-        canTriageExistingMail && preferences.hideColdOutreach != false
-    }
-
     @concurrent package func outreachCandidates(since: Date, contacts: Set<String>) async -> [OutreachInput] {
-        guard canReviewOutreach else { return [] }
+        guard canTriageExistingMail else { return [] }
         let protection = MailProtection(self, contacts: contacts)
         var result: [(Date, OutreachInput)] = []
         for item in items where item.date >= since {
