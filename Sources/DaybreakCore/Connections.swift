@@ -90,6 +90,7 @@ extension Inbox {
     }
 
     package mutating func removeConnection(_ connection: Connection) {
+        preferences.mcpAccess?[connection.key] = nil
         setPaused(false, for: connection)
         synced[connection] = nil
         if case .service(let source) = connection {

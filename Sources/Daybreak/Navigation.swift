@@ -231,16 +231,7 @@ extension Model {
         let list = rows
         let pos = list.firstIndex { $0.id == item.id } ?? 0
         if let rule { db.rules.append(rule) }
-        edit(item.id) {
-            $0.historyOnly = nil
-            $0.bucket = bucket
-            if bucket == .closed || bucket == .hidden { $0.pinned = nil }
-            $0.wake = until
-            if bucket != .needs && bucket != .seeing { $0.unread = false }
-            if bucket == .needs { $0.priority = 3 }
-            if bucket == .seeing { $0.priority = 1 }
-            $0.reason = until.map { "Snoozed until " + $0.formatted() } ?? Triage.moved
-        }
+        edit(item.id) { $0.move(to: bucket, until: until) }
         if route.thread == item.id { back() }
         let remaining = rows
         selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id

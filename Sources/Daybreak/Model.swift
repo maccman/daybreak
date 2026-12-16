@@ -136,6 +136,8 @@ import SwiftUI
     let photos: Portraits
     let writer: InboxWriter
     let store: Persistence
+    @ObservationIgnored var mcpBridge: MCPBridge?
+    @ObservationIgnored var mcpFeed = MCPFeed()
     var writable = true
     @ObservationIgnored private var saveJob: Task<Void, Never>?
     @ObservationIgnored private var noticeJob: Task<Void, Never>?
@@ -217,6 +219,8 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        mcpBridge = nil
+        mcpFeed = MCPFeed()
         cancelPendingSend()
         summaries.clear()
         attachments.clear()

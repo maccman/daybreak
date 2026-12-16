@@ -23,6 +23,7 @@ package struct AgentNotice: Codable, Sendable {
     var attention: ReportAttention?
 
     package static let help = """
+        daybreak mcp    Serve MCP over stdio. Enable access in Settings → Agents.
         daybreak notify "Title" ["Message"] [options]
         daybreak notify --title "Title" --body "Message" [options]
 

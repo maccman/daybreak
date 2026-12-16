@@ -16,6 +16,11 @@ enum Entry {
             return
         }
         do {
+            if args.first == "mcp" {
+                guard args == ["mcp"] else { throw Problem("Usage: daybreak mcp") }
+                try MCPBridge.run()
+                return
+            }
             let notice = try AgentNotice.parse(args) {
                 guard isatty(STDIN_FILENO) == 0 else { throw Problem("Supply a message or pipe UTF-8 text on stdin.") }
                 var data = Data()

@@ -95,6 +95,12 @@ For private sorting with d3 on Apple silicon, choose **Settings → Triage → S
 
 Daybreak shows incoming items immediately. An enabled cloud provider can receive excerpts of eligible new Gmail, including alerts and promotions. If you used cloud Gmail triage before the keyword filters were removed, turn Gmail on again in Settings → Triage to allow the wider scope. To have a cloud provider sort older mail, click **Triage Mail** in the Inbox introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
+### Local agents over MCP
+
+In **Settings → Agents**, give a local agent read-only or update access to selected mailboxes. The bundled `daybreak mcp` command lets it check changed customer conversations, add searchable tags and private notes, archive locally and suggest an editable reply. You control Send and Undo. Access starts off. The agent supplies its own schedule and follow-up list.
+
+[Connect a client and try the sample inbox](docs/MCP.md)
+
 ### Notifications from local agents
 
 Open **Settings → Skills** in the app that should receive reports. Choose **Install CLI** and **Test Delivery**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. The mailbox skill is a separate install.
