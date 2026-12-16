@@ -32,9 +32,9 @@ struct MailAttachment: Identifiable, Sendable {
     private let limit: Int
     private let load: Loader
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("Daybreak-" + UUID().uuidString)
-    private var pending = [String: Task<URL, Error>]()
-    private var entries: [(id: String, url: URL, size: Int)] = []
-    private(set) var generation = 0
+    private var pending = [String: (account: String, task: Task<URL, Error>)]()
+    private var entries: [(id: String, account: String, url: URL, size: Int)] = []
+    private var generations = [String: UUID]()
     private var thumbnails = 0
 
     convenience init(access: AccountAccess) {
@@ -51,23 +51,41 @@ struct MailAttachment: Identifiable, Sendable {
         self.load = load
     }
 
-    func clear() {
-        generation += 1
-        for task in pending.values { task.cancel() }
-        pending.removeAll()
-        entries.removeAll()
-        try? FileManager.default.removeItem(at: root)
+    func generation(for account: String) -> UUID {
+        if let current = generations[account] { return current }
+        let current = UUID()
+        generations[account] = current
+        return current
     }
 
-    func url(for file: MailAttachment, automatic: Bool = false) async throws -> URL {
+    func clear(account: String? = nil) {
+        for (id, download) in pending where account == nil || download.account == account {
+            download.task.cancel()
+            pending[id] = nil
+        }
+        if let account {
+            generations[account] = nil
+            entries.removeAll { entry in
+                guard entry.account == account else { return false }
+                try? FileManager.default.removeItem(at: entry.url.deletingLastPathComponent())
+                return true
+            }
+        } else {
+            generations.removeAll()
+            entries.removeAll()
+            try? FileManager.default.removeItem(at: root)
+        }
+    }
+
+    func url(for file: MailAttachment, automatic: Bool = false, generation expected: UUID? = nil) async throws -> URL {
         let key = file.id
-        let version = generation
+        let version = expected ?? generation(for: file.account)
         if automatic {
             guard file.automatic else { throw CancellationError() }
             while thumbnails >= 3 { try await Task.sleep(for: .milliseconds(80)) }
         }
         try Task.checkCancellation()
-        guard version == generation else { throw CancellationError() }
+        guard version == generations[file.account] else { throw CancellationError() }
         if let i = entries.firstIndex(where: { $0.id == key }) {
             let entry = entries.remove(at: i)
             if FileManager.default.fileExists(atPath: entry.url.path) {
@@ -75,7 +93,7 @@ struct MailAttachment: Identifiable, Sendable {
                 return entry.url
             }
         }
-        if let task = pending[key] { return try await task.value }
+        if let download = pending[key] { return try await download.task.value }
         guard file.part.size <= limit else {
             throw Problem("This attachment is too large to preview. Use Save As instead.")
         }
@@ -92,23 +110,23 @@ struct MailAttachment: Identifiable, Sendable {
                 while entries.reduce(bytes.count, { $0 + $1.size }) > limit, !entries.isEmpty {
                     try? FileManager.default.removeItem(at: entries.removeFirst().url.deletingLastPathComponent())
                 }
-                entries.append((key, url, bytes.count))
+                entries.append((key, file.account, url, bytes.count))
                 return url
             } catch {
                 try? FileManager.default.removeItem(at: folder)
                 throw error
             }
         }
-        pending[key] = task
+        pending[key] = (file.account, task)
         defer {
-            if generation == version { pending[key] = nil }
+            if generations[file.account] == version { pending[key] = nil }
             if automatic { thumbnails -= 1 }
         }
         return try await task.value
     }
 
     func save(_ file: MailAttachment, to destination: URL) async throws {
-        let version = generation
+        let version = generation(for: file.account)
         let data: Data
         if file.part.size > limit {
             data = try await load(file)
@@ -116,7 +134,7 @@ struct MailAttachment: Identifiable, Sendable {
             let url = try await url(for: file)
             data = try await Self.read(url)
         }
-        guard version == generation else { throw CancellationError() }
+        guard version == generations[file.account] else { throw CancellationError() }
         try await Self.write(data, to: destination, temporary: false)
     }
 

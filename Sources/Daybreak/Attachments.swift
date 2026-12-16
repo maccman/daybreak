@@ -56,11 +56,10 @@ struct MailAttachments: View {
 private struct AttachmentExport: Transferable {
     let file: MailAttachment
     let store: AttachmentStore
-    let generation: Int
+    let generation: UUID
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .data) { item in
-            guard await item.store.generation == item.generation else { throw CancellationError() }
-            let url = try await item.store.url(for: item.file)
+            let url = try await item.store.url(for: item.file, generation: item.generation)
             return SentTransferredFile(url)
         }.suggestedFileName { $0.file.name }
     }
@@ -100,7 +99,9 @@ private struct AttachmentTile: View {
         .accessibilityLabel("Preview \(file.name), \(file.size)")
         .accessibilityAction(named: "Save As") { save() }
         .help(failed ? "Preview unavailable. Click to retry." : "\(file.name) · \(file.size)")
-        .draggable(AttachmentExport(file: file, store: m.attachments, generation: m.attachments.generation))
+        .draggable(
+            AttachmentExport(file: file, store: m.attachments, generation: m.attachments.generation(for: file.account))
+        )
         .overlay(alignment: file.photo ? .topTrailing : .trailing) {
             if busy || loading {
                 ProgressView().controlSize(.small).padding(5).background(.regularMaterial, in: Circle()).padding(8)

@@ -52,6 +52,16 @@ struct Connections: View {
     @State private var openingInbox = false
     @Environment(\.dismiss) private var dismiss
 
+    func externalAutomation(for connection: Connection) -> Binding<Bool> {
+        Binding(
+            get: { m.db.mailbox(for: connection).map { $0.localAutomationOnly != true } ?? false },
+            set: { enabled in
+                guard let box = m.db.mailbox(for: connection) else { return }
+                m.db.setLocalAutomationOnly(!enabled, for: connection)
+                if !enabled { m.decisions.cancel(source: .gmail, account: box.email, externalOnly: true) }
+            })
+    }
+
     private func row(_ connection: Connection) -> some View {
         let source = connection.source
         let linked = m.db.connections.contains(connection)
@@ -159,17 +169,10 @@ struct Connections: View {
                 Text("Daybreak stores credentials in Keychain.")
             }
 
-            if m.db.mailboxes.count > 1 || m.db.mailbox?.localAutomationOnly == true {
+            if m.db.mailbox != nil {
                 Section {
                     ForEach(m.db.mailboxes) { box in
-                        Toggle(
-                            box.email,
-                            isOn: Binding(
-                                get: { box.localAutomationOnly != true },
-                                set: { enabled in
-                                    m.db.setLocalAutomationOnly(!enabled, for: box.id)
-                                    if !enabled { m.decisions.cancel(source: .gmail, account: box.email) }
-                                }))
+                        Toggle(box.email, isOn: externalAutomation(for: box.id))
                     }
                 } header: {
                     Text("External AI automation for Gmail")
@@ -291,7 +294,12 @@ struct AccountSheet: View {
             }
             Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if source == .gmail {
-                if reconnecting == nil, m.db.mailbox != nil {
+                if reconnecting == .gmail, m.db.needsGmailProfile {
+                    Text(
+                        "Sign in with your original Gmail account. Daybreak will associate your saved conversations with this address."
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                } else if reconnecting == nil, m.db.mailbox != nil {
                     Text(
                         "Choose another Google account. Its mail will appear in the same inbox. Cloud triage and automatic drafts are off for this account until you allow them in Connections."
                     )

@@ -109,6 +109,94 @@ private final class FakeGmail: Sendable {
     try await run(model, server, first, second)
 }
 
+@Test @MainActor func gmailPredatingMailboxUpgradesUsingTheOriginalCredentialAndThreadIDs() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var legacy = Inbox()
+    legacy.accounts = [.gmail]
+    legacy.synced["Gmail"] = .now
+    var thread = Item(
+        id: "gmail:same", source: .gmail, sender: "Customer", title: "Project",
+        posts: [Post("Customer", "Review", id: "in")],
+        destination: .gmail(thread: "same", to: "customer@example.org", messageID: "", subject: "Project"),
+        link: URL(string: "https://mail.google.com/mail/u/0/#inbox/same"), revision: "in")
+    thread.saved = true
+    thread.notes = [Post("Me", "Private note")]
+    legacy.items = [thread]
+    legacy.rules = [Rule(.gmail, sender: thread.correspondent, bucket: .later)]
+    try JSONEncoder().encode(legacy).write(to: folder.appendingPathComponent("inbox.json"))
+    let server = FakeGmail()
+    server.credentials.withLock { $0["Gmail"] = home }
+    server.locked.withLock { $0 = ["Gmail"] }
+    let model = Model(folder: folder, access: server.access)
+    defer { model.stop() }
+    #expect(model.db.connections == [.gmail])
+    await model.restoreGmail()
+    model.refresh(manual: false)
+    try await waitForSync(model)
+    #expect(model.keychainRequired == [.gmail] && model.db.mailbox == nil)
+    #expect(model.db.items.first?.mailAccount == nil)
+    await #expect(throws: Problem.self) {
+        try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil)
+    }
+    await #expect(throws: Problem.self) {
+        try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil, reconnecting: .gmail)
+    }
+    #expect(server.credentials.withLock { $0 } == ["Gmail": home])
+    model.refresh(manual: true)
+    try await waitForSync(model)
+    #expect(model.issues.isEmpty && model.keychainRequired.isEmpty)
+    #expect(model.db.mailbox?.id == .gmail && model.db.mailbox?.cursor == "101")
+    #expect(model.db.items.map(\.id) == [thread.id] && model.db.items.first?.mailAccount == home)
+    #expect(model.db.items.first?.saved == true && model.db.items.first?.notes == thread.notes)
+    #expect(model.db.rules.first?.mailAccount == home)
+    #expect(model.db.items.first?.link == Service.gmailLink(thread: "same", account: home))
+    try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil)
+    try await waitForSync(model)
+    model.save()
+    let saved = try model.store.load()
+    #expect(saved.mailboxes.map(\.email) == [home, work])
+    #expect(saved.items.count == 2 && saved.items.first?.id == thread.id)
+    #expect(saved.items.last?.notes.isEmpty == true)
+}
+
+@Test @MainActor func legacyGmailCanReconnectAfterCredentialLossOrDisconnectWhilePaused() async throws {
+    let server = FakeGmail()
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    var access = server.access
+    let fetch = access.transport.fetch
+    access.transport.fetch = { request in
+        if request.value(forHTTPHeaderField: "Authorization") == "Bearer " + work {
+            throw Problem("Temporary Gmail error")
+        }
+        return try await fetch(request)
+    }
+    let model = Model(folder: folder, access: access)
+    defer {
+        model.stop()
+        try? FileManager.default.removeItem(at: folder)
+    }
+    model.db = Inbox()
+    model.db.accounts = [.gmail, .slack]
+    server.credentials.withLock { $0["Gmail"] = work }
+    await #expect(throws: Problem.self) {
+        try await model.connect(.gmail, credential: Credential(token: home), slackQuery: nil, reconnecting: .gmail)
+    }
+    #expect(server.credentials.withLock { $0 } == ["Gmail": work] && model.db.needsGmailProfile)
+    model.db.setPaused(true, for: .gmail)
+    model.refresh(manual: true, only: .gmail)
+    #expect(model.syncing.isEmpty)
+    model.disconnect(.gmail)
+    #expect(model.db.connections == [Connection(.slack)] && !model.db.paused(.gmail))
+    model.db.accounts.append(.gmail)
+    try await model.connect(.gmail, credential: Credential(token: home), slackQuery: nil, reconnecting: .gmail)
+    try await waitForSync(model)
+    #expect(model.db.mailbox?.id == .gmail && model.db.mailbox?.email == home)
+    #expect(server.credentials.withLock { $0 } == ["Gmail": home])
+    #expect(model.db.items.map(\.id) == ["gmail:same"])
+}
+
 @Test @MainActor func gmailSignInRejectsDuplicatesAndWrongReconnectWithoutOverwritingEitherToken() async throws {
     try await withMailboxes { model, server, first, second in
         let original = server.credentials.withLock { $0 }
@@ -180,6 +268,48 @@ private final class FakeGmail: Sendable {
     }
 }
 
+@Test @MainActor func remainingMailboxCanEnableAndRevokeExternalAutomationIndependently() async throws {
+    try await withMailboxes { model, _, first, second in
+        model.disconnect(first.id)
+        model.db.preferences.autoDraft = true
+        let settings = Connections(m: model)
+        let toggle = settings.externalAutomation(for: second.id)
+        #expect(!toggle.wrappedValue)
+        toggle.wrappedValue = true
+        #expect(toggle.wrappedValue)
+        model.save()
+        #expect(try model.store.load().mailbox?.localAutomationOnly == false)
+        toggle.wrappedValue = false
+        model.save()
+        let saved = try model.store.load()
+        #expect(saved.mailbox?.localAutomationOnly == true && saved.preferences.autoDraft)
+    }
+}
+
+@Test @MainActor func revokingExternalAutomationKeepsActiveAndQueuedLocalMail() async throws {
+    try await withMailboxes { model, _, _, second in
+        let toggle = Connections(m: model).externalAutomation(for: second.id)
+        var item = try #require(model.db.items.first { $0.mailAccount == second.email })
+        for engine in [TriageEngine.onDevice, .appleIntelligence, .api, .claude] {
+            toggle.wrappedValue = true
+            model.db.preferences.selectTriage(engine)
+            model.db.preferences.triageSources = [.gmail]
+            let inputs = try (0..<2).map { index in
+                item.id = "mail-\(index)"
+                return try #require(DecisionInput(item, rules: [], preferences: model.db.preferences))
+            }
+            try model.decisions.submitExistingMail(
+                inputs, automatic: engine.runsOnMac, current: { _ in true }, deliver: { _, _ in })
+            #expect(model.decisions.count == 2)
+            toggle.wrappedValue = false
+            let expected = engine.runsOnMac ? 2 : 0
+            #expect(model.decisions.count == expected)
+            #expect(model.decisions.existingMail?.remaining == expected)
+            model.decisions.cancel()
+        }
+    }
+}
+
 @Test @MainActor func repliesAttachmentsAndReadActionsUseTheOwningMailbox() async throws {
     try await withMailboxes { model, server, first, second in
         model.chooseScope(.all)
@@ -223,6 +353,50 @@ private final class FakeGmail: Sendable {
         #expect(model.lookup(personal.id)?.revision == "in")
         #expect(model.db.items.count == 2)
     }
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: [16, 100_000_001])
+@MainActor func disconnectDuringSaveOnlyInvalidatesThatAccountsAttachments(size: Int) async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let server = FakeGmail()
+    var access = server.access
+    let fetch = access.transport.fetch
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (resume, gate) = AsyncStream<Void>.makeStream()
+    access.transport.fetch = { request in
+        signal.finish()
+        for await _ in resume {}
+        return try await fetch(request)
+    }
+    let model = Model(folder: folder, access: access)
+    defer {
+        gate.finish()
+        model.stop()
+        try? FileManager.default.removeItem(at: folder)
+    }
+    model.db = Inbox()
+    let first = try model.db.addMailbox(Mailbox(email: home, cursor: "1"))
+    let second = try model.db.addMailbox(Mailbox(email: work, cursor: "2"))
+    server.credentials.withLock { $0 = [first.id.key: home, second.id.key: work] }
+    let cached = MailPart(id: "cached", name: "report.txt", size: 1, bytes: Data([1]))
+    let old = MailAttachment(account: home, message: "in", part: cached, connection: first.id)
+    let kept = MailAttachment(account: work, message: "in", part: cached, connection: second.id)
+    let export = model.attachments.generation(for: home)
+    let removedURL = try await model.attachments.url(for: old)
+    let keptURL = try await model.attachments.url(for: kept)
+    let target = folder.appendingPathComponent("report.txt")
+    let download = MailAttachment(
+        account: work, message: "in", part: MailPart(id: "part", name: "report.txt", size: size), connection: second.id)
+    let save = Task { try await model.attachments.save(download, to: target) }
+    for await _ in started {}
+    model.disconnect(first.id)
+    gate.finish()
+    try await save.value
+    #expect(try Data(contentsOf: target) == Data(work.utf8))
+    #expect(!FileManager.default.fileExists(atPath: removedURL.path))
+    #expect(try await model.attachments.url(for: kept) == keptURL)
+    await #expect(throws: CancellationError.self) { try await model.attachments.url(for: old, generation: export) }
 }
 
 @Test @MainActor func earlierMailAndHistoryFailuresStayWithTheRequestedAccount() async throws {

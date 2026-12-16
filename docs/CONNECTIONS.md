@@ -10,7 +10,9 @@ Open **Settings → Connections** with ⌘4. The Settings window opens alongside
 
 Choose **Add Gmail Account** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
 
-Additional mailboxes start with cloud and CLI triage and automatic drafting disabled. To let one use your settings for these features, enable its address under **Connections → External AI automation for Gmail**. On-device sorting follows your Gmail triage preferences.
+If an older inbox shows **Gmail** without an address, choose **Manage → Sync Now** to identify the original mailbox and keep its saved conversations. If the credential has expired, choose **Manage → Reconnect** and sign in with the original address before adding another account.
+
+Additional mailboxes start with cloud and CLI triage and automatic drafting disabled. Turn these features on or off for each address under **Connections → External AI automation for Gmail**, even if only one mailbox remains. On-device sorting follows your Gmail triage preferences and continues when you turn off external automation.
 
 Daybreak opens the local inbox before reading credentials. If macOS requires Keychain approval, choose **Allow Access** in the inbox or press ⌘R for **Sync Now**. You can continue reading local conversations while sync waits.
 

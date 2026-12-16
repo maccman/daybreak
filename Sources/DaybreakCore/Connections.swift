@@ -48,7 +48,18 @@ extension Inbox {
     }
 
     package var connections: [Connection] {
-        accounts.flatMap { source in source == .gmail ? mailboxes.map(\.id) : [Connection(source)] }
+        accounts.flatMap { source in
+            source == .gmail && mailbox != nil ? mailboxes.map(\.id) : [Connection(source)]
+        }
+    }
+
+    // Inboxes predating Mailbox only recorded the source and its Keychain key.
+    package var needsGmailProfile: Bool { mailbox == nil && accounts.contains(.gmail) }
+
+    package mutating func restoreGmailProfile(_ verified: Mailbox) {
+        guard needsGmailProfile, verified.id == .gmail else { return }
+        mailbox = verified
+        normalizeMailOwnership()
     }
 
     package func mailbox(for email: String?) -> Mailbox? {
@@ -107,6 +118,9 @@ extension Inbox {
     }
 
     package mutating func addMailbox(_ verified: Mailbox) throws -> Mailbox {
+        guard !needsGmailProfile else {
+            throw Problem("Sync or reconnect your original Gmail account before adding another address.")
+        }
         guard mailbox(for: verified.email) == nil else {
             throw Problem("This Gmail account is already connected. Choose Manage → Reconnect to update it.")
         }
@@ -133,7 +147,7 @@ extension Inbox {
     package mutating func removeConnection(_ connection: Connection) {
         setPaused(false, for: connection)
         guard let previous = mailbox(for: connection) else {
-            if connection.source != .gmail { remove(connection.source) }
+            if connection.source != .gmail || (connection == .gmail && needsGmailProfile) { remove(connection.source) }
             return
         }
         synced[connection.key] = nil

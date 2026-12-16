@@ -163,7 +163,7 @@ import SwiftUI
 
     func updateBrandAccess() {
         let blocked = db.mailboxes.contains { paused($0.id) || keychainRequired.contains($0.id) }
-        photos.useBrandLogos = useBrandLogos && !paused(.gmail) && !restoringGmail && !blocked
+        photos.useBrandLogos = useBrandLogos && !db.needsGmailProfile && !paused(.gmail) && !restoringGmail && !blocked
     }
 
     var useMacPhotos: Bool {
