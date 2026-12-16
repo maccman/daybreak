@@ -12,6 +12,10 @@ struct ComposeView: View {
     @State private var editRecipients: Field?
     @State private var selection: TextSelection?
     private var recipients: [String] { (try? Address.resolve(draft.to, people: m.db.people)) ?? [] }
+    private var messageRecipients: [String] {
+        recipients + ((try? Address.resolve(draft.cc, people: m.db.people)) ?? [])
+    }
+
     private func addRequest() {
         var title = ""
         if let selection, case .selection(let range) = selection.indices {
@@ -90,6 +94,7 @@ struct ComposeView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).help("Set a different email subject")
             }
+            mentions
             messageBar.fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 24).padding(.bottom, 20)
@@ -107,6 +112,24 @@ struct ComposeView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button(draft.isEmpty ? "Cancel" : "Save & Close", action: saveAndClose)
                     .keyboardShortcut(.cancelAction)
+            }
+        }
+    }
+
+    @ViewBuilder private var mentions: some View {
+        if focus == .body, draft.record.update == nil {
+            let thread = m.db.threadID(for: draft).flatMap(m.lookup)
+            MentionPicker(
+                m: m, account: draft.from, recipients: messageRecipients,
+                conversation: thread.map { m.db.conversation(for: $0) },
+                text: draft.text, selection: selection
+            ) { person, text, caret in
+                do {
+                    try draft.addMention(person, people: m.db.people)
+                    draft.text = text
+                    selection = TextSelection(insertionPoint: caret)
+                    focus = .body
+                } catch { warning = error.localizedDescription }
             }
         }
     }
@@ -145,6 +168,10 @@ struct ComposeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .topLeading) {
                             TextEditor(text: $draft.text, selection: $selection)
+                                .mentionColors(
+                                    text: draft.text, recipients: messageRecipients,
+                                    people: draft.from.isEmpty ? Samples.members : m.db.people, focused: focus == .body
+                                )
                                 .focused($focus, equals: .body).scrollContentBackground(.hidden)
                                 .padding(.horizontal, -5).accessibilityLabel("Message")
                             if draft.text.isEmpty {
@@ -201,9 +228,14 @@ struct ComposeView: View {
                 ).padding(.top, 10)
             }
             TextEditor(text: $draft.text, selection: $selection)
+                .mentionColors(
+                    text: draft.text, recipients: messageRecipients,
+                    people: draft.from.isEmpty ? Samples.members : m.db.people, focused: focus == .body
+                )
                 .focused($focus, equals: .body).scrollContentBackground(.hidden)
                 .font(.system(size: 15)).lineSpacing(4).padding(.vertical, 12)
                 .frame(minHeight: 88)
+            mentions
             draftExtras
             if let id = m.db.threadID(for: draft), let current = m.lookup(id),
                 current.revision != draft.revision

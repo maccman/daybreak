@@ -5,11 +5,14 @@ import Foundation
 package enum Audience: Codable, Hashable, Sendable {
     case team
     case customer(postID: String)
+    /// An explicitly addressed email started from Team, independent of any saved customer reply.
+    case external(postID: String)
 
     package var key: String {
         switch self {
         case .team: "team"
         case .customer(let id): "customer-" + id
+        case .external(let id): "external-" + id
         }
     }
 }
@@ -175,7 +178,7 @@ package struct Conversation {
     package let linked: [Item]
     package let members: [Identity]
     package let account: String
-    private let teamAddresses: Set<String>
+    let teamAddresses: Set<String>
 
     package init(item: Item, linked: [Item], team: [Identity]) {
         self.item = item
@@ -265,23 +268,23 @@ package struct Conversation {
 
     /// Decide visibility per customer, never from an unrelated customer’s mail or a team-only post.
     /// An explicit selection (including an empty one) overrides the thread’s inferred participants.
-    package func copies(for audience: Audience) -> ReplyCopies? {
+    package func copies(for audience: Audience, adding: [String] = []) -> ReplyCopies? {
         guard let target = customer(for: audience), case .customer(let id) = audience,
             let original = item.posts.first(where: { $0.id == id })?.mail,
             original.replyTo == [target], original.uncertainAudience != true
         else { return nil }
-        var selected = Set(teamRecipients)
-        guard selected.isSubset(of: teamAddresses) else { return nil }
-        if item.teamTo == nil {
-            selected.formUnion(original.participants.intersection(teamAddresses))
-        }
-        // Reply All includes only the visible recipients of this exact email.
-        // A teammate must already be visible to every external recipient to go on Cc.
         var seen = teamAddresses.union([account, target])
-        let others = (original.to + original.cc).filter { seen.insert($0).inserted }
-        guard others.count + selected.count < 100 else { return nil }
+        let others = (original.to + original.cc + adding).filter { seen.insert($0).inserted }
+        let inferred = item.teamTo == nil ? original.participants.intersection(teamAddresses) : []
+        return copies(to: [target], cc: others, inferred: inferred)
+    }
+
+    // A teammate must already be visible to every external recipient to go on Cc.
+    func copies(to: [String], cc: [String], inferred: Set<String> = []) -> ReplyCopies? {
+        let selected = Set(teamRecipients).union(inferred)
+        guard selected.isSubset(of: teamAddresses), to.count + cc.count + selected.count <= 100 else { return nil }
         var shared = selected
-        for customer in [target] + others where !shared.isEmpty {
+        for customer in to + cc where !shared.isEmpty {
             var known = Set<String>()
             for post in visible(to: customer) {
                 guard let mail = post.mail, mail.uncertainAudience != true else { continue }
@@ -289,7 +292,7 @@ package struct Conversation {
             }
             shared.formIntersection(known)
         }
-        return ReplyCopies(cc: others + shared.sorted(), bcc: selected.subtracting(shared).sorted())
+        return ReplyCopies(cc: cc + shared.sorted(), bcc: selected.subtracting(shared).sorted())
     }
 
     private func replying(to post: Post, in thread: Item, draft: inout MailDraft) throws {
@@ -324,7 +327,7 @@ package struct Conversation {
         var tag: String?
         var blindCopies: [String]?
         switch audience {
-        case .customer(let postID):
+        case .customer(let postID), .external(let postID):
             guard let origin = item.posts.first(where: { $0.id == postID }) else {
                 throw Problem("The original message is missing.")
             }

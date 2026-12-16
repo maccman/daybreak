@@ -3,6 +3,11 @@ import SwiftUI
 
 extension Conversation {
     @MainActor func replyName(for mode: Audience, names: Portraits) -> String {
+        if case .external = mode {
+            return displayedRecipients(for: mode)?.to.map { email in
+                names.name(email) ?? item.posts.last(where: { $0.mail?.from == email })?.author ?? email
+            }.joined(separator: ", ") ?? "External recipients"
+        }
         guard case .customer(let id) = mode, let email = customer(for: mode) else { return "Recipient unavailable" }
         return names.name(email) ?? item.posts.first(where: { $0.id == id })?.author ?? email
     }
@@ -23,7 +28,14 @@ struct ComposerHeader: View {
     let select: (Audience) -> Void
     let claim: () -> Void
 
-    private var earlier: Bool { mode != .team && mode != c.latestReply }
+    private var earlier: Bool {
+        if case .customer = mode { return mode != c.latestReply }
+        return false
+    }
+    private var replyLabel: String {
+        if case .external = reply { return "External" }
+        return replyAll ? "Reply All" : "Reply"
+    }
     private var replyAll: Bool {
         guard let reply, let list = c.displayedRecipients(for: reply) else { return false }
         return !list.cc.isEmpty || !list.bcc.isEmpty
@@ -53,9 +65,8 @@ struct ComposerHeader: View {
             HStack(spacing: 8) {
                 if let reply, !c.members.isEmpty {
                     Picker("Audience", selection: Binding(get: { mode }, set: { select($0) })) {
-                        let label = replyAll ? "Reply All" : "Reply"
-                        Text("\(label)\(draftMark(reply))").tag(reply)
-                            .accessibilityLabel(label)
+                        Text("\(replyLabel)\(draftMark(reply))").tag(reply)
+                            .accessibilityLabel(replyLabel)
                         Text("Team\(draftMark(.team))").tag(Audience.team)
                             .accessibilityLabel("Team")
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
@@ -63,7 +74,7 @@ struct ComposerHeader: View {
                     Label("Team only", systemImage: "lock.fill").font(.callout.weight(.medium))
                 } else {
                     Label(
-                        replyAll ? "Reply All" : "Reply",
+                        replyLabel,
                         systemImage: replyAll ? "arrowshape.turn.up.left.2" : "arrowshape.turn.up.left"
                     )
                     .font(.callout.weight(.medium)).foregroundStyle(.secondary).fixedSize()
@@ -95,6 +106,31 @@ struct ComposerHeader: View {
                         "Draft a team message saying you’ll reply")
                 }
             }
+            if let added = recipients?.added, !added.isEmpty {
+                HStack {
+                    Label("External", systemImage: "envelope").foregroundStyle(Color.discussionInk)
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(added, id: \.self) { email in
+                                Button {
+                                    remove(email)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(verbatim: email)
+                                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                    }
+                                }.buttonStyle(.plain).help("Remove " + email)
+                            }
+                        }
+                    }.scrollIndicators(.hidden)
+                }.font(.callout).padding(.horizontal, 4)
+            }
+            if let external = c.externalDraft, let latest = c.latestReply {
+                let other = reply == external ? latest : external
+                Button(other == external ? "Continue external draft" : "Reply to latest" + draftMark(latest)) {
+                    select(other)
+                }.buttonStyle(.link).font(.callout)
+            }
             if earlier, case .customer(let id) = mode {
                 HStack {
                     if let origin = c.item.posts.first(where: { $0.id == id }) {
@@ -107,6 +143,15 @@ struct ComposerHeader: View {
                 }.font(.callout).padding(.horizontal, 4)
             }
         }
+    }
+
+    private func remove(_ email: String) {
+        guard let current = m.lookup(c.item.id), current == c.item else { return }
+        do {
+            let result = try m.db.conversation(for: current).removing(email, from: mode)
+            m.edit(current.id) { $0 = result.item }
+            if result.mode != mode { select(result.mode) }
+        } catch { m.error = error.localizedDescription }
     }
 
     private func draftMark(_ option: Audience) -> String {
@@ -147,7 +192,7 @@ struct RecipientPicker: View {
         let proposed = candidate.recipients(for: mode, senderOnly: senderOnly)
         let all = candidate.recipients(for: mode)
         VStack(alignment: .leading, spacing: 12) {
-            if mode != .team, let all, senderOnly || !all.cc.isEmpty || !all.bcc.isEmpty {
+            if case .customer = mode, let all, senderOnly || !all.cc.isEmpty || !all.bcc.isEmpty {
                 Picker("Reply recipients", selection: $senderOnly) {
                     Text("Reply All").tag(false)
                     Text("Sender Only").tag(true)

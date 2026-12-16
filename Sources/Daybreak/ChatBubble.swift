@@ -39,6 +39,7 @@ struct ChatBubble: View {
     var brandDomain: String?
     var first = true
     var last = true
+    var mentions: Set<String> = []
     var outgoingStatus: OutgoingStatus?
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -66,7 +67,7 @@ struct ChatBubble: View {
                             .fixedSize()
                     }.font(.callout).foregroundStyle(.secondary).padding(.leading, 12)
                 }
-                MessageBody(post: post, speaker: post.mine ? "You" : name)
+                MessageBody(post: post, speaker: post.mine ? "You" : name, mentions: mentions)
                     .foregroundStyle(post.mine ? Color.white : Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 13).padding(.vertical, 7)

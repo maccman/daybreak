@@ -6,6 +6,8 @@ package struct ConversationRecipients: Codable, Sendable, Equatable {
     package let cc: [String]
     package let bcc: [String]
     package let senderOnly: Bool
+    /// External addresses explicitly chosen for this draft, independent of the reply envelope.
+    package var added: [String]?
 }
 
 extension Item {
@@ -29,12 +31,39 @@ extension Conversation {
         return customer(for: mode) == nil ? nil : mode
     }
 
-    package var defaultAudience: Audience? {
-        if !members.isEmpty, let last = posts.last, internalPost(last) { return .team }
-        return latestReply ?? (members.isEmpty ? nil : .team)
+    package var externalDraft: Audience? {
+        guard item.hasConversationDraft else { return nil }
+        for post in item.posts.reversed() {
+            let mode = Audience.external(postID: post.id)
+            if !item.text(for: mode).isEmpty { return mode }
+        }
+        return nil
     }
 
-    package func recipients(for mode: Audience, senderOnly: Bool = false) -> ConversationRecipients? {
+    package var replyAudience: Audience? {
+        if let externalDraft { return externalDraft }
+        if let latestReply { return latestReply }
+        // A previously team-only conversation has no incoming external email yet.
+        guard item.posts.contains(where: internalPost),
+            let last = item.posts.last(where: { !internalPost($0) }), last.mine
+        else { return nil }
+        let mode = Audience.external(postID: last.id)
+        return recipients(for: mode) == nil ? nil : mode
+    }
+
+    package var defaultAudience: Audience? {
+        if let externalDraft { return externalDraft }
+        if !members.isEmpty, let last = posts.last, internalPost(last) { return .team }
+        return replyAudience ?? (members.isEmpty ? nil : .team)
+    }
+
+    package func recipients(for mode: Audience, senderOnly: Bool = false, adding: [String]? = nil)
+        -> ConversationRecipients?
+    {
+        let added = adding ?? item.draftRecipients?[mode.key]?.added ?? []
+        guard Set(added).count == added.count, !added.contains(account),
+            added.allSatisfy({ (try? Address.email($0)) == $0 && !teamAddresses.contains($0) })
+        else { return nil }
         switch mode {
         case .team:
             return ConversationRecipients(to: teamRecipients, cc: [], bcc: [], senderOnly: false)
@@ -46,8 +75,27 @@ extension Conversation {
             if senderOnly {
                 return ConversationRecipients(to: [sender], cc: [], bcc: [], senderOnly: true)
             }
-            guard let copies = copies(for: mode) else { return nil }
-            return ConversationRecipients(to: [sender], cc: copies.cc, bcc: copies.bcc, senderOnly: false)
+            guard let copies = copies(for: mode, adding: added) else { return nil }
+            return ConversationRecipients(
+                to: [sender], cc: copies.cc, bcc: copies.bcc, senderOnly: false,
+                added: added.isEmpty ? nil : added)
+        case .external(let id):
+            // Never use a linked private discussion as a public email parent.
+            guard item.posts.allSatisfy({ $0.mail?.teamReference == nil }),
+                let origin = item.posts.first(where: { $0.id == id }), let mail = origin.mail,
+                mail.uncertainAudience != true, MailDraft.validID(mail.messageID),
+                mail.replyTo == [mail.from], !origin.mine || mail.from == account
+            else { return nil }
+            // A Team conversion addresses only the people explicitly chosen. A
+            // follow-up after delivery can use our own last outgoing To line.
+            var targets = added
+            if targets.isEmpty, origin.mine, !internalPost(origin) {
+                targets = mail.to.filter { $0 != account && !teamAddresses.contains($0) }
+            }
+            guard !targets.isEmpty, let copies = copies(to: targets, cc: []) else { return nil }
+            return ConversationRecipients(
+                to: targets, cc: copies.cc, bcc: copies.bcc, senderOnly: false,
+                added: added.isEmpty ? nil : added)
         }
     }
 
@@ -70,16 +118,24 @@ package struct ComposerSelection {
     package init() {}
 
     package func current(in conversation: Conversation) -> Audience? {
-        choice ?? conversation.defaultAudience
+        if case .external = choice, let choice, conversation.displayedRecipients(for: choice) == nil {
+            return conversation.defaultAudience
+        }
+        return choice ?? conversation.defaultAudience
     }
 
     package func reply(in conversation: Conversation) -> Audience? {
-        previousReply ?? conversation.latestReply
+        if case .external = previousReply, let previousReply,
+            conversation.displayedRecipients(for: previousReply) == nil
+        {
+            return conversation.replyAudience
+        }
+        return previousReply ?? conversation.replyAudience
     }
 
     package mutating func select(_ mode: Audience) {
         choice = mode
-        if case .customer = mode { previousReply = mode }
+        if mode != .team { previousReply = mode }
     }
 }
 

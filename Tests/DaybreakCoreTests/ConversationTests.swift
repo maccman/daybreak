@@ -613,3 +613,77 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     item.posts[0].mail?.authenticated = false
     #expect(!InboxFocus(db).includes(item, at: .now))
 }
+
+@Test func externalMentionKeepsTheExistingCustomerDraftAndPrivateHistorySeparate() throws {
+    var db = mailbox(linked: true)
+    let mode = try #require(db.conversation(for: db.items[0]).latestReply)
+    db.items[0].write("Earlier customer draft", for: mode)
+    db.items[0].write("Adding @sa", for: .team)
+    let sam = Mention(email: "sam@example.org", name: "Sam", handle: "sam", team: false, agent: false)
+    let change = try db.conversation(for: db.items[0]).mentioning(sam, in: .team, text: "Adding @sam")
+    db.items[0] = change.item
+    let loaded = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
+    let live = loaded.conversation(for: loaded.items[0])
+    #expect(live.item.text(for: mode) == "Earlier customer draft")
+    #expect(live.item.text(for: .team).isEmpty)
+    #expect(live.defaultAudience == change.mode)
+    let draft = try live.draft(for: change.mode)
+    #expect(try loaded.verifiedConversationDraft(draft) == draft)
+    #expect(draft.to == sam.email && draft.cc.isEmpty && draft.bcc == [finance, maya])
+    #expect(draft.thread == "customer" && draft.parent == db.items[0].posts.last?.mail?.messageID)
+    #expect(draft.references == [draft.parent] && draft.body == "Adding @sam")
+    #expect(try !decoded(draft).contains("X-Daybreak-Team"))
+    #expect(throws: Problem.self) {
+        try live.mentioning(sam, in: .team, text: "Don’t overwrite an external draft")
+    }
+    #expect(throws: Problem.self) {
+        try db.conversation(for: db.items[1]).mentioning(sam, in: .team, text: "From a private linked thread")
+    }
+    db.items[1].revision = "new-private-message"
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(draft) }
+}
+
+@Test func replyMentionRechecksTeamVisibilityAndNeverChangesOtherDrafts() throws {
+    var db = mailbox()
+    let origin = externalPost(anna, cc: [maya])
+    db.items[0].posts.append(origin)
+    db.items[0].teamTo = nil
+    let mode = Audience.customer(postID: origin.id)
+    let sam = Mention(email: "sam@example.org", name: "Sam", handle: "sam", team: false, agent: false)
+    let before = db.conversation(for: db.items[0])
+    #expect(before.recipients(for: mode)?.cc == [maya])
+    db.items[0] = try before.mentioning(sam, in: mode, text: "Hello @sam").item
+    let first = db.conversation(for: db.items[0])
+    db.items[0] = try first.mentioning(sam, in: mode, text: "Hello @sam, thanks @sam").item
+    let live = db.conversation(for: db.items[0])
+    let draft = try live.draft(for: mode)
+    #expect(draft.to == anna && draft.cc == sam.email && draft.bcc == [maya])
+    #expect(try db.verifiedConversationDraft(draft) == draft)
+    #expect(live.recipients(for: .team)?.to.isEmpty == true)
+    #expect(live.recipients(for: .customer(postID: db.items[0].posts[0].id))?.cc.isEmpty == true)
+    db.items[0] = try live.removing(sam.email, from: mode).item
+    let after = db.conversation(for: db.items[0])
+    #expect(after.recipients(for: mode) == before.recipients(for: mode))
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(draft) }
+    db.items[0].write("Literal @sam", for: mode)
+    #expect(try db.conversation(for: db.items[0]).draft(for: mode).cc == maya)
+}
+
+@Test func mentionsRespectSenderOnlyAndChangesToTeamMembership() throws {
+    var db = mailbox()
+    let original = db.conversation(for: db.items[0])
+    let mode = try #require(original.latestReply)
+    let sam = Mention(email: "sam@example.org", name: "Sam", handle: "sam", team: false, agent: false)
+    let single = try #require(original.recipients(for: mode, senderOnly: true))
+    db.items[0].write("Hello @sam", for: mode, recipients: single)
+    let restricted = db.conversation(for: db.items[0])
+    #expect(throws: Problem.self) { try restricted.mentioning(sam, in: mode, text: "Hello @sam") }
+    #expect(try restricted.draft(for: mode).cc.isEmpty)
+    db.items[0].setRecipients(original.recipients(for: mode), for: mode)
+    db.items[0] = try db.conversation(for: db.items[0]).mentioning(sam, in: mode, text: "Hello @sam").item
+    let reviewed = try db.conversation(for: db.items[0]).draft(for: mode)
+    db.directory?.append(Identity(name: sam.name, handle: sam.handle, email: sam.email))
+    db.teammates?.insert(sam.email)
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(reviewed) }
+    #expect(throws: Problem.self) { try db.conversation(for: db.items[0]).mentioning(sam, in: .team, text: "@sam") }
+}

@@ -3,11 +3,19 @@ import SwiftUI
 
 extension Model {
     func recentRecipients(from account: String) -> [String] {
+        recentContacts(from: account).map(\.email)
+    }
+
+    func recentContacts(from account: String) -> [PhotoContact] {
         let items = recentIDs.compactMap(visibleItem) + Array(rows.prefix(40))
         return items.filter { $0.sample ? account.isEmpty : $0.mailAccount == account }.flatMap { item in
-            item.posts.suffix(8).reversed().compactMap { post -> String? in
-                guard let mail = post.mail else { return nil }
-                return post.mine ? (mail.to.count == 1 ? mail.to.first : nil) : mail.from
+            item.posts.suffix(8).reversed().compactMap { post -> PhotoContact? in
+                guard let mail = post.mail, mail.uncertainAudience != true else { return nil }
+                if post.mine {
+                    guard mail.to.count == 1, let email = mail.to.first else { return nil }
+                    return PhotoContact(email: email, name: email)
+                }
+                return PhotoContact(email: mail.from, name: post.author.singleLine)
             }
         }
     }

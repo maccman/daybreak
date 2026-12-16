@@ -229,7 +229,7 @@ extension Model {
         var choices: [LookupAction] = [.open]
         if item.usesTimeline {
             let conversation = Conversation(item: item, linked: conversations.discussions[id] ?? [], team: db.team)
-            if conversation.latestReply != nil || conversation.internalOnly && !conversation.members.isEmpty {
+            if conversation.replyAudience != nil || conversation.internalOnly && !conversation.members.isEmpty {
                 choices.append(.reply)
             }
             if !conversation.members.isEmpty && !conversation.internalOnly { choices.append(.team) }
