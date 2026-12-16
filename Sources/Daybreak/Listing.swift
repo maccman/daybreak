@@ -165,7 +165,7 @@ struct ConversationFilterMenu: View {
                 "Gmail account",
                 selection: Binding(
                     get: { m.route.filters.mailAccount },
-                    set: m.filterMailbox)
+                    set: { account in m.filterMailbox(account) })
             ) {
                 Text("All accounts").tag(nil as String?)
                 ForEach(m.db.mailboxes) { box in Text(verbatim: box.email).tag(Optional(box.email)) }
