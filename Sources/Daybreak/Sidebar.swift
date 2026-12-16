@@ -259,7 +259,7 @@ private struct DraftRow: View {
         }.buttonStyle(Hover(active: !compact && active))
             .help("Draft · " + title).accessibilityLabel("Draft · " + title)
             .contextMenu {
-                Button("New Blank Message") { m.composeBlank() }
+                Button("New Message") { m.compose() }
                 Button("Manage Drafts…") { m.showMailboxPage(.workspace) }
             }
     }

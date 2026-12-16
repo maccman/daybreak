@@ -51,9 +51,8 @@ import Testing
         #expect(m.focusCompose?.audience == .team)
         #expect(m.newMessage == nil && m.draftRow == draft)
         m.compose()
-        #expect(m.newMessage == draft)
-        m.composeBlank()
-        #expect(m.newMessage?.id != draft.id && m.db.drafts == [draft])
+        let fresh = try #require(m.newMessage)
+        #expect(fresh.id != draft.id && fresh.isEmpty && m.db.drafts == [draft])
         m.switchTab(.stream)
         #expect(m.newMessage == nil && m.draftRow == draft)
     }
@@ -159,5 +158,31 @@ import Testing
         #expect(model.item?.replyProposal == nil && model.item?.text(for: suggestion.audience) == suggestion.text)
         #expect(model.item?.text(for: .team) == "Private team draft")
         #expect(model.item?.posts == item.posts)
+    }
+}
+
+@Test @MainActor func newMessageAlwaysStartsFreshAndPreservesUnsentMail() async throws {
+    try await withInbox { model in
+        model.open("sample-support")
+        model.compose(address: "first@example.org")
+        var previous = try #require(model.newMessage)
+        previous.subject = "Saved subject"
+        previous.text = "Still editing"
+        model.composing = previous
+        model.db.keep(previous)
+
+        model.compose()
+        let next = try #require(model.newMessage)
+        #expect(next.isEmpty && next.id != previous.id)
+        #expect(model.db.drafts == [previous])
+        model.toggleLookup()
+        let lookup = try #require(model.quickLookup)
+        lookup.scope = .commands
+        let command = try #require(lookup.rows(in: model, compact: true).first { $0.id == .command(.newMessage) })
+        model.performLookup(command)
+        let fromLookup = try #require(model.newMessage)
+        #expect(model.quickLookup == nil && fromLookup.isEmpty && fromLookup.id != next.id)
+        model.leaveNewMessage()
+        #expect(model.draftRow == previous && model.item?.id == "sample-support")
     }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 
 struct DaybreakApp: App {
     @State private var model = Model()
+    @Environment(\.openWindow) private var openWindow
     private var appearance: ColorScheme? {
         switch model.db.preferences.appearance {
         case "Dark": .dark
@@ -34,7 +35,10 @@ struct DaybreakApp: App {
                 }
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Message…") { model.compose() }.keyboardShortcut("n")
+                Button("New Message…") {
+                    model.compose()
+                    openWindow(id: "main")
+                }.keyboardShortcut("n", modifiers: .command)
                 Button("New Agent Conversation…") { model.newAgent = model.db.preferences.agent }.keyboardShortcut(
                     "n", modifiers: [.command, .shift])
                 Button("Quick Lookup…") { model.toggleLookup() }.keyboardShortcut("k")
@@ -147,16 +151,13 @@ struct RootView: View {
                 .toolbar {
                     if !compact { ToolbarSpacer(.flexible, placement: .primaryAction) }
                     ToolbarItem(placement: .primaryAction) {
-                        SettingsLink { Label("Settings", systemImage: "gearshape") }.help("Settings  ⌘,")
+                        let name = compact ? "Expand Sidebar" : "Show Avatars Only"
+                        Button(name, systemImage: "sidebar.left", action: flipSidebar)
+                            .help(name + "  ⌃⌘S")
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Button("New Message", systemImage: "square.and.pencil") { model.compose() }
                             .help("New message  ⌘N")
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        let name = compact ? "Expand Sidebar" : "Show Avatars Only"
-                        Button(name, systemImage: "sidebar.left", action: flipSidebar)
-                            .help(name + "  ⌃⌘S")
                     }
                 }
         } detail: {
@@ -247,7 +248,7 @@ struct RootView: View {
         }
             .onAppear {
                 if model.route == Route() && model.db.mailboxes.isEmpty { model.route.scope = .priority }
-                if model.route.page == .inbox && model.route.thread == nil,
+                if model.route.page == .inbox && model.route.thread == nil && model.newMessage == nil,
                     let row = model.rows.first(where: { !$0.unread || $0.sample })
                 {
                     model.open(row.id)
