@@ -31,6 +31,7 @@ import Observation
 
     private let client: Decisions
     private let onDevice: @Sendable (DecisionInput.Evidence) async throws -> InboxDecision
+    private let appleIntelligence: @Sendable (DecisionInput.Evidence) async throws -> InboxDecision?
     private let credential: @Sendable (DecisionAPI) async throws -> DecisionCredential
     @ObservationIgnored private var pending: [Job] = []
     @ObservationIgnored private var active: [String: Active] = [:]
@@ -56,9 +57,12 @@ import Observation
         onDevice: @escaping @Sendable (DecisionInput.Evidence) async throws -> InboxDecision = { _ in
             throw Problem("On-device triage is unavailable.")
         },
+        appleIntelligence: @escaping @Sendable (DecisionInput.Evidence) async throws -> InboxDecision? = AppleTriage
+            .classify,
         credential: @escaping @Sendable (DecisionAPI) async throws -> DecisionCredential
     ) {
         self.onDevice = onDevice
+        self.appleIntelligence = appleIntelligence
         self.client = client
         self.credential = credential
     }
@@ -88,7 +92,7 @@ import Observation
         startAvailable()
     }
 
-    /// Live jobs stay ahead of history. Only the on-device engine can append
+    /// Live jobs stay ahead of history. Only on-device engines can append
     /// automatic batches. Cloud passes stay limited to the confirmed snapshot.
     package func submitExistingMail(
         _ inputs: [DecisionInput], automatic: Bool = false, isHidden: (@MainActor (DecisionInput) -> Bool)? = nil,
@@ -96,7 +100,7 @@ import Observation
         deliver: @escaping @MainActor (DecisionInput, InboxDecision) -> Void
     ) throws {
         if automatic {
-            guard existingMail?.stopped != true, inputs.allSatisfy({ $0.engine == .onDevice }) else { return }
+            guard existingMail?.stopped != true, inputs.allSatisfy({ $0.engine.runsOnMac }) else { return }
         } else if existingMail?.running == true {
             return
         }
@@ -235,6 +239,10 @@ import Observation
             if first.input.engine == .onDevice {
                 work = [first]
                 results = [.decision(try await onDevice(first.input.evidence))]
+            } else if first.input.engine == .appleIntelligence {
+                work = [first]
+                let decision = try await appleIntelligence(first.input.evidence)
+                results = [decision.map(Decisions.Outcome.decision) ?? .refused]
             } else if let agent = first.input.engine.agent {
                 work = [first]
                 let cli = CLITriage(agent: agent, path: first.input.path)

@@ -71,7 +71,9 @@ package struct InboxDecision: Codable, Equatable, Sendable {
     package let confidence: Double
     package let categoryConfidence: Double
     package var signals: MailSignals?
-    // Only the native model reports the combined probability of the two Needs you labels.
+    // Apple returns discrete labels. Its binary flags are for routing, never percentages for display.
+    package var categorical: Bool?
+    // d3 uses the combined probability of the two Needs you labels.
     package var actionProbability: Double?
     static let deviceThreshold = 0.80
     var actionable: Bool { attention == .urgent || attention == .action }
@@ -125,13 +127,13 @@ package struct DecisionInput: Equatable, Sendable {
             let post = item.posts.last, !post.mine,
             !item.isNotification || post.id == item.revision || item.id.hasPrefix("report:"),
             item.bucket == .needs || item.bucket == .seeing
-                || (preferences.triage == .onDevice && item.legacyAutomaticHide)
+                || (preferences.triage.runsOnMac && item.legacyAutomaticHide)
                 || (item.source != .gmail && item.bucket == .hidden && !item.isNotification
                     && item.reason == Triage.automated),
             item.reason != Triage.moved, !rules.contains(where: { $0.matches(item) })
         else { return nil }
         engine = preferences.triage
-        if item.source == .gmail, engine != .onDevice, post.mail?.hasPasscodeHeader == true { return nil }
+        if item.source == .gmail, !engine.runsOnMac, post.mail?.hasPasscodeHeader == true { return nil }
         geminiProject = engine == .geminiOAuth ? preferences.geminiProject : nil
         path = engine.agent.flatMap { preferences.paths[$0.rawValue] } ?? ""
         id = item.id
@@ -159,12 +161,12 @@ package struct DecisionInput: Equatable, Sendable {
             subject: excerpt(subject, limit: 320), message: excerpt(message, limit: 1600))
         // Check the outgoing text and the longer input in case a description
         // like "your one-time code" falls just beyond the excerpt.
-        if source == .gmail, engine != .onDevice {
+        if source == .gmail, !engine.runsOnMac {
             for value in [excerpted.subject, excerpted.message, subject, message] {
                 if MailRoute.accessCode.matches(value.singleLine) { return nil }
             }
         }
-        if source == .gmail && engine == .onDevice {
+        if source == .gmail && engine.runsOnMac {
             var hints = [String]()
             if let mail = post.mail?.hints {
                 if mail.promoted { hints.append("Gmail promotions") }
@@ -208,7 +210,7 @@ extension Inbox {
             preferences.triageSources?.contains(item.source.agent ? .local : item.source) == true
         else { return nil }
         if item.source == .gmail {
-            let device = preferences.triage == .onDevice
+            let device = preferences.triage.runsOnMac
             guard item.historyOnly != true, item.inInbox || (device && item.legacyAutomaticHide),
                 item.requestRouting == nil, !item.hasMailEdits, !item.reason.hasPrefix("Your rule for "),
                 item.reason != "Team reply", item.reason != "Snooze ended", replyDraft(for: item) == nil,
@@ -252,7 +254,8 @@ extension Inbox {
             !MailProtection(self, contacts: contacts).contains(item)
         {
             item.hideAsColdOutreach()
-        } else if input.engine == .onDevice {
+        } else if input.engine.runsOnMac {
+            let provider = input.engine == .appleIntelligence ? "Apple Intelligence" : "On-device"
             if item.source == .gmail, let score = result.signals?.priority, let action = result.actionProbability {
                 // The model already saw delivery hints. Do not penalize the same
                 // alert again because the sender supplied an unsubscribe link.
@@ -260,19 +263,18 @@ extension Inbox {
                 if score >= 0.15 && (action >= InboxDecision.deviceThreshold || asks) && result.actionable {
                     item.bucket = .needs
                     item.priority = result.attention == .urgent ? 4 : 3
-                    item.reason = "On-device · " + result.label
+                    item.reason = provider + " · " + result.label
                 } else if input.bucket != .hidden || result.signals?.worthSeeing == true {
                     item.bucket = .seeing
                     item.priority = result.attention == .routine ? 1 : 2
-                    item.reason =
-                        result.attention == .routine ? "On-device · Routine update" : "On-device · For information"
+                    item.reason = provider + (result.attention == .routine ? " · Routine update" : " · For information")
                 }
             } else if item.requestRouting == nil, let probability = result.actionProbability,
                 (InboxDecision.deviceThreshold...1).contains(probability), result.actionable
             {
                 item.bucket = .needs
                 item.priority = max(item.priority, result.attention == .urgent ? 4 : 3)
-                item.reason = "On-device · " + result.label
+                item.reason = provider + " · " + result.label
             }
         } else if result.confidence >= 0.8 && item.requestRouting == nil {
             switch result.attention {
@@ -289,7 +291,7 @@ extension Inbox {
         if item.source == .gmail {
             // Follow-ups require two model judgments on this exact incoming
             // revision. Local keywords and manual bucket moves never qualify.
-            let confidence = input.engine == .onDevice ? result.actionProbability ?? 0 : result.confidence
+            let confidence = input.engine.runsOnMac ? result.actionProbability ?? 0 : result.confidence
             let waiting =
                 item.bucket == .needs && result.actionable && confidence >= 0.70
                 && (result.signals?.request ?? 0) >= 0.60

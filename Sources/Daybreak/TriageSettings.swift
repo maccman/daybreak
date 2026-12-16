@@ -53,6 +53,7 @@ struct TriageSettings: View {
     private var ready: Bool {
         switch engine {
         case .local: false
+        case .appleIntelligence: AppleTriage.unavailableReason == nil
         case .onDevice: device.installed && !device.busy && DeviceClassifier.supported
         case .api, .jev, .gemini, .geminiOAuth: saved
         case .codex, .claude: installed
@@ -87,6 +88,7 @@ struct TriageSettings: View {
                 ) {
                     Text("Local Rules Only").tag(TriageEngine.local)
                     Text("Gemini Decision 2").tag(TriageEngine.geminiOAuth)
+                    Text("Apple Intelligence").tag(TriageEngine.appleIntelligence)
                     Text("On-device AI · d3").tag(TriageEngine.onDevice)
                     Text("OpenAI Decisions · API Key").tag(TriageEngine.api)
                     Text("Jev · API Key").tag(TriageEngine.jev)
@@ -104,6 +106,18 @@ struct TriageSettings: View {
                             Button("Test") { check(save: false) }.disabled(test != nil)
                         } else {
                             Button("Set Up in Agents…") { m.settingsSection = .agents }
+                        }
+                    }
+                } else if engine == .appleIntelligence {
+                    HStack(spacing: 10) {
+                        Label("Apple Intelligence", systemImage: "apple.intelligence")
+                        Spacer()
+                        if let reason = AppleTriage.unavailableReason {
+                            Text(reason).foregroundStyle(.secondary)
+                        } else {
+                            if m.decisions.count > 0 { ProgressView().controlSize(.small) }
+                            Text(enabled.isEmpty ? "Ready on this Mac" : status).foregroundStyle(.secondary)
+                            Button("Test") { check(save: false) }.disabled(test != nil)
                         }
                     }
                 } else if engine == .onDevice {
@@ -145,6 +159,10 @@ struct TriageSettings: View {
                         "Sign in from Terminal with \(command). Test sends a fictional message using your plan. Usage limits and any extra usage charges apply."
                     )
                     .textSelection(.enabled)
+                } else if engine == .appleIntelligence {
+                    Text(
+                        "Sorting runs on this Mac without an API key. Test uses a fictional message. If Apple Intelligence can’t classify a message, Daybreak keeps the local result."
+                    )
                 } else if engine == .onDevice {
                     Text(
                         "Classification runs on this Mac. The one-time model download connects to Hugging Face. If the model is unavailable, Daybreak uses local rules only."
@@ -185,7 +203,7 @@ struct TriageSettings: View {
                     }
                 } footer: {
                     Text("Only unchanged messages with the same provider and permission will be retried.")
-                    if engine != .onDevice { Text("This uses your plan or API quota.") }
+                    if !engine.runsOnMac { Text("This uses your plan or API quota.") }
                 }
             }
 
@@ -330,9 +348,9 @@ struct TriageSettings: View {
             }
         } header: {
             Text("Messages to classify")
-            if engine == .onDevice {
+            if engine.runsOnMac {
                 Text(
-                    "For each enabled source, d3 reads the subject and an excerpt of the latest message on this Mac. Changing providers turns these sources off."
+                    "For each enabled source, \(engine.localModelName) reads the subject and an excerpt of the latest message on this Mac. Changing providers turns these sources off."
                 )
             } else {
                 Text(
@@ -341,9 +359,9 @@ struct TriageSettings: View {
             }
         } footer: {
             VStack(alignment: .leading, spacing: 5) {
-                if engine == .onDevice {
+                if engine.runsOnMac {
                     Text(
-                        "For Gmail, d3 reviews new mail and the last 30 days on this Mac, including messages older filters hid automatically. It can bring relevant mail back into your inbox."
+                        "For Gmail, \(engine.localModelName) reviews new mail and the last 30 days on this Mac, including messages older filters hid automatically. It can bring relevant mail back into your inbox."
                     )
                 } else {
                     if m.db.preferences.needsGmailConsent {
@@ -517,7 +535,9 @@ struct TriageSettings: View {
                 }
                 let start = ContinuousClock.now
                 let decision: InboxDecision
-                if engine == .onDevice {
+                if selected == .appleIntelligence {
+                    decision = try await AppleTriage.test()
+                } else if selected == .onDevice {
                     decision = try await device.classifier.test()
                 } else if let agent = engine.agent {
                     decision = try await CLITriage(agent: agent, path: cliPath).test()

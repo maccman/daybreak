@@ -7,7 +7,7 @@ extension Model {
     }
 
     var shouldReviewMail: Bool {
-        canPrepareMail && db.mailbox != nil && db.preferences.triage == .onDevice
+        canPrepareMail && db.mailbox != nil && db.preferences.triage.runsOnMac
             && db.preferences.triageSources?.contains(.gmail) == true && !paused(.gmail)
     }
 
@@ -370,7 +370,7 @@ extension Model {
         summarizeArrivals(arrivals.map { roots.intersection($0) } ?? roots)
         let eligible = roots.filter { index.discussions[$0] == nil }
         classify(arrivals.map { eligible.intersection($0) } ?? eligible)
-        if let arrivals, db.preferences.triage == .onDevice,
+        if let arrivals, db.preferences.triage.runsOnMac,
             db.preferences.triageSources?.contains(.gmail) == true
         {
             let history = eligible.subtracting(arrivals).compactMap(lookup).sorted { $0.date > $1.date }

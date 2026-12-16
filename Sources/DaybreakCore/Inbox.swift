@@ -204,6 +204,7 @@ package struct Preferences: Codable, Sendable {
     // A non-nil set selects on-device triage, even before enabling any source.
     // Older builds see local rules and have no permission to send anything.
     private var deviceSources: Set<Source>?
+    private var appleIntelligenceSources: Set<Source>?
     // New providers must also look like local rules to builds that predate them.
     private var jevSources: Set<Source>?
     private var geminiSources: Set<Source>?
@@ -220,25 +221,27 @@ package struct Preferences: Codable, Sendable {
         case .gemini: geminiSources
         case .jev: jevSources
         case .onDevice: deviceSources
+        case .appleIntelligence: appleIntelligenceSources
         case .codex, .claude: cliSources
         case .local, .api: decisionSources
         }
     }
 
     package var needsGmailConsent: Bool {
-        triage != .onDevice && selectedSources?.contains(.gmail) == true && cloudGmailConsent != triage
+        !triage.runsOnMac && selectedSources?.contains(.gmail) == true && cloudGmailConsent != triage
     }
 
     // Keep CLI consent out of the legacy field. Older builds interpret it as API consent.
     package var triageSources: Set<Source>? {
         get { needsGmailConsent ? selectedSources?.subtracting([.gmail]) : selectedSources }
         set {
-            cloudGmailConsent = triage != .onDevice && newValue?.contains(.gmail) == true ? triage : nil
+            cloudGmailConsent = !triage.runsOnMac && newValue?.contains(.gmail) == true ? triage : nil
             switch triage {
             case .geminiOAuth: geminiOAuthSources = newValue ?? []
             case .gemini: geminiSources = newValue ?? []
             case .jev: jevSources = newValue ?? []
             case .onDevice: deviceSources = newValue ?? []
+            case .appleIntelligence: appleIntelligenceSources = newValue ?? []
             case .codex, .claude: cliSources = newValue
             case .local, .api: decisionSources = newValue
             }
@@ -249,6 +252,7 @@ package struct Preferences: Codable, Sendable {
         if geminiOAuthSources != nil { return .geminiOAuth }
         if geminiSources != nil { return .gemini }
         if jevSources != nil { return .jev }
+        if appleIntelligenceSources != nil { return .appleIntelligence }
         if deviceSources != nil { return .onDevice }
         // The only engine available to older inboxes with enabled sources was OpenAI Decisions.
         return decisionEngine ?? (decisionSources?.isEmpty == false ? .api : .local)
@@ -257,11 +261,13 @@ package struct Preferences: Codable, Sendable {
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
         cloudGmailConsent = nil
-        decisionEngine = [.onDevice, .jev, .gemini, .geminiOAuth].contains(engine) ? .local : engine
+        decisionEngine =
+            [.onDevice, .appleIntelligence, .jev, .gemini, .geminiOAuth].contains(engine) ? .local : engine
         geminiOAuthSources = engine == .geminiOAuth ? [] : nil
         geminiSources = engine == .gemini ? [] : nil
         jevSources = engine == .jev ? [] : nil
         deviceSources = engine == .onDevice ? [] : nil
+        appleIntelligenceSources = engine == .appleIntelligence ? [] : nil
         cliSources = nil
         decisionSources = nil
     }

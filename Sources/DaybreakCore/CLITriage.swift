@@ -1,7 +1,13 @@
 import Foundation
 
 package enum TriageEngine: String, Codable, CaseIterable, Sendable {
-    case local, codex, claude, api, onDevice, jev, gemini, geminiOAuth
+    case local, codex, claude, api, onDevice, jev, gemini, geminiOAuth, appleIntelligence
+
+    package var runsOnMac: Bool { self == .onDevice || self == .appleIntelligence }
+
+    package var localModelName: String {
+        self == .appleIntelligence ? "Apple Intelligence" : "d3"
+    }
 
     package var decisionAPI: DecisionAPI? {
         switch self {
@@ -9,7 +15,7 @@ package enum TriageEngine: String, Codable, CaseIterable, Sendable {
         case .jev: .jev
         case .gemini: .gemini
         case .geminiOAuth: .geminiOAuth
-        case .local, .onDevice, .codex, .claude: nil
+        case .local, .onDevice, .appleIntelligence, .codex, .claude: nil
         }
     }
 
@@ -17,7 +23,7 @@ package enum TriageEngine: String, Codable, CaseIterable, Sendable {
         switch self {
         case .codex: .codex
         case .claude: .claude
-        case .local, .api, .onDevice, .jev, .gemini, .geminiOAuth: nil
+        case .local, .api, .onDevice, .appleIntelligence, .jev, .gemini, .geminiOAuth: nil
         }
     }
 }

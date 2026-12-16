@@ -50,9 +50,9 @@ struct ExistingMailTriage: View {
             Button(inputs.count > 25 ? "Triage All \(inputs.count)" : "Triage \(inputs.count)") { start(inputs) }
             Button("Cancel", role: .cancel) {}
         } message: { inputs in
-            if m.db.preferences.triage == .onDevice {
+            if m.db.preferences.triage.runsOnMac {
                 Text(
-                    "d3 will sort these conversations on this Mac, newest first. You can stop at any time. Your Gmail inbox stays unchanged."
+                    "\(m.db.preferences.triage.localModelName) will sort these conversations on this Mac, newest first. You can stop at any time. Your Gmail inbox stays unchanged."
                 )
             } else {
                 Text(
