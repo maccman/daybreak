@@ -40,6 +40,8 @@ package final class Persistence {
             return decoded
         }
         var state = Inbox()
+        // Offer Google sign-in on first launch. All sources remain off until explicitly enabled.
+        state.preferences.selectTriage(.geminiOAuth)
         state.items = Samples.make()
         return state
     }

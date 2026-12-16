@@ -78,9 +78,11 @@ Click an attachment or focus it and press **Space** for Quick Look. Drag it to F
 
 Daybreak sorts Gmail locally first. Routine updates and promotions go to **View options → Hidden**. Search includes hidden messages. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.
 
-For private sorting on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews the last 30 days of eligible Gmail conversations for Priority and Follow-ups when Gmail is enabled. It never hides mail. No API key or separate app is needed.
+New installs offer **Gemini Decision 2** under **Settings → Triage**. Daybreak keeps sorting locally until you connect a provider and enable individual sources. With [Google sign-in](docs/GOOGLE.md#gemini-decision-2), your Google Cloud project pays for decisions. You can also select **API key** and enter a [Google AI Studio key](https://aistudio.google.com/apikey). Use a paid project for private messages. Switching from d3 unloads the model and turns off all sources.
 
-Cloud options include **Jev · API Key** ([TypeSafe AI](https://docs.typesafe.ai/introduction/quickstart)), **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources they receive the source type, subject and an excerpt of the latest message. These providers can hide high-confidence, low-risk automated mail.
+Other cloud options include **Jev · API Key** ([TypeSafe AI](https://docs.typesafe.ai/introduction/quickstart)), **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources, cloud providers receive the source type, subject and an excerpt of the latest message. They can hide high-confidence, low-risk automated mail.
+
+For private sorting on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews the last 30 days of eligible Gmail conversations for Priority and Follow-ups when Gmail is enabled. It never hides mail. No API key or separate app is needed.
 
 Daybreak shows incoming items immediately. Cloud providers automatically receive only ambiguous new Gmail messages. To have a cloud provider sort older mail, click **Triage Mail** in the Priority introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 

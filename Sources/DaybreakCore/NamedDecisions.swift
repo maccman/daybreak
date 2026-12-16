@@ -1,8 +1,31 @@
 import Foundation
 
-/// TypeSafe System One evaluates named questions against a single shared state.
-/// Keep each message in its own request, including during existing-mail triage.
-struct JevRequest: Encodable, Sendable {
+/// Gemini Decisions and TypeSafe System One share question and answer formats.
+/// Each request evaluates one message, including during existing-mail triage.
+enum NamedDecisions {
+    struct Gemini: Encodable, Sendable {
+        private let model = "gemini-decision-2"
+        private let input: String
+        private let questions: [String: Question]
+
+        init(_ evidence: DecisionInput.Evidence) throws {
+            // Gemini accepts structured data as JSON text, not an arbitrary input object.
+            input = String(decoding: try JSONEncoder().encode(evidence), as: UTF8.self)
+            questions = try NamedDecisions.questions(for: evidence)
+        }
+    }
+
+    struct Jev: Encodable, Sendable {
+        private let model = "jev-latest"
+        private let state: DecisionInput.Evidence
+        private let questions: [String: Question]
+
+        init(_ evidence: DecisionInput.Evidence) throws {
+            state = evidence
+            questions = try NamedDecisions.questions(for: evidence)
+        }
+    }
+
     private struct Question: Encodable {
         let type: String
         let instructions: String
@@ -27,13 +50,8 @@ struct JevRequest: Encodable, Sendable {
         }
     }
 
-    private let model = "jev-latest"
-    private let state: DecisionInput.Evidence
-    private let questions: [String: Question]
-
-    init(_ evidence: DecisionInput.Evidence) throws {
-        state = evidence
-        questions = try Dictionary(
+    private static func questions(for evidence: DecisionInput.Evidence) throws -> [String: Question] {
+        try Dictionary(
             uniqueKeysWithValues: Decisions.questions(for: evidence).map {
                 ($0.name, try Question($0))
             })
@@ -51,7 +69,7 @@ struct JevRequest: Encodable, Sendable {
 
     static func decode(_ data: Data, mail: Bool) throws -> InboxDecision {
         guard let response = try? JSONDecoder().decode(Response.self, from: data) else { throw DecisionError.invalid }
-        // Normalize only the wire format. Both APIs must pass the same label, count and range checks.
+        // For yes/no answers, noul is P(yes) even when confidence is high for "no".
         let answers = try response.answers.map { name, answer -> Decisions.Answer in
             guard answer.type == "choice" || answer.type == "noul" else { throw DecisionError.invalid }
             return Decisions.Answer(

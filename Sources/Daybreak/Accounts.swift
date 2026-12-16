@@ -13,6 +13,7 @@ struct Credential: Codable, Sendable {
     var refresh: String?
     var scopes: Set<String>?
     var expiresAt: Date?
+    var projectID: String?
 
     static var desktopClient: DesktopClient? {
         let local = LocalPaths.support.appendingPathComponent("GoogleDesktopClient.json")
@@ -28,14 +29,14 @@ struct Credential: Codable, Sendable {
         ]).token
     }
 
-    static func exchange(_ fields: [String: String]) async throws -> Credential {
+    static func exchange(_ fields: [String: String], transport: Transport = .live) async throws -> Credential {
         var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         var components = URLComponents()
         components.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
         request.httpBody = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
-        let data = try await Transport.live.fetch(request)
+        let data = try await transport.fetch(request)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let token = json["access_token"] as? String
         else {
@@ -57,11 +58,15 @@ enum Vault {
         switch api {
         case .openAI: "OpenAI Decisions"
         case .jev: "TypeSafe Jev"
+        case .gemini: "Gemini Decisions"
+        case .geminiOAuth: "Gemini Decisions OAuth"
         }
     }
 
-    @concurrent static func decisionKey(_ api: DecisionAPI) async throws -> String {
-        try get(account(for: api), interactive: false).token
+    @concurrent static func decisionCredential(_ api: DecisionAPI) async throws -> DecisionCredential {
+        let credential = try get(account(for: api), interactive: false)
+        if api == .geminiOAuth { return try await GeminiSession.shared.access(credential) }
+        return .key(credential.token)
     }
 
     static func query(_ account: String) -> [String: Any] {
@@ -136,13 +141,20 @@ enum Vault {
 
 /// A one-use PKCE callback, listening only on an ephemeral IPv4 loopback port.
 @MainActor final class GoogleLogin {
+    private let open: (URL) -> Bool
+    private let transport: Transport
     private var listener: NWListener?
     private var pending: CheckedContinuation<String, Error>?
     private var timeout: Task<Void, Never>?
     private let state = UUID().uuidString
     private var redirect = ""
 
-    func signIn(id: String, secret: String) async throws -> Credential {
+    init(transport: Transport = .live, open: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+        self.transport = transport
+        self.open = open
+    }
+
+    func signIn(id: String, secret: String, purpose: GoogleAccess.Purpose = .gmail) async throws -> Credential {
         let verifier = UUID().uuidString + UUID().uuidString
         let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
         let params = NWParameters.tcp
@@ -164,7 +176,7 @@ enum Vault {
                         guard
                             let address = try? GoogleAccess.authorization(
                                 clientID: id, port: port, state: self.state,
-                                challenge: challenge), NSWorkspace.shared.open(address)
+                                challenge: challenge, purpose: purpose), self.open(address)
                         else {
                             self.cancel()
                             return
@@ -186,14 +198,14 @@ enum Vault {
                 } catch {}
             }
         }
-        let credential = try await Credential.exchange([
-            "client_id": id, "client_secret": secret, "code": code, "code_verifier": verifier,
-            "grant_type": "authorization_code", "redirect_uri": redirect,
-        ])
+        try Task.checkCancellation()
+        let credential = try await Credential.exchange(
+            [
+                "client_id": id, "client_secret": secret, "code": code, "code_verifier": verifier,
+                "grant_type": "authorization_code", "redirect_uri": redirect,
+            ], transport: transport)
         guard credential.refresh != nil else { throw Problem("Google did not grant offline access. Try again.") }
-        guard credential.scopes?.contains(GoogleAccess.mail) == true else {
-            throw Problem("Gmail access was declined. Sign in again and allow reading and sending mail.")
-        }
+        try purpose.validate(credential.scopes)
         return credential
     }
 
@@ -242,7 +254,7 @@ enum Vault {
             pending = nil
         }
         cancel()
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp?.activate(ignoringOtherApps: true)
     }
     func cancel() {
         pending?.resume(throwing: Problem("Google sign-in cancelled or timed out."))

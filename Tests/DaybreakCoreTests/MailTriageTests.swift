@@ -63,7 +63,7 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
         let local = localReview(item)
         #expect(local.candidate(local.items[0]) != nil)
         MailRoute.mixed.apply(to: &db.items[0])
-        for provider in [TriageEngine.api, .jev, .codex, .claude] {
+        for provider in [TriageEngine.api, .jev, .gemini, .geminiOAuth, .codex, .claude] {
             db.preferences.selectTriage(provider)
             db.preferences.triageSources = [.gmail]
             #expect(db.candidate(db.items[0]) == nil)
@@ -519,7 +519,7 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
         edit(&changed.items[0])
         #expect(changed.apply(prediction(action: 1, waiting: 1, priority: 1), for: input) == false)
     }
-    for engine in [TriageEngine.api, .jev, .codex, .claude] {
+    for engine in [TriageEngine.api, .jev, .gemini, .geminiOAuth, .codex, .claude] {
         db.preferences.selectTriage(engine)
         db.preferences.triageSources = [.gmail]
         #expect(await db.existingMail(contacts: [], automaticSince: mail.date).isEmpty)

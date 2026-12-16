@@ -1,12 +1,14 @@
 import Foundation
 
 package enum TriageEngine: String, Codable, CaseIterable, Sendable {
-    case local, codex, claude, api, onDevice, jev
+    case local, codex, claude, api, onDevice, jev, gemini, geminiOAuth
 
     package var decisionAPI: DecisionAPI? {
         switch self {
         case .api: .openAI
         case .jev: .jev
+        case .gemini: .gemini
+        case .geminiOAuth: .geminiOAuth
         case .local, .onDevice, .codex, .claude: nil
         }
     }
@@ -15,7 +17,7 @@ package enum TriageEngine: String, Codable, CaseIterable, Sendable {
         switch self {
         case .codex: .codex
         case .claude: .claude
-        case .local, .api, .onDevice, .jev: nil
+        case .local, .api, .onDevice, .jev, .gemini, .geminiOAuth: nil
         }
     }
 }

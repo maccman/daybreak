@@ -8,13 +8,18 @@ extension DecisionAPI {
         switch self {
         case .openAI: "OpenAI Decisions"
         case .jev: "Jev by TypeSafe AI"
+        case .gemini: "Gemini Decision 2"
+        case .geminiOAuth: "Gemini Decision 2 on Google Cloud"
         }
     }
 
-    fileprivate var keyPage: URL {
+    fileprivate var setupPage: URL {
         switch self {
         case .openAI: URL(string: "https://platform.openai.com/api-keys")!
         case .jev: URL(string: "https://console.typesafe.ai/keys")!
+        case .gemini: URL(string: "https://aistudio.google.com/apikey")!
+        case .geminiOAuth:
+            URL(string: "https://github.com/maccman/daybreak/blob/main/docs/GOOGLE.md#gemini-decision-2")!
         }
     }
 
@@ -22,6 +27,10 @@ extension DecisionAPI {
         switch self {
         case .openAI: "Testing sends one example to GPT-6 Luna. OpenAI bills API usage separately from ChatGPT."
         case .jev: "Testing sends one fictional message to Jev. TypeSafe AI charges for API usage."
+        case .gemini:
+            "Testing sends one fictional message to Google. API charges may apply. Use a paid project for private messages. Google may review free-tier inputs to improve its products."
+        case .geminiOAuth:
+            "Sign-in requests broad Google Cloud access. Daybreak uses it only for Gemini decisions. Testing sends one fictional message. Google bills the selected Cloud project."
         }
     }
 }
@@ -29,6 +38,9 @@ extension DecisionAPI {
 struct TriageSettings: View {
     let m: Model
     @State private var key = ""
+    @State private var project = ""
+    @State private var desktop = Credential.desktopClient
+    @State private var login: GoogleLogin?
     @State private var saved = false
     @State private var replacing = false
     @State private var removing = false
@@ -42,7 +54,7 @@ struct TriageSettings: View {
         switch engine {
         case .local: false
         case .onDevice: device.installed && !device.busy && DeviceClassifier.supported
-        case .api, .jev: saved
+        case .api, .jev, .gemini, .geminiOAuth: saved
         case .codex, .claude: installed
         }
     }
@@ -69,8 +81,12 @@ struct TriageSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("Sort with", selection: Binding(get: { engine }, set: { select($0) })) {
+                Picker(
+                    "Sort with",
+                    selection: Binding(get: { engine == .gemini ? .geminiOAuth : engine }, set: { select($0) })
+                ) {
                     Text("Local Rules Only").tag(TriageEngine.local)
+                    Text("Gemini Decision 2").tag(TriageEngine.geminiOAuth)
                     Text("On-device AI · d3").tag(TriageEngine.onDevice)
                     Text("OpenAI Decisions · API Key").tag(TriageEngine.api)
                     Text("Jev · API Key").tag(TriageEngine.jev)
@@ -93,13 +109,26 @@ struct TriageSettings: View {
                 } else if engine == .onDevice {
                     deviceControls
                 } else if let api = engine.decisionAPI {
+                    if api == .geminiOAuth || api == .gemini {
+                        Picker("Connect with", selection: Binding(get: { engine }, set: { select($0) })) {
+                            Text("Google sign-in").tag(TriageEngine.geminiOAuth)
+                            Text("API key").tag(TriageEngine.gemini)
+                        }.pickerStyle(.segmented).disabled(test != nil)
+                    }
                     LabeledContent("Status", value: status)
-                    apiKey(api)
+                    if api == .geminiOAuth { googleAccount } else { apiKey(api) }
                 }
                 if test != nil {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text("Testing with a sample message…")
+                        Text(login == nil ? "Testing with a sample message…" : "Waiting for Google sign-in…")
+                        if login != nil {
+                            Spacer()
+                            Button("Cancel") {
+                                test?.cancel()
+                                login?.cancel()
+                            }
+                        }
                     }
                 } else if let problem = failure ?? (engine == .onDevice ? device.issue : nil) ?? m.decisions.issue {
                     Label(problem, systemImage: "exclamationmark.triangle")
@@ -123,13 +152,22 @@ struct TriageSettings: View {
                 } else if let api = engine.decisionAPI {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(api.testNotice)
-                        if !saved || replacing {
-                            Link("Get an API Key", destination: api.keyPage)
+                        HStack {
+                            if api == .geminiOAuth {
+                                Link("Google Cloud Setup", destination: api.setupPage)
+                            } else if !saved || replacing {
+                                Link("Get an API Key", destination: api.setupPage)
+                            }
+                            if api == .gemini {
+                                Link(
+                                    "Gemini API Terms",
+                                    destination: URL(string: "https://aistudio.google.com/docs/terms")!)
+                            }
                         }
                     }
                 } else {
                     Text(
-                        "Choose On-device AI to classify messages privately on an Apple silicon Mac. You can also use a cloud provider."
+                        "Choose Gemini Decision 2 to sort messages with Google, or On-device AI to classify privately on this Mac."
                     )
                 }
                 if engine != .onDevice && m.db.accounts.contains(.gmail) {
@@ -190,14 +228,18 @@ struct TriageSettings: View {
         }
         .onDisappear {
             test?.cancel()
+            login?.cancel()
             key = ""
             replacing = false
         }
-        .alert("Remove the \(engine.decisionAPI?.rawValue ?? "") API key?", isPresented: $removing) {
+        .alert(
+            engine == .geminiOAuth ? "Disconnect Gemini?" : "Remove the \(engine.decisionAPI?.rawValue ?? "") API key?",
+            isPresented: $removing
+        ) {
             Button("Remove", role: .destructive) { remove() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Daybreak will remove the key from Keychain and switch all sources to local sorting.")
+            Text("Daybreak will remove this credential from Keychain and switch all sources to local sorting.")
         }
     }
 
@@ -307,7 +349,12 @@ struct TriageSettings: View {
     }
 
     private func loadKeyStatus(_ api: DecisionAPI) {
+        if api == .geminiOAuth {
+            project = m.db.preferences.geminiProject ?? ""
+            desktop = Credential.desktopClient
+        }
         saved = SecItemCopyMatching(Vault.query(Vault.account(for: api)) as CFDictionary, nil) == errSecSuccess
+        if api == .geminiOAuth && !GoogleAccess.validProject(project) { saved = false }
     }
 
     private func select(_ new: TriageEngine) {
@@ -328,6 +375,56 @@ struct TriageSettings: View {
         if let api = new.decisionAPI { loadKeyStatus(api) }
     }
 
+    @ViewBuilder private var googleAccount: some View {
+        if saved && !replacing {
+            HStack {
+                Label(m.db.preferences.geminiProject ?? "", systemImage: "checkmark.circle")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Test") { check(save: false) }
+                Button("Change…") { replacing = true }
+                Button("Disconnect…", role: .destructive) { removing = true }
+            }.disabled(test != nil)
+        } else {
+            TextField("Cloud project ID", text: $project, prompt: Text("my-cloud-project"))
+                .disabled(test != nil)
+            if !project.trimmed.isEmpty && !GoogleAccess.validProject(project.trimmed) {
+                Text("Enter a 6–30 character project ID with lowercase letters, numbers or hyphens.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if desktop == nil {
+                Text("Import a Google OAuth desktop client to sign in with this build.").foregroundStyle(.secondary)
+            }
+            HStack {
+                Button(desktop == nil ? "Import Desktop Client…" : "Change Client…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.json]
+                    guard panel.runModal() == .OK, let file = panel.url else { return }
+                    do {
+                        let client = try DesktopClient.read(Data(contentsOf: file))
+                        desktop = client
+                        if project.trimmed.isEmpty { project = client.projectID ?? "" }
+                        failure = nil
+                    } catch { failure = error.localizedDescription }
+                }
+                Spacer()
+                if replacing {
+                    Button("Cancel") {
+                        replacing = false
+                        failure = nil
+                        loadKeyStatus(.geminiOAuth)
+                    }
+                }
+                Button("Sign In with Google") { check(save: true) }
+                    .disabled(desktop == nil || !GoogleAccess.validProject(project.trimmed))
+            }.disabled(test != nil)
+            if replacing && !enabled.isEmpty {
+                Text("After signing in, choose which sources to enable for the new account.").foregroundStyle(
+                    .secondary)
+            }
+        }
+    }
+
     @ViewBuilder private func apiKey(_ api: DecisionAPI) -> some View {
         if !saved || replacing {
             if replacing && !enabled.isEmpty {
@@ -335,7 +432,7 @@ struct TriageSettings: View {
                     .foregroundStyle(.secondary)
             }
             HStack {
-                let label = api == .jev ? "TypeSafe API key" : "OpenAI API key"
+                let label = api == .jev ? "TypeSafe API key" : "\(api.rawValue) API key"
                 SecureField(label, text: $key, prompt: Text(label))
                     .labelsHidden().textFieldStyle(.roundedBorder).onSubmit { check(save: true) }
                 if replacing {
@@ -380,15 +477,32 @@ struct TriageSettings: View {
     }
 
     private func check(save: Bool) {
-        guard test == nil, !save || !key.trimmed.isEmpty else { return }
+        guard test == nil, !save || engine == .geminiOAuth || !key.trimmed.isEmpty else { return }
         testResult = nil
         failure = nil
         let selected = engine
         let enteredKey = key.trimmed
+        let projectID = project.trimmed
         test = Task {
-            defer { test = nil }
+            defer {
+                login = nil
+                test = nil
+            }
             guard !Task.isCancelled, selected == engine else { return }
             do {
+                var replacement: Credential?
+                if save && selected == .geminiOAuth {
+                    guard let desktop, GoogleAccess.validProject(projectID) else { return }
+                    let auth = GoogleLogin()
+                    login = auth
+                    var grant = try await auth.signIn(id: desktop.id, secret: desktop.secret, purpose: .gemini)
+                    login = nil
+                    try Task.checkCancellation()
+                    grant.projectID = projectID
+                    replacement = grant
+                } else if save {
+                    replacement = Credential(token: enteredKey)
+                }
                 let start = ContinuousClock.now
                 let decision: InboxDecision
                 if engine == .onDevice {
@@ -397,15 +511,25 @@ struct TriageSettings: View {
                     decision = try await CLITriage(agent: agent, path: cliPath).test()
                 } else {
                     guard let api = selected.decisionAPI else { return }
-                    let token = save ? enteredKey : try Vault.get(Vault.account(for: api)).token
-                    decision = try await Decisions().test(api: api, key: token)
+                    let entry = try replacement ?? Vault.get(Vault.account(for: api))
+                    let credential: DecisionCredential
+                    if api == .geminiOAuth {
+                        guard entry.projectID == projectID else { throw DecisionError.noKey }
+                        // Testing another account must leave an active grant's token refresh alone.
+                        let session = save ? GeminiSession() : .shared
+                        credential = try await session.access(entry)
+                    } else {
+                        credential = .key(entry.token)
+                    }
+                    decision = try await Decisions().test(api: api, credential: credential)
                 }
                 let elapsed = Int(start.duration(to: .now) / .milliseconds(1))
                 try Task.checkCancellation()
                 guard engine == selected else { return }
-                if save, let api = selected.decisionAPI {
-                    try Vault.set(Vault.account(for: api), Credential(token: enteredKey))
-                    // A replacement key can belong to a different API project.
+                if let replacement, let api = selected.decisionAPI {
+                    try Vault.set(Vault.account(for: api), replacement)
+                    if api == .geminiOAuth { m.db.preferences.geminiProject = projectID }
+                    // A new credential can belong to a different project or account.
                     m.db.preferences.triageSources = nil
                     m.save()
                     saved = true
@@ -418,9 +542,11 @@ struct TriageSettings: View {
                 guard !Task.isCancelled, engine == selected else { return }
                 if let api = selected.decisionAPI, let issue = error as? DecisionError {
                     failure =
-                        save && issue == .noKey
+                        save && api != .geminiOAuth && issue == .noKey
                         ? "Enter an API key without spaces or line breaks."
                         : issue.message(for: api)
+                } else if selected == .geminiOAuth && error is SyncFailure {
+                    failure = "Google couldn’t complete sign-in. Check your desktop client and try again."
                 } else {
                     failure = error.localizedDescription
                 }
@@ -433,6 +559,12 @@ struct TriageSettings: View {
         do {
             try Vault.remove(Vault.account(for: api))
             m.decisions.reset()
+            if api == .geminiOAuth {
+                m.db.preferences.geminiProject = nil
+                project = ""
+                desktop = Credential.desktopClient
+                Task { await GeminiSession.shared.reset() }
+            }
             m.db.preferences.triageSources = nil
             m.save()
             saved = false

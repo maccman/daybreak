@@ -71,7 +71,7 @@ private actor Meter {
             let client = Decisions(transport: Transport { try await meter.send($0, live: live) })
             let queue = DecisionQueue(client: client) { provider in
                 guard provider == .openAI else { throw DecisionError.noKey }
-                return key
+                return .key(key)
             }
             var result = db
             let start = ContinuousClock.now
