@@ -8,6 +8,7 @@ struct ComposeView: View {
     @State var warning: String?
     @State private var suggestions: RequestSuggestions?
     @State private var showCc = false
+    @State private var editRecipients: Field?
     @State private var selection: TextSelection?
     private var recipients: [String] { (try? Address.resolve(draft.to, people: m.db.people)) ?? [] }
     private func addRequest() {
@@ -24,21 +25,136 @@ struct ComposeView: View {
     @FocusState var focus: Field?
     enum Field { case to, cc, subject, body }
     var body: some View {
+        Group {
+            if draft.thread == nil {
+                newMessage
+            } else {
+                fullReply
+            }
+        }
+        .interactiveDismissDisabled()
+        .sheet(item: $suggestions) { snapshot in
+            SuggestionView(snapshot: snapshot) { proposed in
+                guard snapshot.matches(draft, people: m.db.people) else {
+                    warning = "The recipients or message changed. Review your draft and try again."
+                    return
+                }
+                for ask in proposed
+                where !draft.record.asks.contains(where: {
+                    $0.owner == ask.owner && $0.title == ask.title && $0.due == ask.due
+                }) {
+                    draft.record.asks.append(ask)
+                }
+            }
+        }
+        .onAppear { focus = draft.to.isEmpty ? .to : (draft.subject.isEmpty ? .subject : .body) }
+        .onChange(of: draft) { _, value in
+            m.db.keep(value)
+            warning = nil
+        }
+    }
+
+    private var newMessage: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Button(action: saveAndClose) {
+                    Image(systemName: "xmark").frame(width: 30, height: 30).contentShape(Circle())
+                }
+                .glassEffect(.regular.interactive(), in: .circle)
+                .keyboardShortcut(.cancelAction).help("Save & Close  Esc").accessibilityLabel("Save & Close")
+                Spacer()
+                Menu {
+                    moreActions
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 30, height: 30)
+                }
+                .menuIndicator(.hidden).menuStyle(.button).frame(width: 30, height: 30)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("More").help("More")
+            }
+            .font(.system(size: 14, weight: .medium)).buttonStyle(.plain).frame(height: 36)
+            .overlay {
+                VStack(spacing: 2) {
+                    Text("New Message").font(.title3.weight(.semibold))
+                    if m.db.accounts.contains(.gmail) {
+                        Text(m.db.mailbox?.email ?? "Local draft").lineLimit(1)
+                            .truncationMode(.middle).font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        connectGmail.buttonStyle(.link).font(.callout)
+                    }
+                }.padding(.horizontal, 48)
+            }
+            pendingSend
+            NewMessageRecipients(
+                m: m, to: $draft.to, cc: $draft.cc, showCc: $showCc, edit: $editRecipients, focus: $focus,
+                next: draft.subject.isEmpty ? .subject : .body
+            )
+            .frame(minHeight: 150, idealHeight: 150)
+            if !draft.record.asks.isEmpty || !draft.files.isEmpty { VStack(spacing: 0) { draftExtras } }
+            issue
+            messageBar.fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(18).frame(width: 560).frame(minHeight: 472)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var messageBar: some View {
+        let disabled =
+            sending || draft.to.trimmed.isEmpty || draft.subject.trimmed.isEmpty || draft.text.trimmed.isEmpty
+        return HStack(alignment: .bottom, spacing: 10) {
+            Button("Attach", systemImage: "paperclip", action: attach)
+                .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
+                .controlSize(.large).help("Attach files")
+            HStack(alignment: .bottom, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField("Subject", text: $draft.subject)
+                        .font(.callout.weight(.medium)).focused($focus, equals: .subject)
+                        .onSubmit { focus = .body }
+                    Divider()
+                    // Measure up to six lines while keeping TextEditor's selection and Return behavior.
+                    Text(verbatim: draft.text + "\u{200B}")
+                        .lineLimit(draft.record.asks.isEmpty ? 6 : 3).hidden().accessibilityHidden(true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .topLeading) {
+                            TextEditor(text: $draft.text, selection: $selection)
+                                .focused($focus, equals: .body).scrollContentBackground(.hidden)
+                                .padding(.horizontal, -5).accessibilityLabel("Message")
+                            if draft.text.isEmpty {
+                                Text("Message").foregroundStyle(.secondary).allowsHitTesting(false)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .font(.system(size: 15)).lineSpacing(3)
+                }.textFieldStyle(.plain).padding(.vertical, 4)
+                Button(action: send) {
+                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+                        .frame(width: 30, height: 30)
+                        .foregroundStyle(disabled ? Color.secondary : .white)
+                        .background(disabled ? Color.secondary.opacity(0.14) : Color.accentColor, in: .circle)
+                }
+                .buttonStyle(.plain).disabled(disabled)
+                .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityLabel("Send").help("Send with Gmail  ⌘↵")
+            }
+            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
+            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22).strokeBorder(
+                    focus == .body || focus == .subject ? Color.accentColor.opacity(0.6) : Color.rule
+                ).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var fullReply: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(draft.thread == nil ? "New message" : "Reply")
-                    .font(.title3.weight(.semibold))
+                Text("Reply").font(.title3.weight(.semibold))
                 Spacer()
                 Image(systemName: "envelope")
                 Text(m.db.mailbox?.email ?? "Local draft").foregroundStyle(Color.dim)
             }.padding(.bottom, 16)
-            if let pending = m.pendingSend, pending.message.id != draft.id {
-                UndoSendBar(pending: pending) {
-                    m.db.keep(draft)
-                    m.composing = nil
-                    m.undoSend(pending.id)
-                }.padding(.bottom, 10)
-            }
+            pendingSend.padding(.bottom, 10)
             Divider()
             Group {
                 addressRow("To", text: $draft.to, field: .to)
@@ -47,7 +163,7 @@ struct ComposeView: View {
             HStack {
                 Text("Subject").foregroundStyle(Color.dim).frame(width: 56, alignment: .leading)
                 TextField("Subject", text: $draft.subject).textFieldStyle(.plain).font(.body.weight(.medium))
-                    .focused($focus, equals: .subject).disabled(draft.thread != nil)
+                    .focused($focus, equals: .subject).disabled(true)
                     .onSubmit { focus = .body }
             }.frame(height: 38)
             Divider()
@@ -60,34 +176,7 @@ struct ComposeView: View {
                 .focused($focus, equals: .body).scrollContentBackground(.hidden)
                 .font(.system(size: 15)).lineSpacing(4).padding(.vertical, 12)
                 .frame(minHeight: 88)
-            if !draft.record.asks.isEmpty {
-                Divider()
-                Text("Everyone on this email can read all requests.").font(.callout).foregroundStyle(.secondary)
-                    .padding(.top, 6)
-                ScrollView {
-                    VStack(spacing: 4) {
-                        ForEach($draft.record.asks) { $ask in
-                            let id = ask.id
-                            AskField(ask: $ask, addresses: recipients) {
-                                draft.record.asks.removeAll { $0.id == id }
-                            }
-                        }
-                    }
-                }.frame(height: min(112, CGFloat(draft.record.asks.count) * 36)).padding(.vertical, 8)
-            }
-            if !draft.files.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(draft.files) { file in
-                            Button {
-                                draft.files.removeAll { $0.id == file.id }
-                            } label: {
-                                Label(file.name, systemImage: "xmark.circle")
-                            }.help("Remove attachment")
-                        }
-                    }
-                }.padding(.bottom, 10)
-            }
+            draftExtras
             if let thread = draft.thread, let current = m.lookup("gmail:" + thread),
                 current.revision != draft.revision
             {
@@ -111,87 +200,128 @@ struct ComposeView: View {
                     }
                 }
             }
-            if let warning {
-                Text(warning).foregroundStyle(Color.sun).font(.callout).padding(.vertical, 8).textSelection(.enabled)
-            }
+            issue
             Divider()
             HStack {
-                Button("Save & Close") {
-                    m.db.keep(draft)
-                    m.save()
-                    dismiss()
-                }.keyboardShortcut(.cancelAction)
-                Button {
-                    attach()
-                } label: {
-                    Label("Attach", systemImage: "paperclip")
-                }
+                Button("Save & Close", action: saveAndClose).keyboardShortcut(.cancelAction)
+                Button("Attach", systemImage: "paperclip", action: attach)
                 if draft.record.update == nil {
                     Menu {
-                        if draft.cc.isEmpty {
-                            Button(showCc ? "Hide Cc" : "Add Cc") {
-                                showCc.toggle()
-                                if showCc { focus = .cc }
-                            }
-                        }
-                        Button {
-                            addRequest()
-                        } label: {
-                            Label("Add request", systemImage: "plus.circle")
-                        }
-                        .help("Select message text first to use it as the request")
-                        .disabled(draft.record.asks.count >= 12)
-                        Button {
-                            do {
-                                suggestions = try RequestSuggestions(
-                                    draft: draft, people: m.db.people, preferences: m.db.preferences)
-                            } catch { warning = error.localizedDescription }
-                        } label: {
-                            Label("Suggest requests…", systemImage: "sparkles")
-                        }.disabled(draft.record.asks.count >= 12)
+                        moreActions
                     } label: {
                         Label("More", systemImage: "ellipsis.circle")
                     }.fixedSize()
                 }
                 Spacer()
-                if !m.db.accounts.contains(.gmail) {
-                    Button("Connect Gmail") {
-                        m.db.keep(draft)
-                        m.save()
-                        dismiss()
-                        m.showSettings(.connections)
-                    }
-                }
-                Button("Send") {
-                    do {
-                        try m.queueSend(draft)
-                        m.composing = nil
-                    } catch { warning = error.localizedDescription }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
-                    .disabled(m.posting != nil || m.checking != nil)
-                    .help("Send with Gmail  ⌘↵")
+                if !m.db.accounts.contains(.gmail) { connectGmail }
+                Button("Send", action: send)
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+                    .disabled(sending).help("Send with Gmail  ⌘↵")
             }.padding(.top, 15)
         }.padding(22).frame(width: 740, height: 536).background(Color.paper)
-            .interactiveDismissDisabled()
-            .sheet(item: $suggestions) { snapshot in
-                SuggestionView(snapshot: snapshot) { proposed in
-                    guard snapshot.matches(draft, people: m.db.people) else {
-                        warning = "The recipients or message changed. Review your draft and try again."
-                        return
-                    }
-                    for ask in proposed
-                    where !draft.record.asks.contains(where: {
-                        $0.owner == ask.owner && $0.title == ask.title && $0.due == ask.due
-                    }) {
-                        draft.record.asks.append(ask)
+    }
+
+    @ViewBuilder private var pendingSend: some View {
+        if let pending = m.pendingSend, pending.message.id != draft.id {
+            UndoSendBar(pending: pending) {
+                m.db.keep(draft)
+                m.composing = nil
+                m.undoSend(pending.id)
+            }
+        }
+    }
+
+    @ViewBuilder private var draftExtras: some View {
+        if !draft.record.asks.isEmpty {
+            Divider()
+            Text("Everyone on this email can read all requests.").font(.callout).foregroundStyle(.secondary)
+                .padding(.top, 6)
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach($draft.record.asks) { $ask in
+                        let id = ask.id
+                        AskField(ask: $ask, addresses: recipients) {
+                            draft.record.asks.removeAll { $0.id == id }
+                        }
                     }
                 }
+            }.frame(height: min(draft.thread == nil ? 68 : 112, CGFloat(draft.record.asks.count) * 36)).padding(
+                .vertical, 8)
+        }
+        if !draft.files.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(draft.files) { file in
+                        Button {
+                            draft.files.removeAll { $0.id == file.id }
+                        } label: {
+                            Label(file.name, systemImage: "xmark.circle")
+                        }.help("Remove attachment")
+                    }
+                }
+            }.padding(.bottom, 10)
+        }
+    }
+
+    @ViewBuilder private var issue: some View {
+        if let warning {
+            ScrollView {
+                Text(warning).font(.callout).foregroundStyle(Color.sun).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxHeight: 48).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var moreActions: some View {
+        if draft.cc.isEmpty {
+            Button(showCc ? "Hide Cc" : "Add Cc") {
+                showCc.toggle()
+                if showCc {
+                    if draft.thread == nil { editRecipients = .cc } else { focus = .cc }
+                } else if editRecipients == .cc {
+                    editRecipients = .to
+                }
             }
-            .onAppear { focus = draft.to.isEmpty ? .to : (draft.subject.isEmpty ? .subject : .body) }
-            .onChange(of: draft) { _, value in
-                m.db.keep(value)
-                warning = nil
-            }
+        }
+        Button {
+            addRequest()
+        } label: {
+            Label("Add request", systemImage: "plus.circle")
+        }
+        .help("Select message text first to use it as the request")
+        .disabled(draft.record.asks.count >= 12)
+        Button {
+            do {
+                suggestions = try RequestSuggestions(
+                    draft: draft, people: m.db.people, preferences: m.db.preferences)
+            } catch { warning = error.localizedDescription }
+        } label: {
+            Label("Suggest requests…", systemImage: "sparkles")
+        }.disabled(draft.record.asks.count >= 12)
+    }
+
+    private var connectGmail: some View {
+        Button("Connect Gmail") {
+            m.db.keep(draft)
+            m.save()
+            dismiss()
+            m.showSettings(.connections)
+        }
+    }
+
+    private func saveAndClose() {
+        m.db.keep(draft)
+        m.save()
+        dismiss()
+    }
+
+    private var sending: Bool { m.posting != nil || m.checking != nil }
+
+    private func send() {
+        do {
+            try m.queueSend(draft)
+            m.composing = nil
+        } catch { warning = error.localizedDescription }
     }
 
     private func addressRow(_ title: String, text: Binding<String>, field: Field) -> some View {
