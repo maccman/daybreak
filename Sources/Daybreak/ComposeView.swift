@@ -48,7 +48,7 @@ struct ComposeView: View {
             }
         }
         .onAppear {
-            if draft.from.isEmpty && draft.thread == nil { draft.from = m.db.mailbox?.email ?? "" }
+            if draft.from.isEmpty && draft.thread == nil { draft.from = m.db.mailboxes.first?.email ?? "" }
             focus = draft.to.isEmpty ? .to : (draft.subject.isEmpty ? .subject : .body)
         }
         .onChange(of: draft) { _, value in
@@ -83,7 +83,7 @@ struct ComposeView: View {
                         Picker("From", selection: $draft.from) {
                             ForEach(m.db.mailboxes) { box in Text(verbatim: box.email).tag(box.email) }
                         }.labelsHidden().pickerStyle(.menu).controlSize(.small).frame(maxWidth: 280).help(draft.from)
-                    } else if m.db.accounts.contains(.gmail) {
+                    } else if !m.db.mailboxes.isEmpty {
                         Text(draft.from).lineLimit(1)
                             .truncationMode(.middle).font(.callout).foregroundStyle(.secondary)
                     } else {
@@ -221,7 +221,7 @@ struct ComposeView: View {
                     }.fixedSize()
                 }
                 Spacer()
-                if !m.db.accounts.contains(.gmail) { connectGmail }
+                if m.db.mailboxes.isEmpty { connectGmail }
                 Button("Send", action: send)
                     .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                     .disabled(sending).help("Send with Gmail  ⌘↵")

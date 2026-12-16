@@ -7,8 +7,7 @@ import Testing
 @Test @MainActor func localReviewLeavesUnavailableMailVisibleAndRespectsManualRecovery() async throws {
     try await withInbox { model in
         let account = "me@example.org"
-        model.db.accounts = [.gmail]
-        model.db.mailbox = Mailbox(email: account, cursor: "1")
+        model.db.mailboxes = [Mailbox(email: account, cursor: "1")]
         model.db.preferences.selectTriage(.api)
         model.db.preferences.triageSources = [.gmail]
         var post = Post("Chris", "We are raising a seed round. Interested in a demo?")
@@ -16,7 +15,8 @@ import Testing
             from: "chris@example.org", to: [account], cc: [], replyTo: [], messageID: "", references: [],
             attachments: [MailPart(id: "pdf", name: "deck.pdf", size: 8)])
         var mail = Item(
-            id: "gmail:pitch", source: .gmail, sender: "Chris", title: "Introduction", posts: [post],
+            id: model.db.mailboxes[0].threadID("pitch"), source: .gmail, sender: "Chris", title: "Introduction",
+            posts: [post],
             destination: .gmail(thread: "pitch", to: "chris@example.org", messageID: "", subject: "Introduction"),
             revision: post.id)
         mail.mailAccount = account

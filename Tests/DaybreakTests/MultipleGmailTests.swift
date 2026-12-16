@@ -101,7 +101,7 @@ private final class FakeGmail: Sendable {
     let second = try #require(model.db.mailbox(for: work))
     try #require(model.issues.isEmpty && model.db.items.count == 2)
     #expect(first.cursor == "101" && second.cursor == "202")
-    #expect(first.id != second.id && model.db.accounts == [.gmail])
+    #expect(first.id != second.id && model.db.connections == [first.id, second.id])
     #expect(first.importing && second.importing)
     #expect(model.db.items[0].id != model.db.items[1].id)
     #expect(model.db.items.allSatisfy { $0.revision == "in" })
@@ -109,92 +109,26 @@ private final class FakeGmail: Sendable {
     try await run(model, server, first, second)
 }
 
-@Test @MainActor func gmailPredatingMailboxUpgradesUsingTheOriginalCredentialAndThreadIDs() async throws {
+@Test @MainActor func freshInboxLeavesEarlierFilesAndCredentialsUntouched() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
-    var legacy = Inbox()
-    legacy.accounts = [.gmail]
-    legacy.synced["Gmail"] = .now
-    var thread = Item(
-        id: "gmail:same", source: .gmail, sender: "Customer", title: "Project",
-        posts: [Post("Customer", "Review", id: "in")],
-        destination: .gmail(thread: "same", to: "customer@example.org", messageID: "", subject: "Project"),
-        link: URL(string: "https://mail.google.com/mail/u/0/#inbox/same"), revision: "in")
-    thread.saved = true
-    thread.notes = [Post("Me", "Private note")]
-    legacy.items = [thread]
-    legacy.rules = [Rule(.gmail, sender: thread.correspondent, bucket: .later)]
-    try JSONEncoder().encode(legacy).write(to: folder.appendingPathComponent("inbox.json"))
+    let files = ["inbox.sqlite", "inbox.json"].map { folder.appendingPathComponent($0) }
+    let contents = Data("Private local state".utf8)
+    for file in files { try contents.write(to: file) }
     let server = FakeGmail()
     server.credentials.withLock { $0["Gmail"] = home }
-    server.locked.withLock { $0 = ["Gmail"] }
     let model = Model(folder: folder, access: server.access)
     defer { model.stop() }
-    #expect(model.db.connections == [.gmail])
-    await model.restoreGmail()
-    model.refresh(manual: false)
-    try await waitForSync(model)
-    #expect(model.keychainRequired == [.gmail] && model.db.mailbox == nil)
-    #expect(model.db.items.first?.mailAccount == nil)
-    await #expect(throws: Problem.self) {
-        try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil)
-    }
-    await #expect(throws: Problem.self) {
-        try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil, reconnecting: .gmail)
-    }
-    #expect(server.credentials.withLock { $0 } == ["Gmail": home])
-    model.refresh(manual: true)
-    try await waitForSync(model)
-    #expect(model.issues.isEmpty && model.keychainRequired.isEmpty)
-    #expect(model.db.mailbox?.id == .gmail && model.db.mailbox?.cursor == "101")
-    #expect(model.db.items.map(\.id) == [thread.id] && model.db.items.first?.mailAccount == home)
-    #expect(model.db.items.first?.saved == true && model.db.items.first?.notes == thread.notes)
-    #expect(model.db.rules.first?.mailAccount == home)
-    #expect(model.db.items.first?.link == Service.gmailLink(thread: "same", account: home))
+    try #require(model.writable && model.db.connections.isEmpty)
     try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil)
     try await waitForSync(model)
     model.save()
     let saved = try model.store.load()
-    #expect(saved.mailboxes.map(\.email) == [home, work])
-    #expect(saved.items.count == 2 && saved.items.first?.id == thread.id)
-    #expect(saved.items.last?.notes.isEmpty == true)
-}
-
-@Test @MainActor func legacyGmailCanReconnectAfterCredentialLossOrDisconnectWhilePaused() async throws {
-    let server = FakeGmail()
-    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    var access = server.access
-    let fetch = access.transport.fetch
-    access.transport.fetch = { request in
-        if request.value(forHTTPHeaderField: "Authorization") == "Bearer " + work {
-            throw Problem("Temporary Gmail error")
-        }
-        return try await fetch(request)
-    }
-    let model = Model(folder: folder, access: access)
-    defer {
-        model.stop()
-        try? FileManager.default.removeItem(at: folder)
-    }
-    model.db = Inbox()
-    model.db.accounts = [.gmail, .slack]
-    server.credentials.withLock { $0["Gmail"] = work }
-    await #expect(throws: Problem.self) {
-        try await model.connect(.gmail, credential: Credential(token: home), slackQuery: nil, reconnecting: .gmail)
-    }
-    #expect(server.credentials.withLock { $0 } == ["Gmail": work] && model.db.needsGmailProfile)
-    model.db.setPaused(true, for: .gmail)
-    model.refresh(manual: true, only: .gmail)
-    #expect(model.syncing.isEmpty)
-    model.disconnect(.gmail)
-    #expect(model.db.connections == [Connection(.slack)] && !model.db.paused(.gmail))
-    model.db.accounts.append(.gmail)
-    try await model.connect(.gmail, credential: Credential(token: home), slackQuery: nil, reconnecting: .gmail)
-    try await waitForSync(model)
-    #expect(model.db.mailbox?.id == .gmail && model.db.mailbox?.email == home)
-    #expect(server.credentials.withLock { $0 } == ["Gmail": home])
-    #expect(model.db.items.map(\.id) == ["gmail:same"])
+    let mailbox = try #require(saved.mailboxes.first)
+    #expect(mailbox.email == work && mailbox.cursor == "202")
+    #expect(server.credentials.withLock { $0 } == ["Gmail": home, mailbox.id.key: work])
+    for file in files { #expect(try Data(contentsOf: file) == contents) }
 }
 
 @Test @MainActor func gmailSignInRejectsDuplicatesAndWrongReconnectWithoutOverwritingEitherToken() async throws {
@@ -256,11 +190,11 @@ private final class FakeGmail: Sendable {
         restored.disconnect(first.id)
         let remaining = try restored.store.load()
         #expect(restored.route.filters.mailAccount == nil && restored.keychainRequired.isEmpty)
-        #expect(remaining.mailbox?.id == second.id && remaining.connections == [second.id])
+        #expect(remaining.mailboxes.first?.id == second.id && remaining.connections == [second.id])
         #expect(remaining.items.map(\.mailAccount) == [work])
         #expect(remaining.rules.map(\.mailAccount) == [work])
         #expect(remaining.drafts.map(\.from) == [work])
-        #expect(remaining.synced.count == 1 && remaining.synced[second.id.key] != nil)
+        #expect(remaining.synced.count == 1 && remaining.synced[second.id] != nil)
         #expect(server.credentials.withLock { $0 } == [second.id.key: work])
         restored.refresh(manual: true)
         try await waitForSync(restored)
@@ -278,11 +212,11 @@ private final class FakeGmail: Sendable {
         toggle.wrappedValue = true
         #expect(toggle.wrappedValue)
         model.save()
-        #expect(try model.store.load().mailbox?.localAutomationOnly == false)
+        #expect(try model.store.load().mailboxes.first?.localAutomationOnly == false)
         toggle.wrappedValue = false
         model.save()
         let saved = try model.store.load()
-        #expect(saved.mailbox?.localAutomationOnly == true && saved.preferences.autoDraft)
+        #expect(saved.mailboxes.first?.localAutomationOnly == true && saved.preferences.autoDraft)
     }
 }
 

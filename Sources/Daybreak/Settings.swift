@@ -54,7 +54,7 @@ struct Connections: View {
 
     func externalAutomation(for connection: Connection) -> Binding<Bool> {
         Binding(
-            get: { m.db.mailbox(for: connection).map { $0.localAutomationOnly != true } ?? false },
+            get: { m.db.mailbox(for: connection)?.localAutomationOnly == false },
             set: { enabled in
                 guard let box = m.db.mailbox(for: connection) else { return }
                 m.db.setLocalAutomationOnly(!enabled, for: connection)
@@ -93,7 +93,7 @@ struct Connections: View {
                 } else if let mailbox, mailbox.importing {
                     Text(mailbox.importDescription).foregroundStyle(.secondary).font(.callout)
                 } else {
-                    Text(m.db.synced[connection.key].map { "Synced \($0.formatted())" } ?? source.scope)
+                    Text(m.db.synced[connection].map { "Synced \($0.formatted())" } ?? source.scope)
                         .foregroundStyle(.secondary).font(.callout)
                 }
                 if let issue = book?.issue {
@@ -149,14 +149,14 @@ struct Connections: View {
         Form {
             Section {
                 ForEach(Source.services) { source in
-                    if source == .gmail, m.db.mailbox != nil {
+                    if source == .gmail, !m.db.mailboxes.isEmpty {
                         ForEach(m.db.mailboxes) { mailbox in row(mailbox.id) }
                         Button("Add Gmail Account…", systemImage: "plus") { selected = Setup(source: .gmail) }
                     } else {
-                        row(Connection(source))
+                        row(.service(source))
                     }
                 }
-                if !m.db.accounts.isEmpty {
+                if !m.db.connections.isEmpty {
                     LabeledContent("Connected accounts") {
                         Text("\(m.db.connections.count)").foregroundStyle(.secondary)
                         Button("Sync Now", systemImage: "arrow.clockwise") { m.refresh(manual: true) }
@@ -169,7 +169,7 @@ struct Connections: View {
                 Text("Daybreak stores credentials in Keychain.")
             }
 
-            if m.db.mailbox != nil {
+            if !m.db.mailboxes.isEmpty {
                 Section {
                     ForEach(m.db.mailboxes) { box in
                         Toggle(box.email, isOn: externalAutomation(for: box.id))
@@ -203,7 +203,7 @@ struct Connections: View {
                 }
             }
 
-            if m.db.mailbox != nil {
+            if !m.db.mailboxes.isEmpty {
                 Section {
                     Toggle("Show BIMI brand logos", isOn: $m.useBrandLogos)
                 } footer: {
@@ -213,7 +213,7 @@ struct Connections: View {
                 }
             }
 
-            if m.db.accounts.contains(.slack) {
+            if m.db.services.contains(.slack) {
                 Section {
                     TextField("Slack search", text: $m.db.preferences.slackSearch, prompt: Text("to:me"))
                         .textFieldStyle(.roundedBorder)
@@ -233,7 +233,7 @@ struct Connections: View {
         }.sheet(
             item: $selected,
             onDismiss: {
-                if openingInbox && m.db.mailbox != nil { dismiss() }
+                if openingInbox && !m.db.mailboxes.isEmpty { dismiss() }
                 openingInbox = false
             }
         ) { setup in
@@ -294,12 +294,7 @@ struct AccountSheet: View {
             }
             Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if source == .gmail {
-                if reconnecting == .gmail, m.db.needsGmailProfile {
-                    Text(
-                        "Sign in with your original Gmail account. Daybreak will associate your saved conversations with this address."
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                } else if reconnecting == nil, m.db.mailbox != nil {
+                if reconnecting == nil, !m.db.mailboxes.isEmpty {
                     Text(
                         "Choose another Google account. Its mail will appear in the same inbox. Cloud triage and automatic drafts are off for this account until you allow them in Connections."
                     )

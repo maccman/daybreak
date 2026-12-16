@@ -36,8 +36,7 @@ private let geminiMail = """
 
 private func namedInbox(_ engine: TriageEngine, count: Int = 1) -> Inbox {
     var db = Inbox()
-    db.accounts = [.gmail]
-    db.mailbox = Mailbox(email: "private-account@example.org", cursor: "test")
+    db.mailboxes = [Mailbox(email: "private-account@example.org", cursor: "test")]
     db.preferences.selectTriage(engine)
     if engine == .geminiOAuth { db.preferences.geminiProject = "daybreak-test" }
     db.preferences.triageSources = [.gmail]
@@ -47,7 +46,7 @@ private func namedInbox(_ engine: TriageEngine, count: Int = 1) -> Inbox {
             posts: [Post("private-author", "Message \(i)")],
             destination: .gmail(
                 thread: "private-thread", to: "sender\(i)@example.org", messageID: "private-id", subject: ""))
-        item.mailAccount = db.mailbox?.email
+        item.mailAccount = db.mailboxes[0].email
         Triage.sort(&item, rules: [])
         db.items.append(item)
     }

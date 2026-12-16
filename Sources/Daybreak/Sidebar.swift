@@ -38,7 +38,7 @@ struct Sidebar: View {
         List(selection: selection) {
             row(
                 .inbox, .inbox,
-                count: m.db.mailbox != nil && m.db.mailbox?.preferAll != true
+                count: !m.db.mailboxes.isEmpty && !m.db.preferences.preferAll
                     ? overview.priorityUnread : overview.unread)
             row(.followUps, .followUps, count: overview.awaitingMe)
             row(.newsletters, .newsletters, count: overview.newslettersUnread)
@@ -110,17 +110,17 @@ struct Sidebar: View {
 
     private var accountName: String {
         if m.db.mailboxes.count > 1 { return "All accounts" }
-        if let email = m.db.mailbox?.email { return m.photos.google[email]?.profile?.name ?? email }
-        return m.db.accounts.isEmpty && m.db.preferences.showSample ? "Sample inbox" : "Connections"
+        if let email = m.db.mailboxes.first?.email { return m.photos.google[email]?.profile?.name ?? email }
+        return m.db.connections.isEmpty && m.db.preferences.showSample ? "Sample inbox" : "Connections"
     }
 
     private var accountStatus: String {
         if !m.issues.isEmpty { return "Check connections" }
         if !m.syncing.isEmpty { return "Syncing…" }
-        if m.db.mailbox != nil && m.db.activeMailboxes.isEmpty { return "Gmail paused" }
+        if !m.db.mailboxes.isEmpty && m.db.activeMailboxes.isEmpty { return "Gmail paused" }
         if m.db.mailboxes.count > 1 { return "\(m.db.mailboxes.count) Gmail accounts" }
-        if let email = m.db.mailbox?.email { return email }
-        return m.db.accounts.isEmpty ? "Connect apps" : "\(m.db.accounts.count) connected"
+        if let email = m.db.mailboxes.first?.email { return email }
+        return m.db.connections.isEmpty ? "Connect apps" : "\(m.db.connections.count) connected"
     }
 
     private var footer: some View {
@@ -131,7 +131,7 @@ struct Sidebar: View {
             } label: {
                 HStack(spacing: 9) {
                     Group {
-                        if m.db.mailboxes.count == 1, let email = m.db.mailbox?.email {
+                        if m.db.mailboxes.count == 1, let email = m.db.mailboxes.first?.email {
                             ContactAvatar(name: accountName, email: email, size: compact ? 25 : 29)
                         } else {
                             SidebarIcon.connections.image

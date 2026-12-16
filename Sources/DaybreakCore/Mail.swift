@@ -94,19 +94,17 @@ package struct Mailbox: Codable, Equatable, Sendable {
     package var syncedAt: Date
     // The lower bound is independent of the incremental history cursor.
     package var historyStart: Date?
-    var connectionID: UUID?
-    package var localAutomationOnly: Bool?
-    package var welcomeDismissed: Bool?
-    package var preferAll: Bool?
+    let connectionID: UUID
+    package var localAutomationOnly = false
 
     struct Pending: Codable, Equatable, Sendable {
         let ids: [String]
         let initial: Bool
-        var arrivals: [String: Set<String>]?
-        var needsListing: Bool?
-        var older: Bool?
-        var processed: Int?
-        var nextBatch: Date?
+        var arrivals: [String: Set<String>] = [:]
+        var needsListing = false
+        var older = false
+        let processed: Int
+        let nextBatch: Date
     }
     var pending: Pending?
     package var processed: Int? { pending?.processed }
@@ -120,7 +118,8 @@ package struct Mailbox: Codable, Equatable, Sendable {
         DateInterval(start: earliest.addingTimeInterval(-30 * 86400), end: earliest)
     }
 
-    package init(email: String, cursor: String, syncedAt: Date = .now) {
+    package init(email: String, cursor: String, syncedAt: Date = .now, connectionID: UUID = UUID()) {
+        self.connectionID = connectionID
         self.email = email
         self.cursor = cursor
         self.syncedAt = syncedAt

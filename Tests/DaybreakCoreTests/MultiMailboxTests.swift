@@ -23,30 +23,29 @@ private func sharedThread(_ account: String) throws -> Item {
     return try #require(Service.parseThread(json, id: "shared", account: account))
 }
 
-@Test func originalMailboxRetainsItsKeychainEntryAndLocalStateWhenAnotherIsAdded() throws {
+@Test func mailboxIDsAndLocalStateSurviveRelaunchAndRemoval() throws {
     let original = "sam+home@example.org"
     let other = "sam@studio.example"
-    var legacy = Inbox()
-    legacy.accounts = [.gmail, .slack]
-    legacy.preferences.pausedSources = [.gmail]
-    legacy.synced["Gmail"] = Date(timeIntervalSince1970: 600)
+    var initial = Inbox()
     var box = Mailbox(email: original, cursor: "21")
-    box.pending = .init(ids: ["pending"], initial: true)
-    legacy.mailbox = box
-    var old = try sharedThread(original)
+    box.pending = .init(ids: ["pending"], initial: true, processed: 1, nextBatch: .now)
+    _ = try initial.addMailbox(box)
+    initial.services.append(.slack)
+    initial.setPaused(true, for: box.id)
+    initial.synced[box.id] = Date(timeIntervalSince1970: 600)
+    var old = box.localItem(try sharedThread(original))
     var draft = try MailDraft(reply: old, from: original, all: false)
     draft.text = "Private text"
-    old.link = URL(string: "https://mail.google.com/mail/u/0/#all/shared")
-    old.mailAccount = nil
     old.saved = true
     old.notes = [Post("Me", "Private note")]
-    legacy.items = [old]
-    legacy.keep(draft)
-    legacy.rules = [Rule(.gmail, sender: old.correspondent, bucket: .hidden)]
-    var inbox = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(legacy))
+    initial.items = [old]
+    initial.keep(draft)
+    initial.rules = [Rule(.gmail, sender: old.correspondent, bucket: .hidden, mailAccount: original)]
+    var inbox = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(initial))
     let added = try inbox.addMailbox(Mailbox(email: other, cursor: "22"))
-    #expect(inbox.mailbox == box && box.id.key == "Gmail")
-    #expect(inbox.synced[box.id.key] == legacy.synced["Gmail"])
+    #expect(inbox.mailboxes == [box, added])
+    #expect(box.id.key == "Gmail:" + box.connectionID.uuidString)
+    #expect(inbox.synced[box.id] == initial.synced[box.id])
     #expect(inbox.activeMailboxes == [added])
     #expect(inbox.threadID(for: draft) == old.id)
     #expect(inbox.replyDraft(for: inbox.items[0]) == draft)
@@ -55,16 +54,19 @@ private func sharedThread(_ account: String) throws -> Item {
             == "https://mail.google.com/mail/?authuser=sam%2Bhome@example.org#all/shared")
     #expect(inbox.rules[0].mailAccount == original)
     let changed = inbox.merge([try sharedThread(other)])
-    #expect(changed == [added.id.threadID("shared")])
+    #expect(changed == [added.threadID("shared")])
     #expect(inbox.items[0].notes == old.notes && inbox.items[0].saved)
     #expect(inbox.items[1].notes.isEmpty && !inbox.items[1].saved)
     #expect(inbox.items[1].bucket != .hidden && inbox.replyDraft(for: inbox.items[1]) == nil)
     inbox.removeConnection(added.id)
     #expect(inbox.mailboxes == [box] && inbox.paused(box.id))
     #expect(inbox.items.map(\.id) == [old.id] && inbox.drafts == [draft])
-    #expect(inbox.accounts == [.gmail, .slack])
+    #expect(inbox.connections == [box.id, .service(.slack)])
     inbox.removeConnection(box.id)
-    #expect(inbox.accounts == [.slack] && inbox.mailbox == nil && inbox.rules.isEmpty && inbox.drafts.isEmpty)
+    #expect(inbox.threadID(for: draft) == nil)
+    #expect(
+        inbox.connections == [.service(.slack)] && inbox.mailboxes.isEmpty && inbox.rules.isEmpty
+            && inbox.drafts.isEmpty)
 }
 
 @Test func newMailboxRequiresSeparateConsentForCloudReviewAndUsesItsOwnSearchFilter() async throws {

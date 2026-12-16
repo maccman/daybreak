@@ -10,7 +10,7 @@ struct OutgoingMessage {
     var reconciled = false
 
     func belongs(to item: Item?) -> Bool {
-        guard let item, item.source == .gmail, item.mailAccount == nil || item.mailAccount == message.from
+        guard let item, item.source == .gmail, item.mailAccount == message.from
         else { return false }
         // Team mail may use a different Gmail thread, or start a new one.
         if let intent = message.intent { return intent.root == item.id }
@@ -90,7 +90,7 @@ extension Model {
             defer { sending.remove(item.id) }
             do {
                 if !item.sample {
-                    guard db.accounts.contains(item.source) else { throw Problem("Account disconnected.") }
+                    guard db.services.contains(item.source) else { throw Problem("Account disconnected.") }
                     let token = try await Vault.get(item.source).access()
                     try await Service(token: token).reply(to: item, text: item.draft)
                 }
@@ -114,7 +114,7 @@ extension Model {
     func compose(reply: Item? = nil, all: Bool = true, address: String = "") {
         do {
             var draft = MailDraft()
-            draft.from = db.mailbox(for: route.filters.mailAccount)?.email ?? db.mailbox?.email ?? ""
+            draft.from = db.mailbox(for: route.filters.mailAccount)?.email ?? db.mailboxes.first?.email ?? ""
             draft.to = address
             if let reply {
                 guard let owner = db.mailbox(for: reply.mailAccount) else { throw Problem("Account disconnected.") }
@@ -132,7 +132,7 @@ extension Model {
     }
 
     func prepare(_ draft: MailDraft) throws -> MailDraft {
-        guard writable, let mailbox = db.mailbox(for: draft.from), db.accounts.contains(.gmail) else {
+        guard writable, let mailbox = db.mailbox(for: draft.from) else {
             throw Problem("Save the draft and connect Gmail in Connections to send mail.")
         }
         if draft.intent != nil { return try db.verifiedConversationDraft(draft) }

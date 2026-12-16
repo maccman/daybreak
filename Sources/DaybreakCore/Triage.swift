@@ -16,7 +16,7 @@ package struct Rule: Codable, Sendable, Identifiable, Equatable {
         self.bucket = bucket
     }
     package func matches(_ item: Item) -> Bool {
-        source == item.source && (mailAccount == nil || mailAccount == item.mailAccount)
+        source == item.source && mailAccount == item.mailAccount
             && (!phrase.isEmpty || !sender.isEmpty)
             && (sender.isEmpty || item.correspondent.caseInsensitiveCompare(sender) == .orderedSame)
             && (phrase.isEmpty || (item.title + " " + item.preview).localizedCaseInsensitiveContains(phrase))

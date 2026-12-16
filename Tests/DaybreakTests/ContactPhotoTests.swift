@@ -173,16 +173,19 @@ private actor BrandRequests {
     #expect(await requests.domains.count == 2)
 }
 
-@Test @MainActor func brandPreferenceSurvivesRelaunchAndStopsWhenPaused() {
+@Test @MainActor func brandPreferenceSurvivesRelaunchAndStopsWhenPaused() async {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let model = Model(folder: folder)
     #expect(!model.useBrandLogos && !model.photos.useBrandLogos)
+    let mailbox = Mailbox(email: "me@example.org", cursor: "1")
+    model.db.mailboxes = [mailbox]
     model.useBrandLogos = true
     model.stop()
     let restored = Model(folder: folder)
     defer { restored.stop() }
+    await restored.restoreGmail { _, _ in Credential(token: "fixture") }
     #expect(restored.photos.useBrandLogos)
-    restored.toggleSync(.gmail)
+    restored.toggleSync(mailbox.id)
     #expect(restored.useBrandLogos && !restored.photos.useBrandLogos)
 }

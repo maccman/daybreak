@@ -188,8 +188,9 @@ package struct Preferences: Codable, Sendable {
     package var automaticSummaries: Bool?
     package var hideColdOutreach: Bool?
     package var useBrandLogos: Bool?
-    package var pausedSources: Set<Source>?
-    var pausedMailboxes: Set<UUID>?
+    var pausedConnections: Set<Connection> = []
+    package var preferAll = false
+    package var welcomeDismissed = false
     package var voice = ""
     package var autoDraft = false
     package var learnVoice = false
@@ -304,10 +305,9 @@ package struct Inbox: Codable, Sendable {
     package var items: [Item] = []
     package var rules: [Rule] = []
     package var preferences = Preferences()
-    package var accounts: [Source] = []
-    package var synced: [String: Date] = [:]
-    package var mailbox: Mailbox?
-    var additionalMailboxes: [Mailbox]?
+    package var services: [Source] = []
+    package var synced: [Connection: Date] = [:]
+    package var mailboxes: [Mailbox] = []
     package var teammates: Set<String>?
     package var directory: [Identity]?
     package var outbox: [MailDraft]?
@@ -393,19 +393,6 @@ package struct Inbox: Codable, Sendable {
             items[i].reason = "Snooze ended"
             items[i].unread = true
         }
-    }
-
-    package mutating func remove(_ source: Source) {
-        if source == .gmail {
-            for box in mailboxes { synced[box.id.key] = nil }
-            mailboxes = []
-            preferences.pausedMailboxes = nil
-            outbox = nil
-        }
-        accounts.removeAll { $0 == source }
-        items.removeAll { $0.source == source && !$0.sample }
-        rules.removeAll { $0.source == source }
-        synced.removeValue(forKey: source.rawValue)
     }
 
     func isVisible(_ item: Item, index: ConversationIndex?) -> Bool {

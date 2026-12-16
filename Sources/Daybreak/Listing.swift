@@ -11,8 +11,8 @@ struct Listing: View {
         let list = m.rows
         let index = m.conversations
         VStack(spacing: 0) {
-            if m.route.page == .inbox, let mailbox = m.db.mailbox, m.inboxScope == .priority,
-                !mailbox.preparing, mailbox.welcomeDismissed != true, m.syncWarning == nil, !filtered
+            if m.route.page == .inbox, let mailbox = m.db.mailboxes.first, m.inboxScope == .priority,
+                !mailbox.preparing, !m.db.preferences.welcomeDismissed, m.syncWarning == nil, !filtered
             {
                 GmailWelcome(m: m)
             }
@@ -67,10 +67,10 @@ struct Listing: View {
                             if m.route.page == .inbox { m.chooseScope(.all) }
                         }
                     } else if m.route.page == .followUps && !triageEnabled {
-                        Button(m.db.mailbox == nil ? "Connect Gmail…" : "Set Up AI Triage…") {
-                            m.showSettings(m.db.mailbox == nil ? .connections : .triage)
+                        Button(m.db.mailboxes.isEmpty ? "Connect Gmail…" : "Set Up AI Triage…") {
+                            m.showSettings(m.db.mailboxes.isEmpty ? .connections : .triage)
                         }
-                    } else if m.db.accounts.isEmpty && m.route.page == .inbox {
+                    } else if m.db.connections.isEmpty && m.route.page == .inbox {
                         Button("Connect Accounts") { m.showSettings(.connections) }
                     }
                 }
@@ -109,12 +109,12 @@ struct Listing: View {
                 }
             }
             if m.route.page == .search,
-                let mailbox = m.db.mailbox(for: m.route.filters.mailAccount ?? historyAccount) ?? m.db.mailbox
+                let mailbox = m.db.mailbox(for: m.route.filters.mailAccount ?? historyAccount) ?? m.db.mailboxes.first
             {
                 MailHistoryBar(m: m, mailbox: mailbox, selection: $historyAccount).id(mailbox.id)
             }
         }.toolbar {
-            if m.route.page == .inbox, m.db.mailbox != nil {
+            if m.route.page == .inbox, !m.db.mailboxes.isEmpty {
                 ToolbarItem(placement: .principal) {
                     Picker("Conversations", selection: Binding(get: { m.inboxScope }, set: { m.chooseScope($0) })) {
                         Text("Priority").tag(InboxScope.priority)
@@ -151,7 +151,7 @@ struct Listing: View {
                     Divider()
                     Button("Following") { m.navigate(Route(page: .seeing)) }
                     Button("Hidden") { m.navigate(Route(page: .hidden)) }
-                    if m.db.preferences.triageSources?.contains(.gmail) == true, m.db.accounts.contains(.gmail) {
+                    if m.db.preferences.triageSources?.contains(.gmail) == true, !m.db.mailboxes.isEmpty {
                         Button("Triage Existing Gmail…") { m.showSettings(.triage) }
                     }
                     Button("Set Up Agents…") { m.showSettings(.skills) }
@@ -178,7 +178,7 @@ struct Listing: View {
     }
 
     private var triageEnabled: Bool {
-        m.db.mailbox != nil && m.db.preferences.triage != .local
+        !m.db.mailboxes.isEmpty && m.db.preferences.triage != .local
             && m.db.preferences.triageSources?.contains(.gmail) == true
     }
 

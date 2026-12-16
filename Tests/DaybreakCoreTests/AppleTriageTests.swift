@@ -5,8 +5,7 @@ import Testing
 
 private func appleInbox() -> Inbox {
     var db = Inbox()
-    db.accounts = [.gmail]
-    db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+    db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
     db.preferences.selectTriage(.appleIntelligence)
     db.preferences.triageSources = [.gmail]
     var post = Post("Sam", "Could you review the attached proof?")
@@ -17,7 +16,7 @@ private func appleInbox() -> Inbox {
         id: "gmail:work", source: .gmail, sender: "Sam", title: "Proof", posts: [post],
         destination: .gmail(thread: "work", to: "sam@example.org", messageID: "m", subject: "Proof"),
         revision: post.id)
-    item.mailAccount = db.mailbox?.email
+    item.mailAccount = db.mailboxes[0].email
     db.merge([item])
     return db
 }
@@ -109,11 +108,11 @@ private func appleInbox() -> Inbox {
 @Test @MainActor func appleQueueContinuesAfterRefusalWithoutUsingNetworkCredentialsOrD3() async throws {
     var db = appleInbox()
     var second = db.items[0]
-    second.id = "gmail:second"
     second.title = "Please review"
+    second.destination = .gmail(thread: "second", to: "sam@example.org", messageID: "m2", subject: second.title)
     db.merge([second])
     let inputs = db.items.compactMap(db.candidate)
-    #expect(inputs.count == 2)
+    try #require(inputs.count == 2)
     let queue = DecisionQueue(
         client: Decisions(
             transport: Transport { _ in

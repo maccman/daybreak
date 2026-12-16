@@ -5,8 +5,7 @@ import Testing
 @testable import DaybreakCore
 
 @MainActor private func newDraft(_ model: Model) -> MailDraft {
-    model.db.accounts = [.gmail]
-    model.db.mailbox = Mailbox(email: "support@studio.example", cursor: "1")
+    model.db.mailboxes = [Mailbox(email: "support@studio.example", cursor: "1")]
     model.db.directory = Samples.members
     var draft = MailDraft()
     draft.from = "support@studio.example"
@@ -109,7 +108,7 @@ private func unexpectedService() async throws -> Service {
     try await withInbox { model in
         var draft = newDraft(model)
         var item = Samples.support()
-        item.id = "gmail:invoice"
+        item.id = model.db.mailboxes[0].threadID("invoice")
         item.destination = .gmail(
             thread: "invoice", to: "maya@studio.example", messageID: "<invoice@studio.example>", subject: item.title)
         model.db.items = [item]
@@ -123,7 +122,7 @@ private func unexpectedService() async throws -> Service {
         #expect(outgoing.post.mail?.to == ["maya@studio.example"])
         #expect(outgoing.post.mail?.cc == ["finance@studio.example"])
         var other = item
-        other.id = "gmail:other"
+        other.id = model.db.mailboxes[0].threadID("other")
         #expect(model.outgoing(in: other) == nil)
         other = item
         other.mailAccount = "other@studio.example"
@@ -138,7 +137,7 @@ private func unexpectedService() async throws -> Service {
     try await withInbox { model in
         let account = newDraft(model).from
         var item = Samples.support()
-        item.id = "gmail:invoice"
+        item.id = model.db.mailboxes[0].threadID("invoice")
         item.destination = .gmail(
             thread: "invoice", to: "anna@pine.example", messageID: "<one@pine.example>", subject: item.title)
         item.posts = [item.posts[0]]
@@ -194,7 +193,7 @@ private func unexpectedService() async throws -> Service {
         _ = newDraft(model)
         var item = Samples.support()
         item.teamTo = nil
-        item.id = "gmail:customer"
+        item.id = model.db.mailboxes[0].threadID("customer")
         item.posts = [item.posts[0]]
         item.destination = .gmail(
             thread: "customer", to: "anna@pine.example", messageID: "<one@pine.example>", subject: item.title)
@@ -305,6 +304,6 @@ private func unexpectedService() async throws -> Service {
         await pending.job.value
         #expect(model.posting == nil && model.error == nil)
         #expect(model.db.drafts.isEmpty)
-        #expect(model.lookup("gmail:reply")?.posts.last?.id == "sent")
+        #expect(model.lookup(model.db.mailboxes[0].threadID("reply"))?.posts.last?.id == "sent")
     }
 }

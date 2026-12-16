@@ -95,7 +95,7 @@ struct GmailWelcome: View {
             } else {
                 Button("Set Up AI Triage…") { m.showSettings(.triage) }
             }
-            Button("Dismiss", systemImage: "xmark.circle.fill") { m.db.mailbox?.welcomeDismissed = true }
+            Button("Dismiss", systemImage: "xmark.circle.fill") { m.db.preferences.welcomeDismissed = true }
                 .buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(.tertiary).help("Dismiss introduction")
         }
         .font(.callout).padding(.horizontal, 22).padding(.vertical, 6)

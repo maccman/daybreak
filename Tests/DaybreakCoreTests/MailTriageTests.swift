@@ -190,7 +190,7 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
     var ongoing = promo
     ongoing.posts.insert(reply.posts[0], at: 0)
     #expect(sorted(ongoing).items[0].inInbox)
-    db.rules = [Rule(.gmail, sender: sender, bucket: .hidden)]
+    db.rules = [Rule(.gmail, sender: sender, bucket: .hidden, mailAccount: promo.mailAccount)]
     var next = promo
     next.revision = "next"
     db.merge([next])
@@ -353,11 +353,10 @@ private func legacyHide() throws -> Item {
 
 private func existingInbox() throws -> Inbox {
     var db = Inbox()
-    db.accounts = [.gmail]
-    db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+    db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
     for i in 0..<16 {
         var row = try incoming(from: "person\(i)@example.org")
-        row.id = "gmail:\(i)"
+        row.destination = .gmail(thread: String(i), to: row.correspondent, messageID: "", subject: row.title)
         row.posts[0].date = Date(timeIntervalSince1970: Double(i))
         db.merge([row])
     }
@@ -383,20 +382,20 @@ private func existingInbox() throws -> Inbox {
     db.items[11].mailRoute = .important
     db.items[12].notes = [Post("Me", "Local note")]
     let inputs = await db.existingMail(contacts: ["PERSON13@example.org"])
-    #expect(inputs.map(\.id) == ["gmail:15", "gmail:14"])
+    #expect(inputs.map(\.id) == [db.mailboxes[0].threadID("15"), db.mailboxes[0].threadID("14")])
     let first = try #require(inputs.first)
     #expect(db.canStillTriage(first, protectedBy: MailProtection(db, contacts: [])))
     #expect(!db.canStillTriage(first, protectedBy: MailProtection(db, contacts: ["person15@example.org"])))
-    db.rules = [Rule(.gmail, sender: db.items[15].correspondent, bucket: .needs)]
+    db.rules = [Rule(.gmail, sender: db.items[15].correspondent, bucket: .needs, mailAccount: db.items[15].mailAccount)]
     #expect(!db.canStillTriage(first, protectedBy: MailProtection(db, contacts: [])))
-    db.preferences.pausedSources = [.gmail]
+    db.setPaused(true, for: db.mailboxes[0].id)
     #expect(await db.existingMail(contacts: []).isEmpty)
-    db.preferences.pausedSources = []
+    db.setPaused(false, for: db.mailboxes[0].id)
     db.preferences.selectTriage(.api)
     #expect(await db.existingMail(contacts: []).isEmpty)
     db.preferences.triageSources = [.gmail]
     #expect(!db.canStillTriage(first, protectedBy: MailProtection(db, contacts: [])))
-    db.accounts = []
+    db.mailboxes = []
     #expect(await db.existingMail(contacts: []).isEmpty)
 }
 
@@ -466,9 +465,9 @@ private func existingInbox() throws -> Inbox {
 }
 
 private func localReview(_ item: Item) -> Inbox {
-    var db = sorted(item)
-    db.accounts = [.gmail]
-    db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+    let box = Mailbox(email: "me@example.org", cursor: "1")
+    var db = sorted(box.localItem(item))
+    db.mailboxes = [box]
     db.preferences.selectTriage(.onDevice)
     db.preferences.triageSources = [.gmail]
     return db
@@ -540,14 +539,15 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
 @Test func automaticReviewStartsWithPersonalThreadsWhileManualReviewKeepsDateOrder() async throws {
     let personal = try incoming("Notes")
     var update = try incoming("Weekly news", labels: ["IMPORTANT", "CATEGORY_PROMOTIONS"], list: true)
-    update.id = "gmail:newsletter"
+    update.destination = .gmail(thread: "newsletter", to: update.correspondent, messageID: "", subject: update.title)
     update.posts[0].date = personal.date.addingTimeInterval(60)
     var db = localReview(personal)
     db.merge([update])
     let automatic = await db.existingMail(contacts: [], automaticSince: personal.date)
     let manual = await db.existingMail(contacts: [])
-    #expect(automatic.map(\.id) == [personal.id, update.id])
-    #expect(manual.map(\.id) == [update.id, personal.id])
+    let box = db.mailboxes[0]
+    #expect(automatic.map(\.id) == [box.threadID("thread"), box.threadID("newsletter")])
+    #expect(manual.map(\.id) == [box.threadID("newsletter"), box.threadID("thread")])
 }
 
 @Test func privateHistoryPassCannotRunOnCloudOrChangeUserChoices() async throws {
@@ -710,7 +710,7 @@ func oldCloudConsentDoesNotExpandToMoreGmail(engine: TriageEngine) async throws 
 
     for bucket in [Bucket.seeing, .hidden, .needs] {
         var ruled = Inbox()
-        ruled.rules = [Rule(.gmail, phrase: "Friday", bucket: bucket)]
+        ruled.rules = [Rule(.gmail, phrase: "Friday", bucket: bucket, mailAccount: original.items[0].mailAccount)]
         ruled.merge(original.items)
         #expect(ruled.items[0].mailKind == .other)
     }
@@ -781,7 +781,7 @@ private func unsolicited(_ confidence: Double = 0.96) -> InboxDecision {
         let counts = InboxOverview(inbox: db, index: ConversationIndex(items: db.items, team: []))
         #expect(
             counts.unread == 0 && counts.awaitingMe == 0 && counts.newslettersUnread == 0 && counts.updatesUnread == 0)
-        #expect(db.filtered(search: "Museum").first?.id == mail.id)
+        #expect(db.filtered(search: "Museum").first?.id == row.id)
         #expect(db.candidate(row) == nil)
         db.items[0].receiveTeamReply()
         #expect(db.items[0].bucket == .needs)
@@ -807,6 +807,7 @@ private func unsolicited(_ confidence: Double = 0.96) -> InboxDecision {
     let original = try incoming()
     var sent = original
     sent.id = "gmail:other"
+    sent.destination = .gmail(thread: "other", to: sent.correspondent, messageID: "", subject: sent.title)
     sent.posts[0].mine = true
     sent.posts[0].mail = Envelope(
         from: "me@example.org", to: [], cc: ["Sender@Example.org"], replyTo: [], messageID: "", references: [],
@@ -877,10 +878,10 @@ private func pitchWithAttachment() throws -> Inbox {
     let input = try #require(inputs.first)
     let changes: [(inout Inbox) -> Void] = [
         { $0.preferences.hideColdOutreach = false }, { $0.preferences.triageSources = [] },
-        { $0.preferences.pausedSources = [.gmail] }, { $0.preferences.selectTriage(.local) },
+        { $0.setPaused(true, for: $0.mailboxes[0].id) }, { $0.preferences.selectTriage(.local) },
         { $0.items[0].draft = "Sure!" }, { $0.items[0].revision = "new" },
         { $0.items[0].reason = Triage.moved }, { $0.items[0].bucket = .later },
-        { $0.rules = [Rule(.gmail, sender: "sender@example.org", bucket: .seeing)] },
+        { $0.rules = [Rule(.gmail, sender: "sender@example.org", bucket: .seeing, mailAccount: "me@example.org")] },
     ]
     for change in changes {
         var updated = db

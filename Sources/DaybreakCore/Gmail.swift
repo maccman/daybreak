@@ -27,7 +27,8 @@ package struct MailBatch: Sendable {
 extension Service {
     static let google = "https://gmail.googleapis.com/gmail/v1/users/me"
     func gmail() async throws -> [Item] {
-        try await fetchThreads(ids: Set(list(label: "INBOX", since: nil)), mailbox: nil)
+        let mailbox = try await mailProfile(checking: nil)
+        return try await fetchThreads(ids: Set(list(label: "INBOX", since: nil)), mailbox: mailbox)
     }
     private func list(label: String, since: Date?, before: Date? = nil, primary: Bool = false) async throws -> [String]
     {
@@ -91,14 +92,17 @@ extension Service {
                 "Sign in with the Gmail account you’re reconnecting. To use a different address, choose Add Gmail Account."
             )
         }
-        return try Mailbox(email: email, cursor: profile.required("historyId"))
+        return try Mailbox(
+            email: email, cursor: profile.required("historyId"), connectionID: previous?.connectionID ?? UUID())
     }
 
     /// Verify the account before saving credentials. Listing and downloading mail
     /// can then retry without sending the user through OAuth again.
     package func verifiedMailbox(previous: Mailbox?) async throws -> Mailbox {
-        let profile = try await mailProfile(checking: previous)
-        return previous ?? Mailbox(email: profile.email, cursor: "")
+        var verified = try await mailProfile(checking: previous)
+        if let previous { return previous }
+        verified.cursor = ""
+        return verified
     }
 
     // Leave quota for history, read changes and user-initiated sends between batches.
@@ -110,13 +114,13 @@ extension Service {
 
     private func importCheckpoint(
         _ ids: [String], processed: Int, batchSize: Int, initial: Bool,
-        arrivals: [String: Set<String>]? = nil, discovering: Bool = false, older: Bool = false,
+        arrivals: [String: Set<String>] = [:], discovering: Bool = false, older: Bool = false,
         started: Date = .now
     ) -> Mailbox.Pending {
         let interval = Self.continuationInterval * (batchSize > Self.continuationSize ? 2 : 1)
         return .init(
-            ids: ids, initial: initial, arrivals: arrivals, needsListing: discovering ? true : nil,
-            older: older ? true : nil, processed: processed,
+            ids: ids, initial: initial, arrivals: arrivals, needsListing: discovering,
+            older: older, processed: processed,
             nextBatch: started.addingTimeInterval(interval))
     }
 
@@ -129,11 +133,8 @@ extension Service {
         let loadingOlder = older || previous?.loadingOlder == true
         var initial = first || previous?.pending?.initial == true || loadingOlder
         let since = mailbox.syncedAt.addingTimeInterval(-30 * 86400)
-        mailbox.connectionID = previous?.connectionID
-        mailbox.localAutomationOnly = previous?.localAutomationOnly
+        mailbox.localAutomationOnly = previous?.localAutomationOnly ?? false
         mailbox.historyStart = first ? since : previous?.earliest
-        mailbox.welcomeDismissed = previous?.welcomeDismissed
-        mailbox.preferAll = previous?.preferAll
         // Show the first page of primary mail without waiting for every ID in both folders.
         // The cursor captured before listing catches deliveries during this first fetch.
         if quickStart && first && known.isEmpty && !older {
@@ -228,19 +229,15 @@ extension Service {
         // survive a quit without treating the rest of the import as new.
         if queue.count > batch.count {
             for thread in batch { arrivals[thread] = nil }
-            // Older checkpoints only have pending IDs. Count previously fetched
-            // threads once on resume, excluding IDs about to be refreshed.
-            let prior =
-                previous?.pending?.processed
-                ?? (initial && !loadingOlder && !needsListing ? known.subtracting(seen).count : 0)
+            let prior = previous?.pending?.processed ?? 0
             mailbox.pending = importCheckpoint(
                 Array(queue.dropFirst(batch.count)), processed: prior + batch.count, batchSize: limit,
-                initial: initial, arrivals: arrivals.isEmpty ? nil : arrivals, older: loadingOlder, started: started)
+                initial: initial, arrivals: arrivals, older: loadingOlder, started: started)
         }
         return MailBatch(mailbox: mailbox, items: items, initial: initial, arrivals: Set(fresh.map(\.id)))
     }
 
-    private func fetchThreads(ids: Set<String>, mailbox: Mailbox?) async throws -> [Item] {
+    private func fetchThreads(ids: Set<String>, mailbox: Mailbox) async throws -> [Item] {
         try await withThrowingTaskGroup(of: Item?.self) { group in
             var items = [Item]()
             for (i, id) in ids.enumerated() {
@@ -248,8 +245,8 @@ extension Service {
                 if i >= 4, let next = try await group.next(), let item = next { items.append(item) }
                 group.addTask {
                     do {
-                        guard let item = try await thread(id, account: mailbox?.email ?? "") else { return nil }
-                        return mailbox?.localItem(item) ?? item
+                        guard let item = try await thread(id, account: mailbox.email) else { return nil }
+                        return mailbox.localItem(item)
                     } catch MailError.missing { return nil }
                 }
             }

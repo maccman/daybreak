@@ -188,7 +188,7 @@ struct TriageSettings: View {
                         "Choose Gemini Decision 2 to sort messages with Google, or On-device AI to classify privately on this Mac."
                     )
                 }
-                if engine != .onDevice && m.db.accounts.contains(.gmail) {
+                if engine != .onDevice && !m.db.mailboxes.isEmpty {
                     Text(
                         "Daybreak keeps filtered mail in View options → Hidden. Sorting leaves your Gmail inbox unchanged."
                     )
@@ -318,7 +318,7 @@ struct TriageSettings: View {
                 }
                 .disabled(
                     test != nil || replacing || (!enabled.contains(source) && !ready))
-                if source == .gmail, enabled.contains(.gmail), m.db.accounts.contains(.gmail) {
+                if source == .gmail, enabled.contains(.gmail), !m.db.mailboxes.isEmpty {
                     Toggle(
                         isOn: Binding(
                             get: { m.db.preferences.hideColdOutreach != false },

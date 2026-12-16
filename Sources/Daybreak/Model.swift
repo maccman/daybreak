@@ -136,7 +136,7 @@ import SwiftUI
         decisions = DecisionQueue(
             onDevice: { try await classifier.classify($0) }, credential: Vault.decisionCredential)
         photos = Portraits(folder: folder, permission: contactPermission)
-        store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
+        store = Persistence(url: folder.appendingPathComponent("inbox-v2.sqlite"))
         writer = InboxWriter(url: store.url)
         do { db = try writer.load() } catch {
             db = Inbox()
@@ -144,12 +144,11 @@ import SwiftUI
             self.error =
                 "Couldn’t load the inbox. Your data has been preserved and saving is paused.\n\(error.localizedDescription)"
         }
-        db.normalizeMailOwnership()
         db.normalizeReportRouting()
         db.protectExistingReplyDrafts()
         db.wakeDue(.now)
         photos.updateLocalAccess(enabled: useMacPhotos)
-        restoringGmail = !db.activeMailboxes.isEmpty && db.accounts.contains(.gmail)
+        restoringGmail = !db.activeMailboxes.isEmpty
         updateBrandAccess()
     }
 
@@ -163,7 +162,7 @@ import SwiftUI
 
     func updateBrandAccess() {
         let blocked = db.mailboxes.contains { paused($0.id) || keychainRequired.contains($0.id) }
-        photos.useBrandLogos = useBrandLogos && !db.needsGmailProfile && !paused(.gmail) && !restoringGmail && !blocked
+        photos.useBrandLogos = useBrandLogos && !restoringGmail && !blocked
     }
 
     var useMacPhotos: Bool {

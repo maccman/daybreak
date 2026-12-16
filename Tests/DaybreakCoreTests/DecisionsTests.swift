@@ -130,14 +130,16 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
 }
 
 @Test func decisionsRespectInboxChanges() throws {
-    let db = testInbox()
+    var db = testInbox()
+    let box = try db.addMailbox(Mailbox(email: "me@example.org", cursor: "1"))
+    db.items[0].mailAccount = box.email
     let input = try #require(db.candidate(db.items[0]))
     for change: (inout Inbox) -> Void in [
         { $0.items[0].bucket = .later }, { $0.items[0].bucket = .closed },
         { $0.items[0].reason = Triage.moved }, { $0.items[0].revision = "r2" },
         { $0.items[0].posts.append(Post("You", "Done", mine: true)) },
-        { $0.rules.append(Rule(.gmail, phrase: "Status", bucket: .hidden)) },
-        { $0.preferences.decisionSources = nil }, { $0.remove(.gmail) },
+        { $0.rules.append(Rule(.gmail, phrase: "Status", bucket: .hidden, mailAccount: box.email)) },
+        { $0.preferences.decisionSources = nil }, { $0.removeConnection(box.id) },
     ] {
         var changed = db
         change(&changed)
