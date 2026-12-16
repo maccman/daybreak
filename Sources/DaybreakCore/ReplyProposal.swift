@@ -48,6 +48,8 @@ extension Conversation {
         context.posts = visible(to: customer)
         guard context.posts.last?.mine == false else { return nil }
         context.notes = []
+        context.tags = nil
+        context.agentUpdates = nil
         context.draft = ""
         context.conversationDrafts = nil
         context.replyProposal = nil

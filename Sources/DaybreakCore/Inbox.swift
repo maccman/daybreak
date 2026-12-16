@@ -81,6 +81,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var historyOnly: Bool?
     package var privateAsks: [String: [Ask]]?
     package var replyProposal: ReplyProposal?
+    package var tags: [String]?
+    var agentUpdates: AgentUpdates?
     package var conversationDrafts: [String: String]?
     package var draftRecipients: [String: ConversationRecipients]?
     package var teamTo: [String]?
@@ -122,6 +124,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
             text += " \(post.subject ?? "") "
             text += post.text
         }
+        for tag in tags ?? [] { text += " " + tag }
         for note in notes { text += " \(note.text)" }
         return text
     }
@@ -182,6 +185,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
 }
 
 package struct Preferences: Codable, Sendable {
+    package var mcpAccess: [String: MCPAccess]?
     package var agent: Source = .claude
     package var paths: [String: String] = [:]
     // Missing in inboxes written when Apple Contacts was automatic. Only true opts in.
@@ -447,6 +451,8 @@ extension Item {
         draft = old.draft
         draftedBy = old.draftedBy
         notes = old.notes
+        tags = old.tags
+        agentUpdates = old.agentUpdates
         saved = old.saved
         pinned = old.pinned
         Triage.sort(&self, rules: rules, protectedMail: protectedMail)
@@ -462,5 +468,18 @@ extension Item {
             bucket = .later
             wake = old.wake
         }
+    }
+}
+
+extension Item {
+    package mutating func move(to bucket: Bucket, until: Date? = nil) {
+        self.historyOnly = nil
+        self.bucket = bucket
+        if bucket == .closed || bucket == .hidden { self.pinned = nil }
+        self.wake = until
+        if bucket != .needs && bucket != .seeing { self.unread = false }
+        if bucket == .needs { self.priority = 3 }
+        if bucket == .seeing { self.priority = 1 }
+        self.reason = until.map { "Snoozed until " + $0.formatted() } ?? Triage.moved
     }
 }

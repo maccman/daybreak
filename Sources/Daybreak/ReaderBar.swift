@@ -26,6 +26,27 @@ struct ReaderBar: View {
     var body: some View {
         let request = request
         let state = job?.input == request?.input ? job?.state : nil
+        if let tags = conversation.item.tags, !tags.isEmpty {
+            HStack {
+                Menu {
+                    ForEach(tags, id: \.self) { tag in
+                        Button("Remove “\(tag)”") {
+                            m.edit(conversation.item.id) {
+                                $0.tags?.removeAll { $0 == tag }
+                                if $0.tags?.isEmpty == true { $0.tags = nil }
+                            }
+                        }
+                    }
+                } label: {
+                    Label(tags.joined(separator: " · "), systemImage: "tag")
+                        .lineLimit(1).truncationMode(.tail)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .menuStyle(.borderlessButton).font(.callout)
+                Spacer()
+            }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.vertical, 4)
+                .frame(maxWidth: .infinity).background(Color.paper)
+        }
         if earlier > 0 || request != nil {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 12) {

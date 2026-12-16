@@ -153,6 +153,7 @@ struct ConversationRow: View {
                 lines.append("\(decision.category.rawValue) · \(confidence) confidence")
             }
         }
+        if let tags = item.tags { lines.append(tags.joined(separator: ", ")) }
         if !item.reason.isEmpty { lines.append(item.reason) }
         return lines.joined(separator: "\n")
     }
@@ -163,6 +164,9 @@ struct ConversationRow: View {
                 Text(verbatim: layout == .subject ? item.title : item.sender)
                     .font(.system(size: compact ? 13 : 14, weight: .semibold))
                 if item.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
+                if let tags = item.tags, !tags.isEmpty {
+                    Image(systemName: "tag").accessibilityLabel(tags.joined(separator: ", "))
+                }
                 if hasSuggestion {
                     Image(systemName: "sparkles").accessibilityLabel("Suggested reply")
                 } else if item.hasConversationDraft || !item.draft.isEmpty {

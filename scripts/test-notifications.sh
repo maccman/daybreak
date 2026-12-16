@@ -46,6 +46,20 @@ test ! -e "$HOME/Library/Application Support/$name/inbox-v2.sqlite"
 import json, os, pathlib, re, shlex, subprocess, sys
 skills, reports = map(pathlib.Path, sys.argv[1:])
 cli = pathlib.Path(os.environ["HOME"]) / ".local/bin/daybreak"
+# Initialization and discovery are offline, even in a release build.
+requests = [
+    {"id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25",
+     "capabilities": {}, "clientInfo": {"name": "fixture", "version": "1"}}},
+    {"method": "notifications/initialized"},
+    {"id": "list", "method": "tools/list"},
+]
+wire = "".join(json.dumps(dict(jsonrpc="2.0", **message)) + "\n" for message in requests)
+process = subprocess.run([str(cli), "mcp"], input=wire, capture_output=True, text=True, timeout=10, check=True)
+hello, listing = map(json.loads, process.stdout.splitlines())
+assert hello["id"] == 0 and hello["result"]["protocolVersion"] == "2025-11-25"
+assert listing["id"] == "list" and {tool["name"] for tool in listing["result"]["tools"]} == {
+    "list_accounts", "list_conversations", "read_conversation", "update_conversation"
+}
 blocks = re.compile(r"^\x60{3}sh\n(.+?) <<'(\w+)'\n(.+?)\n\2\n\x60{3}$", re.M | re.S)
 checks = []
 for name, flag, expected in [
