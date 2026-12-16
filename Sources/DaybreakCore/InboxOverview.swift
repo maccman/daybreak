@@ -20,7 +20,7 @@ package struct InboxOverview {
                 switch item.mailKind {
                 case .newsletter: newslettersUnread += 1
                 case .update: updatesUnread += 1
-                case .other: break
+                case .other, .outreach: break
                 }
             }
             if item.awaitingMe { awaitingMe += 1 }

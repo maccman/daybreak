@@ -76,7 +76,7 @@ package struct InboxDecision: Codable, Equatable, Sendable {
     static let deviceThreshold = 0.80
     var actionable: Bool { attention == .urgent || attention == .action }
     var canHide: Bool {
-        guard actionProbability == nil else { return false }
+        guard actionProbability == nil, signals?.kind != .outreach else { return false }
         return attention == .routine && confidence >= 0.95 && signals?.lowRisk == true
             && categoryConfidence >= 0.7 && [.update, .finance, .other].contains(category)
     }
@@ -173,6 +173,7 @@ package struct DecisionInput: Equatable, Sendable {
                 if mail.list { hints.append("mailing list header") }
             }
             if item.hasUnsubscribeLink { hints.append("unsubscribe link") }
+            if item.knownCorrespondent == true { hints.append("known correspondent") }
             if item.posts.contains(where: \.mine) { hints.append("recipient has replied in this thread") }
             if post.mail != nil {
                 hints.append("received " + post.date.formatted(.iso8601.year().month().day()))
@@ -234,7 +235,9 @@ extension Inbox {
     }
 
     /// Never let a response move a snoozed or manually sorted item, or a later revision.
-    @discardableResult package mutating func apply(_ result: InboxDecision, for input: DecisionInput) -> Bool {
+    @discardableResult package mutating func apply(
+        _ result: InboxDecision, for input: DecisionInput, contacts: @autoclosure () -> Set<String>? = []
+    ) -> Bool {
         guard let index = items.firstIndex(where: { $0.id == input.id }),
             candidate(items[index]) == input
         else { return false }
@@ -242,7 +245,14 @@ extension Inbox {
         // Category and attention have independent confidence estimates.
         if item.source == .gmail { item.mailSignals = result.signals }
         item.decision = result.categoryConfidence >= 0.7 ? result : nil
-        if input.engine == .onDevice {
+        if result.signals?.kind == .outreach, (result.signals?.kindConfidence ?? 0) >= 0.85,
+            preferences.hideColdOutreach != false, item.canBeColdOutreach,
+            !MailRoute.accessCode.matches((input.evidence.subject + " " + input.evidence.message).singleLine),
+            let contacts = contacts(),
+            !MailProtection(self, contacts: contacts).contains(item)
+        {
+            item.hideAsColdOutreach()
+        } else if input.engine == .onDevice {
             if item.source == .gmail, let score = result.signals?.priority, let action = result.actionProbability {
                 // The model already saw delivery hints. Do not penalize the same
                 // alert again because the sender supplied an unsubscribe link.

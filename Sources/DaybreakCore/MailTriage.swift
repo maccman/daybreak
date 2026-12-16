@@ -24,6 +24,7 @@ enum MailRoute: String, Codable, Sendable {
     }
 
     static func sort(_ item: inout Item, protected: Bool) {
+        item.knownCorrespondent = protected
         let route = classify(item, protected: protected)
         item.mailRoute = route
         item.bucket = .seeing
@@ -67,7 +68,7 @@ extension NSRegularExpression {
 extension Item {
     var automaticallyHidden: Bool {
         guard bucket == .hidden else { return false }
-        return reason == Triage.automated
+        return reason == Triage.automated || reason == Triage.coldOutreach
             || (decision?.canHide == true && mailRoute?.unresolved == true && reason != Triage.moved)
     }
 
@@ -162,7 +163,7 @@ package struct MailProtection {
 
 extension Inbox {
     /// No remote fetch. Cloud and CLI submissions still require the reviewed snapshot.
-    private var canTriageExistingMail: Bool {
+    var canTriageExistingMail: Bool {
         accounts.contains(.gmail) && mailbox?.email.isEmpty == false
             && preferences.pausedSources?.contains(.gmail) != true
             && preferences.triage != .local && preferences.triageSources?.contains(.gmail) == true

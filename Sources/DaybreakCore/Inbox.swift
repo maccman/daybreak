@@ -74,6 +74,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var ignoredSuggestion: String?
     package var mailAccount: String?
     package var mailSignals: MailSignals?
+    var knownCorrespondent: Bool?
+    var outreachCheckedRevision: String?
     var mailRoute: MailRoute?
     // Older mail requested from Search should not count as a new inbox arrival.
     package var historyOnly: Bool?
@@ -184,6 +186,7 @@ package struct Preferences: Codable, Sendable {
     package var useMacPhotos: Bool?
     // Inboxes from before automatic summaries default to the on-device experience.
     package var automaticSummaries: Bool?
+    package var hideColdOutreach: Bool?
     package var useBrandLogos: Bool?
     package var pausedSources: Set<Source>?
     package var voice = ""

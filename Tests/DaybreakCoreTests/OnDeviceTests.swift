@@ -19,7 +19,7 @@ private func localInbox(_ text: String = "The latest figures are here.") -> Inbo
 private func scores(_ question: Decisions.Question) -> [Double] {
     switch question.name {
     case "attention": [0.31, 0.49, 0.1, 0.1]
-    case "kind": [0, 0, 1]
+    case "kind": [0, 0, 1, 0]
     case "category": [1, 0, 0, 0, 0, 0, 0, 0]
     case "request", "priority": [0.01, 0.99]
     case "response": [1, 0]
@@ -169,8 +169,8 @@ private func scores(_ question: Decisions.Question) -> [Double] {
     let result = try Decisions.onDevice(input.evidence) { question in
         switch question.name {
         case "kind":
-            #expect(question.choices?.map { $0["value"] } == ["newsletter", "update", "other"])
-            return [1, 0, 0]
+            #expect(question.choices?.map { $0["value"] } == ["newsletter", "update", "other", "outreach"])
+            return [1, 0, 0, 0]
         case "attention": return [0, 0, 0, 1]
         case "category": return Array(repeating: 0.125, count: 8)
         default: return [1, 0]

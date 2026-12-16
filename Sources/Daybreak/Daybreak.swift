@@ -266,6 +266,7 @@ struct RootView: View {
         }
         .task(id: model.nextImport) { await model.continueImport() }
         .task(id: model.shouldReviewMail) { await model.prepareMail() }
+        .task(id: model.outreachScan) { await model.reviewOutreach() }
         .task {
             model.updates.start()
             await model.restoreGmail()

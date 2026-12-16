@@ -172,7 +172,7 @@ struct TriageSettings: View {
                 }
                 if engine != .onDevice && m.db.accounts.contains(.gmail) {
                     Text(
-                        "New Gmail stays in All unless you move it, a rule applies or a cloud provider identifies a routine update. Your Gmail inbox stays unchanged."
+                        "Daybreak keeps filtered mail in View options → Hidden. Sorting leaves your Gmail inbox unchanged."
                     )
                 }
             }
@@ -296,6 +296,17 @@ struct TriageSettings: View {
                 .disabled(
                     test != nil || replacing || (!enabled.contains(source) && !ready))
                 if source == .gmail, enabled.contains(.gmail), m.db.accounts.contains(.gmail) {
+                    Toggle(
+                        isOn: Binding(
+                            get: { m.db.preferences.hideColdOutreach != false },
+                            set: { m.db.preferences.hideColdOutreach = $0 }
+                        )
+                    ) {
+                        Text("Hide cold outreach")
+                        Text(
+                            "Move clear pitches from unfamiliar senders to Hidden in Daybreak. Apple Intelligence can check recent mail locally, including messages with attachments."
+                        )
+                    }
                     ExistingMailTriage(m: m)
                         .disabled(
                             m.decisions.existingMail?.running != true
@@ -332,14 +343,14 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine == .onDevice {
                     Text(
-                        "For Gmail, d3 reviews new mail and the last 30 days on this Mac, including messages older filters hid automatically. It can bring mail back into your inbox. It never hides mail."
+                        "For Gmail, d3 reviews new mail and the last 30 days on this Mac, including messages older filters hid automatically. It can bring relevant mail back into your inbox."
                     )
                 } else {
                     if m.db.preferences.needsGmailConsent {
                         Text("Gmail triage is paused because more mail now qualifies. Turn Gmail on again to resume.")
                     }
                     Text(
-                        "Enabling Gmail sends excerpts of eligible new mail automatically, including alerts and promotions. Known contacts, existing exchanges and recognized passcodes stay local. Sorting older mail requires confirmation."
+                        "Enabling Gmail sends excerpts of eligible new mail automatically, including alerts and promotions. Known contacts, existing exchanges and recognized passcodes stay local. Sending older mail for review requires confirmation."
                     )
                 }
                 Link(

@@ -211,7 +211,7 @@ import Testing
             question in
             switch question.name {
             case "attention": [0.05, 0.9, 0.05, 0]
-            case "kind": [0, 0, 1]
+            case "kind": [0, 0, 1, 0]
             case "category": [0, 0, 1, 0, 0, 0, 0, 0]
             case "response": [1, 0]
             default: [0, 1]
