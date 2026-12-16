@@ -905,3 +905,21 @@ private func pitchWithAttachment() throws -> Inbox {
     #expect(db.items[0].bucket == .hidden && !db.items[0].awaitingMe)
     #expect(await db.existingMail(contacts: []).isEmpty)
 }
+
+@Test func inboundDemoRequestIsProtectedEvenWhenMistakenForAPitch() async throws {
+    for body in [
+        "We are evaluating your software. Do you do demonstrations?",
+        "Can I see a demo of your service?",
+        "Could you send a quote for one of your products?",
+    ] {
+        var db = sorted(try incoming("Sales", body: body))
+        let input = try #require(db.candidate(db.items[0]))
+        #expect(db.apply(unsolicited(), for: input) == true)
+        #expect(db.items[0].awaitingMe)
+        var attached = try pitchWithAttachment()
+        attached.items[0].posts[0].text = body
+        #expect(await attached.outreachCandidates(since: .distantPast, contacts: []).isEmpty)
+    }
+    #expect(
+        !MailRoute.protectFromOutreach(subject: "Quick question", message: "Can I give you a demo of our software?"))
+}

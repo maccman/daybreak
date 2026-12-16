@@ -53,7 +53,7 @@ enum MailRoute: String, Codable, Sendable {
             + #"|<a\b(?=[^>]*\bhref\s*=)[^>]*>\s*(?:<(?:span|font|strong|b|u)\b[^>]*>\s*){0,4}(?:unsubscribe|opt[ -]out)\b"#
     )
 
-    private static func pattern(_ text: String) -> NSRegularExpression {
+    static func pattern(_ text: String) -> NSRegularExpression {
         // All patterns are fixed at compile time. Compile once per process.
         try! NSRegularExpression(pattern: text, options: .caseInsensitive)
     }

@@ -1,5 +1,18 @@
 import Foundation
 
+extension MailRoute {
+    // Both sellers and buyers ask about demos. Explicit interest in something
+    // the recipient offers is a reason to keep a message visible.
+    private static let buyingIntent = pattern(
+        #"\b(?:evaluating|trying out|buying|purchasing|(?:demo|trial|quote) (?:of|for)) (?:one of )?your\b"#
+    )
+
+    static func protectFromOutreach(subject: String, message: String) -> Bool {
+        let text = (subject + " " + message).singleLine
+        return accessCode.matches(text) || buyingIntent.matches(text)
+    }
+}
+
 extension Item {
     // The absence of a sent message isn't evidence of a pitch by itself.
     // Attachments and Gmail's predicted importance aren't evidence of a relationship either.
@@ -56,7 +69,7 @@ package struct OutreachInput: Equatable, Sendable {
         }
         let body = excerpt(post.readableText, bytes: 1600)
         let subject = excerpt(item.title, bytes: 320)
-        guard !body.trimmed.isEmpty, !MailRoute.accessCode.matches((subject + " " + body).singleLine) else {
+        guard !body.trimmed.isEmpty, !MailRoute.protectFromOutreach(subject: subject, message: body) else {
             return nil
         }
         self.account = account
