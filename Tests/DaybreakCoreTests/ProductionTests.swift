@@ -76,6 +76,62 @@ private func fixture() -> URL {
     }
 }
 
+private func rejectedRequest(_ body: String, host: String = "gmail.googleapis.com", status: Int = 403) throws
+    -> SyncFailure
+{
+    let url = try #require(URL(string: "https://\(host)/gmail/v1/users/me/profile"))
+    let response = try #require(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+    do {
+        _ = try Transport.checked(Data(body.utf8), response: response)
+        throw Problem("Expected a service error.")
+    } catch let failure as SyncFailure {
+        return failure
+    }
+}
+
+@Test func disabledGmailAPIIdentifiesTheProjectWithoutEchoingGoogleErrors() throws {
+    let body = #"""
+        {"error":{"message":"private detail","errors":[{"reason":"accessNotConfigured"}],
+          "details":[{"reason":"SERVICE_DISABLED","domain":"googleapis.com","metadata":{
+            "service":"gmail.googleapis.com","consumer":"projects/123456789",
+            "activationUrl":"https://untrusted.example.com/"}}]}}
+        """#
+    let failure = try rejectedRequest(body)
+    #expect(failure.localizedDescription.contains("Gmail API"))
+    #expect(failure.localizedDescription.contains("123456789"))
+    #expect(!failure.localizedDescription.contains("private detail"))
+    let library = "https://console.cloud.google.com/apis/library/gmail.googleapis.com"
+    #expect(failure.gmailSetupURL?.absoluteString == library + "?project=123456789")
+    var retry = SyncRetry()
+    retry.failed(failure, now: .now)
+    #expect(retry.retryAt == nil)
+
+    let invalid = body.replacingOccurrences(of: "123456789", with: "123&redirect=elsewhere")
+    #expect(try rejectedRequest(invalid).gmailSetupURL?.absoluteString == library)
+    let legacy = #"{"error":{"errors":[{"reason":"accessNotConfigured"}]}}"#
+    #expect(try rejectedRequest(legacy).gmailSetupURL?.absoluteString == library)
+    #expect(try rejectedRequest(body, host: "people.googleapis.com").gmailSetupURL == nil)
+    #expect(try rejectedRequest(body, status: 401).gmailSetupURL == nil)
+}
+
+@Test func gmailSetupRequiresAnExplicitDisabledServiceReason() throws {
+    for body in [
+        "SERVICE_DISABLED",
+        #"{"error":{"message":"accessNotConfigured","errors":[{"reason":"insufficientPermissions"}]}}"#,
+        #"{"error":{"details":[{"reason":"SERVICE_DISABLED","metadata":{"service":"people.googleapis.com"}}]}}"#,
+    ] {
+        guard case .signIn = try rejectedRequest(body) else {
+            Issue.record("Expected the standard sign-in error")
+            continue
+        }
+    }
+    let limited = #"{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}"#
+    guard case .throttle(60) = try rejectedRequest(limited) else {
+        Issue.record("Expected rate limiting")
+        return
+    }
+}
+
 @Test func temporaryErrorsBackOffUntilSignInNeeded() {
     var retry = SyncRetry()
     let now = Date()

@@ -212,7 +212,7 @@ private func customer(_ mailbox: Mailbox, thread: String = "same", title: String
             ])
         let item = try #require(m.lookup(id))
         #expect(item.bucket == .closed && !item.unread && item.reason == Triage.moved && item.tags == ["resolved"])
-        m.switchTab(.archive)
+        m.showMailboxPage(.archive)
         #expect(m.rows.map(\.id) == [id])
         let cursor = try #require(first["cursor"] as? String)
         let next = try call(m, "list_conversations", ["account": box.id.key, "cursor": cursor])

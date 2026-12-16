@@ -53,7 +53,7 @@ struct ReaderTitle: View {
                 }.lineLimit(1).truncationMode(.tail)
             }.frame(maxWidth: 315, alignment: .leading)
         } else {
-            Text(m.tab?.rawValue ?? m.route.page.rawValue).font(.headline).padding(.leading, 12)
+            Text(m.route.page.rawValue).font(.headline).padding(.leading, 12)
         }
     }
 }
@@ -87,29 +87,15 @@ struct Sidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             if !compact {
-                Picker("Mailbox", selection: Binding(get: { m.tab }, set: { if let tab = $0 { m.switchTab(tab) } })) {
-                    ForEach(MailboxTab.allCases, id: \.self) { tab in
-                        Text(tab.rawValue).tag(Optional(tab))
-                    }
-                }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
-                    .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 9)
+                mailboxHeader
                 searchBar
-                if m.tab == nil || m.route.filters != .init() {
+                if m.route.filters != .init() {
                     HStack {
-                        Text(
-                            ([m.tab == nil ? m.route.page.rawValue : nil].compactMap { $0 } + m.route.filters.labels)
-                                .joined(separator: " · ")
-                        )
-                        .font(.callout.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(m.route.filters.labels.joined(separator: " · "))
+                            .font(.callout.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
-                        Button("Clear", systemImage: "xmark.circle.fill") {
-                            if m.route.filters != .init() {
-                                m.route.filters = .init()
-                            } else if m.route.page == .search {
-                                m.closeSearch()
-                            } else {
-                                m.switchTab(.inbox)
-                            }
+                        Button("Clear Filters", systemImage: "xmark.circle.fill") {
+                            m.route.filters = .init()
                         }.buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(.secondary)
                     }.padding(.horizontal, 20).padding(.bottom, 6)
                 }
@@ -127,13 +113,65 @@ struct Sidebar: View {
         .onChange(of: m.route.thread) { if m.route.thread != nil { searching = false } }
     }
 
+    private var mailboxHeader: some View {
+        HStack(spacing: 8) {
+            if m.route.page == .search {
+                Text("Search").font(.system(size: 19, weight: .bold))
+                Spacer()
+                Button("Done") {
+                    searching = false
+                    m.closeSearch()
+                }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
+            } else {
+                Menu {
+                    destination(.inbox, "tray")
+                    destination(.archive, "archivebox")
+                    destination(.later, "clock")
+                    destination(.hidden, "eye.slash")
+                    Divider()
+                    destination(.followUps, "checklist")
+                    destination(.seeing, "eye")
+                    destination(.newsletters, "newspaper")
+                    destination(.updates, "bell")
+                    Divider()
+                    destination(.workspace, "bookmark")
+                    destination(.requests, "checkmark.circle")
+                    destination(.people, "person.2")
+                } label: {
+                    Text(m.route.page.rawValue).font(.system(size: 19, weight: .bold))
+                }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
+                    .help("Mailboxes").accessibilityLabel("Mailboxes, " + m.route.page.rawValue)
+                Spacer(minLength: 4)
+                if m.route.page == .inbox {
+                    Picker("Inbox view", selection: Binding(get: { m.inboxScope }, set: { m.chooseScope($0) })) {
+                        ForEach(InboxScope.allCases, id: \.self) { scope in Text(scope.rawValue).tag(scope) }
+                    }.labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
+                } else {
+                    Button {
+                        m.showMailboxPage(.inbox)
+                    } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Label("Back to Inbox", systemImage: "arrow.left").fixedSize()
+                            Label("Inbox", systemImage: "arrow.left").fixedSize()
+                        }
+                    }.buttonStyle(.plain).foregroundStyle(Color.accentColor).accessibilityLabel("Back to Inbox")
+                }
+            }
+        }.frame(height: 28).padding(.leading, 19).padding(.trailing, 15).padding(.top, 4).padding(.bottom, 9)
+    }
+
+    private func destination(_ page: Page, _ symbol: String) -> some View {
+        Button(page.rawValue, systemImage: symbol) { m.showMailboxPage(page) }
+            .disabled(m.route.page == page)
+    }
+
     private var searchBar: some View {
         HStack(spacing: 6) {
             Menu {
-                if ![.people, .requests].contains(m.route.page) {
+                if m.route.page.supportsAccountFilter {
                     ConversationFilterMenu(m: m)
                     Divider()
-                    if m.tab == .inbox {
+                    if m.inboxScope == .priority {
                         Picker("Sort", selection: $m.newest) {
                             Text("Importance").tag(false)
                             Text("Most recent").tag(true)
@@ -142,9 +180,7 @@ struct Sidebar: View {
                 }
                 ConversationLayoutMenu()
                 Divider()
-                Button("Drafts & Saved") { m.showMailboxPage(.workspace) }
                 Button("Google Drive…") { m.showDrive = true }
-                Button("People") { m.navigate(Route(page: .people)) }
                 Button("Connections…") { m.showSettings(.connections) }
                 Button("Sync Now") { m.refresh(manual: true) }
                 Button("Keyboard Shortcuts") { m.showKeys = true }

@@ -21,6 +21,23 @@ package struct DesktopClient: Decodable, Sendable {
 }
 
 package enum GoogleAccess {
+    static func gmailForbidden(_ data: Data) -> SyncFailure {
+        guard let error = try? JSON(data: data)["error"] else { return .signIn }
+        // Only use structured reasons and the numeric consumer. Never display Google's
+        // raw message or open a URL supplied in an error response.
+        for detail in error["details"].items where detail["reason"].text == "SERVICE_DISABLED" {
+            let metadata = detail["metadata"]
+            guard metadata["service"].text == "gmail.googleapis.com" else { continue }
+            let consumer = metadata["consumer"].text
+            let number = consumer.wholeMatch(of: /projects\/([0-9]+)/).flatMap { UInt64($0.1) }
+            return .gmailAPIDisabled(project: number)
+        }
+        if error["errors"].items.contains(where: { $0["reason"].text == "accessNotConfigured" }) {
+            return .gmailAPIDisabled(project: nil)
+        }
+        return .signIn
+    }
+
     package enum Purpose: Sendable {
         case gmail, gemini, drive, driveReplies
 

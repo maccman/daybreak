@@ -89,11 +89,15 @@ package enum Address {
 
 package struct Mailbox: Codable, Equatable, Sendable {
     package var email: String
-    // An empty cursor denotes a verified account still awaiting its first listing.
     package var cursor: String
+    // Persist the sign-in cursor even if the first page fails or the app quits.
+    var needsInitialPage: Bool?
     package var syncedAt: Date
     // The lower bound is independent of the incremental history cursor.
     package var historyStart: Date?
+    // While recovering an expired cursor, a cached conversation may have
+    // replies we missed. Refresh it only if the user requests that window.
+    var recoveryStart: Date?
     let connectionID: UUID
     package var localAutomationOnly = false
 
@@ -110,10 +114,28 @@ package struct Mailbox: Codable, Equatable, Sendable {
     package var processed: Int? { pending?.processed }
     package var nextBatch: Date? { pending?.nextBatch }
     package var remaining: Int { pending?.ids.count ?? 0 }
-    package var preparing: Bool { cursor.isEmpty || pending?.initial == true && !loadingOlder }
+    package var preparing: Bool { cursor.isEmpty || needsInitialPage == true }
     package var loadingOlder: Bool { pending?.older == true }
-    package var importing: Bool { cursor.isEmpty || pending != nil }
-    package var earliest: Date { historyStart ?? syncedAt.addingTimeInterval(-30 * 86400) }
+    package var importing: Bool { preparing || pending != nil }
+
+    var hasAutomaticHistory: Bool { pending?.initial == true && !loadingOlder }
+
+    // Older releases mixed new deliveries and changes to cached threads into
+    // automatic history queues. Keep those updates without resuming the import.
+    func withoutAutomaticHistory(known: Set<String>) -> Self {
+        guard hasAutomaticHistory, let pending else { return self }
+        var box = self
+        box.historyStart = syncedAt
+        let live = pending.ids.filter { known.contains($0) || pending.arrivals[$0]?.isEmpty == false }
+        box.pending =
+            live.isEmpty
+            ? nil
+            : Pending(
+                ids: live, initial: false, arrivals: pending.arrivals, processed: 0, nextBatch: pending.nextBatch)
+        return box
+    }
+
+    package var earliest: Date { historyStart ?? syncedAt }
     package var earlierWindow: DateInterval {
         DateInterval(start: earliest.addingTimeInterval(-30 * 86400), end: earliest)
     }

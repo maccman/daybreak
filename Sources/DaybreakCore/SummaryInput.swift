@@ -15,6 +15,11 @@ package struct SummaryInput: Equatable, Sendable {
         let text: String
     }
 
+    private struct Payload: Encodable {
+        let earlierContext: [Excerpt]
+        let latestMessage: Excerpt
+    }
+
     package init?(_ conversation: Conversation) {
         let item = conversation.item
         // Older Gmail imports without audience metadata can't safely distinguish team mail.
@@ -40,10 +45,12 @@ package struct SummaryInput: Equatable, Sendable {
             remaining -= text.utf8.count
             if remaining < 100 || excerpts.count == 10 { break }
         }
-        guard let newest else { return nil }
+        guard let newest, let latestMessage = excerpts.first else { return nil }
+        // Give even a one-word reply its own field so the model doesn't have to infer the target from order.
+        let payload = Payload(earlierContext: excerpts.dropFirst().reversed(), latestMessage: latestMessage)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        guard let data = try? encoder.encode(excerpts.reversed()) else { return nil }
+        guard let data = try? encoder.encode(payload) else { return nil }
         id = item.id
         source = item.source
         account = conversation.account

@@ -183,7 +183,7 @@ extension Model {
                 backStack = []
                 forwardStack = []
             }
-            if mailbox.cursor.isEmpty { db.synced[connection] = nil }
+            if mailbox.preparing { db.synced[connection] = nil }
             save()
             if reconnecting != nil { photos.forgetGoogle(account: mailbox.email) }
             updateBrandAccess()
@@ -358,7 +358,9 @@ extension Model {
                 db.synced[connection] = .now
                 issues[connection] = nil
                 retries[connection] = nil
-                if finishingHistory && batch?.mailbox.importing == false {
+                if batch?.historyExpired == true {
+                    notify("\(accountName(connection)) may have missed mail. Use Load Earlier Mail in Search.")
+                } else if finishingHistory && batch?.mailbox.importing == false {
                     notify(
                         older && incoming.isEmpty
                             ? "No additional mail in those 30 days" : "Earlier Gmail is ready in Search")
@@ -389,14 +391,8 @@ extension Model {
             return (try await service.sync(connection.source, slackQuery: db.preferences.slackSearch), nil)
         }
         guard let box = db.mailbox(for: connection) else { throw Problem("Account disconnected.") }
-        let ids = Set(
-            db.items.compactMap { item -> String? in
-                guard !item.sample, item.mailAccount == box.email,
-                    case .gmail(let thread, _, _, _) = item.destination
-                else { return nil }
-                return thread
-            })
-        let batch = try await service.syncMail(previous: box, known: ids, quickStart: true, older: older)
+        let ids = db.gmailThreadIDs(for: box)
+        let batch = try await service.syncMail(previous: box, known: ids, older: older)
         return (batch.items, batch)
     }
 
