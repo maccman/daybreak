@@ -14,155 +14,251 @@ struct SidebarPicker: View {
 
     var body: some View {
         Picker("Sidebar", selection: $mode) {
-            ForEach(SidebarMode.allCases, id: \.self) { Text($0.rawValue) }
-        }.help("Automatic uses icons only in narrow windows")
+            ForEach(SidebarMode.allCases, id: \.self) {
+                Text($0 == .icons ? "Avatars Only" : $0 == .expanded ? "Full List" : "Automatic")
+            }
+        }.help("Automatic uses avatars only in narrow windows")
+    }
+}
+
+struct SidebarMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        return view
+    }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+struct ReaderTitle: View {
+    let m: Model
+    var body: some View {
+        if let first = m.firstMessage {
+            VStack(alignment: .leading) {
+                Text(verbatim: first.recipients).font(.headline)
+                Text(verbatim: first.message.subject).font(.callout).foregroundStyle(.secondary)
+            }.lineLimit(1).frame(maxWidth: 300, alignment: .leading).help(first.recipients)
+        } else if m.newMessage != nil {
+            Text("New Message").font(.system(size: 15, weight: .semibold)).padding(.leading, 12)
+        } else if let item = m.item {
+            HStack(spacing: 9) {
+                ConversationAvatar(item: item, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: item.sender).font(.system(size: 14, weight: .semibold))
+                    let context = item.mailAccount ?? (item.context.isEmpty ? item.source.rawValue : item.context)
+                    Text(verbatim: (item.sample ? "Sample · " : "") + item.title)
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .help(item.title + "\n" + context)
+                }.lineLimit(1).truncationMode(.tail)
+            }.frame(maxWidth: 315, alignment: .leading)
+        } else {
+            Text(m.tab?.rawValue ?? m.route.page.rawValue).font(.headline).padding(.leading, 12)
+        }
     }
 }
 
 struct Sidebar: View {
-    let m: Model
+    @Bindable var m: Model
     var compact = false
-    @Environment(\.sidebarRowSize) private var size
+    @AppStorage(ConversationLayout.preference) private var layout: ConversationLayout = .sender
+    @AppStorage(ConversationLayout.previews) private var showPreviews = true
+    @FocusState private var searching: Bool
 
-    private var selection: Binding<Page?> {
+    private var query: Binding<String> {
         Binding(
-            get: { m.route.page },
-            set: { page in
-                guard let page else { return }
-                m.navigate(Route(page: page))
+            get: { m.route.page == .search ? m.route.query : "" },
+            set: { value in
+                // AppKit commits text again on blur. Don't reopen the results over a selected chat.
+                guard value != m.route.query else { return }
+                if value.isEmpty, m.route.page == .search {
+                    m.closeSearch()
+                } else if m.route.page == .search {
+                    m.leaveNewMessage()
+                    m.route.thread = nil
+                    m.route.query = value
+                    m.selection = nil
+                } else if !value.isEmpty {
+                    m.navigate(Route(page: .search, query: value))
+                }
             })
     }
 
     var body: some View {
-        let overview = m.overview
-        List(selection: selection) {
-            row(
-                .inbox, .inbox,
-                count: !m.db.mailboxes.isEmpty && !m.db.preferences.preferAll
-                    ? overview.priorityUnread : overview.unread)
-            row(.followUps, .followUps, count: overview.awaitingMe)
-            row(.newsletters, .newsletters, count: overview.newslettersUnread)
-            row(.updates, .updates, count: overview.updatesUnread)
-            row(.people, .people)
-            row(.workspace, .bookmark)
-            row(.later, .later)
-            row(.archive, .archive)
-        }
-        .listStyle(.sidebar)
-        .scrollContentBackground(compact ? .hidden : .automatic)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if compact {
-                Button {
-                    m.startSearch()
-                } label: {
-                    SidebarIcon.search.image.frame(width: 36, height: 32)
-                }
-                .buttonStyle(Hover(active: m.route.page == .search))
-                .help("Search  ⌘K").accessibilityLabel("Search")
-                .padding(.top, 10).padding(.bottom, -8)
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 4) {
-                MailActivity(m: m, compact: compact)
-                footer
-            }
-            .padding(.horizontal, compact ? 0 : 10).padding(.bottom, 10)
-        }
-    }
-
-    private func row(_ page: Page, _ glyph: SidebarIcon, count: Int = 0) -> some View {
-        let selected = m.route.page == page
-        let detail = page == .followUps ? "\(count) awaiting you" : "\(count) unread"
-        let title = count > 0 ? "\(page.rawValue), \(detail)" : page.rawValue
-        return HStack(spacing: 9) {
-            glyph.image
-                .foregroundStyle(.primary).opacity(selected ? 1 : 0.78)
-                .overlay(alignment: .topTrailing) {
-                    if compact && count > 0 {
-                        Circle().fill(selected ? Color.primary : .accentColor)
-                            .frame(width: 5, height: 5).offset(x: 5, y: -2)
-                    }
-                }
+        VStack(spacing: 0) {
             if !compact {
-                Text(page.rawValue).lineLimit(1)
-                Spacer(minLength: 0)
-                if count > 0 {
-                    Text(count, format: .number)
-                        .font(.system(.callout, design: .rounded, weight: .medium))
-                        .monospacedDigit().fixedSize().foregroundStyle(.secondary)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: compact ? 28 : size == .small ? 18 : 22)
-        .padding(.horizontal, compact ? 0 : 4)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .help(title)
-        .simultaneousGesture(
-            TapGesture().onEnded {
-                if m.route.page == page && m.item != nil { m.navigate(Route(page: page)) }
-            }
-        )
-        .tag(page)
-    }
-
-    private var accountName: String {
-        if m.db.mailboxes.count > 1 { return "All accounts" }
-        if let email = m.db.mailboxes.first?.email { return m.photos.google[email]?.profile?.name ?? email }
-        return m.db.connections.isEmpty && m.db.preferences.showSample ? "Sample inbox" : "Connections"
-    }
-
-    private var accountStatus: String {
-        if !m.issues.isEmpty { return "Check connections" }
-        if !m.syncing.isEmpty { return "Syncing…" }
-        if !m.db.mailboxes.isEmpty && m.db.activeMailboxes.isEmpty { return "Gmail paused" }
-        if m.db.mailboxes.count > 1 { return "\(m.db.mailboxes.count) Gmail accounts" }
-        if let email = m.db.mailboxes.first?.email { return email }
-        return m.db.connections.isEmpty ? "Connect apps" : "\(m.db.connections.count) connected"
-    }
-
-    private var footer: some View {
-        let layout = compact ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 0))
-        return layout {
-            Button {
-                m.showSettings(.connections)
-            } label: {
-                HStack(spacing: 9) {
-                    Group {
-                        if m.db.mailboxes.count == 1, let email = m.db.mailboxes.first?.email {
-                            ContactAvatar(name: accountName, email: email, size: compact ? 25 : 29)
-                        } else {
-                            SidebarIcon.connections.image
-                        }
+                Picker("Mailbox", selection: Binding(get: { m.tab }, set: { if let tab = $0 { m.switchTab(tab) } })) {
+                    ForEach(MailboxTab.allCases, id: \.self) { tab in
+                        Text(tab.rawValue).tag(Optional(tab))
                     }
-                    .overlay(alignment: .topTrailing) {
-                        if !m.issues.isEmpty {
-                            Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 4, y: -2)
-                        }
-                    }
-                    if !compact {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(accountName).fontWeight(.medium).truncationMode(.middle)
-                            if accountStatus != accountName {
-                                Text(accountStatus).font(.callout).foregroundStyle(.secondary).truncationMode(.middle)
+                }.labelsHidden().pickerStyle(.segmented).controlSize(.large)
+                    .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 9)
+                searchBar
+                if m.tab == nil || m.route.filters != .init() {
+                    HStack {
+                        Text(
+                            ([m.tab == nil ? m.route.page.rawValue : nil].compactMap { $0 } + m.route.filters.labels)
+                                .joined(separator: " · ")
+                        )
+                        .font(.callout.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                        Button("Clear", systemImage: "xmark.circle.fill") {
+                            if m.route.filters != .init() {
+                                m.route.filters = .init()
+                            } else if m.route.page == .search {
+                                m.closeSearch()
+                            } else {
+                                m.switchTab(.inbox)
                             }
-                        }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        }.buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(.secondary)
+                    }.padding(.horizontal, 20).padding(.bottom, 6)
+                }
+            }
+            conversations
+            MailActivity(m: m, compact: compact)
+        }
+        .onChange(of: m.focusSearch) { searching = true }
+        .task {
+            if !compact && m.route.page == .search && m.route.thread == nil {
+                await Task.yield()
+                searching = true
+            }
+        }
+        .onChange(of: m.route.thread) { if m.route.thread != nil { searching = false } }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 6) {
+            Menu {
+                if ![.people, .requests].contains(m.route.page) {
+                    ConversationFilterMenu(m: m)
+                    Divider()
+                    if m.tab == .inbox {
+                        Picker("Sort", selection: $m.newest) {
+                            Text("Importance").tag(false)
+                            Text("Most recent").tag(true)
+                        }
                     }
                 }
-                .frame(width: compact ? 36 : nil, height: compact ? 32 : 46)
-                .padding(.leading, compact ? 0 : 10)
+                ConversationLayoutMenu()
+                Divider()
+                Button("Drafts & Saved") { m.navigate(Route(page: .workspace)) }
+                Button("People") { m.navigate(Route(page: .people)) }
+                Button("Connections…") { m.showSettings(.connections) }
+                Button("Sync Now") { m.refresh(manual: true) }
+                Button("Keyboard Shortcuts") { m.showKeys = true }
+            } label: {
+                Image(
+                    systemName: m.route.filters == .init()
+                        ? "magnifyingglass" : "line.3.horizontal.decrease.circle.fill")
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
+                .help("View options").accessibilityLabel("View options")
+            TextField("Search all conversations", text: query)
+                .textFieldStyle(.plain).focused($searching)
+                .onExitCommand {
+                    m.closeSearch()
+                    searching = false
+                }
+                .onSubmit { if let item = m.active { m.open(item.id) } }
+            if !query.wrappedValue.isEmpty {
+                Button("Clear Search", systemImage: "xmark.circle.fill") { m.closeSearch() }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+            } else {
+                Button {
+                    m.toggleLookup()
+                } label: {
+                    Text("⌘K").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 5))
+                }.buttonStyle(.plain).help("Quick Lookup  ⌘K").accessibilityLabel("Quick Lookup")
             }
-            .buttonStyle(Hover())
-            .help("Connections  ⌘4\n\(accountStatus)")
-            .accessibilityLabel("Connections").accessibilityValue(accountStatus)
-            SettingsLink {
-                SidebarIcon.settings.image.frame(width: 36, height: 32)
-            }
-            .buttonStyle(Hover())
-            .help("Settings  ⌘,").accessibilityLabel("Settings")
+        }.padding(.horizontal, 10).frame(height: 29).background(.primary.opacity(0.055), in: .capsule)
+            .padding(.horizontal, 15).padding(.bottom, 8)
+    }
+
+    private var conversations: some View {
+        let list = m.rows
+        let index = m.conversations
+        let selected = m.newMessage?.id.uuidString ?? m.route.thread ?? m.selection
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: compact ? 4 : 1) {
+                    if let first = m.firstMessage {
+                        HStack {
+                            Image(systemName: "paperplane.circle.fill").font(.system(size: 40)).foregroundStyle(.tint)
+                            if !compact {
+                                VStack(alignment: .leading) {
+                                    Text(verbatim: first.recipients).font(.headline)
+                                    Text(verbatim: first.message.text).foregroundStyle(.secondary)
+                                }.lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                        }.padding(12).background(Color.highlight, in: .rect(cornerRadius: 10))
+                    }
+                    if let draft = m.draftRow {
+                        DraftRow(m: m, draft: draft, compact: compact).id(draft.id.uuidString)
+                    }
+                    ForEach(list) { item in
+                        let last = index.latest(in: item)
+                        ConversationRow(
+                            avatarsOnly: compact, m: m, item: item, last: last, layout: layout,
+                            showPreviews: showPreviews,
+                            input: !compact && showPreviews && m.route.page == .inbox
+                                ? m.previewInput(for: item, last: last) : nil
+                        )
+                        .id(item.id)
+                    }
+                    if m.priorityRemainder > 0 {
+                        Button(compact ? "More" : "Show \(m.priorityRemainder) more") {
+                            m.route.expandedPriority = true
+                        }.buttonStyle(.link).padding(.vertical, 10)
+                    }
+                    if m.hasMore {
+                        Button("More") { m.searchLimit += 100 }.buttonStyle(.link).padding(.vertical, 10)
+                    }
+                    if list.isEmpty && m.newMessage == nil && !compact {
+                        Text(m.searching ? "Searching…" : m.route.page == .search ? "No matches" : "No conversations")
+                            .foregroundStyle(.secondary).padding(.vertical, 20)
+                    }
+                }.padding(.horizontal, compact ? 0 : 10).padding(.vertical, compact ? 7 : 0)
+            }.scrollIndicators(.hidden)
+                .task(id: selected) {
+                    await Task.yield()
+                    if let selected { proxy.scrollTo(selected) }
+                }
         }
-        .foregroundStyle(.primary).opacity(0.8)
+    }
+}
+
+private struct DraftRow: View {
+    let m: Model
+    let draft: MailDraft
+    let compact: Bool
+    var body: some View {
+        let active = m.newMessage?.id == draft.id
+        let title = draft.to.trimmed.isEmpty ? "New Message" : draft.to
+        Button {
+            m.composing = draft
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "square.and.pencil").font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(.white).frame(width: 44, height: 44)
+                    .background(Color.accentColor.gradient, in: .circle)
+                    .padding(compact ? 5 : 0)
+                    .overlay { if active && compact { Circle().strokeBorder(Color.accentColor, lineWidth: 2) } }
+                if !compact {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: title).font(.system(size: 14, weight: .semibold))
+                        if !draft.text.isEmpty { Text(verbatim: "Draft · " + draft.text).foregroundStyle(.secondary) }
+                    }.lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }.padding(.horizontal, compact ? 0 : 15).frame(minHeight: compact ? 57 : 76).contentShape(.rect)
+        }.buttonStyle(Hover(active: !compact && active))
+            .help("Draft · " + title).accessibilityLabel("Draft · " + title)
+            .contextMenu {
+                Button("New Blank Message") { m.composeBlank() }
+                Button("Manage Drafts…") { m.navigate(Route(page: .workspace)) }
+            }
     }
 }

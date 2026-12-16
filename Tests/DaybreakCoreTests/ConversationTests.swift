@@ -570,3 +570,46 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     let all = try db.conversation(for: db.items[0]).draft(for: mode)
     #expect(all.cc == "someone@example.org")
 }
+
+@Test func agentReplySuggestionsStaySeparateAndExpireWhenTheConversationChanges() throws {
+    var db = mailbox(linked: true)
+    db.items[0].write("Private draft", for: .team)
+    let c = db.conversation(for: db.items[0])
+    let context = try #require(c.replyContext)
+    #expect(context.posts == c.visible(to: anna))
+    #expect(context.notes.isEmpty && !context.hasConversationDraft && context.draft.isEmpty)
+    let suggestion = try #require(ReplyProposal(in: c, author: "Agent", text: "Yes, I can check."))
+    db.items[0].replyProposal = suggestion
+    #expect(db.conversation(for: db.items[0]).suggestion == suggestion)
+    #expect(db.items[0].text(for: .team) == "Private draft")
+    #expect(db.items[0].text(for: suggestion.audience).isEmpty)
+    db.items[1].revision = "new-discussion"
+    #expect(db.conversation(for: db.items[0]).suggestion == nil)
+    db.items[1].revision = db.items[1].posts.last!.id
+    db.items[0].teamTo = []
+    #expect(db.conversation(for: db.items[0]).suggestion == nil)
+    db.items[0].teamTo = [maya, finance]
+    #expect(db.conversation(for: db.items[0]).suggestion == suggestion)
+    db.items[0].write("Edited text", for: suggestion.audience, recipients: suggestion.recipients)
+    #expect(db.items[0].replyProposal == nil)
+    #expect(db.conversation(for: db.items[0]).replyContext == nil)
+    let draft = try db.conversation(for: db.items[0]).draft(for: suggestion.audience)
+    #expect(draft.text == "Edited text" && draft.to == anna)
+    #expect(draft.bcc == [finance, maya].sorted())
+}
+
+@Test func authenticatedTeamPreferenceOnlyAffectsTheFocusedList() throws {
+    var db = mailbox(linked: true)
+    var item = db.items[1]
+    item.posts = [item.posts[0]]
+    item.bucket = .seeing
+    item.reason = ""
+    item.mailRoute = .bulk
+    #expect(!item.isPriority(at: .now))
+    #expect(InboxFocus(db).includes(item, at: .now))
+    db.preferences.includeRecentTeam = false
+    #expect(!InboxFocus(db).includes(item, at: .now) && item.inInbox)
+    db.preferences.includeRecentTeam = true
+    item.posts[0].mail?.authenticated = false
+    #expect(!InboxFocus(db).includes(item, at: .now))
+}

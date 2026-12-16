@@ -111,7 +111,18 @@ extension Model {
         }
     }
 
+    func composeBlank() {
+        var draft = MailDraft()
+        draft.from = db.mailbox(for: route.filters.mailAccount)?.email ?? db.mailboxes.first?.email ?? ""
+        composing = draft
+    }
+
     func compose(reply: Item? = nil, all: Bool = true, address: String = "") {
+        quickLookup = nil
+        if reply == nil && address.isEmpty, let draft = draftRow {
+            composing = draft
+            return
+        }
         do {
             var draft = MailDraft()
             draft.from = db.mailbox(for: route.filters.mailAccount)?.email ?? db.mailboxes.first?.email ?? ""
@@ -264,6 +275,9 @@ extension Model {
                 let item = owner.localItem(remote)
                 reconcile([item])
                 merge([item])
+                if previewSendID == message.id, let sent = visibleItem(item.id) {
+                    openFromLookup(sent)
+                }
             }
             save()
             notify("Sent with Gmail")

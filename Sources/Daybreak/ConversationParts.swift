@@ -134,3 +134,70 @@ struct EmailMessage: View {
         .buttonStyle(Hover()).help(title).accessibilityLabel(title).accessibilityValue(post.mail?.from ?? name)
     }
 }
+
+/// Keep private messages in their real positions and retain the audience of each post.
+struct TeamMessage: View {
+    let m: Model
+    let c: Conversation
+    let post: Post
+    let status: OutgoingStatus?
+    let reply: () -> Void
+
+    private let ink = Color.paired(0x136948, 0x75dbb3)
+    private var audience: String {
+        guard let mail = post.mail else { return "" }
+        let participants = Set(mail.to + mail.cc + [mail.from]).subtracting([c.account])
+        return participants.sorted().map { address in
+            c.members.first { $0.email == address }?.name ?? address
+        }.joined(separator: ", ")
+    }
+
+    var body: some View {
+        let name = post.mine ? "You" : c.contact(post)?.name ?? post.author
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Label("Team only", systemImage: "lock.fill").fontWeight(.semibold).fixedSize()
+                Text(verbatim: audience).lineLimit(1).help(audience)
+                Spacer()
+                Button("Reply to team", systemImage: "arrowshape.turn.up.left", action: reply)
+                    .buttonStyle(.plain).labelStyle(.iconOnly).help("Reply to team")
+            }.font(.callout).foregroundStyle(ink)
+            HStack(alignment: .top, spacing: 10) {
+                ContactAvatar(name: name, email: post.mail?.from, agent: c.contact(post)?.kind == .agent, size: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(verbatim: name).fontWeight(.semibold)
+                        Text(post.date, style: .time).foregroundStyle(.secondary)
+                    }.font(.callout)
+                    MessageBody(post: post).equatable()
+                    if let status { status }
+                    if let mail = post.mail, !mail.attachments.isEmpty {
+                        MailAttachments(m: m, account: c.account, mail: mail, post: post.id)
+                    }
+                }
+            }
+        }.padding(14).background(ink.opacity(0.065), in: .rect(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(ink.opacity(0.18)) }
+    }
+}
+
+struct AgentNotes: View {
+    let notes: [Post]
+    var body: some View {
+        ForEach(notes) { note in
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "sparkles").foregroundStyle(.white)
+                    .frame(width: 30, height: 30).background(Color.indigo.gradient, in: .circle)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 7) {
+                        Text(verbatim: note.author).fontWeight(.medium)
+                        Label("Only you", systemImage: "lock.fill")
+                        Text(note.date, style: .time)
+                    }.font(.callout).foregroundStyle(.secondary)
+                    Text(verbatim: note.text).textSelection(.enabled)
+                }
+                Spacer()
+            }.padding(.vertical, 8)
+        }
+    }
+}

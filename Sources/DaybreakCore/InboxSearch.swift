@@ -3,6 +3,19 @@ import Foundation
 /// One ordered snapshot per inbox generation. A query stops at the end of its page.
 /// SQLite's prefix index cannot rule out mid-word matches or changes still awaiting a save.
 package actor InboxSearch {
+    package enum Scope: Sendable {
+        case all, people, agents, archive
+
+        func includes(_ item: Item) -> Bool {
+            switch self {
+            case .all: true
+            case .people: !item.source.agent
+            case .agents: item.source.agent
+            case .archive: item.bucket == .closed
+            }
+        }
+    }
+
     private struct Row {
         let position: Int
         let date: Date
@@ -42,11 +55,11 @@ package actor InboxSearch {
 
     package func find(
         _ query: String, in inbox: Inbox, generation: Int,
-        filters: InboxFilters = .init(), index: ConversationIndex, limit: Int = 100
+        filters: InboxFilters = .init(), index: ConversationIndex, limit: Int = 100, scope: Scope? = nil
     ) throws -> [Item] {
         try Task.checkCancellation()
         let terms = query.split(whereSeparator: \.isWhitespace).map { FoldedText(String($0)) }
-        guard !terms.isEmpty, limit > 0 else { return [] }
+        guard !terms.isEmpty || scope != nil, limit > 0 else { return [] }
         if self.generation != generation {
             rows = try rebuild(inbox: inbox, index: index)
             self.generation = generation
@@ -56,7 +69,8 @@ package actor InboxSearch {
         result.reserveCapacity(min(limit, rows.count))
         for row in rows {
             try Task.checkCancellation()
-            guard row.matches(terms), filters.matches(inbox.items[row.position]) else { continue }
+            let item = inbox.items[row.position]
+            guard scope?.includes(item) != false, filters.matches(item), row.matches(terms) else { continue }
             result.append(inbox.items[row.position])
             if result.count == limit { break }
         }

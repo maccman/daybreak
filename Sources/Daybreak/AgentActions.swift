@@ -44,6 +44,34 @@ extension Model {
             deliver: { [weak self] input, result in self?.applyDecision(result, for: input) })
     }
 
+    func suggestReply(in conversation: Conversation) {
+        let id = conversation.item.id
+        guard let context = conversation.replyContext, jobs[id] == nil, db.replyDraft(for: context) == nil else {
+            return
+        }
+        let prefs = db.preferences
+        let source = prefs.agent
+        let prompt = Agent.prompt(
+            item: context, instruction: "Draft a reply.", purpose: .draft, voice: prefs.voice, examples: [])
+        jobs[id] = Task {
+            defer { jobs[id] = nil }
+            do {
+                let text = try await Agent.run(source, path: prefs.paths[source.rawValue] ?? "", prompt: prompt)
+                try Task.checkCancellation()
+                guard let current = visibleItem(id), db.replyDraft(for: current) == nil,
+                    let proposal = ReplyProposal(in: conversation, author: source.rawValue, text: text),
+                    proposal.matches(db.conversation(for: current))
+                else {
+                    notify("The conversation changed. Review the latest message.")
+                    return
+                }
+                edit(id) { $0.replyProposal = proposal }
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+    }
+
     func chat(_ source: Source, text: String) {
         var item = Item(
             id: UUID().uuidString, source: source, sender: source.rawValue, title: String(text.prefix(65)),

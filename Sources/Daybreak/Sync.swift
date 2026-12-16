@@ -453,10 +453,14 @@ extension Model {
         guard arrivals == nil, db.preferences.autoDraft else { return }
         var remaining = 3
         for item in db.items where roots.contains(item.id) && item.bucket == .needs && item.draft.isEmpty {
-            guard db.mailbox(for: item.mailAccount)?.localAutomationOnly != true, db.replyDraft(for: item) == nil else {
-                continue
+            guard db.mailbox(for: item.mailAccount)?.localAutomationOnly != true, db.replyDraft(for: item) == nil else { continue }
+            if item.usesTimeline {
+                let conversation = Conversation(item: item, linked: index.discussions[item.id] ?? [], team: db.team)
+                guard conversation.replyContext != nil else { continue }
+                suggestReply(in: conversation)
+            } else {
+                ask(item, instruction: "Draft a concise reply.", purpose: .draft)
             }
-            ask(item, instruction: "Draft a concise reply.", purpose: .draft)
             remaining -= 1
             if remaining == 0 { break }
         }

@@ -1,51 +1,53 @@
 import DaybreakCore
 import SwiftUI
 
+struct InboxNotices: View {
+    let m: Model
+    var body: some View {
+        if m.route.page == .inbox, let mailbox = m.db.mailboxes.first, m.inboxScope == .priority,
+            !mailbox.preparing, !m.db.preferences.welcomeDismissed, m.syncWarning == nil, m.route.filters == .init()
+        {
+            GmailWelcome(m: m)
+        }
+        if m.route.page == .inbox, let source = m.syncWarning {
+            HStack {
+                Label(m.syncStatus(source), systemImage: "exclamationmark.triangle")
+                Spacer()
+                if m.keychainRequired.contains(source), !m.paused(source) {
+                    Button("Allow Access…") { m.refresh(manual: true, only: source) }
+                        .disabled(m.syncing.contains(source))
+                } else if m.paused(source) || (m.issues[source] != nil && m.retries[source]?.retryAt == nil) {
+                    Button("Connections") { m.showSettings(.connections) }
+                } else {
+                    Button("Retry") { m.refresh(manual: true, only: source) }.disabled(
+                        m.syncing.contains(source) || (m.retries[source]?.blockedUntil ?? .distantPast) > m.clock)
+                }
+            }.font(.callout).padding(.horizontal, 22).padding(.vertical, 6)
+        }
+        if m.route.page == .inbox && m.reportIssue {
+            HStack {
+                Text("Some agent reports couldn’t be imported.")
+                Spacer()
+                Button("Show Files") { NSWorkspace.shared.open(m.store.rejectedReports) }
+                Button("Retry") {
+                    do {
+                        try m.store.retryRejected()
+                        m.reportIssue = false
+                        m.importReports()
+                    } catch { m.error = error.localizedDescription }
+                }
+                Button("Dismiss") { m.reportIssue = false }
+            }.font(.callout).padding(.horizontal, 22).padding(.vertical, 6)
+        }
+    }
+}
+
 struct Listing: View {
-    @Bindable var m: Model
-    @State private var historyAccount: String?
-    @AppStorage(ConversationLayout.preference) private var layout: ConversationLayout = .sender
-    @AppStorage(ConversationLayout.previews) private var showPreviews = true
+    let m: Model
 
     var body: some View {
-        let list = m.rows
-        let index = m.conversations
         VStack(spacing: 0) {
-            if m.route.page == .inbox, let mailbox = m.db.mailboxes.first, m.inboxScope == .priority,
-                !mailbox.preparing, !m.db.preferences.welcomeDismissed, m.syncWarning == nil, !filtered
-            {
-                GmailWelcome(m: m)
-            }
-            if m.route.page == .inbox, let source = m.syncWarning {
-                HStack {
-                    Label(m.syncStatus(source), systemImage: "exclamationmark.triangle")
-                    Spacer()
-                    if m.keychainRequired.contains(source), !m.paused(source) {
-                        Button("Allow Access…") { m.refresh(manual: true, only: source) }
-                            .disabled(m.syncing.contains(source))
-                    } else if m.paused(source) || (m.issues[source] != nil && m.retries[source]?.retryAt == nil) {
-                        Button("Connections") { m.showSettings(.connections) }
-                    } else {
-                        Button("Retry") { m.refresh(manual: true, only: source) }.disabled(
-                            m.syncing.contains(source) || (m.retries[source]?.blockedUntil ?? .distantPast) > m.clock)
-                    }
-                }.font(.callout).padding(.horizontal, 22).padding(.vertical, 6)
-            }
-            if m.route.page == .inbox && m.reportIssue {
-                HStack {
-                    Text("Some agent reports couldn’t be imported.")
-                    Spacer()
-                    Button("Show Files") { NSWorkspace.shared.open(m.store.rejectedReports) }
-                    Button("Retry") {
-                        do {
-                            try m.store.retryRejected()
-                            m.reportIssue = false
-                            m.importReports()
-                        } catch { m.error = error.localizedDescription }
-                    }
-                    Button("Dismiss") { m.reportIssue = false }
-                }.font(.callout).padding(.horizontal, 22).padding(.vertical, 6)
-            }
+            let list = m.rows
             if m.route.page == .workspace && !m.visibleDrafts.isEmpty { OutboxView(m: m) }
             if m.searching {
                 Spacer()
@@ -64,7 +66,7 @@ struct Listing: View {
                         }
                         Button("Show All") {
                             m.route.filters = .init()
-                            if m.route.page == .inbox { m.chooseScope(.all) }
+                            if m.route.page == .inbox { m.switchTab(.stream) }
                         }
                     } else if m.route.page == .followUps && !triageEnabled {
                         Button(m.db.mailboxes.isEmpty ? "Connect Gmail…" : "Set Up AI Triage…") {
@@ -76,105 +78,9 @@ struct Listing: View {
                 }
                 Spacer()
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(list) { item in
-                                HStack(spacing: 4) {
-                                    let last = index.latest(in: item)
-                                    ConversationRow(
-                                        m: m, item: item, last: last, layout: layout, showPreviews: showPreviews,
-                                        input: showsOverview
-                                            ? m.previewInput(for: item, last: last) : nil)
-                                    if m.route.page == .followUps {
-                                        Tool("checkmark.circle", "Remove from Follow-ups without archiving") {
-                                            m.dismissFollowUp(item)
-                                        }
-                                    }
-                                }.id(item.id)
-                            }
-                            if m.priorityRemainder > 0 {
-                                Button("Show \(m.priorityRemainder) more in Priority") {
-                                    m.route.expandedPriority = true
-                                }.buttonStyle(.link).padding()
-                            }
-                            if m.hasMore {
-                                Button("Show More Results") { m.searchLimit += 100 }.padding()
-                            }
-                        }.padding(.horizontal, 12).padding(.vertical, 4).frame(maxWidth: .infinity)
-                    }.onChange(of: m.selection) { _, id in if let id { proxy.scrollTo(id) } }
-                        .onChange(of: m.selection.flatMap { id in list.firstIndex { $0.id == id } }) { before, after in
-                            if before != nil, after != nil, let id = m.selection { proxy.scrollTo(id) }
-                        }
-                }
-            }
-            if m.route.page == .search,
-                let mailbox = m.db.mailbox(for: m.route.filters.mailAccount ?? historyAccount) ?? m.db.mailboxes.first
-            {
-                MailHistoryBar(m: m, mailbox: mailbox, selection: $historyAccount).id(mailbox.id)
-            }
-        }.toolbar {
-            if m.route.page == .inbox, !m.db.mailboxes.isEmpty {
-                ToolbarItem(placement: .principal) {
-                    Picker("Conversations", selection: Binding(get: { m.inboxScope }, set: { m.chooseScope($0) })) {
-                        Text("Priority").tag(InboxScope.priority)
-                        Text("All").tag(InboxScope.all)
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                }
-            }
-            ToolbarItemGroup(placement: .automatic) {
-                if !m.issues.isEmpty || m.decisions.issue != nil {
-                    Button("Check connections or triage", systemImage: "exclamationmark.triangle") {
-                        m.showSettings(m.decisions.issue != nil ? .triage : .connections)
-                    }
-                }
-                if !m.syncing.isEmpty { ProgressView().controlSize(.small) }
-                if m.syncing.isEmpty {
-                    Button("Sync now", systemImage: "arrow.clockwise") { m.refresh(manual: true) }.help("Sync now  ⌘R")
-                }
-                Menu {
-                    if showsOverview && m.priorityRemainder == 0 {
-                        let unread = list.count(where: \.unread)
-                        Text("\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread")
-                        Divider()
-                    }
-                    ConversationLayoutMenu()
-                    Divider()
-                    ConversationFilterMenu(m: m)
-                    if !m.route.page.isMailSection {
-                        Divider()
-                        Picker("Sort", selection: $m.newest) {
-                            Text("Importance").tag(false)
-                            Text("Most recent").tag(true)
-                        }
-                    }
-                    Divider()
-                    Button("Following") { m.navigate(Route(page: .seeing)) }
-                    Button("Hidden") { m.navigate(Route(page: .hidden)) }
-                    if m.db.preferences.triageSources?.contains(.gmail) == true, !m.db.mailboxes.isEmpty {
-                        Button("Triage Existing Gmail…") { m.showSettings(.triage) }
-                    }
-                    Button("Set Up Agents…") { m.showSettings(.skills) }
-                    Button("Keyboard Shortcuts") { m.showKeys = true }
-                } label: {
-                    Label("View options", systemImage: "line.3.horizontal.decrease.circle")
-                        .symbolVariant(filtered ? .fill : .none)
-                        .foregroundStyle(filtered ? Color.accentColor : .primary)
-                        .imageScale(.large)
-                }.menuStyle(.button).menuIndicator(.hidden)
-                    .help(
-                        filtered
-                            ? "Filtered by \(m.route.filters.labels.joined(separator: ", ")) · Esc to clear"
-                            : "View options"
-                    )
-                    .accessibilityLabel("View options")
-                    .accessibilityValue(m.route.filters.labels.joined(separator: ", "))
+                ContentUnavailableView("Select a conversation", systemImage: "bubble.left.and.bubble.right")
             }
         }
-        .task(id: m.searchRequest) { await m.runSearch() }
-        .onChange(of: m.route.query) { m.searchLimit = 100 }
-        .onChange(of: m.route.filters) { m.selection = nil }
-        .onChange(of: m.inboxScope) { m.selection = nil }
     }
 
     private var triageEnabled: Bool {
@@ -183,15 +89,11 @@ struct Listing: View {
     }
 
     private var filtered: Bool { m.route.filters != .init() }
-    private var showsOverview: Bool {
-        m.route.page == .inbox || m.route.page == .followUps || m.route.page.isMailSection
-    }
-
     private var emptyTitle: String {
         if filtered { return "No matching conversations" }
         if m.route.page == .inbox && m.syncWarning != nil { return "No conversations on this Mac" }
         if m.route.page == .inbox && m.activeImport?.preparing == true { return "Preparing your inbox…" }
-        if m.inboxScope == .priority { return "No priority mail right now" }
+        if m.inboxScope == .priority { return "All quiet" }
         return switch m.route.page {
         case .followUps:
             triageEnabled
@@ -210,7 +112,7 @@ struct Listing: View {
         if m.route.page == .inbox && m.activeImport?.preparing == true {
             return "Recent conversations will appear here as Gmail syncs."
         }
-        if m.inboxScope != .all { return "Switch to All to see the rest of your inbox." }
+        if m.inboxScope != .all { return "Switch to Stream to see the rest of your inbox." }
         return switch m.route.page {
         case .followUps:
             triageEnabled

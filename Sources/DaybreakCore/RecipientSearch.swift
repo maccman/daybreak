@@ -55,6 +55,13 @@ package struct RecipientSearch {
         self.matches = results
     }
 
+    /// Sender headers and Other Contacts are never themselves sources of suggestions.
+    package func recent(_ addresses: [String]) -> [Match] {
+        let byEmail = Dictionary(uniqueKeysWithValues: matches.map { ($0.email, $0) })
+        var seen = Set<String>()
+        return Array(addresses.compactMap { byEmail[$0] }.filter { seen.insert($0.email).inserted }.prefix(4))
+    }
+
     package func completing(_ match: Match) -> String { prefix + match.email }
 
     /// An invalid earlier token must never turn a complete address into a partial search.

@@ -10,12 +10,13 @@ package struct InboxOverview {
     package private(set) var trackedEntries: [TrackedEntry] = []
 
     package init(inbox: Inbox, index: ConversationIndex, now: Date = .now) {
+        let focus = InboxFocus(inbox)
         for item in inbox.items where inbox.isVisible(item, index: index) {
             if item.historyOnly == true { continue }
             if item.unread {
                 if item.inInbox {
                     unread += 1
-                    if item.isPriority(at: now) { priorityUnread += 1 }
+                    if focus.includes(item, at: now) { priorityUnread += 1 }
                 }
                 switch item.mailKind {
                 case .newsletter: newslettersUnread += 1

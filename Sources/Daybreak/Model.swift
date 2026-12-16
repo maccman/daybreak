@@ -13,7 +13,10 @@ import SwiftUI
         }
     }
     private(set) var dbGeneration = 0
-    private let finder = InboxSearch()
+    let finder = InboxSearch()
+    var quickLookup: Lookup?
+    var recentIDs: [String] = []
+    var toggleSidebar = 0
     var searchLimit = 100
     struct SearchRequest: Equatable {
         var query: String
@@ -69,8 +72,29 @@ import SwiftUI
     var error: String?
     var reversal: Reversal?
     var showKeys = false
-    var showNew = false
-    var composing: MailDraft?
+    var newAgent: Source?
+    var composing: MailDraft? {
+        didSet { if composing != nil { previewSendID = nil } }
+    }
+    var previewSendID: UUID?
+    var firstMessage: OutgoingMessage? {
+        guard let id = previewSendID, let outgoing = pendingSend?.outgoing ?? delivering,
+            outgoing.message.id == id, outgoing.message.thread == nil, outgoing.message.intent == nil
+        else { return nil }
+        return outgoing
+    }
+    var newMessage: MailDraft? {
+        guard let composing, composing.thread == nil else { return nil }
+        return composing
+    }
+    var draftRow: MailDraft? {
+        if let newMessage { return db.drafts.first { $0.id == newMessage.id } ?? newMessage }
+        return visibleDrafts.first { $0.thread == nil && $0.intent == nil && $0.attempted == nil && $0.id != posting }
+    }
+    func leaveNewMessage() {
+        previewSendID = nil
+        if newMessage != nil { composing = nil }
+    }
     var pendingSend: PendingSend?
     var delivering: OutgoingMessage?
     var posting: UUID? { pendingSend?.message.id ?? delivering?.message.id }
@@ -246,25 +270,25 @@ import SwiftUI
     }
 
     /// Give the first screen a clear end without changing routing, search or read state.
-    static let priorityPageSize = 12
+    var priorityPageSize: Int { max(1, db.preferences.inboxLimit ?? 12) }
     var priorityRemainder: Int {
         guard inboxScope == .priority, !route.expandedPriority, route.filters == .init() else { return 0 }
-        return max(0, allRows.count - Self.priorityPageSize)
+        return max(0, allRows.count - priorityPageSize)
     }
 
     var rows: [Item] {
         let list = allRows
         if inboxScope == .priority, !route.expandedPriority, route.filters == .init(),
-            list.count > Self.priorityPageSize
+            list.count > priorityPageSize
         {
-            return Array(list.prefix(Self.priorityPageSize))
+            return Array(list.prefix(priorityPageSize))
         }
         return list
     }
 
     private var allRows: [Item] {
         if route.page == .search, route.thread != nil, !route.query.trimmed.isEmpty {
-            return results.prefix(searchLimit).compactMap { lookup($0.id) }
+            return results.prefix(searchLimit).compactMap { visibleItem($0.id) }
         }
         if let key = searchRequest {
             return resultsFor == key ? Array(results.prefix(searchLimit)) : []
@@ -272,10 +296,11 @@ import SwiftUI
         if route.page == .people { return [] }
         let key = ListRequest(route, newest: newest, scope: inboxScope, now: clock)
         if let cachedList, cachedList.generation == dbGeneration, cachedList.key == key { return cachedList.items }
+        let focus = InboxFocus(db)
         let items = db.filtered(
             bucket: key.page.bucket, filters: key.filters,
-            newest: key.newest, index: conversations, priorityAt: key.scope == .priority && !key.newest ? clock : nil,
-            including: key.includes)
+            newest: key.newest, index: conversations, priorityAt: key.scope == .priority ? clock : nil,
+            including: { key.includes($0, focus: focus) })
         cachedList = (dbGeneration, key, items)
         return items
     }

@@ -456,6 +456,30 @@ private struct GeneralSettings: View {
                     Text("Every minute").tag(1)
                     ForEach([5, 10, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
                 }
+                Picker(
+                    "Conversations before Show More",
+                    selection: Binding(
+                        get: { m.priorityPageSize }, set: { m.db.preferences.inboxLimit = $0 })
+                ) {
+                    ForEach([6, 12, 24], id: \.self) { size in Text("\(size)").tag(size) }
+                }
+                Picker(
+                    "Agent reports",
+                    selection: Binding(
+                        get: { m.db.preferences.agentVisibility ?? .decisions },
+                        set: { m.db.preferences.agentVisibility = $0 })
+                ) {
+                    ForEach(AgentVisibility.allCases, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
+                }
+                Toggle(
+                    "Include recent emails from teammates",
+                    isOn: Binding(
+                        get: { m.db.preferences.includeRecentTeam != false },
+                        set: { m.db.preferences.includeRecentTeam = $0 }))
+                Text(
+                    "Include direct mail from teammates in People for three days. Pinned conversations stay in Inbox. Stream keeps all active conversations in time order."
+                )
+                .font(.callout).foregroundStyle(.secondary)
                 Toggle("Summarize messages automatically", isOn: $m.automaticSummaries)
                 Text(
                     m.summaries.available()
@@ -521,7 +545,7 @@ struct NewChat: View {
     var m: Model
     @Environment(\.dismiss) var dismiss
     @State private var text = ""
-    @State private var agent = Source.claude
+    @State var agent: Source
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack {
@@ -545,16 +569,18 @@ struct NewChat: View {
                 .keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent).disabled(
                     text.trimmed.isEmpty)
             }
-        }.padding(24).frame(width: 500).onAppear { agent = m.db.preferences.agent }
+        }.padding(24).frame(width: 500)
     }
 }
 
 struct KeysView: View {
     @Environment(\.dismiss) var dismiss
     let keys = [
-        ("Search", "⌘K"), ("Sync", "⌘R"), ("New message", "⌘N"), ("New agent conversation", "⇧⌘N"),
+        ("Quick Lookup", "⌘K"), ("Search", "⌘F"), ("Toggle avatars", "⌃⌘S"), ("Sync", "⌘R"), ("New message", "⌘N"),
+        ("New agent conversation", "⇧⌘N"),
         ("Navigate", "↑ ↓  or  K J"),
-        ("Open", "↵"), ("Connections", "⌘4"), ("Follow-ups", "⌘6"),
+        ("Open", "↵"), ("Inbox, Stream, Archive", "⌘1, ⌘2, ⌘3"), ("Drafts & saved", "⌘5"), ("Connections", "⌘4"),
+        ("Follow-ups", "⌘6"),
         ("Newsletters", "⌘7"), ("Updates", "⌘8"),
         ("Clear filters or go back", "Esc"), ("Reply to latest", "R"), ("Team chat", "T"),
         ("Send focused email", "⌘↵"), ("Save thread", "S"),

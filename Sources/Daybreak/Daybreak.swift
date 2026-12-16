@@ -35,15 +35,18 @@ struct DaybreakApp: App {
             }
             CommandGroup(replacing: .newItem) {
                 Button("New Message…") { model.compose() }.keyboardShortcut("n")
-                Button("New Agent Conversation…") { model.showNew = true }.keyboardShortcut(
+                Button("New Agent Conversation…") { model.newAgent = model.db.preferences.agent }.keyboardShortcut(
                     "n", modifiers: [.command, .shift])
-                Button("Search") { model.startSearch() }.keyboardShortcut("k")
+                Button("Quick Lookup…") { model.toggleLookup() }.keyboardShortcut("k")
+                Button("Search Conversations") { model.startSearch() }.keyboardShortcut("f")
                 Button("Sync Now") { model.refresh(manual: true) }.keyboardShortcut("r")
             }
-            CommandGroup(after: .sidebar) {
+            CommandGroup(replacing: .sidebar) {
+                Button("Toggle Avatar Sidebar") { model.toggleSidebar += 1 }.keyboardShortcut(
+                    "s", modifiers: [.control, .command])
                 SidebarPicker().pickerStyle(.menu)
                 ConversationLayoutMenu()
-                if model.route.thread == nil && ![.people, .requests].contains(model.route.page) {
+                if ![.people, .requests].contains(model.route.page) {
                     Menu("Filter") { ConversationFilterMenu(m: model) }
                 }
             }
@@ -51,15 +54,20 @@ struct DaybreakApp: App {
                 Button("Back") { model.back() }.keyboardShortcut("[").disabled(model.backStack.isEmpty)
                 Button("Forward") { model.forward() }.keyboardShortcut("]").disabled(model.forwardStack.isEmpty)
                 Divider()
-                Button("Inbox") { model.navigate(Route()) }.keyboardShortcut("1")
+                Button("Inbox") { model.switchTab(.inbox) }.keyboardShortcut("1")
+                Button("Stream") { model.switchTab(.stream) }.keyboardShortcut("2")
+                Button("Archive") { model.switchTab(.archive) }.keyboardShortcut("3")
+                Divider()
                 Button("Follow-ups") { model.navigate(Route(page: .followUps)) }.keyboardShortcut("6")
                 Button("Newsletters") { model.navigate(Route(page: .newsletters)) }.keyboardShortcut("7")
                 Button("Updates") { model.navigate(Route(page: .updates)) }.keyboardShortcut("8")
                 Button("Tracked Requests") { model.navigate(Route(page: .requests)) }
-                Button("Drafts & Saved") { model.navigate(Route(page: .workspace)) }.keyboardShortcut("2")
+                Button("Drafts & Saved") { model.navigate(Route(page: .workspace)) }.keyboardShortcut("5")
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")
                 Divider()
-                Button("Archive") { model.navigate(Route(page: .archive)) }
+                Button("Later") { model.navigate(Route(page: .later)) }
+                Button("Following") { model.navigate(Route(page: .seeing)) }
+                Button("Hidden") { model.navigate(Route(page: .hidden)) }
                 Button("People") { model.navigate(Route(page: .people)) }
             }
             CommandGroup(replacing: .help) {
@@ -78,230 +86,216 @@ struct DaybreakApp: App {
 struct RootView: View {
     @Bindable var model: Model
     @Environment(\.openSettings) private var openSettings
-    @State private var columns: NavigationSplitViewVisibility = .all
-    @FocusState private var searching: Bool
-    @FocusState private var sidebarFocused: Bool
-    @FocusState private var railSearch: Bool
     @AppStorage(SidebarMode.preference) private var sidebarMode: SidebarMode = .automatic
     @State private var narrow = false
+    @State private var historyAccount: String?
 
     private var compact: Bool { sidebarMode == .icons || (sidebarMode == .automatic && narrow) }
 
     private var visibility: Binding<NavigationSplitViewVisibility> {
         Binding(
-            get: { columns },
+            get: { compact ? .detailOnly : .all },
             set: { value in
-                if compact && value == .all { sidebarMode = narrow ? .expanded : .automatic }
-                columns = value
+                if compact != (value == .detailOnly) { flipSidebar() }
             })
     }
 
-    @ViewBuilder private var compactQuery: some View {
-        if compact && model.route.page == .search && model.item == nil {
-            HStack {
-                SidebarIcon.search.image.foregroundStyle(.secondary)
-                TextField("Search", text: query).textFieldStyle(.plain)
-                    .focused($railSearch)
-                    .task(id: model.focusSearch) {
-                        // Let the outgoing sidebar selection relinquish focus first.
-                        await Task.yield()
-                        if !Task.isCancelled { railSearch = true }
-                    }
-                Button("Close search", systemImage: "xmark.circle.fill") { model.back() }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-            }.padding(.horizontal, 10).frame(height: 30).background(.quaternary, in: .capsule)
-                .padding(.horizontal, 18).padding(.vertical, 8)
+    private func flipSidebar() {
+        sidebarMode = compact ? .expanded : .icons
+    }
+
+    private var replySheet: Binding<MailDraft?> {
+        Binding(
+            get: { model.composing?.thread == nil ? nil : model.composing },
+            set: { value in
+                if model.newMessage == nil { model.composing = value }
+            })
+    }
+
+    @ViewBuilder private var reader: some View {
+        if let first = model.firstMessage {
+            ScrollView {
+                ChatBubble(
+                    post: first.post, name: "You", agent: false,
+                    outgoingStatus: OutgoingStatus(m: model, outgoing: first)
+                )
+                .frame(maxWidth: 750).padding(26).frame(maxWidth: .infinity)
+            }.defaultScrollAnchor(.bottom)
+        } else if let draft = model.newMessage {
+            ComposeView(m: model, draft: draft).id(draft.id)
+        } else if let item = model.item {
+            if item.usesTimeline {
+                ConversationView(m: model, item: item).id(item.id)
+            } else {
+                ThreadView(m: model, item: item).id(item.id)
+            }
+        } else if model.route.page == .requests {
+            TrackedRequestsView(m: model)
+        } else if model.route.page == .people {
+            PeopleView(m: model)
+        } else {
+            Listing(m: model)
         }
     }
 
-    private var query: Binding<String> {
-        Binding(
-            get: { model.route.page == .search ? model.route.query : "" },
-            set: { value in
-                // AppKit commits the search text again when the field resigns first responder.
-                // A repeated value must not reopen the results over the selected conversation.
-                guard value != model.route.query else { return }
-                if model.route.page == .search && model.item == nil {
-                    model.route.query = value
-                    model.selection = nil
-                } else if !value.isEmpty || model.route.page == .search {
-                    model.navigate(Route(page: .search, query: value))
-                }
-            })
-    }
-
-    var body: some View {
+    private var split: some View {
         NavigationSplitView(columnVisibility: visibility) {
             Sidebar(m: model)
-                .focused($sidebarFocused)
-                .searchable(text: query, placement: .sidebar, prompt: "Search")
-                .searchFocused($searching)
-                .frame(minWidth: 200, idealWidth: 218, maxWidth: 300)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 218, max: 300)
+                .frame(minWidth: 310, idealWidth: 337, maxWidth: 420)
+                .navigationSplitViewColumnWidth(min: 310, ideal: 337, max: 420)
+                .toolbar(removing: .sidebarToggle)
+                .toolbar {
+                    if !compact { ToolbarSpacer(.flexible, placement: .primaryAction) }
+                    ToolbarItem(placement: .primaryAction) {
+                        SettingsLink { Label("Settings", systemImage: "gearshape") }.help("Settings  ⌘,")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("New Message", systemImage: "square.and.pencil") { model.compose() }
+                            .help("New message  ⌘N")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        let name = compact ? "Expand Sidebar" : "Show Avatars Only"
+                        Button(name, systemImage: "sidebar.left", action: flipSidebar)
+                            .help(name + "  ⌃⌘S")
+                    }
+                }
         } detail: {
             HStack(spacing: 0) {
                 if compact {
                     Sidebar(m: model, compact: true)
-                        .focused($sidebarFocused)
-                        .frame(width: 58)
-                        .background(Color.shell)
-                    Divider()
+                        .frame(width: 86)
+                        .background(SidebarMaterial().ignoresSafeArea())
+                        .overlay(alignment: .trailing) { Divider().ignoresSafeArea() }
                 }
                 VStack(spacing: 0) {
-                    compactQuery
-                    if !compact && columns == .detailOnly {
-                        HStack(spacing: 12) {
-                            MailActivity(m: model)
-                        }.padding(.horizontal, 12)
+                    if model.route.page == .inbox && model.newMessage == nil {
+                        InboxNotices(m: model)
                     }
-                    Group {
-                        if let item = model.item {
-                            if item.usesTimeline {
-                                ConversationView(m: model, item: item).id(item.id)
-                            } else {
-                                ThreadView(m: model, item: item).id(item.id)
-                            }
-                        } else if model.route.page == .requests {
-                            TrackedRequestsView(m: model)
-                        } else if model.route.page == .people {
-                            PeopleView(m: model)
-                        } else {
-                            Listing(m: model)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if let pending = model.pendingSend, !pending.outgoing.belongs(to: model.item) {
+                    reader.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if let pending = model.pendingSend, model.firstMessage == nil,
+                        model.newMessage != nil || !pending.outgoing.belongs(to: model.item)
+                    {
                         UndoSendBar(pending: pending) { model.undoSend(pending.id) }
                             .padding(.horizontal, 24).padding(.bottom, 18)
                     }
+                    if model.route.page == .search, let mailbox = model.db.mailbox(for: model.route.filters.mailAccount ?? historyAccount) ?? model.db.mailboxes.first {
+                        MailHistoryBar(m: model, mailbox: mailbox, selection: $historyAccount).id(mailbox.id)
+                    }
                 }.background(Color.paper)
             }
-            .navigationTitle(model.item?.title ?? model.route.page.rawValue)
-            .navigationSubtitle(subtitle)
+            .navigationTitle("")
             .toolbar {
-                ToolbarItemGroup(placement: .navigation) {
-                    Button("Back", systemImage: "chevron.left") { model.back() }
-                        .disabled(model.backStack.isEmpty && model.item == nil).help("Back  ⌘[")
-                    if model.item == nil {
-                        Button("Forward", systemImage: "chevron.right") { model.forward() }
-                            .disabled(model.forwardStack.isEmpty).help("Forward  ⌘]")
-                    }
-                }
-                if ![.people, .requests].contains(model.route.page) || model.item != nil {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("New message", systemImage: "square.and.pencil") { model.compose() }
-                            .help("New message  ⌘N")
-                    }
-                }
+                ToolbarItem(placement: .navigation) {
+                    ReaderTitle(m: model)
+                }.sharedBackgroundVisibility(.hidden)
             }
         }
-        .frame(minWidth: 760, minHeight: 560)
+        .frame(minWidth: 880, minHeight: 560)
         .onGeometryChange(for: Bool.self) {
             $0.size.width < 1000
         } action: {
             narrow = $0
         }
-        .onChange(of: compact, initial: true) { _, iconsOnly in
-            // The rail shares the detail column so it can be narrower than the titlebar controls.
-            columns = iconsOnly ? .detailOnly : .all
-        }
-        .onChange(of: sidebarMode) {
-            if !compact { columns = .all }
-        }
-        .onChange(of: model.settingsRequest) { openSettings() }
-        .onChange(of: model.db.preferences.showSample) { _, visible in
-            if !visible { model.clearSampleNavigation() }
-        }
-        .onChange(of: model.focusSearch) {
-            if !compact {
-                columns = .all
-                searching = true
+        .onChange(of: model.toggleSidebar) { flipSidebar() }
+        .onChange(of: model.focusSearch) { if compact { sidebarMode = .expanded } }
+        .task(id: model.searchRequest) { await model.runSearch() }
+        .onChange(of: model.route.query) { model.searchLimit = 100 }
+        .onChange(of: model.route.filters) { model.selection = nil }
+        .onChange(of: model.inboxScope) { model.selection = nil }
+        .disabled(model.quickLookup != nil)
+        .accessibilityHidden(model.quickLookup != nil)
+        .overlay {
+            if let lookup = model.quickLookup {
+                LookupPanel(m: model, compact: compact, lookup: lookup)
             }
         }
-        .onChange(of: model.route.thread) { _, id in if id != nil { searching = false } }
-        .onChange(of: model.route.page) { _, page in if page != .search { searching = false } }
-        .overlay(alignment: .bottom) {
-            if model.pendingSend == nil, let message = model.message {
-                HStack(spacing: 16) {
-                    Text(message).lineLimit(1)
-                    if model.reversal != nil {
-                        Button("Undo") { model.undo() }.fontWeight(.semibold).buttonStyle(.plain)
-                    }
-                    Button {
-                        model.message = nil
-                    } label: {
-                        Image(systemName: "xmark").font(.caption)
-                    }.buttonStyle(.plain)
-                }.padding(.horizontal, 16).padding(.vertical, 11).glassEffect(.regular, in: .capsule).padding(
-                    .bottom, 44)
+    }
+
+    var body: some View {
+        split
+            .onChange(of: model.settingsRequest) { openSettings() }
+            .onChange(of: model.db.preferences.showSample) { _, visible in
+                if !visible { model.clearSampleNavigation() }
             }
-        }
-        .sheet(item: $model.composing) { draft in ComposeView(m: model, draft: draft) }
-        .sheet(isPresented: $model.showNew) { NewChat(m: model) }
-        .sheet(isPresented: $model.showKeys) { KeysView() }
-        .alert("Daybreak", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            .overlay(alignment: .bottom) {
+                if model.pendingSend == nil, let message = model.message {
+                    HStack(spacing: 16) {
+                        Text(message).lineLimit(1)
+                        if model.reversal != nil {
+                            Button("Undo") { model.undo() }.fontWeight(.semibold).buttonStyle(.plain)
+                        }
+                        Button {
+                            model.message = nil
+                        } label: {
+                            Image(systemName: "xmark").font(.caption)
+                        }.buttonStyle(.plain)
+                    }.padding(.horizontal, 16).padding(.vertical, 11).glassEffect(.regular, in: .capsule).padding(
+                        .bottom, 44)
+                }
+            }
+            .sheet(item: replySheet) { draft in ComposeView(m: model, draft: draft) }
+            .sheet(item: $model.newAgent) { source in NewChat(m: model, agent: source) }
+            .sheet(isPresented: $model.showKeys) { KeysView() }
+            .alert("Daybreak", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } }))
+        {
             Button("OK") { model.error = nil }
         } message: {
             Text(model.error ?? "")
         }
-        .onAppear {
-            NSApp.setActivationPolicy(.regular)
-            NSApp.activate(ignoringOtherApps: true)
-        }
-        .background { InboxKeyMonitor(handle: handle) }
-        .onDisappear { model.stop() }
-        .onChange(of: model.db.unreadNotifications, initial: true) { _, count in
-            NSApp.dockTile.badgeLabel = count == 0 ? nil : String(count)
-        }
-        .onReceive(DistributedNotificationCenter.default().publisher(for: AgentNotice.wake).receive(on: RunLoop.main)) {
-            _ in
-            model.importReports()
-        }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
-            model.wake()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.importReports()
-            model.photos.updateLocalAccess(enabled: model.useMacPhotos)
-        }
-        .task(id: model.nextImport) { await model.continueImport() }
-        .task(id: model.shouldReviewMail) { await model.prepareMail() }
-        .task(id: model.outreachScan) { await model.reviewOutreach() }
-        .task {
-            model.updates.start()
-            await model.restoreGmail()
-            let network = NWPathMonitor()
-            network.pathUpdateHandler = { path in
-                guard path.status == .satisfied else { return }
-                Task { @MainActor in
-                    if model.retries.values.contains(where: \.offline) { model.wake() }
+            .onAppear {
+                if model.route == Route() && model.db.mailboxes.isEmpty { model.route.scope = .priority }
+                if model.route.page == .inbox && model.route.thread == nil,
+                    let row = model.rows.first(where: { !$0.unread || $0.sample })
+                {
+                    model.open(row.id)
+                }
+                NSApp.setActivationPolicy(.regular)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            .background { InboxKeyMonitor(handle: handle) }
+            .onDisappear { model.stop() }
+            .onChange(of: model.db.unreadNotifications, initial: true) { _, count in
+                NSApp.dockTile.badgeLabel = count == 0 ? nil : String(count)
+            }
+            .onReceive(
+                DistributedNotificationCenter.default().publisher(for: AgentNotice.wake).receive(on: RunLoop.main)
+            ) {
+                _ in
+                model.importReports()
+            }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+                model.wake()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                model.importReports()
+                model.photos.updateLocalAccess(enabled: model.useMacPhotos)
+            }
+            .task(id: model.nextImport) { await model.continueImport() }
+            .task(id: model.shouldReviewMail) { await model.prepareMail() }
+            .task(id: model.outreachScan) { await model.reviewOutreach() }
+            .task {
+                model.updates.start()
+                await model.restoreGmail()
+                let network = NWPathMonitor()
+                network.pathUpdateHandler = { path in
+                    guard path.status == .satisfied else { return }
+                    Task { @MainActor in
+                        if model.retries.values.contains(where: \.offline) { model.wake() }
+                    }
+                }
+                network.start(queue: .main)
+                defer { network.cancel() }
+                while !Task.isCancelled {
+                    model.tick()
+                    model.refresh(manual: false)
+                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 }
             }
-            network.start(queue: .main)
-            defer { network.cancel() }
-            while !Task.isCancelled {
-                model.tick()
-                model.refresh(manual: false)
-                do { try await Task.sleep(for: .seconds(30)) } catch { return }
-            }
-        }
-    }
-
-    private var subtitle: String {
-        guard let item = model.item else {
-            let labels = model.route.filters.labels
-            return labels.count > 2 ? "\(labels.count) filters" : labels.joined(separator: " · ")
-        }
-        let mailbox =
-            item.usesTimeline
-            ? (Conversation(item: item, linked: [], team: model.db.team).internalOnly && !item.context.isEmpty
-                ? item.context : item.mailAccount ?? item.context)
-            : item.source.rawValue
-        return [mailbox, item.sample ? "Sample" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        guard event.window == NSApp.mainWindow, NSApp.mainWindow?.attachedSheet == nil,
+        guard model.quickLookup == nil, model.newMessage == nil, event.window == NSApp.mainWindow,
+            NSApp.mainWindow?.attachedSheet == nil,
             event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         else { return false }
         if let pending = model.pendingSend, event.charactersIgnoringModifiers?.lowercased() == "z",
@@ -309,6 +303,13 @@ struct RootView: View {
         {
             model.undoSend(pending.id)
             return true
+        }
+        if model.firstMessage != nil {
+            if event.keyCode == 53 {
+                model.leaveNewMessage()
+                return true
+            }
+            return false
         }
         guard model.route.page != .people else { return false }
         if NSApp.keyWindow?.firstResponder is NSText {
@@ -323,10 +324,6 @@ struct RootView: View {
                 NSApp.keyWindow?.makeFirstResponder(nil)
                 return true
             }
-            return false
-        }
-        // While the sidebar owns focus, let its native list navigate between mailboxes.
-        if sidebarFocused && model.item == nil && model.selection == nil && [125, 126].contains(event.keyCode) {
             return false
         }
         if event.keyCode == 53 {

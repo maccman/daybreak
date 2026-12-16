@@ -16,6 +16,7 @@ extension Item {
     // Use the full model score for ordering. Explicit choices outrank
     // predictions. Only unscored mail falls back to delivery metadata.
     package func priorityRank(at now: Date) -> Double {
+        if pinned == true { return 12 }
         guard source == .gmail, !sample else { return Double(priority * 2) }
         if keepInPriority { return 11 }
         let freshness = 1 - min(1, max(0, now.timeIntervalSince(date) / (7 * 86400)))
@@ -34,6 +35,7 @@ extension Item {
     /// A view over the inbox, never a move. Explicit FYIs stay in All and Following.
     package func isPriority(at now: Date) -> Bool {
         guard inInbox else { return false }
+        if pinned == true { return true }
         if isNotification, reportAttention == .fyi, bucket == .seeing { return keepInPriority }
         guard source == .gmail, !sample else { return true }
         if keepInPriority { return true }
@@ -45,5 +47,41 @@ extension Item {
         }
         if posts.contains(where: \.mine) { return true }
         return !hasAutomationHints && mailRoute != .mixed && mailRoute != .bulk
+    }
+}
+
+/// Preferences affect only the small Inbox view, never storage, trust or delivery.
+package enum AgentVisibility: String, Codable, CaseIterable, Sendable {
+    case decisions = "Decisions and alerts"
+    case all = "All agent reports"
+    case stream = "Stream only"
+}
+
+package struct InboxFocus: Equatable, Sendable {
+    private let agents: AgentVisibility
+    private let team: Set<String>
+
+    package init(_ inbox: Inbox) {
+        agents = inbox.preferences.agentVisibility ?? .decisions
+        team = inbox.preferences.includeRecentTeam == false ? [] : Set(inbox.team.map(\.email))
+    }
+
+    package func includes(_ item: Item, at now: Date) -> Bool {
+        guard item.inInbox else { return false }
+        if item.pinned == true { return true }
+        if item.isNotification {
+            switch agents {
+            case .all: return true
+            case .stream: return false
+            case .decisions: break
+            }
+        }
+        if item.source == .gmail, let mail = item.posts.last?.mail, mail.authenticated == true,
+            team.contains(mail.from), let account = item.mailAccount, mail.to.contains(account),
+            now.timeIntervalSince(item.date) < 3 * 86400
+        {
+            return true
+        }
+        return item.isPriority(at: now)
     }
 }
