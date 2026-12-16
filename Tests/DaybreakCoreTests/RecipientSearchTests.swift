@@ -34,3 +34,21 @@ private let contacts = [
     let match = try #require(invalid.matches.first)
     #expect(throws: Problem.self) { try Address.resolve(invalid.completing(match), people: people) }
 }
+
+@Test func returnPreservesExactRecipientsEvenAfterAnInvalidAddress() {
+    let field = "@unknown, am@example.org"
+    let search = RecipientSearch(field, people: people, contacts: contacts)
+    #expect(search.matches.map(\.email) == ["sam@example.org"])
+    #expect(search.submitting(highlighted: nil) == field)
+    #expect(search.submitting(highlighted: "sam@example.org") == "@unknown, sam@example.org")
+    let handle = RecipientSearch("broken, @maya", people: people, contacts: contacts)
+    #expect(handle.submitting(highlighted: nil) == "broken, @maya")
+}
+
+@Test func returnCompletesOnlyAnUnambiguousSearchOrExplicitSelection() {
+    let many = RecipientSearch("a", people: people, contacts: contacts)
+    #expect(many.submitting(highlighted: nil) == nil)
+    #expect(many.submitting(highlighted: "maya@example.org") == "maya@example.org")
+    let one = RecipientSearch("maya@example.org, sam g", people: people, contacts: contacts)
+    #expect(one.submitting(highlighted: nil) == "maya@example.org, sam@example.org")
+}

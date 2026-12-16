@@ -10,11 +10,14 @@ package struct RecipientSearch {
         package var id: String { email }
     }
 
+    private let field: String
     private let prefix: String
     package let query: String
+    package let typedAddress: String?
     package let matches: [Match]
 
     package init(_ field: String, people: [Identity], contacts: [PhotoContact]) {
+        self.field = field
         var remainder = field[...]
         if let separator = field.lastIndex(where: { $0 == "," || $0 == ";" }) {
             remainder = field[field.index(after: separator)...]
@@ -28,6 +31,7 @@ package struct RecipientSearch {
         prefix = String(field[..<remainder.startIndex])
         let needle = String(remainder).trimmed
         query = needle
+        typedAddress = (try? Address.resolve(needle, people: people))?.first
         var seen = Set((try? Address.resolve(prefix, people: people)) ?? [])
         var results: [Match] = []
         func matches(_ name: String, _ email: String) -> Bool {
@@ -52,4 +56,12 @@ package struct RecipientSearch {
     }
 
     package func completing(_ match: Match) -> String { prefix + match.email }
+
+    /// An invalid earlier token must never turn a complete address into a partial search.
+    package func submitting(highlighted: String?) -> String? {
+        if let highlighted { return matches.first { $0.id == highlighted }.map(completing) }
+        if typedAddress != nil || query.isEmpty { return field }
+        guard matches.count == 1 else { return nil }
+        return completing(matches[0])
+    }
 }

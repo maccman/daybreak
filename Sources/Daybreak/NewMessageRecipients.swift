@@ -12,7 +12,16 @@ struct NewMessageRecipients: View {
     let next: Field
     @State private var highlighted: String?
 
-    private var editing: Field { focus.wrappedValue == .cc ? .cc : .to }
+    // A suggestion button can take keyboard focus while the user is still editing Cc.
+    private var editing: Field {
+        switch focus.wrappedValue {
+        case .to: .to
+        case .cc: .cc
+        default: edit ?? .to
+        }
+    }
+
+    private var includesCc: Bool { showCc || !cc.isEmpty || editing == .cc }
 
     private func finishAddress() {
         guard let targets = try? Address.resolve(to, people: m.db.people), !targets.isEmpty else {
@@ -40,9 +49,12 @@ struct NewMessageRecipients: View {
                         if let edit { focus.wrappedValue = edit }
                     }
                     .onChange(of: focus.wrappedValue) { _, field in
-                        if field == .subject || field == .body {
+                        switch field {
+                        case .to, .cc: edit = field
+                        case .subject, .body:
                             edit = nil
                             showCc = false
+                        case nil: break
                         }
                     }
             }
@@ -53,12 +65,11 @@ struct NewMessageRecipients: View {
     private var picker: some View {
         let field = editing == .cc ? $cc : $to
         let search = RecipientSearch(field.wrappedValue, people: m.db.people, contacts: m.photos.contacts)
-        let includesCc = showCc || !cc.isEmpty
         return VStack(spacing: 8) {
             address("To", text: $to, field: .to, search: search)
             if includesCc { address("Cc", text: $cc, field: .cc, search: search) }
             if search.matches.isEmpty {
-                emptySearch(search.query)
+                emptySearch(search)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -86,6 +97,7 @@ struct NewMessageRecipients: View {
         }
         .onChange(of: field.wrappedValue) { highlighted = nil }
         .onChange(of: editing) { highlighted = nil }
+        .onDisappear { highlighted = nil }
     }
 
     private func address(_ title: String, text: Binding<String>, field: Field, search: RecipientSearch) -> some View {
@@ -103,17 +115,11 @@ struct NewMessageRecipients: View {
                     return .handled
                 }
                 .onSubmit {
-                    if let match = search.matches.first(where: { $0.id == highlighted }) {
-                        text.wrappedValue = search.completing(match)
-                    } else if !search.query.isEmpty
-                        && (try? Address.resolve(text.wrappedValue, people: m.db.people)) == nil
-                    {
-                        guard search.matches.count == 1, let match = search.matches.first else {
-                            highlighted = search.matches.first?.id
-                            return
-                        }
-                        text.wrappedValue = search.completing(match)
+                    guard let completed = search.submitting(highlighted: highlighted) else {
+                        highlighted = search.matches.first?.id
+                        return
                     }
+                    text.wrappedValue = completed
                     finishAddress()
                 }
             if let last = text.wrappedValue.last, !last.isWhitespace, last != ",", last != ";",
@@ -124,7 +130,7 @@ struct NewMessageRecipients: View {
                     focus.wrappedValue = field
                 }.labelStyle(.iconOnly).buttonStyle(.link).help("Add another recipient")
             }
-            if !showCc && cc.isEmpty && field == .to {
+            if !includesCc && field == .to {
                 Button("Cc") {
                     showCc = true
                     edit = .cc
@@ -135,10 +141,10 @@ struct NewMessageRecipients: View {
         .background(.quaternary.opacity(0.6), in: .capsule)
     }
 
-    private func emptySearch(_ query: String) -> some View {
-        let valid = (try? Address.resolve(query, people: m.db.people))?.first
+    private func emptySearch(_ search: RecipientSearch) -> some View {
+        let query = search.query
         return VStack(spacing: 8) {
-            if let valid {
+            if let valid = search.typedAddress {
                 Button(action: finishAddress) {
                     contact(valid, valid) { Image(systemName: "return").foregroundStyle(.secondary) }
                 }.buttonStyle(Hover())
