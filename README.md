@@ -51,7 +51,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 ### Mail and people
 
-Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
+Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. Daybreak starts with up to 20 of your newest Inbox conversations per account, then syncs new mail. To import older mail, press ⌘F and choose **Load Earlier Mail**. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
 
 Google Contacts supplies names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
 
@@ -89,9 +89,9 @@ New installs offer **Gemini Decision 2** under **Settings → Triage**. Daybreak
 
 Other cloud options include **Jev · API Key** ([TypeSafe AI](https://docs.typesafe.ai/introduction/quickstart)), **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources, cloud providers receive the source type, subject and an excerpt of the latest message. They can hide high-confidence, low-risk automated mail.
 
-To sort with the system model, choose **Settings → Triage → Sort with → Apple Intelligence**. Click **Test** to try a fictional message, then enable the sources you want. Classification runs on this Mac without an API key. Enabling Gmail includes eligible messages from the last 30 days. If the model is unavailable, Daybreak keeps local sorting.
+To sort with the system model, choose **Settings → Triage → Sort with → Apple Intelligence**. Click **Test** to try a fictional message, then enable the sources you want. Classification runs on this Mac without an API key. Enabling Gmail includes eligible messages from the last 30 days already on this Mac. If the model is unavailable, Daybreak keeps local sorting.
 
-For private sorting with d3 on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews the last 30 days of eligible Gmail conversations for Inbox, Follow-ups, Newsletters and Updates when Gmail is enabled. No API key or separate app is needed.
+For private sorting with d3 on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews eligible Gmail conversations from the last 30 days already on this Mac for Inbox, Follow-ups, Newsletters and Updates when Gmail is enabled. No API key or separate app is needed.
 
 Daybreak shows incoming items immediately. With cloud triage enabled for Gmail, Daybreak sends excerpts of new mail, including replies, mail from contacts and starred messages. It skips recognized passcodes and excludes attachment contents. If you used cloud Gmail triage before the keyword filters were removed, turn Gmail on again in Settings → Triage to allow the wider scope. To have a cloud provider sort older mail, click **Triage Mail** in the Inbox introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 

@@ -93,7 +93,7 @@ Open **Inbox** (⌘1). In **View options**, choose **Agent reports only**. Use t
 
 ## Sort mail already in Daybreak
 
-With Gmail enabled for Apple Intelligence or d3, Daybreak automatically reviews eligible inbox conversations from the last 30 days on this Mac. It starts with likely personal conversations and adds more mail as the Gmail import continues.
+With Gmail enabled for Apple Intelligence or d3, Daybreak automatically reviews eligible inbox conversations from the last 30 days that are already on this Mac. It starts with likely personal conversations. Enabling triage does not download older mail.
 
 To start a manual pass, choose **Triage Mail** in the Inbox introduction after the initial import, or open **Settings → Triage → Triage Existing Mail**. Daybreak counts eligible conversations on your Mac. Sending existing mail to a cloud provider requires confirmation.
 

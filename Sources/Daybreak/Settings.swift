@@ -8,7 +8,7 @@ extension Source {
     var guidance: String {
         switch self {
         case .gmail:
-            "Start with recent conversations, requests and alerts. Daybreak sorts 30 days of Inbox and Sent on this Mac. You can load older mail in Search and choose AI triage separately."
+            "Daybreak starts with your 20 most recent Inbox conversations, then syncs new mail. To import older mail, choose Load Earlier Mail in Search. AI triage is optional."
         case .slack:
             "Paste a Slack user OAuth token (xoxp) with search:read. Add chat:write to reply. The search query controls which messages you import."
         case .github:
@@ -31,7 +31,7 @@ extension Source {
     }
     var scope: String {
         switch self {
-        case .gmail: "Inbox and Sent · recent 30 days, then incremental"
+        case .gmail: "20 recent Inbox conversations, then new mail"
         case .github: "Issue and pull request notifications"
         case .slack: "Direct messages or a custom Slack search"
         case .linear: "Open issues assigned to you"
@@ -292,7 +292,11 @@ struct AccountSheet: View {
                 Spacer()
                 if !builtIn { Link("Account Setup", destination: URL(string: source.setup)!) }
             }
-            Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if source == .gmail, reconnecting != nil {
+                Text("Sign in with the same account to resume syncing where you left off.").foregroundStyle(.secondary)
+            } else {
+                Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if source == .gmail {
                 if reconnecting == nil, !m.db.mailboxes.isEmpty {
                     Text(

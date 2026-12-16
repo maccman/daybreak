@@ -89,8 +89,9 @@ package enum Address {
 
 package struct Mailbox: Codable, Equatable, Sendable {
     package var email: String
-    // An empty cursor denotes a verified account still awaiting its first listing.
     package var cursor: String
+    // Persist the sign-in cursor even if the first page fails or the app quits.
+    var needsInitialPage: Bool?
     package var syncedAt: Date
     // The lower bound is independent of the incremental history cursor.
     package var historyStart: Date?
@@ -110,10 +111,27 @@ package struct Mailbox: Codable, Equatable, Sendable {
     package var processed: Int? { pending?.processed }
     package var nextBatch: Date? { pending?.nextBatch }
     package var remaining: Int { pending?.ids.count ?? 0 }
-    package var preparing: Bool { cursor.isEmpty || pending?.initial == true && !loadingOlder }
+    package var preparing: Bool { cursor.isEmpty || needsInitialPage == true }
     package var loadingOlder: Bool { pending?.older == true }
-    package var importing: Bool { cursor.isEmpty || pending != nil }
-    package var earliest: Date { historyStart ?? syncedAt.addingTimeInterval(-30 * 86400) }
+    package var importing: Bool { preparing || pending != nil }
+
+    // Earlier releases queued the rest of Inbox and Sent automatically. Only
+    // confirmed deliveries in that queue should survive the upgrade. A partial
+    // import doesn't count as coverage of the whole 30-day window.
+    var withoutAutomaticHistory: Self {
+        guard let pending, pending.initial && !pending.older else { return self }
+        var box = self
+        box.historyStart = syncedAt
+        let live = pending.ids.filter { pending.arrivals[$0]?.isEmpty == false }
+        box.pending =
+            live.isEmpty
+            ? nil
+            : Pending(
+                ids: live, initial: false, arrivals: pending.arrivals, processed: 0, nextBatch: pending.nextBatch)
+        return box
+    }
+
+    package var earliest: Date { historyStart ?? syncedAt }
     package var earlierWindow: DateInterval {
         DateInterval(start: earliest.addingTimeInterval(-30 * 86400), end: earliest)
     }

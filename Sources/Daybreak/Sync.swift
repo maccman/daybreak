@@ -173,7 +173,7 @@ extension Model {
                 backStack = []
                 forwardStack = []
             }
-            if mailbox.cursor.isEmpty { db.synced[connection] = nil }
+            if mailbox.preparing { db.synced[connection] = nil }
             save()
             if reconnecting != nil { photos.forgetGoogle(account: mailbox.email) }
             updateBrandAccess()
@@ -348,7 +348,9 @@ extension Model {
                 db.synced[connection] = .now
                 issues[connection] = nil
                 retries[connection] = nil
-                if finishingHistory && batch?.mailbox.importing == false {
+                if batch?.historyExpired == true {
+                    notify("\(accountName(connection)) may have missed mail. Use Load Earlier Mail in Search.")
+                } else if finishingHistory && batch?.mailbox.importing == false {
                     notify(
                         older && incoming.isEmpty
                             ? "No additional mail in those 30 days" : "Earlier Gmail is ready in Search")
@@ -381,7 +383,7 @@ extension Model {
                 else { return nil }
                 return thread
             })
-        let batch = try await service.syncMail(previous: box, known: ids, quickStart: true, older: older)
+        let batch = try await service.syncMail(previous: box, known: ids, older: older)
         return (batch.items, batch)
     }
 
