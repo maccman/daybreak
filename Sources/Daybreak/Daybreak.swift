@@ -53,6 +53,8 @@ struct DaybreakApp: App {
                 Divider()
                 Button("Inbox") { model.navigate(Route()) }.keyboardShortcut("1")
                 Button("Follow-ups") { model.navigate(Route(page: .followUps)) }.keyboardShortcut("6")
+                Button("Newsletters") { model.navigate(Route(page: .newsletters)) }.keyboardShortcut("7")
+                Button("Updates") { model.navigate(Route(page: .updates)) }.keyboardShortcut("8")
                 Button("Tracked Requests") { model.navigate(Route(page: .requests)) }
                 Button("Drafts & Saved") { model.navigate(Route(page: .workspace)) }.keyboardShortcut("2")
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")

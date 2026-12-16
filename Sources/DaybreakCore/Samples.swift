@@ -6,7 +6,8 @@ package enum Samples {
         func add(
             _ source: Source, _ from: String, _ title: String, _ message: String,
             _ minutes: Int, _ score: Int, _ context: String = "", _ draft: String = "",
-            bucket: Bucket = .needs, read: Bool = false, previous: String? = nil
+            bucket: Bucket = .needs, read: Bool = false, previous: String? = nil,
+            email: String? = nil, hints: MailHints? = nil
         ) {
             let date = now.addingTimeInterval(-60 * Double(minutes))
             var posts = [Post(from, message, at: date)]
@@ -28,7 +29,7 @@ package enum Samples {
             item.draftedBy = draft.isEmpty ? nil : "Daybreak"
             item.unread = !read
             if source == .gmail, let last = posts.last {
-                let sender = from == "Dana Ruiz" ? "dana@larkspur.example" : "billing@figma.example"
+                let sender = email ?? (from == "Dana Ruiz" ? "dana@larkspur.example" : "billing@figma.example")
                 let account = "support@studio.example"
                 item.mailAccount = account
                 item.teamTo = ["maya@studio.example", "finance@studio.example"]
@@ -39,6 +40,7 @@ package enum Samples {
                         from: sender, to: [account], cc: from == "Dana Ruiz" ? ["maya@studio.example"] : [],
                         replyTo: [sender],
                         messageID: "<\(post.id)@sample.example>", references: [], attachments: [], authenticated: true)
+                    post.mail?.hints = hints
                     return post
                 }
                 item.write(draft, for: .customer(postID: last.id))
@@ -104,6 +106,16 @@ package enum Samples {
         add(
             .slack, "Alex Lee", "Design review", "Thanks for the detailed notes. We shipped the change!", 1440, 1,
             "#design", bucket: .closed, read: true)
+        add(
+            .gmail, "The Type Foundry", "Studio notes · A new family of book faces",
+            "This week we visit the print shop that tested our first proofs.", 96, 1,
+            bucket: .seeing, email: "notes@foundry.example",
+            hints: MailHints(promoted: false, list: true, automated: false, important: false, unsubscribe: true))
+        add(
+            .gmail, "Parcel Post", "Your paper samples are out for delivery",
+            "Your package should arrive at the studio by 4 PM today.", 38, 1,
+            bucket: .seeing, email: "tracking@parcel.example",
+            hints: MailHints(promoted: false, list: false, automated: true, important: false))
         if let i = items.firstIndex(where: { $0.context == "MKT-42" }) {
             items[i].document = """
                 # Launch brief

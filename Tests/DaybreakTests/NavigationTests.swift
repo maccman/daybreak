@@ -211,6 +211,7 @@ import Testing
             question in
             switch question.name {
             case "attention": [0.05, 0.9, 0.05, 0]
+            case "kind": [0, 0, 1]
             case "category": [0, 0, 1, 0, 0, 0, 0, 0]
             case "response": [1, 0]
             default: [0, 1]
@@ -312,5 +313,46 @@ import Testing
         #expect(model.activeImport != nil)
         model.db.mailbox?.cursor = "done"
         #expect(model.activeImport == nil)
+    }
+}
+
+@Test @MainActor func mailSectionsTrackReadStateFiltersAndMovesWithoutChangingInboxScope() async throws {
+    try await withInbox { model in
+        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+        for page in [Page.newsletters, .updates] {
+            model.navigate(Route(page: page))
+            #expect(model.rows.count == 1)
+            let row = try #require(model.rows.first)
+            #expect(row.mailKind == (page == .newsletters ? .newsletter : .update))
+            @MainActor func badge() -> Int {
+                page == .newsletters ? model.overview.newslettersUnread : model.overview.updatesUnread
+            }
+            #expect(badge() == 1)
+            model.open(row.id)
+            model.back()
+            #expect(badge() == 0 && model.rows.map(\.id) == [row.id])
+            model.route.filters.unreadOnly = true
+            #expect(model.rows.isEmpty)
+            model.toggleRead(row)
+            #expect(badge() == 1 && model.rows.map(\.id) == [row.id])
+            let current = try #require(model.rows.first)
+            model.move(current, to: .closed)
+            #expect(model.rows.isEmpty && badge() == 0)
+            model.undo()
+            #expect(model.route.page == page && model.rows.first == current && badge() == 1)
+            model.move(current, to: .seeing)
+            #expect(model.rows.isEmpty && badge() == 0)
+            #expect(model.message == "Moved to Inbox" && model.lookup(row.id)?.inInbox == true)
+            model.undo()
+            model.navigate(Route())
+            #expect(model.inboxScope == .priority)
+        }
+        model.db.preferences.showSample = false
+        #expect(model.overview.newslettersUnread == 0 && model.overview.updatesUnread == 0)
+        model.navigate(Route(page: .newsletters))
+        #expect(model.rows.isEmpty)
+        model.db.items = Samples.make()
+        model.db.preferences.showSample = true
+        #expect(model.rows.count == 1 && model.overview.newslettersUnread == 1)
     }
 }

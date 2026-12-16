@@ -291,6 +291,7 @@ private func legacyHide() throws -> Item {
         {"answers":[
             {"type":"choice","name":"attention","choice":"routine","confidence":0.99},
             {"type":"choice","name":"category","choice":"Update","confidence":0.99},
+            {"type":"choice","name":"kind","choice":"update","confidence":0.94},
             {"type":"predicate","name":"request","probability":0.01},
             {"type":"predicate","name":"response","probability":0.02},
             {"type":"predicate","name":"important","probability":0.03},
@@ -299,6 +300,7 @@ private func legacyHide() throws -> Item {
         """
     #expect(try Decisions.decode(Data(complete.utf8), mail: true).canHide)
     for (original, replacement) in [
+        ("kind", "category"), ("update", "unsupported"), ("0.94", "1.1"),
         ("automated", "important"), ("0.97", "1.01"), ("predicate", "refusal"), ("0.03", "-0.1"),
         (#",{"type":"predicate","name":"automated","probability":0.97}"#, ""),
     ] {
@@ -587,8 +589,11 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
     #expect(await db.existingMail(contacts: []).isEmpty)
 }
 
-@Test func unsubscribeLinkInHTMLIsASignalEvenWhenLinkTextIsGeneric() throws {
-    let html = #"<a href="https://example.org/unsubscribe/unique-token">Settings</a>"#
+@Test(arguments: [
+    #"<a href="https://example.org/unsubscribe/unique-token">Settings</a>"#,
+    #"<a href="https://example.org/unique-token"><span style="color:blue">Unsubscribe</span></a>"#,
+])
+func unsubscribeLinkInHTMLIsASignalEvenWhenLinkTextIsGeneric(_ html: String) throws {
     let data = Data(html.utf8).base64URL
     let thread = try JSON(
         data: Data(
@@ -601,6 +606,7 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
     #expect(item.hasUnsubscribeLink)
     #expect(!item.preview.contains("unique-token"))
     let db = localReview(item)
+    #expect(db.items[0].mailKind == .newsletter)
     #expect(!db.items[0].isPriority(at: item.date))
     #expect(db.candidate(db.items[0])?.evidence.gmailContext?.contains("unsubscribe link") == true)
 }
@@ -634,6 +640,9 @@ func oldCloudConsentDoesNotExpandToMoreGmail(engine: TriageEngine) async throws 
         let db = localReview(try incoming(body: body))
         #expect(db.items[0].hasUnsubscribeLink)
         #expect(db.candidate(db.items[0])?.evidence.gmailContext?.contains("unsubscribe link") == true)
+        let cloud = sorted(try incoming(body: body))
+        let evidence = try #require(cloud.candidate(cloud.items[0])?.evidence)
+        #expect(!evidence.message.contains(body) && evidence.gmailContext == nil)
     }
 }
 
@@ -641,4 +650,110 @@ func oldCloudConsentDoesNotExpandToMoreGmail(engine: TriageEngine) async throws 
     let body = String(repeating: "x", count: 1580) + " 654321 is your one-time code."
     let db = sorted(try incoming("Account", body: body))
     #expect(db.candidate(db.items[0]) == nil)
+}
+
+@Test func localSectionsUseDeliveryEvidenceWithoutChangingRouting() throws {
+    let link = "https://example.org/unsubscribe/unique"
+    let cases: [(Item, MailKind)] = try [
+        (incoming(list: true), .newsletter),
+        (incoming(body: link), .newsletter),
+        (incoming(labels: ["CATEGORY_PROMOTIONS"]), .newsletter),
+        (incoming(extraHeaders: [["name": "List-ID", "value": "Design Weekly"]]), .newsletter),
+        (incoming(labels: ["CATEGORY_UPDATES"], list: true), .update),
+        (incoming(labels: ["CATEGORY_SOCIAL"]), .update),
+        (incoming(body: link, extraHeaders: [["name": "Auto-Submitted", "value": "auto-generated"]]), .update),
+        (incoming("Re: Our newsletter", body: link), .other),
+        (incoming("Newsletter", body: "Can you help me unsubscribe?"), .other),
+        (incoming(), .other),
+    ]
+    for (message, expected) in cases {
+        var db = Inbox()
+        db.merge([message])
+        let item = db.items[0]
+        #expect(item.mailKind == expected)
+        #expect(item.bucket == .seeing && item.unread && db.candidate(item) == nil)
+        db.items[0].lastReadPostID = item.revision
+        db.items[0].unread = false
+        #expect(db.items[0].mailKind == expected)
+    }
+    let newsletter = try incoming(body: link)
+    #expect(sorted(newsletter, contacts: [newsletter.correspondent]).items[0].mailKind == .other)
+    var legacy = newsletter
+    legacy.posts[0].mail?.hints = nil
+    #expect(sorted(legacy).items[0].mailKind == .newsletter)
+}
+
+@Test func mailKindIsIndependentOfCategoryAndDoesNotOverrideActionOrUserChoices() throws {
+    let original = sorted(try incoming("Friday edition", labels: ["CATEGORY_UPDATES"]))
+    let input = try #require(original.candidate(original.items[0]))
+    #expect(original.items[0].mailKind == .update)
+    for (kind, confidence, expected) in [
+        (MailKind.newsletter, 0.7, MailKind.newsletter), (.newsletter, 0.69, .update), (.other, 0.92, .other),
+    ] {
+        var db = original
+        let result = InboxDecision(
+            attention: .information, category: .other, confidence: 0.9, categoryConfidence: 0.2,
+            signals: .init(
+                request: 0, response: 0, automated: 0.9, important: 0, kind: kind, kindConfidence: confidence))
+        #expect(db.apply(result, for: input) == true)
+        #expect(db.items[0].decision == nil && db.items[0].mailKind == expected)
+        let restored = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
+        #expect(restored.items[0].mailKind == expected)
+    }
+    var db = original
+    let alert = InboxDecision(
+        attention: .action, category: .finance, confidence: 0.97, categoryConfidence: 0.9,
+        signals: .init(request: 0.97, response: 0, automated: 1, important: 1, kind: .update, kindConfidence: 1))
+    #expect(db.apply(alert, for: input) == true)
+    #expect(db.items[0].mailKind == .other && db.items[0].awaitingMe)
+    #expect(db.items[0].isPriority(at: db.items[0].date))
+
+    for bucket in [Bucket.seeing, .hidden, .needs] {
+        var ruled = Inbox()
+        ruled.rules = [Rule(.gmail, phrase: "Friday", bucket: bucket)]
+        ruled.merge(original.items)
+        #expect(ruled.items[0].mailKind == .other)
+    }
+}
+
+@Test func routineMailRemainsDiscoverableAfterCloudTriageUntilManuallyMoved() throws {
+    var db = sorted(try incoming(list: true))
+    let input = try #require(db.candidate(db.items[0]))
+    var receipt = routine(category: .finance)
+    receipt.signals?.kind = .update
+    receipt.signals?.kindConfidence = 0.99
+    #expect(db.apply(receipt, for: input) == true)
+    let item = db.items[0]
+    #expect(item.bucket == .hidden && item.mailKind == .update && item.unread)
+    let index = ConversationIndex(items: db.items, team: db.team)
+    let overview = InboxOverview(inbox: db, index: index)
+    #expect(overview.updatesUnread == 1 && overview.newslettersUnread == 0 && overview.unread == 0)
+    for edit: (inout Item) -> Void in [
+        { $0.reason = Triage.moved }, { $0.historyOnly = true }, { $0.source = .slack },
+        { $0.bucket = .later }, { $0.bucket = .closed }, { $0.receiveTeamReply() },
+        { $0.posts.insert(Post("You", "Thanks", mine: true), at: 0) },
+    ] {
+        var changed = item
+        edit(&changed)
+        #expect(changed.mailKind == .other)
+    }
+    var next = try incoming("New reply")
+    next.revision = "second"
+    db.merge([next])
+    #expect(db.items[0].mailKind == .other && db.items[0].mailSignals == nil)
+    #expect(db.apply(receipt, for: input) == false)
+}
+
+@Test func previousTriageCanPopulateSectionsWithoutResubmission() async throws {
+    var db = localReview(try incoming())
+    db.items[0].mailSignals = routine().signals
+    #expect(db.items[0].mailKind == .update)
+    db.items[0].mailSignals = .init(request: 0, response: 0, priority: 0.03)
+    db.items[0].decision = .init(attention: .routine, category: .update, confidence: 0.96, categoryConfidence: 0.88)
+    #expect(db.items[0].mailKind == .update)
+    #expect(await db.existingMail(contacts: []).isEmpty)
+    db.items[0].posts[0].mail?.hints?.unsubscribe = true
+    #expect(db.items[0].mailKind == .newsletter)
+    db.items[0].mailSignals?.automated = 0.02
+    #expect(db.items[0].mailKind == .other)
 }

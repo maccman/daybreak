@@ -16,6 +16,7 @@ private let mail = """
       "attention":{"type":"choice","choice":"routine","confidence":0.99,"probabilities":{"routine":1}},
       "response":{"type":"noul","noul":0.03},
       "category":{"type":"choice","choice":"Update","confidence":0.89,"probabilities":{"Update":1}},
+      "kind":{"type":"choice","choice":"newsletter","confidence":0.92},
       "automated":{"type":"noul","noul":0.99},
       "important":{"type":"noul","noul":0.01}
     }}
@@ -27,6 +28,7 @@ private let geminiMail = """
       "attention":{"type":"choice","choice":"action","confidence":0.95,"probabilities":{"action":0.95,"urgent":0.05}},
       "response":{"type":"noul","noul":0.004,"confidence":0.996},
       "category":{"type":"choice","choice":"Review","confidence":0.91,"probabilities":{"Review":0.91,"Task":0.09}},
+      "kind":{"type":"choice","choice":"other","confidence":0.95},
       "automated":{"type":"noul","noul":0,"confidence":1},
       "important":{"type":"noul","noul":1,"confidence":1}
     },"usage":{"total_input_tokens":230,"total_output_tokens":0}}
@@ -134,7 +136,11 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
             #expect(input["subject"].text.utf8.count == 320)
             #expect(input["message"].text.utf8.count == 1600)
             let questions = try #require(body["questions"].value as? [String: Any])
-            #expect(Set(questions.keys) == ["attention", "category", "request", "response", "automated", "important"])
+            #expect(
+                Set(questions.keys) == [
+                    "attention", "category", "kind", "request", "response", "automated", "important",
+                ])
+            #expect(body["questions"]["kind"]["criteria"]["update"].text == MailKind.update.instruction)
             for name in ["request", "response", "automated", "important"] {
                 let question = body["questions"][name]
                 #expect(question["type"].text == "noul" && !question["instructions"].text.isEmpty)
@@ -143,7 +149,10 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
             return Data(geminiMail.utf8)
         })
     let result = try await client.classify(candidate, credential: .key("synthetic"))
-    #expect(result.signals == MailSignals(request: 0.997, response: 0.004, automated: 0, important: 1))
+    #expect(
+        result.signals
+            == MailSignals(
+                request: 0.997, response: 0.004, automated: 0, important: 1, kind: .other, kindConfidence: 0.95))
     #expect(db.apply(result, for: candidate) == true)
     #expect(db.items[0].bucket == .needs && db.items[0].reason == "Gemini · Action needed")
     #expect(db.items[0].followUpRevision == db.items[0].revision)
@@ -191,6 +200,7 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
             #expect(body["state"]["subject"].text.utf8.count == 320)
             #expect(body["state"]["message"].text.utf8.count == 1600)
             #expect(body["state"]["source"].text == "Gmail")
+            #expect(body["questions"]["kind"]["criteria"]["update"].text == MailKind.update.instruction)
             for name in ["request", "response", "automated", "important"] {
                 let question = body["questions"][name]
                 #expect(question["type"].text == "noul" && !question["instructions"].text.isEmpty)
@@ -199,9 +209,14 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
             return Data(mail.utf8)
         })
     let result = try await client.classify(input, credential: .key("synthetic"))
-    #expect(result.signals == MailSignals(request: 0.02, response: 0.03, automated: 0.99, important: 0.01))
+    #expect(
+        result.signals
+            == MailSignals(
+                request: 0.02, response: 0.03, automated: 0.99, important: 0.01, kind: .newsletter, kindConfidence: 0.92
+            ))
     #expect(db.apply(result, for: input) == true)
     #expect(db.items[0].bucket == .hidden && db.items[0].reason == "Jev · Routine update")
+    #expect(db.items[0].mailKind == .newsletter)
     let protected = mail.replacingOccurrences(of: "0.01", with: "0.98")
     #expect(try !NamedDecisions.decode(Data(protected.utf8), mail: true).canHide)
     for broken in [

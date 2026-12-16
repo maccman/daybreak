@@ -42,12 +42,15 @@ enum MailRoute: String, Codable, Sendable {
         return links.stringByReplacingMatches(in: text, range: range, withTemplate: " ")
     }
 
-    private static let links = pattern(#"(?i)\b(?:https?://|www\.)[^\s<>]+"#)
+    private static let links = pattern(#"\b(?:https?://|www\.|mailto:)[^\s<>]+"#)
     static let accessCode = pattern(
         #"\b(?:one[\p{Pd} ]time (?:pass[\p{Pd} ]?code|code|password)|(?:verification|login|sign[\p{Pd} ]?in) code|passcode)\b"#
     )
+    // Tracking links often have opaque URLs and wrap the label in styled spans.
     static let unsubscribe = pattern(
-        #"(?:https?://|mailto:)[^\s<>\"]{0,1024}(?:unsubscribe|opt[-_]?out)|<a\b[^>]*>\s*(?:unsubscribe|opt out)\b"#)
+        #"(?:https?://|mailto:)[^\s<>\"]{0,1024}(?:unsubscribe|opt[-_]?out)"#
+            + #"|<a\b(?=[^>]*\bhref\s*=)[^>]*>\s*(?:<(?:span|font|strong|b|u)\b[^>]*>\s*){0,4}(?:unsubscribe|opt[ -]out)\b"#
+    )
 
     private static func pattern(_ text: String) -> NSRegularExpression {
         // All patterns are fixed at compile time. Compile once per process.
@@ -62,15 +65,18 @@ extension NSRegularExpression {
 }
 
 extension Item {
+    var automaticallyHidden: Bool {
+        guard bucket == .hidden else { return false }
+        return reason == Triage.automated
+            || (decision?.canHide == true && mailRoute?.unresolved == true && reason != Triage.moved)
+    }
+
     /// A teammate can bring an automatically filtered conversation back.
     /// Manual hides, saved rules and snoozes remain in force.
     package mutating func receiveTeamReply() {
         unread = true
         guard bucket != .later else { return }
-        if bucket == .hidden {
-            let hiddenByModel = decision?.canHide == true && mailRoute?.unresolved == true && reason != Triage.moved
-            guard reason == Triage.automated || hiddenByModel else { return }
-        }
+        guard bucket != .hidden || automaticallyHidden else { return }
         bucket = .needs
         priority = max(priority, 3)
         reason = "Team reply"

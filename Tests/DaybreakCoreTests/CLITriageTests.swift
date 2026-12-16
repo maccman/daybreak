@@ -58,7 +58,8 @@ private func message() -> Item {
 func triageUsesCLIWithoutAccessingAPI(engine: TriageEngine) async throws {
     let agent = try #require(engine.agent)
     let gmail =
-        String(answer.dropLast()) + #","signals":{"request":0.94,"response":0.01,"automated":0.02,"important":0.98}}"#
+        String(answer.dropLast())
+        + #","signals":{"kind":"other","kindConfidence":0.92,"request":0.94,"response":0.01,"automated":0.02,"important":0.98}}"#
     let script = try executable(
         """
         case "$*" in
@@ -70,6 +71,7 @@ func triageUsesCLIWithoutAccessingAPI(engine: TriageEngine) async throws {
           exec*--ephemeral*--ignore-user-config*--sandbox*read-only*shell_tool=false*--output-schema*)
             test -s schema.json
             grep -q '"signals"' schema.json
+            grep -q '"newsletter"' schema.json
             result='\(gmail)' ;;
           *) exit 4 ;;
         esac
@@ -106,6 +108,7 @@ func triageUsesCLIWithoutAccessingAPI(engine: TriageEngine) async throws {
     #expect(queue.count == 0 && queue.issue == nil)
     #expect(db.items[0].decision?.category == .decision)
     #expect(db.items[0].mailSignals?.possibleRequest == true)
+    #expect(db.items[0].mailSignals?.kind == .other)
     #expect(db.items[0].reason == "\(agent.rawValue) · Action needed")
 }
 

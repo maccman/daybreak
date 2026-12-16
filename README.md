@@ -40,6 +40,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 ## How it works
 
+- **Newsletters and Updates.** Press **⌘7** for newsletters, digests and promotions or **⌘8** for receipts, deliveries and account notices. Both lists show the newest mail first. They use [AI triage and local delivery hints](docs/TRIAGE.md#how-daybreak-sorts-gmail) and include routine mail Daybreak hid automatically. Choose **Move to Inbox** to take a conversation out of either list.
 - **Triage.** Gmail starts in Following unless a rule, a tracked request or your own activity takes precedence. AI can flag work and important updates. Gmail labels, list headers and unsubscribe links help sort the initial view. Open a thread to see the reason. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in **Settings → Triage**.
 - **Summaries.** When Apple Intelligence is available, Daybreak automatically summarizes longer messages and conversations on this Mac. Generated previews appear in italics. Hover over one to see the original preview or open the conversation to check the messages. Turn off **Summarize messages automatically** in **Settings → General**.
 - **Draft.** Select a signed-in Claude Code or Codex CLI in **Settings → Agents**. Use the writing menu to draft, shorten or revise. Automatic drafting and style matching are separate opt-ins. Review live replies before sending.
@@ -82,7 +83,7 @@ New installs offer **Gemini Decision 2** under **Settings → Triage**. Daybreak
 
 Other cloud options include **Jev · API Key** ([TypeSafe AI](https://docs.typesafe.ai/introduction/quickstart)), **OpenAI Decisions · API Key**, **Codex CLI · ChatGPT** and **Claude Code**. For enabled sources, cloud providers receive the source type, subject and an excerpt of the latest message. They can hide high-confidence, low-risk automated mail.
 
-For private sorting on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews the last 30 days of eligible Gmail conversations for Priority and Follow-ups when Gmail is enabled. It never hides mail. No API key or separate app is needed.
+For private sorting on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews the last 30 days of eligible Gmail conversations for Priority, Follow-ups, Newsletters and Updates when Gmail is enabled. It never hides mail. No API key or separate app is needed.
 
 Daybreak shows incoming items immediately. An enabled cloud provider can receive excerpts of eligible new Gmail, including alerts and promotions. If you used cloud Gmail triage before the keyword filters were removed, turn Gmail on again in Settings → Triage to allow the wider scope. To have a cloud provider sort older mail, click **Triage Mail** in the Priority introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
@@ -113,6 +114,7 @@ Open **Inbox → All** and use **View options → Agent reports only** to see ev
 | E / L / Z | Close or reopen / snooze / undo pending send or last move |
 | S | Toggle saved status |
 | ⌘1 / ⌘2 / ⌘4 / ⌘6 | Inbox / Drafts & saved / Connections / Follow-ups |
+| ⌘7 / ⌘8 | Newsletters / Updates |
 | ⌘N / ⇧⌘N | New message / New agent conversation |
 | ⌘, / ⌘/ | Settings / Keyboard shortcuts |
 

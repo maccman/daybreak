@@ -191,7 +191,7 @@ struct ConversationRow: View {
     private var actions: some View {
         HStack(spacing: 0) {
             action(readLabel, icon: item.unread ? "envelope.open" : "envelope") { m.toggleRead(item) }
-            if item.inInbox {
+            if item.inInbox || m.route.page.isMailSection {
                 action("Later · Tomorrow at 9 AM", icon: "clock") { m.move(item, to: .later, until: m.tomorrow()) }
                 action("Archive", icon: "archivebox") { m.move(item, to: .closed) }
             } else {

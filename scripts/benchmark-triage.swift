@@ -29,7 +29,12 @@ private actor Meter {
             }
             let routine = evidence["subject"].text.contains("Summary")
             if question["type"].text == "choice" {
-                let value = field == "attention" ? (routine ? "routine" : "action") : (routine ? "Update" : "Task")
+                let value =
+                    switch field {
+                    case "attention": routine ? "routine" : "action"
+                    case "kind": routine ? "update" : "other"
+                    default: routine ? "Update" : "Task"
+                    }
                 answers.append(["type": "choice", "name": name, "choice": value, "confidence": 0.99])
             } else {
                 let yes = field == "automated" ? routine : (field != "response" && !routine)

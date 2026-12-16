@@ -9,9 +9,13 @@ enum Page: String, Hashable {
     case hidden = "Hidden"
     case seeing = "Following"
     case followUps = "Follow-ups"
+    case newsletters = "Newsletters"
+    case updates = "Updates"
     case requests = "Tracked Requests"
     case archive = "Archive"
     case search = "Search"
+    var isMailSection: Bool { self == .newsletters || self == .updates }
+
     var bucket: Bucket? {
         switch self {
         case .later: .later
@@ -77,6 +81,8 @@ struct ListRequest: Equatable {
         case .inbox: scope == .priority ? item.isPriority(at: now) : item.inInbox
         case .workspace: item.hasConversationDraft || item.saved || !item.draft.isEmpty || item.document != nil
         case .followUps: item.awaitingMe
+        case .newsletters: item.mailKind == .newsletter
+        case .updates: item.mailKind == .update
         case .requests: item.trackedEntries.contains { ($0.section == .history) == history }
         case .people: false
         default: true
@@ -207,7 +213,9 @@ extension Model {
         if route.thread == item.id { back() }
         let remaining = rows
         selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id
-        notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(bucket.label)", undo: undo)
+        let inbox = bucket == .seeing && (item.bucket == .hidden || undo.route.page.isMailSection) && rule == nil
+        let destination = inbox ? "Inbox" : bucket.label
+        notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(destination)", undo: undo)
     }
     func undo() {
         guard let previous = reversal else { return }

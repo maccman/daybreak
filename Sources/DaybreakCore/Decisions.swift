@@ -32,6 +32,9 @@ package struct MailSignals: Codable, Equatable, Sendable {
     var important: Double?
     // A separate, local-only score for inclusion in Priority, independent of category confidence.
     var priority: Double?
+    // Older classifications predate the separate Gmail kind question.
+    var kind: MailKind?
+    var kindConfidence: Double?
 
     var lowRisk: Bool {
         guard let automated, let important else { return false }
@@ -395,7 +398,7 @@ package struct Decisions: Sendable {
     }
 
     static func decode(_ answers: [Answer], mail: Bool) throws -> InboxDecision {
-        guard answers.count == (mail ? 6 : 2),
+        guard answers.count == (mail ? mailQuestionCount : 2),
             let route = answers.first(where: { $0.name == "attention" && $0.type == "choice" }),
             let topic = answers.first(where: { $0.name == "category" && $0.type == "choice" }),
             let confidence = route.confidence, (0...1).contains(confidence),
@@ -406,13 +409,17 @@ package struct Decisions: Sendable {
         var result = InboxDecision(
             attention: attention, category: category, confidence: confidence, categoryConfidence: categoryConfidence)
         if mail {
-            guard let request = answers.first(where: { $0.name == "request" })?.validProbability,
+            guard let type = answers.first(where: { $0.name == "kind" && $0.type == "choice" }),
+                let kind = MailKind(rawValue: type.choice ?? ""),
+                let kindConfidence = type.confidence, (0...1).contains(kindConfidence),
+                let request = answers.first(where: { $0.name == "request" })?.validProbability,
                 let automated = answers.first(where: { $0.name == "automated" })?.validProbability,
                 let important = answers.first(where: { $0.name == "important" })?.validProbability,
                 let response = answers.first(where: { $0.name == "response" })?.validProbability
             else { throw DecisionError.invalid }
             result.signals = MailSignals(
-                request: request, response: response, automated: automated, important: important)
+                request: request, response: response, automated: automated, important: important,
+                kind: kind, kindConfidence: kindConfidence)
         }
         return result
     }
@@ -497,6 +504,9 @@ package struct Decisions: Sendable {
         let mail = evidence.source == Source.gmail.rawValue
         if mail {
             payload.questions += [
+                .init(
+                    name: "kind", instructions: MailKind.question,
+                    choices: MailKind.allCases.map { ["value": $0.rawValue, "description": $0.instruction] }),
                 .init(name: "automated", instructions: MailSignals.automationQuestion),
                 .init(name: "important", instructions: MailSignals.importanceQuestion),
                 .init(
@@ -531,7 +541,9 @@ package struct Decisions: Sendable {
         }
     }
 
-    static let groupSize = 10
+    // Keep grouped requests within the previous budget of 60 questions.
+    static let mailQuestionCount = 7
+    static let groupSize = 60 / mailQuestionCount
     enum Outcome: Sendable {
         case decision(InboxDecision)
         case retry, refused
