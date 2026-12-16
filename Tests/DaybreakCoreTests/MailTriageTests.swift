@@ -906,11 +906,14 @@ private func pitchWithAttachment() throws -> Inbox {
     #expect(await db.existingMail(contacts: []).isEmpty)
 }
 
-@Test func inboundDemoRequestIsProtectedEvenWhenMistakenForAPitch() async throws {
+@Test func buyerInquiriesAndExistingRelationshipsAreProtectedEvenWhenMistakenForAPitch() async throws {
     for body in [
         "We are evaluating your software. Do you do demonstrations?",
         "Can I see a demo of your service?",
         "Could you send a quote for one of your products?",
+        "Thanks for your early investment. We are raising again this quarter.",
+        "As an existing customer, you can renew next month.",
+        "Thank you for backing us last year. The latest report is attached.",
     ] {
         var db = sorted(try incoming("Sales", body: body))
         let input = try #require(db.candidate(db.items[0]))

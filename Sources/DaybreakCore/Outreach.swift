@@ -7,9 +7,16 @@ extension MailRoute {
         #"\b(?:evaluating|trying out|buying|purchasing|(?:demo|trial|quote) (?:of|for)) (?:one of )?your\b"#
     )
 
+    // A different address or a partial sync can obscure an existing relationship.
+    private static let existingRelationship = pattern(
+        #"\b(?:as (?:an? |our )?(?:existing|current|returning) (?:customer|client|investor|partner)"#
+            + #"|(?:thanks|thank you) for (?:backing us|your (?:\w+ ){0,2}(?:investment|order|business|partnership))"#
+            + #"|your (?:previous|earlier|past|continued|ongoing) (?:support|investment|order|business|partnership))\b"#
+    )
+
     static func protectFromOutreach(subject: String, message: String) -> Bool {
         let text = (subject + " " + message).singleLine
-        return accessCode.matches(text) || buyingIntent.matches(text)
+        return accessCode.matches(text) || buyingIntent.matches(text) || existingRelationship.matches(text)
     }
 }
 
