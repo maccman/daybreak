@@ -289,10 +289,23 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         return chunks.map { "=?UTF-8?B?\(Data($0.utf8).base64EncodedString())?=" }.joined(separator: "\r\n ")
     }
 
-    package func raw() throws -> String {
+    static func displayName(_ value: String?, for address: String) -> String? {
+        guard let value, value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { return nil }
+        let name = value.trimmed
+        return name.isEmpty || name.lowercased() == address ? nil : name
+    }
+
+    private func fromHeader(_ senderName: String?) -> String {
+        guard let name = Self.displayName(senderName, for: from) else { return from }
+        // Keep ordinary names readable. Encoded words protect punctuation and fold long names safely.
+        let simple = name.utf8.count <= 60 && name.matches(#"^[a-zA-Z0-9 -]+$"#)
+        return "\(simple ? name : Self.encoded(name)) <\(from)>"
+    }
+
+    package func raw(senderName: String? = nil) throws -> String {
         guard try prepared(people: [], account: from) == self else { throw Problem("Review the updated draft.") }
         func wrap(_ field: String) -> String { field.replacingOccurrences(of: ", ", with: ",\r\n ") }
-        var headers = ["From: \(from)", "To: \(wrap(to))"]
+        var headers = ["From: \(fromHeader(senderName))", "To: \(wrap(to))"]
         if !cc.isEmpty { headers.append("Cc: \(wrap(cc))") }
         if !bcc.isEmpty { headers.append("Bcc: " + wrap(bcc.joined(separator: ", "))) }
         headers += [

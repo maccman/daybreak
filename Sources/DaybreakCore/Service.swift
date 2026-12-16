@@ -161,9 +161,10 @@ package struct Service: Sendable {
         guard !text.trimmed.isEmpty else { throw Problem("The draft is empty.") }
         switch (item.source, item.destination) {
         case (.gmail, .gmail(let thread, let to, let id, let subject)):
-            let raw = try Self.mail(to: to, id: id, subject: subject, text: text)
-            let result = try await request(Self.google + "/messages/send", body: ["threadId": thread, "raw": raw])
-            _ = try result.required("id")
+            var draft = try Self.mail(to: to, id: id, subject: subject, text: text)
+            draft.thread = thread
+            let sender = try await mailSender(account: item.mailAccount)
+            _ = try await deliver(draft.prepared(people: [], account: sender.email), senderName: sender.name)
         case (.github, .github(let repo, let number)):
             guard Self.validRepo(repo), number > 0 else { throw Problem("Invalid issue.") }
             let result = try await request(

@@ -83,6 +83,29 @@ private func temp() throws -> URL {
     #expect(throws: Problem.self) { try injected.raw() }
 }
 
+@Test func senderNameOnlyChangesTheFromHeader() throws {
+    var draft = MailDraft()
+    draft.to = "team@example.org"
+    draft.subject = "Plan"
+    draft.text = "Please review."
+    let ready = try draft.prepared(people: [], account: mailboxUser)
+    func wire(_ name: String?) throws -> String {
+        let data = try #require(Data(urlEncoded: ready.raw(senderName: name)))
+        return String(decoding: data, as: UTF8.self)
+    }
+    let original = try wire(nil)
+    #expect(original.hasPrefix("From: \(mailboxUser)\r\n"))
+    for invalid in ["   ", mailboxUser.uppercased(), "Test\r\nBcc: hidden@example.org", "Bad\u{0}Name"] {
+        #expect(try wire(invalid) == original)
+    }
+    let name = #"Díaz, "Ana""#
+    let encoded = Data(name.utf8).base64EncodedString()
+    let rest = original.dropFirst("From: \(mailboxUser)".count)
+    #expect(try wire(name) == "From: =?UTF-8?B?\(encoded)?= <\(mailboxUser)>" + rest)
+    #expect(try wire("  Sam Taylor  ") == "From: Sam Taylor <\(mailboxUser)>" + rest)
+    #expect(ready.from == mailboxUser)
+}
+
 private func fixture(_ id: String, sent: Bool = false) -> String {
     let labels = sent ? "SENT" : "INBOX"
     let from = sent ? mailboxUser : "person@example.org"
@@ -225,7 +248,7 @@ private actor DelayedSent {
     let delayed = DelayedSent()
     let api = Service(
         token: "fixture", transport: Transport { request in try await delayed.fetch(request, draft: draft) })
-    await #expect(throws: URLError.self) { try await api.deliver(draft) }
+    await #expect(throws: URLError.self) { try await api.deliver(draft, senderName: nil) }
     let restarted = InboxWriter(url: file)
     var stored = try #require(restarted.load().drafts.first)
     #expect(stored.attempted != nil)

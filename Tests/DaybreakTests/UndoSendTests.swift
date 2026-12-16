@@ -1,8 +1,8 @@
-import DaybreakCore
 import Foundation
 import Testing
 
 @testable import Daybreak
+@testable import DaybreakCore
 
 @MainActor private func newDraft(_ model: Model) -> MailDraft {
     model.db.accounts = [.gmail]
@@ -221,6 +221,25 @@ private func unexpectedService() async throws -> Service {
     }
 }
 
+@Test @MainActor func aDifferentGmailSenderLeavesTheDraftUnsentAndEditable() async throws {
+    try await withInbox { model in
+        let draft = newDraft(model)
+        try model.queueSend(draft, delay: .zero) {
+            Service(
+                token: "fixture",
+                transport: Transport { request in
+                    #expect(request.httpMethod == "GET" && request.url?.lastPathComponent == "sendAs")
+                    return Data(#"{"sendAs":[{"sendAsEmail":"other@example.org","isPrimary":true}]}"#.utf8)
+                })
+        }
+        let pending = try #require(model.pendingSend)
+        await pending.job.value
+        #expect(model.error?.contains("another account") == true)
+        #expect(model.posting == nil && model.db.drafts == [draft])
+        #expect(try model.store.load().drafts == [draft])
+    }
+}
+
 @Test @MainActor func expiredSendRecordsAnAttemptBeforeGmailAndKeepsUncertainDeliveriesLocked() async throws {
     try await withInbox { model in
         let draft = newDraft(model)
@@ -230,6 +249,12 @@ private func unexpectedService() async throws -> Service {
             return Service(
                 token: "fixture",
                 transport: Transport { request in
+                    if request.url?.lastPathComponent == "sendAs" {
+                        #expect(try Persistence(url: url).load().drafts.first?.attempted == nil)
+                        return Data(
+                            #"{"sendAs":[{"sendAsEmail":"support@studio.example","isPrimary":true,"displayName":"Studio"}]}"#
+                                .utf8)
+                    }
                     #expect(request.url?.path.hasSuffix("/messages/send") == true)
                     let persisted = try #require(Persistence(url: url).load().drafts.first)
                     #expect(persisted.id == draft.id && persisted.attempted != nil)
@@ -255,8 +280,21 @@ private func unexpectedService() async throws -> Service {
             Service(
                 token: "fixture",
                 transport: Transport { request in
+                    if request.url?.path.hasSuffix("/settings/sendAs") == true {
+                        return Data(
+                            #"{"sendAs":[{"sendAsEmail":"support@studio.example","isPrimary":true,"displayName":""}]}"#
+                                .utf8)
+                    }
+                    if request.url?.path == "/v1/people/me" {
+                        return Data(#"{"names":[{"displayName":"Sam Taylor"}]}"#.utf8)
+                    }
                     if request.httpMethod == "POST" {
                         #expect(request.url?.path.hasSuffix("/messages/send") == true)
+                        let body = try JSONDecoder().decode([String: String].self, from: #require(request.httpBody))
+                        let data = try #require(Data(urlEncoded: body["raw"] ?? ""))
+                        #expect(
+                            String(decoding: data, as: UTF8.self).hasPrefix(
+                                "From: Sam Taylor <support@studio.example>\r\n"))
                         return Data(#"{"id":"sent","threadId":"reply"}"#.utf8)
                     }
                     #expect(request.url?.path.hasSuffix("/threads/reply") == true)
