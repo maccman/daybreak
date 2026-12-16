@@ -338,6 +338,7 @@ extension Service {
             let addresses = Address.parse(from, strict: true)
             let email = addresses.count == 1 ? addresses[0] : ""
             let mine = labels.contains("SENT")
+            let unread = labels.contains("UNREAD")
             let name = from.components(separatedBy: "<").first?.replacingOccurrences(of: "\"", with: "").trimmed ?? ""
             let to = Address.parse(header("to"))
             let reply = Address.parse(header("reply-to").fallback(from), strict: true)
@@ -431,6 +432,7 @@ extension Service {
                     || labels.contains("CATEGORY_UPDATES") || labels.contains("CATEGORY_SOCIAL"),
                 important: labels.contains("STARRED") || labels.contains("IMPORTANT"),
                 starred: labels.contains("STARRED"),
+                unread: unread,
                 unsubscribe: MailRoute.unsubscribe.matches(body) || html.contains(where: MailRoute.unsubscribe.matches))
             let tag = header("x-daybreak-team-v1")
             if !tag.isEmpty { post.mail?.teamReference = tag }
@@ -451,7 +453,7 @@ extension Service {
                 selectors.isEmpty
                 || (selectors.count == 1
                     && selectors[0]["value"].text.trimmed.matches(#"(?i)^v=BIMI1;\s*s=default\s*;?$"#))
-            if firstUnread == nil && !mine && labels.contains("UNREAD") { firstUnread = mid }
+            if firstUnread == nil && !mine && unread { firstUnread = mid }
             posts.append(post)
         }
         guard let last = posts.last, let mail = last.mail else { return nil }

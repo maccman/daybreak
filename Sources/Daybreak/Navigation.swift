@@ -177,7 +177,7 @@ extension Model {
         let timeline =
             root.usesTimeline
             ? Conversation(item: root, linked: conversations.discussions[id] ?? [], team: db.team).posts : root.posts
-        readBoundary = root.firstUnread(in: timeline).map { (id, $0) }
+        openingUnread = UnreadRange(item: root, posts: timeline)
         edit(id) {
             $0.unread = false
             $0.lastReadPostID = timeline.last?.id

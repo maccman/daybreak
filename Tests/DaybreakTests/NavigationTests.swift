@@ -38,6 +38,26 @@ import Testing
     }
 }
 
+@Test @MainActor func openingCapturesUnreadMessagesOnlyForTheCurrentVisit() async throws {
+    try await withInbox { model in
+        let sample = Samples.support()
+        model.edit(sample.id) { $0.lastReadPostID = sample.posts[0].id }
+        model.open(sample.id)
+        let opened = try #require(model.item)
+        #expect(!opened.unread && opened.lastReadPostID == sample.posts.last?.id)
+        #expect(model.unreadRange(for: opened)?.first == sample.posts[1].id)
+        #expect(model.unreadRange(for: opened)?.latest == sample.posts[3].id)
+        model.edit(sample.id) { $0.posts.append(Post("Anna", "New arrival")) }
+        #expect(model.unreadRange(for: opened)?.latest == sample.posts[3].id)
+        model.back()
+        model.forward()
+        #expect(model.item?.id == sample.id && model.unreadRange(for: opened) == nil)
+        model.back()
+        model.open(sample.id)
+        #expect(model.unreadRange(for: opened) == nil)
+    }
+}
+
 @Test @MainActor func editsFollowStableIDsAcrossReorderingAndRemoval() async throws {
     try await withInbox { model in
         let row = try #require(model.rows.first)

@@ -10,7 +10,6 @@ struct UnreadDivider: View {
         }
         .foregroundStyle(.tint)
         .padding(.top, 12)
-        .id(ReadingPosition.boundary)
     }
 
     private var line: some View { Rectangle().frame(height: 1).opacity(0.35) }
@@ -18,19 +17,28 @@ struct UnreadDivider: View {
 
 /// Respect a reader who has scrolled back. The button sits just above the pinned composer.
 struct ReadingPosition: ViewModifier {
-    static let boundary = "daybreak-unread-boundary"
     let reader: ScrollViewProxy
     let posts: [Post]
-    let firstUnread: String?
+    let latestUnread: String?
     let startAtEnd: Bool
     var outgoingID: String?
+    @State private var openingTarget: String?
     @State private var following = true
     @State private var additions = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Viewport: Equatable {
         let size: CGSize
+        let atBottom: Bool
         let nearBottom: Bool
+
+        init(_ geometry: ScrollGeometry) {
+            size = geometry.containerSize
+            // visibleRect includes the area behind the pinned composer.
+            let gap = geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY
+            atBottom = gap <= 1
+            nearBottom = gap < 54
+        }
     }
 
     func body(content: Content) -> some View {
@@ -38,28 +46,34 @@ struct ReadingPosition: ViewModifier {
             .onAppear {
                 if outgoingID != nil {
                     reader.scrollTo("end", anchor: .bottom)
-                } else if let firstUnread, posts.contains(where: { $0.id == firstUnread }) {
-                    reader.scrollTo(Self.boundary, anchor: .top)
+                } else if let latestUnread, posts.contains(where: { $0.id == latestUnread }) {
+                    openingTarget = latestUnread
+                    reader.scrollTo(latestUnread, anchor: .top)
                 } else if startAtEnd {
                     reader.scrollTo("end", anchor: .bottom)
                 }
             }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { openingTarget = nil }
+            }
             .onChange(of: outgoingID) { _, id in
+                openingTarget = nil
                 if id != nil { reader.scrollTo("end", anchor: .bottom) }
             }
-            .onScrollGeometryChange(for: Viewport.self) { geometry in
-                Viewport(
-                    size: geometry.containerSize,
-                    nearBottom: geometry.contentSize.height - geometry.visibleRect.maxY < 54)
-            } action: { old, new in
-                // Keep Undo in view when a long reply reflows, unless the reader scrolled away.
-                if outgoingID != nil, old.nearBottom, old.size != new.size, !new.nearBottom {
-                    reader.scrollTo("end", anchor: .bottom)
+            .onScrollGeometryChange(for: Viewport.self, of: { Viewport($0) }) { old, new in
+                if old.size != new.size {
+                    // A summary loading above a short reply can push it behind the composer.
+                    if let openingTarget, old.atBottom, !new.atBottom {
+                        reader.scrollTo(openingTarget, anchor: .top)
+                    } else if outgoingID != nil, old.nearBottom, !new.nearBottom {
+                        reader.scrollTo("end", anchor: .bottom)
+                    }
                 }
                 following = new.nearBottom
                 if new.nearBottom { additions = 0 }
             }
             .onChange(of: posts.map(\.id)) { old, new in
+                openingTarget = nil
                 guard let last = posts.last, old.last != last.id, new.count > old.count else { return }
                 if following || last.mine {
                     reader.scrollTo("end", anchor: .bottom)
@@ -83,8 +97,8 @@ struct ReadingPosition: ViewModifier {
 }
 
 extension Model {
-    func boundary(for item: Item) -> String? {
-        guard ![.requests, .followUps].contains(route.page), readBoundary?.thread == item.id else { return nil }
-        return readBoundary?.post
+    func unreadRange(for item: Item) -> UnreadRange? {
+        guard ![.requests, .followUps].contains(route.page), openingUnread?.thread == item.id else { return nil }
+        return openingUnread
     }
 }

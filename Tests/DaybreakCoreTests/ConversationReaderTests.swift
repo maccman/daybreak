@@ -3,6 +3,34 @@ import Testing
 
 @testable import DaybreakCore
 
+@Test func openingSkipsReadGmailRepliesAndSentMail() throws {
+    let messages: [[String: Any]] = [
+        ["id": "one", "labelIds": ["UNREAD"]],
+        ["id": "two", "labelIds": ["INBOX"]],
+        ["id": "three", "labelIds": ["UNREAD"]],
+        ["id": "four", "labelIds": ["INBOX"]],
+        ["id": "five", "labelIds": ["SENT", "UNREAD"]],
+    ]
+    var item = try #require(Service.parseThread(JSON(["messages": messages]), id: "thread"))
+    let unread = try #require(UnreadRange(item: item, posts: item.posts))
+    #expect(unread.first == "one")
+    #expect(unread.latest == "three")
+    item.lastReadPostID = "one"
+    #expect(UnreadRange(item: item, posts: item.posts)?.first == "three")
+    item.lastReadPostID = "three"
+    #expect(UnreadRange(item: item, posts: item.posts) == nil)
+}
+
+@Test func openingOlderMailKeepsTheFirstUnreadVisibleInHistory() throws {
+    var item = Samples.support()
+    item.posts = (0..<7).map { Post("A", "Message \($0)") } + [Post("You", "Sent", mine: true)]
+    item.initialUnreadPostID = item.posts[1].id
+    let unread = try #require(UnreadRange(item: item, posts: item.posts))
+    #expect(unread.latest == item.posts[6].id)
+    let window = ReaderHistory(posts: item.posts, unread: unread.first, showAll: false)
+    #expect(window.earlier(in: item.posts) == 1)
+}
+
 @Test func historyProtectsUnreadMessagesAndKeepsTheWindowStable() {
     let posts = (0..<7).map { Post("A", "Message \($0)") }
     let window = ReaderHistory(posts: posts, unread: nil, showAll: false)

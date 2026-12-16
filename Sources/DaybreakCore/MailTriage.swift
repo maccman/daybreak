@@ -7,6 +7,7 @@ struct MailHints: Codable, Equatable, Sendable {
     let automated: Bool
     let important: Bool
     var starred: Bool?
+    var unread: Bool?
     var unsubscribe: Bool?
 }
 
