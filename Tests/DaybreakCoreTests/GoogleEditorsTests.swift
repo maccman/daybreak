@@ -118,3 +118,11 @@ import Testing
     #expect(tsv.contains(entry.request.ask.owner) && tsv.contains(entry.request.ask.title))
     #expect(!tsv.contains("Confidential response") && !tsv.contains("Private"))
 }
+
+@Test func sheetPreviewMatchesTheLiteralCellsSentToGoogle() throws {
+    #expect(try SheetTab.parseTSV("Item\t\tTotal\r\n001\t\t=1+2") == [["Item", "", "Total"], ["001", "", "=1+2"]])
+    #expect(try SheetTab.parseTSV("A\tB\n\nC\t") == [["A", "B"], [""], ["C", ""]])
+    #expect(throws: Problem.self) { try SheetTab.parseTSV(String(repeating: "a\n", count: 1000)) }
+    #expect(throws: Problem.self) { try SheetTab.parseTSV(String(repeating: "\t", count: 26)) }
+    #expect(throws: Problem.self) { try SheetTab.parseTSV(String(repeating: "a", count: 500_001)) }
+}

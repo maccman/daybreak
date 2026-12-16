@@ -32,6 +32,17 @@ package struct SheetTab: Sendable, Equatable {
     package let title: String
     package let range: String
 
+    package static func parseTSV(_ content: String) throws -> [[String]] {
+        guard content.utf8.count <= 500_000 else { throw Problem("Paste up to 500 KB of content.") }
+        let lines = content.split(maxSplits: 1000, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        guard lines.count <= 1000 else { throw Problem("Paste up to 1,000 rows.") }
+        return try lines.map { line in
+            let values = line.split(separator: "\t", maxSplits: 26, omittingEmptySubsequences: false)
+            guard values.count <= 26 else { throw Problem("Paste up to 26 columns.") }
+            return values.map(String.init)
+        }
+    }
+
     init?(_ sheet: JSON) {
         let properties = sheet["properties"]
         let name = properties["title"].text
@@ -124,13 +135,9 @@ extension Service {
         case .sheet:
             var body: [String: Any] = ["properties": ["title": name]]
             if !content.isEmpty {
-                let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-                guard lines.count <= 1000 else { throw Problem("Paste up to 1,000 rows.") }
-                let rows = try lines.map { line in
-                    let values = line.split(separator: "\t", omittingEmptySubsequences: false)
-                    guard values.count <= 26 else { throw Problem("Paste up to 26 columns.") }
+                let rows = try SheetTab.parseTSV(content).map { values in
                     // Literal strings only, including cells that begin with '='.
-                    return ["values": values.map { ["userEnteredValue": ["stringValue": String($0)]] }]
+                    ["values": values.map { ["userEnteredValue": ["stringValue": $0]] }]
                 }
                 body["sheets"] = [["data": [["rowData": rows]]]]
             }

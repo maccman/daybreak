@@ -113,9 +113,10 @@ struct ThreadView: View {
                 Label("Send via \(frozen.source.rawValue)?", systemImage: "paperplane").font(.title3.weight(.semibold))
                 if frozen.source == .drive, let account = m.db.driveAccount {
                     Text(verbatim: frozen.destinationName).textSelection(.enabled).lineLimit(2)
-                    Text(verbatim: frozen.posts.first?.text ?? "").lineLimit(3).foregroundStyle(.secondary)
+                    Text(verbatim: frozen.posts.first?.text ?? "").lineLimit(4).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("Reply as \(account.email). People with access to the file may see this comment.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("To \(frozen.destinationName)").textSelection(.enabled)
                     Text(frozen.title).foregroundStyle(Color.dim).lineLimit(2)

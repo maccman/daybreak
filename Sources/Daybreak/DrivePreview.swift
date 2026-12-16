@@ -117,30 +117,7 @@ private struct SheetGrid: View {
                 if rows.isEmpty {
                     ContentUnavailableView("No values in this range", systemImage: "tablecells")
                 } else {
-                    let columns = rows.map(\.count).max() ?? 0
-                    ScrollView([.horizontal, .vertical]) {
-                        LazyVStack(alignment: .leading, spacing: 1, pinnedViews: .sectionHeaders) {
-                            Section {
-                                ForEach(rows.indices, id: \.self) { index in
-                                    HStack(spacing: 1) {
-                                        cell(String(index + 1), header: true, number: true)
-                                        ForEach(0..<columns, id: \.self) { column in
-                                            cell(column < rows[index].count ? rows[index][column] : "")
-                                        }
-                                    }
-                                }
-                            } header: {
-                                HStack(spacing: 1) {
-                                    cell("", header: true, number: true)
-                                    ForEach(0..<columns, id: \.self) { column in
-                                        cell(String(UnicodeScalar(65 + column)!), header: true)
-                                    }
-                                }.background(Color.edge)
-                            }
-                        }.background(Color.rule)
-                    }
-                    .defaultScrollAnchor(.topLeading, for: .alignment)
-                    .background(Color.paper)
+                    SheetCells(rows: rows)
                 }
                 Divider()
                 Text(verbatim: "Preview · " + tab.range).font(.caption).foregroundStyle(.secondary).padding(8)
@@ -158,12 +135,43 @@ private struct SheetGrid: View {
             }
         }
     }
+}
+
+private struct SheetCells: View {
+    let rows: [[String]]
+
+    var body: some View {
+        let columns = rows.map(\.count).max() ?? 0
+        ScrollView([.horizontal, .vertical]) {
+            LazyVStack(alignment: .leading, spacing: 1, pinnedViews: .sectionHeaders) {
+                Section {
+                    ForEach(rows.indices, id: \.self) { index in
+                        HStack(spacing: 1) {
+                            cell(String(index + 1), header: true, number: true)
+                            ForEach(0..<columns, id: \.self) { column in
+                                cell(column < rows[index].count ? rows[index][column] : "")
+                            }
+                        }
+                    }
+                } header: {
+                    HStack(spacing: 1) {
+                        cell("", header: true, number: true)
+                        ForEach(0..<columns, id: \.self) { column in
+                            cell(String(UnicodeScalar(65 + column)!), header: true)
+                        }
+                    }.background(Color.edge)
+                }
+            }.background(Color.rule)
+        }
+        .defaultScrollAnchor(.topLeading, for: .alignment)
+        .background(Color.paper)
+    }
 
     private func cell(_ text: String, header: Bool = false, number: Bool = false) -> some View {
         Text(verbatim: text).lineLimit(1).textSelection(.enabled)
             .font(header ? .caption.monospacedDigit() : .body).foregroundStyle(header ? Color.dim : Color.ink)
             .padding(.horizontal, 8).frame(width: number ? 50 : 140, height: 29, alignment: header ? .center : .leading)
-            .background(header ? Color.shell : Color.paper).help(text)
+            .background(header ? Color.shell : Color.paper, in: Rectangle()).help(text)
     }
 }
 
@@ -173,6 +181,7 @@ struct NewDriveFile: View {
     @State var title = ""
     @State var content = ""
     var created: ((DriveFile) -> Void)?
+    @State private var previewRows: [[String]]?
     @State private var saving = false
     @State private var issue: String?
     @State private var result: CreatedFile?
@@ -189,7 +198,9 @@ struct NewDriveFile: View {
             if let result {
                 Label("Created in My Drive", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 Text(verbatim: result.file.name).font(.headline).lineLimit(2)
-                if let warning = result.warning { Text(warning).foregroundStyle(.orange) }
+                if let warning = result.warning {
+                    Text(warning).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
                 HStack {
                     if let url = result.file.url() {
                         CopyDriveLink(url: url)
@@ -200,19 +211,37 @@ struct NewDriveFile: View {
                 }
             } else {
                 TextField("File name", text: $title).textFieldStyle(.roundedBorder).disabled(saving)
-                Text(
-                    kind == .doc
-                        ? "Optional plain text"
-                        : "Optional table · Paste tab-separated values, up to 1,000 rows and 26 columns."
-                )
-                .foregroundStyle(.secondary).font(.callout)
-                TextEditor(text: $content).font(kind == .doc ? .body : .body.monospaced())
-                    .padding(8).frame(height: 200).background(Color.paper, in: .rect(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule) }.disabled(saving)
-                if let issue { Text(issue).foregroundStyle(.orange).textSelection(.enabled) }
                 HStack {
-                    Text("Creates a new file in My Drive. Daybreak won’t share it with anyone.")
-                        .font(.callout).foregroundStyle(.secondary)
+                    Text(
+                        kind == .doc
+                            ? "Optional plain text"
+                            : "Optional table · Paste tab-separated values, up to 1,000 rows and 26 columns."
+                    ).foregroundStyle(.secondary).font(.callout)
+                    if kind == .sheet {
+                        Spacer()
+                        Button(previewRows == nil ? "Preview table" : "Edit table") {
+                            if previewRows == nil { previewTable() } else { previewRows = nil }
+                        }.disabled(content.isEmpty || saving)
+                    }
+                }
+                Group {
+                    if let previewRows {
+                        SheetCells(rows: previewRows)
+                    } else {
+                        TextEditor(text: $content).font(kind == .doc ? .body : .body.monospaced())
+                            .padding(8).disabled(saving)
+                    }
+                }
+                .frame(height: kind == .sheet ? 210 : 200).background(Color.paper)
+                .clipShape(.rect(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.rule) }
+                if let issue {
+                    Text(issue).foregroundStyle(.orange).textSelection(.enabled).fixedSize(
+                        horizontal: false, vertical: true)
+                }
+                HStack {
+                    Text("Creates a file in My Drive without sharing it.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if saving { ProgressView().controlSize(.small) }
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(saving)
@@ -233,6 +262,18 @@ struct NewDriveFile: View {
                     }.keyboardShortcut(.defaultAction).disabled(title.trimmed.isEmpty || saving)
                 }
             }
-        }.padding(22).frame(width: 560).interactiveDismissDisabled(saving)
+        }.padding(22).frame(width: kind == .sheet ? 680 : 560).interactiveDismissDisabled(saving)
+            .onAppear {
+                if kind == .sheet && !content.isEmpty { previewTable() }
+            }
+    }
+
+    private func previewTable() {
+        do {
+            previewRows = try SheetTab.parseTSV(content)
+            issue = nil
+        } catch {
+            issue = error.localizedDescription
+        }
     }
 }
