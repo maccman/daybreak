@@ -172,7 +172,7 @@ struct LookupPanel: View {
                 case .chat(let id):
                     if let c = m.visibleItem(id) {
                         ConversationAvatar(item: c, size: 32).overlay(alignment: .topTrailing) {
-                            if c.unread && row.location == .inbox {
+                            if c.unread && row.location == .inbox(.priority) {
                                 Circle().fill(.blue).frame(width: 8, height: 8)
                                     .overlay(Circle().stroke(dark ? Color.black : .white, lineWidth: 1.3))
                             }
@@ -185,7 +185,7 @@ struct LookupPanel: View {
                     if let place = row.location {
                         HStack(spacing: 5) {
                             Image(systemName: place.symbol).font(.system(size: 12))
-                            Text(place.rawValue)
+                            Text(place.title)
                         }.fixedSize().font(.system(size: 12.5)).foregroundStyle(.secondary)
                     }
                 case .command(let cmd):

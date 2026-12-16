@@ -49,7 +49,7 @@ struct ConversationView: View {
                     }.help(item.bucket == .closed ? "Reopen" : "Archive for me  E")
                     Menu {
                         if item.inInbox {
-                            Button(item.pinned == true ? "Unpin" : "Pin to Inbox") { m.togglePin(item) }
+                            Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) }
                         }
                         if m.jobs[item.id] != nil {
                             Button("Stop drafting") { m.jobs[item.id]?.cancel() }

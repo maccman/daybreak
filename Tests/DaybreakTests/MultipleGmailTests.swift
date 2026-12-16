@@ -386,9 +386,30 @@ private final class FakeGmail: Sendable {
     }
 }
 
+@Test @MainActor func globalPagesPreserveTheInboxAccountWithoutFilteringTheDirectory() async throws {
+    try await withMailboxes { model, _, _, _ in
+        model.chooseScope(.priority)
+        model.filterMailbox(work)
+        model.showMailboxPage(.people)
+        #expect(model.route.filters.mailAccount == nil)
+        model.showMailboxPage(.search, query: "Project")
+        await model.runSearch()
+        #expect(Set(model.rows.compactMap(\.mailAccount)) == Set([home, work]))
+        model.closeSearch()
+        model.showMailboxPage(.requests)
+        #expect(model.route.filters.mailAccount == nil)
+        model.showMailboxPage(.inbox)
+        #expect(model.route.filters.mailAccount == work && model.inboxScope == .priority)
+        model.showMailboxPage(.archive)
+        model.filterMailbox(home)
+        model.showMailboxPage(.inbox)
+        #expect(model.route.filters.mailAccount == home)
+    }
+}
+
 @Test @MainActor func conversationNavigationRetainsTheSelectedMailbox() async throws {
     try await withMailboxes { model, _, _, _ in
-        model.switchTab(.stream)
+        model.chooseScope(.all)
         model.filterMailbox(work)
         let row = try #require(model.rows.first)
         model.open(row.id)
@@ -400,8 +421,12 @@ private final class FakeGmail: Sendable {
         model.db.keep(draft)
         model.filterMailbox(home)
         #expect(model.item == nil && model.newMessage == nil && model.draftRow == nil)
-        model.switchTab(.archive)
+        model.showMailboxPage(.archive)
         #expect(model.route.filters.mailAccount == home)
+        model.showMailboxPage(.later)
+        model.showMailboxPage(.inbox)
+        #expect(model.inboxScope == .all && model.route.filters.mailAccount == home)
+        model.showMailboxPage(.archive)
         model.compose()
         #expect(model.newMessage?.from == home)
         model.startSearch()

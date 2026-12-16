@@ -481,7 +481,9 @@ private struct GeneralSettings: View {
                         get: { m.db.preferences.agentVisibility ?? .decisions },
                         set: { m.db.preferences.agentVisibility = $0 })
                 ) {
-                    ForEach(AgentVisibility.allCases, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
+                    ForEach(AgentVisibility.allCases, id: \.self) { choice in
+                        Text(choice == .stream ? "Keep out of Priority" : choice.rawValue).tag(choice)
+                    }
                 }
                 Toggle(
                     "Include recent emails from teammates",
@@ -489,7 +491,7 @@ private struct GeneralSettings: View {
                         get: { m.db.preferences.includeRecentTeam != false },
                         set: { m.db.preferences.includeRecentTeam = $0 }))
                 Text(
-                    "Include direct mail from teammates in People for three days. Pinned conversations stay in Inbox. Stream keeps all active conversations in time order."
+                    "Include direct mail from teammates in People for three days. Pinned conversations stay at the top of Priority. All shows active conversations in time order."
                 )
                 .font(.callout).foregroundStyle(.secondary)
                 Toggle("Summarize messages automatically", isOn: $m.automaticSummaries)
@@ -591,7 +593,7 @@ struct KeysView: View {
         ("Quick Lookup", "⌘K"), ("Search", "⌘F"), ("Toggle avatars", "⌃⌘S"), ("Sync", "⌘R"), ("New message", "⌘N"),
         ("New agent conversation", "⇧⌘N"),
         ("Navigate", "↑ ↓  or  K J"),
-        ("Open", "↵"), ("Inbox, Stream, Archive", "⌘1, ⌘2, ⌘3"), ("Drafts & saved", "⌘5"), ("Connections", "⌘4"),
+        ("Open", "↵"), ("Priority, All, Archive", "⌘1, ⌘2, ⌘3"), ("Drafts & saved", "⌘5"), ("Connections", "⌘4"),
         ("Follow-ups", "⌘6"),
         ("Newsletters", "⌘7"), ("Updates", "⌘8"),
         ("Clear filters or go back", "Esc"), ("Reply to latest", "R"), ("Team chat", "T"),

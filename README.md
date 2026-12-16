@@ -32,9 +32,10 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team** and click **Simulate send**. Your message appears in the thread immediately. Click **Undo** beneath it within five seconds to keep editing.
 2. Choose **Reply All** in the composer. Review the suggested reply, then edit or dismiss it. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Go → Tracked Requests** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Tracked Requests. Marketing’s question remains open.
-4. **Inbox** starts with up to 12 conversations. Right-click a conversation and choose **Pin to Inbox** to keep it at the top. **Stream** shows all active conversations in time order. Press **E** to move one to **Archive** and **Z** to undo. These changes stay in Daybreak. **Settings → General** controls the list size, recent team mail and which agent reports reach Inbox.
-5. Press **⌘K** and search for Anna. Press **Tab** for actions such as **Discuss with Team**, or **Return** to open the conversation. **⌘F** searches the full local history in the sidebar. The magnifying glass opens filters for account, source, category, unread status and agent reports. Use **View → Layout** to change the row layout or hide previews.
-6. Click the sidebar button or press **⌃⌘S** to switch between the full list and avatars. **View → Sidebar → Automatic** switches to avatars below 1,000 points. Choose **Daybreak → Settings** or press **⌘,** to open Settings. Press **⌘4** for Connections. Connecting an account hides the samples. Show or reset them in **Settings → General**. The **Go** menu includes Follow-ups, Later, Hidden and Tracked Requests.
+4. In **Inbox**, choose **Priority** for a shortlist of up to 12 conversations by default, or **All** for every active conversation, newest first. Right-click a conversation and choose **Pin to Priority** to keep it at the top of the shortlist. **Settings → General** controls the list size, recent team mail and which agent reports reach Priority.
+5. Press **E** to archive a conversation in Daybreak and **Z** to undo. Archived conversations leave both inbox views and stay searchable. Click the **Inbox** heading to open **Archive**, **Later**, **Hidden** and other mailboxes.
+6. Press **⌘K** and search for Anna. Press **Tab** for actions such as **Discuss with Team**, or **Return** to open the conversation. **⌘F** searches the full local history in the sidebar. The magnifying glass opens filters for account, source, category, unread status and agent reports. Use **View → Layout** to change the row layout or hide previews.
+7. Click the sidebar button or press **⌃⌘S** to switch between the full list and avatars. **View → Sidebar → Automatic** switches to avatars below 1,000 points. Choose **Daybreak → Settings** or press **⌘,** to open Settings. Press **⌘4** for Connections. Connecting an account hides the samples. Show or reset them in **Settings → General**. The **Go** menu includes Follow-ups, Later, Hidden and Tracked Requests.
 
 [How team discussions and customer replies travel over Gmail](docs/CONVERSATIONS.md)
 
@@ -81,7 +82,7 @@ Click an attachment or focus it and press **Space** for Quick Look. Drag it to F
 
 ### Automatic triage
 
-Daybreak keeps new Gmail in **Stream** during AI review. You can find mail hidden by your rules or by AI in **Go → Hidden**. Search includes hidden messages. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.
+Daybreak keeps new Gmail in **All** during AI review. You can find mail hidden by your rules or by AI in **Go → Hidden**. Search includes hidden messages. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.
 
 **Hide cold outreach** is on by default with Gmail AI triage. Clear sales, recruiting and fundraising pitches from unfamiliar senders go to Hidden, even when they ask for a reply. Daybreak checks contacts and sent mail available on this Mac. An unfamiliar sender alone is never enough. Turn it off in **Settings → Triage**.
 
@@ -110,9 +111,9 @@ Open **Settings → Skills** in the app that should receive reports. Choose **In
 "$HOME/.local/bin/daybreak" notify --attention action "Wait for QA?" "I recommend waiting. Reply in the Release 43 task in Codex."
 ```
 
-By default, FYIs appear in **Stream** and action requests appear in **Inbox**. Omit `--attention` to allow optional AI triage. Local reports are one-way. Use an addressed email request for a conversation that needs a reply in Daybreak.
+By default, FYIs appear in **All** and action requests also appear in **Priority**. Omit `--attention` to allow optional AI triage. Local reports are one-way. Use an addressed email request for a conversation that needs a reply in Daybreak.
 
-Open **Stream** and use **View options → Agent reports only** to see every active report. The Dock badge counts all unread agent reports in Inbox, including FYIs. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
+Open **All** and use **View options → Agent reports only** to see every active report. The Dock badge counts all unread agent reports in Inbox, including FYIs. Messages queue while Daybreak is closed. Existing `daybreak-report` jobs still work.
 
 [Set up a scheduled task, prevent duplicate posts and resync stale skills](docs/AGENT-NOTIFICATIONS.md)
 
@@ -129,7 +130,7 @@ Open **Stream** and use **View options → Agent reports only** to see every act
 | ⌘Return | Send email or simulate a sample reply |
 | E / L / Z | Close or reopen / snooze / undo pending send or last move |
 | S | Toggle saved status |
-| ⌘1 / ⌘2 / ⌘3 | Inbox / Stream / Archive |
+| ⌘1 / ⌘2 / ⌘3 | Priority / All / Archive |
 | ⌘4 / ⌘5 / ⌘6 | Connections / Drafts & saved / Follow-ups |
 | ⌘7 / ⌘8 | Newsletters / Updates |
 | ⌘N / ⇧⌘N | New message / New agent conversation |
