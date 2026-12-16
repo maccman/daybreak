@@ -330,6 +330,24 @@ struct TriageSettings: View {
                             "Move clear pitches from unfamiliar senders to Hidden in Daybreak. Apple Intelligence can check earlier classifications on this Mac."
                         )
                     }
+                    if !engine.runsOnMac {
+                        Toggle(
+                            isOn: Binding(
+                                get: { m.db.preferences.reviewSentMail },
+                                set: { enabled in
+                                    m.db.preferences.reviewSentMail = enabled
+                                    if !enabled { m.decisions.cancelSentMail() }
+                                    m.save()
+                                }
+                            )
+                        ) {
+                            Text("Find follow-ups in sent mail")
+                            Text(
+                                "Share the subject and a short excerpt of new emails you send with \(recipient) to find replies you’re waiting for. Older mail requires confirmation."
+                            )
+                        }
+                        .disabled(test != nil || replacing || (!m.db.preferences.reviewSentMail && !ready))
+                    }
                     ExistingMailTriage(m: m)
                         .disabled(
                             m.decisions.existingMail?.running != true
@@ -366,7 +384,7 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine.runsOnMac {
                     Text(
-                        "For Gmail, \(engine.localModelName) reviews new mail and the last 30 days on this Mac, including messages older filters hid automatically. It can bring relevant mail back into your inbox."
+                        "For Gmail, \(engine.localModelName) reviews incoming and sent mail from the last 30 days and new messages on this Mac, including messages older filters hid automatically. It can bring relevant mail back into your inbox."
                     )
                 } else {
                     if m.db.preferences.needsGmailConsent {

@@ -71,11 +71,13 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var changesOnly: Bool?
     package var decision: InboxDecision?
     var followUpRevision: String?
+    var sentReviewRevision: String?
+    package var manualFollowUp: FollowUp.Section?
     package var ignoredSuggestion: String?
     package var mailAccount: String?
     package var mailSignals: MailSignals?
     var knownCorrespondent: Bool?
-    // Set only when Gmail history confirms delivery of this revision.
+    // Set only for this exact Gmail history event or a confirmed send.
     var confirmedArrival: Bool?
     var outreachCheckedRevision: String?
     var mailRoute: MailRoute?
@@ -227,6 +229,16 @@ package struct Preferences: Codable, Sendable {
     // Earlier builds only submitted Gmail after a keyword filter. With that
     // filter removed, require a fresh Gmail opt-in for each cloud provider.
     private var cloudGmailConsent: TriageEngine?
+    private var sentMailConsent: TriageEngine?
+
+    // Earlier Gmail permissions cover incoming messages only.
+    package var reviewSentMail: Bool {
+        get {
+            triage != .local && triageSources?.contains(.gmail) == true
+                && (triage.runsOnMac || sentMailConsent == triage)
+        }
+        set { sentMailConsent = newValue && triageSources?.contains(.gmail) == true ? triage : nil }
+    }
 
     private var selectedSources: Set<Source>? {
         switch triage {
@@ -248,6 +260,7 @@ package struct Preferences: Codable, Sendable {
     package var triageSources: Set<Source>? {
         get { needsGmailConsent ? selectedSources?.subtracting([.gmail]) : selectedSources }
         set {
+            if newValue?.contains(.gmail) != true { sentMailConsent = nil }
             cloudGmailConsent = !triage.runsOnMac && newValue?.contains(.gmail) == true ? triage : nil
             switch triage {
             case .geminiOAuth: geminiOAuthSources = newValue ?? []
@@ -274,6 +287,7 @@ package struct Preferences: Codable, Sendable {
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
         cloudGmailConsent = nil
+        sentMailConsent = nil
         decisionEngine =
             [.onDevice, .appleIntelligence, .jev, .gemini, .geminiOAuth].contains(engine) ? .local : engine
         geminiOAuthSources = engine == .geminiOAuth ? [] : nil
@@ -304,7 +318,7 @@ package struct InboxFilters: Equatable, Sendable {
         self.source = source
     }
 
-    func matches(_ item: Item) -> Bool {
+    package func matches(_ item: Item) -> Bool {
         (!unreadOnly || item.unread) && (!reportsOnly || item.isNotification)
             && (source == nil || source == item.source)
             && (mailAccount == nil || (!item.sample && item.mailAccount == mailAccount))
@@ -365,7 +379,7 @@ package struct Inbox: Codable, Sendable {
         for var item in incoming {
             if item.source == .gmail, !item.sample, let owner = mailbox(for: item.mailAccount) {
                 item = owner.localItem(item)
-                item.confirmedArrival = arrivals.contains(item.id) && item.posts.last?.mine == false ? true : nil
+                item.confirmedArrival = arrivals.contains(item.id) ? true : nil
             }
             let protected = protection?.contains(item) == true
             if let i = positions[item.id] {
@@ -382,7 +396,9 @@ package struct Inbox: Codable, Sendable {
                     // A listing can return new mail before its history event.
                     if item.confirmedArrival == true, old.confirmedArrival != true {
                         items[i].confirmedArrival = true
-                        if old.decision == nil && old.mailSignals == nil { changed.append(item.id) }
+                        if old.decision == nil && old.mailSignals == nil && old.sentReviewRevision != old.revision {
+                            changed.append(item.id)
+                        }
                     }
                     continue
                 }

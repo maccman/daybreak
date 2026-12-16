@@ -177,6 +177,10 @@ import Observation
         startAvailable()
     }
 
+    package func cancelSentMail() {
+        cancelMatching { $0.sent }
+    }
+
     package func cancel(source: Source? = nil, account: String? = nil, externalOnly: Bool = false) {
         func matches(_ input: DecisionInput) -> Bool {
             (source == nil || source == (input.source.agent ? .local : input.source))
@@ -184,6 +188,10 @@ import Observation
                 && (!externalOnly || !input.engine.runsOnMac)
         }
         if !externalOnly && account == nil && (source == nil || source == .gmail) { existingMail = nil }
+        cancelMatching(matches)
+    }
+
+    private func cancelMatching(_ matches: (DecisionInput) -> Bool) {
         skipped = skipped.filter { !matches($0.value) }
         pending.removeAll { matches($0.input) }
         for (id, job) in active where matches(job.input) {

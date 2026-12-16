@@ -441,7 +441,7 @@ extension Model {
         }
         let roots = changed.filter { index.parent[$0] == nil }
         let delivered = arrivals.map { roots.intersection($0) } ?? roots
-        summarizeArrivals(delivered)
+        summarizeArrivals(delivered.filter { lookup($0)?.posts.last?.mine == false })
         let eligible = roots.filter { index.discussions[$0] == nil }
         classify(eligible.intersection(delivered))
         if initial, db.preferences.triage.runsOnMac,

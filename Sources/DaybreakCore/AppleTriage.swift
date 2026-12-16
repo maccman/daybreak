@@ -24,6 +24,27 @@ package enum AppleTriage {
     }
 
     @Generable
+    struct SentReview {
+        @Guide(
+            description: "Is the writer asking the recipient to do specific work, make a decision or answer a question?"
+        )
+        let asksRecipient: Bool
+        @Guide(
+            description:
+                "Is the writer still waiting for that work or reply? Exclude information shared for reference, thanks and offers of help."
+        )
+        let outstanding: Bool
+
+        var decision: InboxDecision {
+            let actionable = asksRecipient && outstanding
+            return InboxDecision(
+                attention: actionable ? .action : .information, category: .other, confidence: 1, categoryConfidence: 1,
+                signals: MailSignals(request: outstanding ? 1 : 0, response: 0), categorical: true,
+                actionProbability: actionable ? 1 : 0)
+        }
+    }
+
+    @Generable
     struct Review {
         @Guide(
             description: """
@@ -104,6 +125,14 @@ package enum AppleTriage {
             let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: 160)
         #endif
         do {
+            if evidence.sent {
+                let review = try await session.respond(
+                    to: prompt(evidence), generating: SentReview.self, options: options
+                )
+                .content
+                try Task.checkCancellation()
+                return review.decision
+            }
             let review = try await session.respond(to: prompt(evidence), generating: Review.self, options: options)
                 .content
             try Task.checkCancellation()

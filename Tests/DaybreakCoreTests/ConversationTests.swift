@@ -223,14 +223,14 @@ private func decoded(_ draft: MailDraft) throws -> String {
 @Test func trackedRequestsKeepActionsAndOutcomesSeparateFromAIMail() throws {
     let examples = Samples.make()
     var budget = try #require(examples.first { $0.id == "sample-budget" })
-    #expect(budget.trackedEntries.map(\.section) == [.yourTurn, .waiting])
-    let first = try #require(budget.trackedEntries.first?.request)
+    #expect(budget.followUps.map(\.section) == [.yourTurn, .waiting])
+    let first = try #require(budget.followUps.first?.request)
     try budget.resolveSample(first, text: "Approve the smaller increase.")
-    #expect(budget.trackedEntries.map(\.section) == [.history, .waiting])
-    #expect(budget.trackedEntries.first?.detail == "Approve the smaller increase.")
+    #expect(budget.followUps.map(\.section) == [.history, .waiting])
+    #expect(budget.followUps.first?.detail == "Approve the smaller increase.")
     #expect(throws: Problem.self) { try budget.resolveSample(first, text: "Duplicate") }
     let suggested = try #require(examples.first { $0.decision?.category == .review })
-    #expect(suggested.trackedEntries.isEmpty)
+    #expect(suggested.followUps.isEmpty)
     #expect(!suggested.awaitingMe && !budget.awaitingMe)
 }
 

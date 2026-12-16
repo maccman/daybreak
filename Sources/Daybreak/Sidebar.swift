@@ -130,7 +130,7 @@ struct Sidebar: View {
     private var searchBar: some View {
         HStack(spacing: 6) {
             Menu {
-                if ![.people, .requests].contains(m.route.page) {
+                if m.route.page != .people {
                     ConversationFilterMenu(m: m)
                     Divider()
                     if m.tab == .inbox {
@@ -142,6 +142,7 @@ struct Sidebar: View {
                 }
                 ConversationLayoutMenu()
                 Divider()
+                Button("Follow-ups") { m.showMailboxPage(.followUps) }
                 Button("Drafts & Saved") { m.showMailboxPage(.workspace) }
                 Button("People") { m.navigate(Route(page: .people)) }
                 Button("Connections…") { m.showSettings(.connections) }
@@ -178,8 +179,23 @@ struct Sidebar: View {
             .padding(.horizontal, 15).padding(.bottom, 8)
     }
 
+    // A thread may have requests in both sections. Show it once, at
+    // its first matching follow-up, in the same order as keyboard navigation.
+    private var followUpHeadings: [String: String] {
+        guard m.route.page == .followUps, !compact else { return [:] }
+        var seen = Set<String>()
+        var headings = [String: String]()
+        var last: FollowUp.Section?
+        for entry in m.followUpEntries where seen.insert(entry.itemID).inserted {
+            if last != entry.section { headings[entry.itemID] = entry.section.rawValue }
+            last = entry.section
+        }
+        return headings
+    }
+
     private var conversations: some View {
         let list = m.rows
+        let headings = followUpHeadings
         let index = m.conversations
         let selected = m.newMessage?.id.uuidString ?? m.route.thread ?? m.selection
         return ScrollViewReader { proxy in
@@ -201,6 +217,11 @@ struct Sidebar: View {
                         DraftRow(m: m, draft: draft, compact: compact).id(draft.id.uuidString)
                     }
                     ForEach(list) { item in
+                        if let heading = headings[item.id] {
+                            Text(heading).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.leading, 13).padding(.top, 10).padding(.bottom, 4)
+                        }
                         let last = index.latest(in: item)
                         ConversationRow(
                             avatarsOnly: compact, m: m, item: item, last: last, layout: layout,

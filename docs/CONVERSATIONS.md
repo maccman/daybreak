@@ -61,8 +61,8 @@ The unread divider marks where to resume. New arrivals leave your reading positi
 
 ## Follow-ups
 
-Open **Follow-ups** (⌘6) for a list of Gmail conversations that [AI triage](TRIAGE.md) identifies as still waiting on you. Each thread appears once. Reading an email leaves it on the list. Replying or archiving clears it. Choose **Done** to remove the current message from the list and leave it in the inbox. A new message can bring the thread back after AI reviews it.
+Open **Go → Follow-ups** (⌘6). **Your turn** includes requests for you and answers ready for review. **Waiting on others** includes requests you sent. Both sections show [AI suggestions](TRIAGE.md) alongside explicit requests. Search the list by subject, person or request.
 
-Use **Go → Tracked Requests** for questions you explicitly track, replies ready for review and the history of resolved and cancelled requests. Archiving a conversation leaves its tracked requests intact.
+For an ordinary conversation, use **••• → Follow-up** to add it or change sides. Choose **Done** to clear a suggestion without archiving. A new message replaces the previous suggestion or correction. Daybreak can add the thread again after review.
 
-See [Requests over email](REQUESTS.md) for private tracking, recipient-specific questions and shared resolutions.
+Explicit [requests](REQUESTS.md) keep their owners and due dates when you archive a conversation. The **History** tab shows resolved and cancelled requests.

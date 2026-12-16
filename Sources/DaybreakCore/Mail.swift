@@ -101,6 +101,7 @@ package struct Mailbox: Codable, Equatable, Sendable {
         let ids: [String]
         let initial: Bool
         var arrivals: [String: Set<String>] = [:]
+        var sent: [String: Set<String>]?
         var needsListing = false
         var older = false
         let processed: Int

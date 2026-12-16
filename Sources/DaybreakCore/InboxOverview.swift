@@ -7,7 +7,7 @@ package struct InboxOverview {
     package private(set) var awaitingMe = 0
     package private(set) var newslettersUnread = 0
     package private(set) var updatesUnread = 0
-    package private(set) var trackedEntries: [TrackedEntry] = []
+    package private(set) var followUps: [FollowUp] = []
 
     package init(inbox: Inbox, index: ConversationIndex, now: Date = .now) {
         let focus = InboxFocus(inbox)
@@ -24,9 +24,13 @@ package struct InboxOverview {
                 case .other, .outreach: break
                 }
             }
-            if item.awaitingMe { awaitingMe += 1 }
-            trackedEntries.append(contentsOf: item.trackedEntries)
+            let entries = item.followUps
+            awaitingMe += entries.count { $0.section == .yourTurn }
+            followUps.append(contentsOf: entries)
         }
-        trackedEntries.sort { $0.date > $1.date }
+        followUps.sort {
+            if $0.date == $1.date { return $0.id < $1.id }
+            return $0.date > $1.date
+        }
     }
 }

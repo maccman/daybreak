@@ -69,10 +69,6 @@ struct Listing: View {
                         Button(filtered ? "Clear Filters" : "Show Stream") {
                             if filtered { m.route.filters = .init() } else { m.switchTab(.stream) }
                         }
-                    } else if m.route.page == .followUps && !triageEnabled {
-                        Button(m.db.mailboxes.isEmpty ? "Connect Gmail…" : "Set Up AI Triage…") {
-                            m.showSettings(m.db.mailboxes.isEmpty ? .connections : .triage)
-                        }
                     }
                 }
                 Spacer()
@@ -80,11 +76,6 @@ struct Listing: View {
                 ContentUnavailableView("Select a conversation", systemImage: "bubble.left.and.bubble.right")
             }
         }
-    }
-
-    private var triageEnabled: Bool {
-        !m.db.mailboxes.isEmpty && m.db.preferences.triage != .local
-            && m.db.preferences.triageSources?.contains(.gmail) == true
     }
 
     private var needsConnection: Bool {
@@ -98,10 +89,6 @@ struct Listing: View {
         if needsConnection { return "Connect your first account" }
         if m.inboxScope == .priority { return "All quiet" }
         return switch m.route.page {
-        case .followUps:
-            triageEnabled
-                ? (m.decisions.count > 0 ? "Checking for follow-ups…" : "No emails waiting on you")
-                : "Find emails waiting on you"
         case .search: "No results"
         case .newsletters: "No newsletters yet"
         case .updates: "No updates yet"
@@ -118,10 +105,6 @@ struct Listing: View {
         if needsConnection { return "Choose the accounts you want to see in Daybreak." }
         if m.inboxScope != .all { return "Switch to Stream to see the rest of your inbox." }
         return switch m.route.page {
-        case .followUps:
-            triageEnabled
-                ? "Emails that AI flags for your reply or action appear here."
-                : "Enable AI triage for Gmail to find emails that still need your reply or action."
         case .search: "Try a different name or phrase."
         case .newsletters: "Newsletters, digests and promotional mail from Gmail appear here."
         case .updates: "Receipts, delivery notices and account updates from Gmail appear here."
@@ -146,7 +129,7 @@ struct ConversationFilterMenu: View {
             if m.route.page == .inbox { Toggle("Agent reports only", isOn: $m.route.filters.reportsOnly) }
             Divider()
         }
-        if !m.route.page.isMailSection {
+        if !m.route.page.isMailSection && m.route.page != .followUps {
             Picker(
                 "Source",
                 selection: Binding(

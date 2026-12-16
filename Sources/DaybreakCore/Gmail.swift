@@ -51,11 +51,12 @@ extension Service {
     }
 
     private func changes(_ cursor: String, known: Set<String>) async throws -> (
-        Set<String>, String, [String: Set<String>]
+        Set<String>, String, [String: Set<String>], [String: Set<String>]
     ) {
         var params = ["startHistoryId": cursor, "maxResults": "500"]
         var ids = Set<String>()
         var arrivals = [String: Set<String>]()
+        var sent = [String: Set<String>]()
         var next = cursor
         repeat {
             try Task.checkCancellation()
@@ -65,7 +66,11 @@ extension Service {
                 for change in added {
                     let message = change["message"]
                     let messageID = message["id"].text
-                    if !messageID.isEmpty && message["labelIds"].items.contains(where: { $0.text == "INBOX" }) {
+                    guard !messageID.isEmpty else { continue }
+                    let labels = message["labelIds"].items.map(\.text)
+                    if labels.contains("SENT") {
+                        sent[try message.required("threadId"), default: []].insert(messageID)
+                    } else if labels.contains("INBOX") {
                         arrivals[try message.required("threadId"), default: []].insert(messageID)
                     }
                 }
@@ -85,7 +90,7 @@ extension Service {
             next = try page.required("historyId")
             params["pageToken"] = page["nextPageToken"].text
         } while params["pageToken"] != ""
-        return (ids, next, arrivals)
+        return (ids, next, arrivals, sent)
     }
 
     private func mailProfile(checking previous: Mailbox?) async throws -> Mailbox {
@@ -118,12 +123,13 @@ extension Service {
 
     private func importCheckpoint(
         _ ids: [String], processed: Int, batchSize: Int, initial: Bool,
-        arrivals: [String: Set<String>] = [:], discovering: Bool = false, older: Bool = false,
+        arrivals: [String: Set<String>] = [:], sent: [String: Set<String>]? = nil, discovering: Bool = false,
+        older: Bool = false,
         started: Date = .now
     ) -> Mailbox.Pending {
         let interval = Self.continuationInterval * (batchSize > Self.continuationSize ? 2 : 1)
         return .init(
-            ids: ids, initial: initial, arrivals: arrivals, needsListing: discovering,
+            ids: ids, initial: initial, arrivals: arrivals, sent: sent, needsListing: discovering,
             older: older, processed: processed,
             nextBatch: started.addingTimeInterval(interval))
     }
@@ -175,13 +181,15 @@ extension Service {
             return MailBatch(mailbox: mailbox, items: items, initial: true)
         }
         var arrivals = previous?.pending?.arrivals ?? [:]
+        var sent = previous?.pending?.sent ?? [:]
         var queue: [String] = []
         var needsListing = first
         if let previous, !first {
             do {
-                let (changed, cursor, added) = try await changes(previous.cursor, known: known)
+                let (changed, cursor, added, outgoing) = try await changes(previous.cursor, known: known)
                 mailbox.cursor = cursor
                 arrivals.merge(added) { $0.union($1) }
+                sent.merge(outgoing) { $0.union($1) }
                 // A new arrival should not wait behind a large historical import.
                 queue = changed.sorted()
             } catch MailError.missing {
@@ -210,11 +218,12 @@ extension Service {
         let batch = Set(queue.prefix(limit))
         let started = Date.now
         var items = try await fetchThreads(ids: batch, mailbox: mailbox)
-        // Require the exact new INBOX message even after initial import. Label
+        // Require the exact new INBOX or SENT message even after initial import. Label
         // changes and fetching a different revision of a thread are not deliveries.
         let fresh = items.filter { item in
             guard case .gmail(let thread, _, _, _) = item.destination else { return false }
-            return arrivals[thread]?.contains(item.revision) == true && item.posts.last?.mine == false
+            let messages = item.posts.last?.mine == true ? sent[thread] : arrivals[thread]
+            return messages?.contains(item.revision) == true
         }
         if loadingOlder, let pending = previous?.pending {
             // Live arrivals can span several batches too. Only the exact new
@@ -232,11 +241,15 @@ extension Service {
         // Save pending arrivals alongside their thread IDs and cursor so they
         // survive a quit without treating the rest of the import as new.
         if queue.count > batch.count {
-            for thread in batch { arrivals[thread] = nil }
+            for thread in batch {
+                arrivals[thread] = nil
+                sent[thread] = nil
+            }
             let prior = previous?.pending?.processed ?? 0
             mailbox.pending = importCheckpoint(
                 Array(queue.dropFirst(batch.count)), processed: prior + batch.count, batchSize: limit,
-                initial: initial, arrivals: arrivals, older: loadingOlder, started: started)
+                initial: initial, arrivals: arrivals, sent: sent.isEmpty ? nil : sent, older: loadingOlder,
+                started: started)
         }
         return MailBatch(mailbox: mailbox, items: items, initial: initial, arrivals: Set(fresh.map(\.id)))
     }
