@@ -65,7 +65,6 @@ struct DaybreakApp: App {
                 Button("Follow-ups") { model.showMailboxPage(.followUps) }.keyboardShortcut("6")
                 Button("Newsletters") { model.showMailboxPage(.newsletters) }.keyboardShortcut("7")
                 Button("Updates") { model.showMailboxPage(.updates) }.keyboardShortcut("8")
-                Button("Tracked Requests") { model.showMailboxPage(.requests) }
                 Button("Drafts & Saved") { model.showMailboxPage(.workspace) }.keyboardShortcut("5")
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")
                 Divider()
@@ -134,8 +133,8 @@ struct RootView: View {
             } else {
                 ThreadView(m: model, item: item).id(item.id)
             }
-        } else if model.route.page == .requests {
-            TrackedRequestsView(m: model)
+        } else if model.route.page == .followUps {
+            FollowUpsView(m: model)
         } else if model.route.page == .people {
             PeopleView(m: model)
         } else {
@@ -190,6 +189,12 @@ struct RootView: View {
             }
             .navigationTitle("")
             .toolbar {
+                if model.route.page == .followUps && model.item != nil {
+                    ToolbarItem(placement: .navigation) {
+                        Button("Back to Follow-ups", systemImage: "chevron.left") { model.back() }
+                            .help("Back to Follow-ups  ⌘[")
+                    }
+                }
                 ToolbarItem(placement: .navigation) {
                     ReaderTitle(m: model)
                 }.sharedBackgroundVisibility(.hidden)
@@ -340,7 +345,6 @@ struct RootView: View {
             }
             return true
         }
-        if model.route.page == .requests && model.item == nil { return false }
         if model.route.page == .search && model.item == nil && ![125, 126, 36].contains(event.keyCode) { return false }
         if event.charactersIgnoringModifiers?.lowercased() == "z", model.reversal != nil {
             model.undo()

@@ -274,7 +274,7 @@ extension Model {
             {
                 let item = owner.localItem(remote)
                 reconcile([item])
-                merge([item])
+                merge([item], arrivals: item.posts.last.map(frozen.matches) == true ? [item.id] : [])
                 if previewSendID == message.id, let sent = visibleItem(item.id) {
                     openFromLookup(sent)
                 }
@@ -339,7 +339,7 @@ extension Model {
                 if db.drafts.contains(where: { $0.id == draft.id }), let remote = try await service.lookup(draft) {
                     let found = owner.localItem(remote)
                     reconcile([found])
-                    merge([found])
+                    merge([found], arrivals: found.posts.last.map(draft.matches) == true ? [found.id] : [])
                 }
                 if db.drafts.contains(where: { $0.id == draft.id }) {
                     guard draft.accepted == nil else {

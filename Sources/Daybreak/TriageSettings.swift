@@ -319,6 +319,24 @@ struct TriageSettings: View {
                 .disabled(
                     test != nil || replacing || (!enabled.contains(source) && !ready))
                 if source == .gmail, enabled.contains(.gmail), !m.db.mailboxes.isEmpty {
+                    if !engine.runsOnMac {
+                        Toggle(
+                            isOn: Binding(
+                                get: { m.db.preferences.reviewSentMail },
+                                set: { enabled in
+                                    m.db.preferences.reviewSentMail = enabled
+                                    if !enabled { m.decisions.cancelSentMail() }
+                                    m.save()
+                                }
+                            )
+                        ) {
+                            Text("Find follow-ups in sent mail")
+                            Text(
+                                "Share the subject and a short excerpt of new emails you send with \(recipient) to find replies you’re waiting for. Older mail requires confirmation."
+                            )
+                        }
+                        .disabled(test != nil || replacing || (!m.db.preferences.reviewSentMail && !ready))
+                    }
                     ExistingMailTriage(m: m)
                         .disabled(
                             m.decisions.existingMail?.running != true
@@ -355,7 +373,7 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine.runsOnMac {
                     Text(
-                        "For Gmail, \(engine.localModelName) reviews new mail and conversations from the last 30 days already on this Mac. It can move clear pitches to Hidden and restore relevant mail hidden by older filters."
+                        "For Gmail, \(engine.localModelName) reviews new incoming and sent mail, plus conversations from the past 30 days already on this Mac. It can move clear pitches to Hidden and restore relevant mail hidden by older filters."
                     )
                 } else {
                     if m.db.preferences.needsGmailConsent {

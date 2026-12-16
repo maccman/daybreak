@@ -595,7 +595,7 @@ private actor DelayedSent {
     }
     let rest = try await live.syncMail(previous: checkpoint, known: ["t1"])
     #expect(Set(rest.items.map(\.id)) == [signedIn.threadID("now"), signedIn.threadID("sent")])
-    #expect(!rest.initial && rest.arrivals == [signedIn.threadID("now")])
+    #expect(!rest.initial && rest.arrivals == [signedIn.threadID("now"), signedIn.threadID("sent")])
     #expect(!rest.mailbox.importing && rest.mailbox.cursor == "502")
     #expect(rest.mailbox.id == signedIn.id && rest.mailbox.localAutomationOnly)
     #expect(rest.mailbox.earliest == first.mailbox.earliest)
@@ -747,4 +747,31 @@ private actor DelayedSent {
     let final = try await api.syncMail(previous: second.mailbox, known: known)
     #expect(!final.mailbox.importing && !final.mailbox.preparing && final.mailbox.nextBatch == nil)
     #expect(Set((first.items + second.items + final.items).map(\.id)).count == 19)
+}
+
+@Test func sentMailRequiresMatchingHistoryEventEvenAcrossImportCheckpoints() async throws {
+    let added = (0...Service.mailBatchSize).map { index in
+        #"{"message":{"threadId":"t\#(index)","id":"mt\#(index)","labelIds":["SENT"]}}"#
+    }.joined(separator: ",")
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"11"}"#
+        case "history":
+            if query["startHistoryId"] == "11" { return #"{"historyId":"12"}"# }
+            return """
+                {"historyId":"11","history":[{
+                  "messagesAdded":[\(added),{"message":{"threadId":"older","id":"different","labelIds":["SENT"]}},
+                  {"message":{"threadId":"mismatch","id":"mmismatch","labelIds":["INBOX"]}}],
+                  "labelsAdded":[{"message":{"threadId":"label","id":"mlabel"},"labelIds":["SENT"]}]
+                }]}
+                """
+        default: return fixture(path, sent: true)
+        }
+    }
+    let box = Mailbox(email: mailboxUser, cursor: "9")
+    let first = try await api.syncMail(previous: box, known: [])
+    let checkpoint = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(first.mailbox))
+    let rest = try await api.syncMail(previous: checkpoint, known: [])
+    #expect(!rest.arrivals.isEmpty)
+    #expect(first.arrivals.union(rest.arrivals) == Set((0...Service.mailBatchSize).map { box.threadID("t\($0)") }))
 }

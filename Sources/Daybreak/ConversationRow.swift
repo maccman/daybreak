@@ -120,6 +120,7 @@ struct ConversationRow: View {
         .contextMenu {
             Button("Open") { m.open(item.id) }
             if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
+            FollowUpMenu(m: m, item: item)
             Button(readLabel) { m.toggleRead(item) }
             Button(item.saved ? "Remove Bookmark" : "Save to Workspace") { m.edit(item.id) { $0.saved.toggle() } }
             Divider()
@@ -222,8 +223,11 @@ struct ConversationRow: View {
     }
 
     private var age: String {
-        let now = m.clock
         if let date = item.wake { return date.formatted(.dateTime.month(.abbreviated).day().hour().minute()) }
+        return Self.timestamp(date, now: m.clock)
+    }
+
+    static func timestamp(_ date: Date, now: Date) -> String {
         let calendar = Calendar.current
         if calendar.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
         if calendar.isDateInYesterday(date) { return "Yesterday" }

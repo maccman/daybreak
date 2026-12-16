@@ -49,8 +49,10 @@ struct ExistingMailTriage: View {
                     "\(m.db.preferences.triage.localModelName) will sort these conversations on this Mac, newest first. You can stop at any time. Your Gmail inbox stays unchanged."
                 )
             } else {
+                let sent = inputs.count(where: \.sent)
+                let notice = sent == 0 ? "" : " This selection includes sent mail."
                 Text(
-                    "Daybreak will send subject and message excerpts to \(provider), newest first. This uses your plan or API quota. You can stop at any time. Your Gmail inbox stays unchanged."
+                    "Daybreak will send subject and message excerpts to \(provider), newest first.\(notice) This uses your plan or API quota. You can stop at any time. Your Gmail inbox stays unchanged."
                 )
             }
         }

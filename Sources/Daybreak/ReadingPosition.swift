@@ -98,7 +98,7 @@ struct ReadingPosition: ViewModifier {
 
 extension Model {
     func unreadRange(for item: Item) -> UnreadRange? {
-        guard ![.requests, .followUps].contains(route.page), openingUnread?.thread == item.id else { return nil }
+        guard route.page != .followUps, openingUnread?.thread == item.id else { return nil }
         return openingUnread
     }
 }

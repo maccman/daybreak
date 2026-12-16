@@ -1,60 +1,127 @@
 import DaybreakCore
 import SwiftUI
 
-struct TrackedRequestsView: View {
-    @Bindable var m: Model
-    @State private var query = ""
+struct FollowUpMenu: View {
+    let m: Model
+    let item: Item
 
     var body: some View {
-        let entries = m.overview.trackedEntries.filter { entry in
-            guard (entry.section == .history) == m.route.history else { return false }
-            guard !query.isEmpty else { return true }
-            let text = [entry.title, entry.detail, entry.person, m.lookup(entry.itemID)?.title ?? ""].joined(
-                separator: " ")
-            return text.localizedCaseInsensitiveContains(query)
+        if item.canSetFollowUp {
+            Menu("Follow-up") {
+                ForEach([FollowUp.Section.yourTurn, .waiting], id: \.self) { section in
+                    Button {
+                        m.setFollowUp(item, to: section)
+                    } label: {
+                        if item.conversationFollowUp == section {
+                            Label(section.rawValue, systemImage: "checkmark")
+                        } else {
+                            Text(section.rawValue)
+                        }
+                    }
+                }
+                if item.conversationFollowUp != nil {
+                    Divider()
+                    Button("Done") { m.dismissFollowUp(item) }
+                }
+            }
         }
+    }
+}
+
+struct FollowUpsView: View {
+    @Bindable var m: Model
+
+    private var enabled: Bool {
+        !m.db.mailboxes.isEmpty && m.db.preferences.triage != .local
+            && m.db.preferences.triageSources?.contains(.gmail) == true
+    }
+
+    private var filtered: Bool { !m.route.followUpQuery.trimmed.isEmpty || m.route.filters != .init() }
+
+    var body: some View {
+        let entries = m.followUpEntries
         let groups = Dictionary(grouping: entries, by: \.section)
         VStack(spacing: 0) {
             if entries.isEmpty {
-                ContentUnavailableView(
-                    query.isEmpty ? (m.route.history ? "No outcomes yet" : "You’re all caught up") : "No results",
-                    systemImage: "checkmark.circle",
-                    description: Text(
-                        m.route.history
-                            ? "Completed requests stay with the original conversation."
-                            : "Track an email privately or add a request to a new message."))
+                empty
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach([TrackedEntry.Section.yourTurn, .waiting, .history], id: \.self) { section in
-                            if let group = groups[section] {
-                                HStack(spacing: 7) {
-                                    Text(section.rawValue).font(.system(size: 15, weight: .semibold))
-                                    Text(String(group.count)).font(.callout).foregroundStyle(Color.faint)
-                                }.padding(.leading, 12).padding(.top, 25).padding(.bottom, 8)
-                                ForEach(group) { entry in
-                                    if let item = m.lookup(entry.itemID) {
-                                        trackedRow(entry, item: item)
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach([FollowUp.Section.yourTurn, .waiting, .history], id: \.self) { section in
+                                if let group = groups[section] {
+                                    HStack(spacing: 7) {
+                                        Text(section.rawValue).font(.system(size: 15, weight: .semibold))
+                                        Text(String(group.count)).font(.callout).foregroundStyle(Color.faint)
+                                    }.padding(.leading, 12).padding(.top, 25).padding(.bottom, 8)
+                                    ForEach(group) { entry in
+                                        if let item = m.lookup(entry.itemID) {
+                                            row(entry, item: item).id(entry.id)
+                                        }
                                     }
                                 }
                             }
+                        }.frame(maxWidth: 790).padding(.horizontal, 24).padding(.bottom, 25).frame(maxWidth: .infinity)
+                    }
+                    .onChange(of: m.selection, initial: true) {
+                        if let selected = entries.first(where: { $0.itemID == m.selection }) {
+                            reader.scrollTo(selected.id)
                         }
-                    }.frame(maxWidth: 790).padding(.horizontal, 24).padding(.bottom, 25).frame(maxWidth: .infinity)
+                    }
                 }
+            }
+            if enabled && !m.db.preferences.reviewSentMail && !m.route.history && !filtered {
+                Button("Set up automatic follow-ups for sent mail…") { m.showSettings(.triage) }
+                    .buttonStyle(.link).font(.callout).padding(.vertical, 14)
             }
         }.toolbar {
             ToolbarItemGroup(placement: .automatic) {
-
-                TextField("Find a request", text: $query).textFieldStyle(.roundedBorder).frame(width: 170)
+                TextField("Find a follow-up", text: $m.route.followUpQuery)
+                    .textFieldStyle(.roundedBorder).frame(width: 170)
+                    .onSubmit { if let item = m.active { m.open(item.id) } }
                 Picker("Show", selection: $m.route.history) {
                     Text("Open").tag(false)
                     Text("History").tag(true)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 145)
             }
         }
+        .onChange(of: m.route.history) { m.selection = nil }
+        .onChange(of: m.route.followUpQuery) { m.selection = nil }
     }
 
-    private func trackedRow(_ entry: TrackedEntry, item: Item) -> some View {
+    @ViewBuilder private var empty: some View {
+        if filtered {
+            ContentUnavailableView {
+                Label("No matching follow-ups", systemImage: "magnifyingglass")
+            } actions: {
+                Button("Clear Filters") {
+                    m.route.filters = .init()
+                    m.route.followUpQuery = ""
+                }
+            }
+        } else if m.route.history {
+            ContentUnavailableView(
+                "No outcomes yet", systemImage: "checkmark.circle",
+                description: Text("Resolved and cancelled requests appear here."))
+        } else if enabled {
+            ContentUnavailableView(
+                m.decisions.count > 0 ? "Checking for follow-ups…" : "You’re all caught up",
+                systemImage: "checkmark.circle",
+                description: Text("Use Follow-up in a conversation’s menu to add it here."))
+        } else {
+            ContentUnavailableView {
+                Label("No open follow-ups", systemImage: "checklist")
+            } description: {
+                Text("Use the Follow-up menu in a conversation or enable Gmail triage to find requests automatically.")
+            } actions: {
+                Button(m.db.mailboxes.isEmpty ? "Connect Gmail…" : "Set Up AI Triage…") {
+                    m.showSettings(m.db.mailboxes.isEmpty ? .connections : .triage)
+                }
+            }
+        }
+    }
+
+    private func row(_ entry: FollowUp, item: Item) -> some View {
         let icon =
             switch entry.section {
             case .yourTurn: "arrowshape.turn.up.left"
@@ -75,9 +142,10 @@ struct TrackedRequestsView: View {
                     Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(color)
                         .frame(width: 34, height: 34).background(color.opacity(0.09), in: .circle)
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(entry.title).font(.system(size: 14.5, weight: .medium))
+                        Text(verbatim: entry.title).font(.system(size: 14.5, weight: .medium)).lineLimit(2).help(
+                            entry.title)
                         HStack(spacing: 5) {
-                            if entry.request.privateOnly { Image(systemName: "lock") }
+                            if entry.request?.privateOnly == true { Image(systemName: "lock") }
                             Text(contact?.name ?? entry.person).help(entry.person)
                             if contact?.kind == .agent { Text("· Agent") }
                             if item.title != entry.title { Text("· " + item.title) }
@@ -89,13 +157,31 @@ struct TrackedRequestsView: View {
                     }
                     Spacer()
                     if entry.section == .history {
-                        Text(entry.request.status.rawValue).foregroundStyle(Color.dim)
-                    } else if let due = entry.request.ask.due {
+                        Text(entry.request?.status.rawValue ?? "").foregroundStyle(Color.dim)
+                    } else if let due = entry.request?.ask.due {
                         Text("Due " + due).foregroundStyle(due < Ask.day.string(from: .now) ? Color.sun : Color.dim)
                     }
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.faint)
+                    if entry.request == nil {
+                        Text(ConversationRow.timestamp(entry.date, now: m.clock)).font(.callout).foregroundStyle(
+                            .secondary
+                        ).fixedSize()
+                    } else {
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.faint)
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-            }.buttonStyle(Hover())
+            }.buttonStyle(Hover(active: m.selection == item.id))
+                .contextMenu { FollowUpMenu(m: m, item: item) }
+            if entry.request == nil {
+                let other: FollowUp.Section = entry.section == .yourTurn ? .waiting : .yourTurn
+                Menu {
+                    Button("Move to " + other.rawValue) { m.setFollowUp(item, to: other) }
+                    Button("Done") { m.dismissFollowUp(item) }
+                } label: {
+                    Label("Follow-up actions", systemImage: "ellipsis")
+                        .labelStyle(.iconOnly).frame(width: 24, height: 28)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Move or dismiss this follow-up")
+            }
         }.background(alignment: .bottom) { Divider().padding(.leading, 60) }
     }
 }

@@ -2,7 +2,7 @@ import DaybreakCore
 import Foundation
 
 extension Model {
-    // People and Tracked Requests are global. Keep the mailbox selection when leaving either.
+    // People is a global directory. Restore the mailbox selection when leaving it.
     private var selectedAccount: String? {
         if route.page.supportsAccountFilter { return route.filters.mailAccount }
         return backStack.last(where: { $0.page.supportsAccountFilter })?.filters.mailAccount

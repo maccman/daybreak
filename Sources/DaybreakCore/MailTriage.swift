@@ -156,7 +156,7 @@ extension Item {
     }
 
     var hasMailWorkInProgress: Bool {
-        !draft.isEmpty || hasConversationDraft || !notes.isEmpty
+        manualFollowUp != nil || !draft.isEmpty || hasConversationDraft || !notes.isEmpty
             || privateAsks?.isEmpty == false || teamTo?.isEmpty == false || linkedResponses?.isEmpty == false
             || document != nil
     }

@@ -34,7 +34,6 @@ struct ThreadView: View {
                             if let mail = post.mail {
                                 MailAttachments(
                                     m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
-                                if mail.record == nil { PrivateTracking(m: m, item: item, post: post) }
                             }
                         }
                         AgentNotes(notes: item.notes)

@@ -21,6 +21,6 @@ For scheduled jobs that only need to leave a note on your own Mac, use [daybreak
 
 - Open one conversation from the sender’s mailbox, an owner’s mailbox and an observer’s mailbox. Confirm that someone copied for information can see the eventual decision without receiving a private reply.
 - Reply once from a regular mail client and once from the agent mailbox. Check that only the corresponding owner moves into review. Try a follow-up and cancellation.
-- Archive or snooze the thread on one Mac. Verify that no email is generated. Look up the final outcome in **Go → Tracked Requests → History** from a second account that received it.
-- Test a mail route that removes custom headers. The visible message should remain useful. Track privately if needed.
+- Archive or snooze the thread on one Mac. Verify that no email is generated. Look up the final outcome in **Go → Follow-ups → History** from a second account that received it.
+- Test a mail route that removes custom headers. The visible message should remain useful. Use **••• → Follow-up** to keep the conversation on your list.
 - Count missed requests, follow-up pings and incorrect suggestions for two weeks. Review with participants before expanding access. Keep urgent incident escalation separate.

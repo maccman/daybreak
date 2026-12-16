@@ -11,10 +11,9 @@ enum Page: String, Hashable {
     case followUps = "Follow-ups"
     case newsletters = "Newsletters"
     case updates = "Updates"
-    case requests = "Tracked Requests"
     case archive = "Archive"
     case search = "Search"
-    var supportsAccountFilter: Bool { self != .people && self != .requests }
+    var supportsAccountFilter: Bool { self != .people }
     var isMailSection: Bool { self == .newsletters || self == .updates }
 
     var bucket: Bucket? {
@@ -39,6 +38,7 @@ struct Route: Equatable {
     var scope: InboxScope?
     var expandedPriority = false
     var history = false
+    var followUpQuery = ""
     var thread: String?
     var query = ""
     var filters = InboxFilters()
@@ -60,6 +60,7 @@ struct Reversal {
     var rule: UUID?
     var readFlagOnly = false
     var pinOnly = false
+    var followUpOnly = false
 }
 
 /// The selected thread and keyboard focus do not change the list behind a conversation.
@@ -67,7 +68,6 @@ struct ListRequest: Equatable {
     let page: Page
     let scope: InboxScope
     let now: Date
-    let history: Bool
     let filters: InboxFilters
     let newest: Bool
 
@@ -75,7 +75,6 @@ struct ListRequest: Equatable {
         page = route.page
         self.scope = scope
         self.now = scope == .all ? .distantPast : now
-        history = route.history
         filters = route.filters
         self.newest = newest || route.page != .inbox || scope == .all
     }
@@ -85,11 +84,9 @@ struct ListRequest: Equatable {
         return switch page {
         case .inbox: scope == .priority ? focus.includes(item, at: now) : item.inInbox
         case .workspace: item.hasConversationDraft || item.saved || !item.draft.isEmpty || item.document != nil
-        case .followUps: item.awaitingMe
         case .newsletters: item.mailKind == .newsletter
         case .updates: item.mailKind == .update
-        case .requests: item.trackedEntries.contains { ($0.section == .history) == history }
-        case .people: false
+        case .people, .followUps: false
         default: true
         }
     }
@@ -217,13 +214,24 @@ extension Model {
         notify(current.pinned == true ? "Unpinned" : "Pinned to Priority", undo: undo)
     }
 
+    func setFollowUp(_ item: Item, to section: FollowUp.Section?) {
+        guard let current = lookup(item.id), current.revision == item.revision, current.canSetFollowUp,
+            section != .history, section != current.conversationFollowUp
+        else { return }
+        let undo = Reversal(item: current, route: route, followUpOnly: true)
+        edit(item.id) {
+            $0.manualFollowUp = section
+            $0.ignoredSuggestion = section == nil ? current.revision : nil
+        }
+        if section == nil, route.page == .followUps {
+            if route.thread == item.id { back() }
+            if selection == item.id { selection = nil }
+        }
+        notify(section.map { "Follow-ups · " + $0.rawValue } ?? "Removed from Follow-ups", undo: undo)
+    }
+
     func dismissFollowUp(_ item: Item) {
-        guard let current = lookup(item.id), current.awaitingMe, current.revision == item.revision else { return }
-        let undo = Reversal(item: current, route: route)
-        edit(item.id) { $0.ignoredSuggestion = item.revision }
-        if route.thread == item.id { back() }
-        if selection == item.id { selection = nil }
-        notify("Removed from Follow-ups", undo: undo)
+        setFollowUp(item, to: nil)
     }
 
     func move(_ item: Item, to bucket: Bucket, until: Date? = nil, rule: Rule? = nil) {
@@ -248,6 +256,11 @@ extension Model {
         }
         if let id = previous.rule { db.rules.removeAll { $0.id == id } }
         edit(previous.item.id) {
+            if previous.followUpOnly {
+                $0.manualFollowUp = previous.item.manualFollowUp
+                $0.ignoredSuggestion = previous.item.ignoredSuggestion
+                return
+            }
             if previous.pinOnly {
                 $0.pinned = previous.item.pinned
                 return

@@ -88,14 +88,6 @@ struct EmailMessage: View {
                             m: m, account: item.mailAccount ?? "", mail: mail, post: post.id,
                             repeatedParts: expanded ? [] : forward?.repeatedParts ?? [])
                     }
-                    if mail.record == nil
-                        && (details
-                            || (item.posts.last?.id == post.id
-                                && (item.mailSignals?.possibleRequest == true
-                                    || item.mailSignals?.possibleAnswer == true)))
-                    {
-                        PrivateTracking(m: m, item: item, post: post)
-                    }
                 }
             }
         }
