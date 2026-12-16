@@ -263,7 +263,7 @@ struct RootView: View {
             model.photos.updateLocalAccess(enabled: model.useMacPhotos)
         }
         .task(id: model.nextImport) { await model.continueImport() }
-        .task(id: model.mailPreparation) { await model.prepareMail() }
+        .task(id: model.shouldReviewMail) { await model.prepareMail() }
         .task {
             model.updates.start()
             await model.restoreGmail()

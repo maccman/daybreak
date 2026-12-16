@@ -207,13 +207,30 @@ package struct Preferences: Codable, Sendable {
     private var geminiOAuthSources: Set<Source>?
     package var geminiProject: String?
 
+    // Earlier builds only submitted Gmail after a keyword filter. With that
+    // filter removed, require a fresh Gmail opt-in for each cloud provider.
+    private var cloudGmailConsent: TriageEngine?
+
+    private var selectedSources: Set<Source>? {
+        switch triage {
+        case .geminiOAuth: geminiOAuthSources
+        case .gemini: geminiSources
+        case .jev: jevSources
+        case .onDevice: deviceSources
+        case .codex, .claude: cliSources
+        case .local, .api: decisionSources
+        }
+    }
+
+    package var needsGmailConsent: Bool {
+        triage != .onDevice && selectedSources?.contains(.gmail) == true && cloudGmailConsent != triage
+    }
+
     // Keep CLI consent out of the legacy field. Older builds interpret it as API consent.
     package var triageSources: Set<Source>? {
-        get {
-            if let geminiOAuthSources { return geminiOAuthSources }
-            return geminiSources ?? jevSources ?? deviceSources ?? (triage.agent == nil ? decisionSources : cliSources)
-        }
+        get { needsGmailConsent ? selectedSources?.subtracting([.gmail]) : selectedSources }
         set {
+            cloudGmailConsent = triage != .onDevice && newValue?.contains(.gmail) == true ? triage : nil
             switch triage {
             case .geminiOAuth: geminiOAuthSources = newValue ?? []
             case .gemini: geminiSources = newValue ?? []
@@ -236,6 +253,7 @@ package struct Preferences: Codable, Sendable {
 
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
+        cloudGmailConsent = nil
         decisionEngine = [.onDevice, .jev, .gemini, .geminiOAuth].contains(engine) ? .local : engine
         geminiOAuthSources = engine == .geminiOAuth ? [] : nil
         geminiSources = engine == .gemini ? [] : nil
@@ -248,7 +266,7 @@ package struct Preferences: Codable, Sendable {
     package mutating func setPath(_ path: String, for source: Source) {
         let value = path.trimmed.isEmpty ? nil : path
         guard value != paths[source.rawValue] else { return }
-        if triage.agent == source { cliSources = nil }
+        if triage.agent == source { triageSources = nil }
         paths[source.rawValue] = value
     }
 }
@@ -321,17 +339,22 @@ package struct Inbox: Codable, Sendable {
             let protected = protection?.contains(item) == true
             if let i = positions[item.id] {
                 let old = items[i]
-                if item.source == .gmail, old.revision == item.revision, old.posts.last?.mail == nil,
-                    item.posts.last?.mail != nil
-                {
+                if old.revision == item.revision {
+                    guard item.source == .gmail, let mail = item.posts.last?.mail else { continue }
                     // A header-only backfill must preserve all local state.
-                    items[i].posts = item.posts
-                    items[i].destination = item.destination
-                    items[i].mailAccount = item.mailAccount
+                    if old.posts.last?.mail == nil {
+                        items[i].posts = item.posts
+                        items[i].destination = item.destination
+                        items[i].mailAccount = item.mailAccount
+                    } else if mail.hasPasscodeHeader == true, let last = old.posts.indices.last,
+                        old.posts[last].id == item.posts.last?.id, old.posts[last].mail?.hasPasscodeHeader != true
+                    {
+                        // A normal refetch can reveal a header older builds discarded.
+                        items[i].posts[last].mail?.hasPasscodeHeader = true
+                    }
                     continue
                 }
-                guard old.revision != item.revision,
-                    item.date >= old.date || (old.posts.last?.mine == true && old.posts.last?.mail == nil)
+                guard item.date >= old.date || (old.posts.last?.mine == true && old.posts.last?.mail == nil)
                 else { continue }
                 item.mergeLocalState(from: old, rules: rules, protectedMail: protected)
                 items[i] = item
@@ -374,7 +397,7 @@ package struct Inbox: Codable, Sendable {
         index: ConversationIndex? = nil, priorityAt: Date? = nil, including: (Item) -> Bool = { _ in true }
     ) -> [Item] {
         // Sort lightweight keys, avoiding repeated timeline lookups and copies of full items.
-        var matches: [(position: Int, priority: Int, date: Date)] = []
+        var matches: [(position: Int, priority: Double, date: Date)] = []
         let words = search.split(whereSeparator: \.isWhitespace)
         for (position, item) in items.enumerated() {
             guard isVisible(item, index: index), bucket == nil || bucket == item.bucket,
@@ -384,7 +407,7 @@ package struct Inbox: Codable, Sendable {
                 let text = item.searchText
                 guard words.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { continue }
             }
-            let rank = priorityAt.map { item.priorityRank(at: $0) } ?? item.priority
+            let rank = priorityAt.map { item.priorityRank(at: $0) } ?? Double(item.priority)
             matches.append((position, rank, index?.latestDate(in: item) ?? item.date))
         }
         matches.sort {

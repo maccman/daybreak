@@ -205,7 +205,8 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     let start = try budget()
     var db = Inbox()
     db.merge([try mailbox([start], user: cfo)])
-    db.preferences.decisionSources = [.gmail]
+    db.preferences.selectTriage(.api)
+    db.preferences.triageSources = [.gmail]
     #expect(db.candidate(db.items[0]) == nil)
     let input = try #require(DecisionInput(db.items[0], rules: [], preferences: db.preferences))
     let result = InboxDecision(
@@ -268,7 +269,8 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     let observer = "support@example.org"
     start.cc = observer
     var observerInbox = Inbox()
-    observerInbox.preferences.decisionSources = [.gmail]
+    observerInbox.preferences.selectTriage(.api)
+    observerInbox.preferences.triageSources = [.gmail]
     observerInbox.merge([try mailbox([start], user: observer)])
     #expect(observerInbox.items[0].bucket == .seeing)
     #expect(observerInbox.items[0].requests.allSatisfy { !$0.outgoing })

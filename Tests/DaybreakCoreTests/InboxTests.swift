@@ -25,13 +25,13 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     #expect(inbox.filtered().isEmpty)
 }
 
-@Test func sortAndExplain() {
+@Test func localGmailDoesNotInferTasksFromWording() {
     var inbox = Inbox()
     inbox.merge([mail("Could we get this before Friday?")])
-    #expect(inbox.items.first?.priority == 4)
-    #expect(inbox.items.first?.bucket == .needs)
+    #expect(inbox.items.first?.priority == 2)
+    #expect(inbox.items.first?.bucket == .seeing)
     inbox.merge([mail("Your weekly digest", "b")])
-    #expect(inbox.items.first?.bucket == .hidden)
+    #expect(inbox.items.first?.bucket == .seeing)
     inbox.merge([mail("For reference", "c")])
     #expect(inbox.items.first?.bucket == .seeing)
 }
@@ -58,7 +58,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     #expect(inbox.merge([first]).isEmpty)
     #expect(inbox.items[0].bucket == .closed)
     #expect(inbox.merge([mail("Another question?", "b")]) == ["thread"])
-    #expect(inbox.items[0].bucket == .needs)
+    #expect(inbox.items[0].inInbox && inbox.items[0].isPriority(at: .now))
     #expect(inbox.items[0].draft == "Keep this")
     #expect(inbox.items[0].saved)
     #expect(inbox.items[0].notes.first?.text == "private")

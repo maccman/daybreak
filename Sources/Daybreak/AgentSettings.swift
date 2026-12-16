@@ -45,7 +45,7 @@ struct AgentSettings: View {
                 Text("Drafting")
             } footer: {
                 Text(
-                    "Your assistant receives conversation context and writing preferences and may use a cloud service. Style matching adds recent replies to the same person. Automatic drafting covers up to three priority threads per service per sync. It never sends replies."
+                    "Your assistant receives conversation context and writing preferences and may use a cloud service. Style matching adds recent replies to the same person. Automatic drafting covers up to three priority threads per service per sync. For Gmail, only tracked requests and your rules can trigger drafts. Daybreak never sends them automatically."
                 )
             }
         }

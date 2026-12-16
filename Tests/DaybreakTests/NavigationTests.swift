@@ -81,6 +81,7 @@ import Testing
             posts: [Post("Store", "Shop now. Unsubscribe from Winterland")],
             destination: .gmail(thread: "offer", to: "news@example.org", messageID: "one", subject: "Winter sale"),
             revision: "one")
+        model.db.rules = [Rule(.gmail, sender: offer.correspondent, bucket: .hidden)]
         model.merge([offer])
         #expect(model.rows.isEmpty && model.overview.unread == 0)
         model.startSearch()
@@ -170,14 +171,14 @@ import Testing
 
     let model = Model(folder: folder)
     defer { model.stop() }
-    #expect(model.restoringGmail && !model.canCleanUpMail)
+    #expect(model.restoringGmail && !model.canPrepareMail)
     #expect(model.useBrandLogos && !model.photos.useBrandLogos)
     #expect(model.rows.map(\.id) == ["gmail:cached"])
     await model.restoreGmail { source, interactive in
         #expect(source == .gmail && !interactive)
         throw Vault.InteractionRequired()
     }
-    #expect(!model.restoringGmail && !model.canCleanUpMail)
+    #expect(!model.restoringGmail && !model.canPrepareMail)
     #expect(!model.photos.useBrandLogos)
     #expect(model.syncWarning == .gmail)
     #expect(model.syncStatus(.gmail).contains("Keychain"))

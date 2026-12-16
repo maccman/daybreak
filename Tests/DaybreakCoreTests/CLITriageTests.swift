@@ -30,6 +30,8 @@ private func message() -> Item {
     let legacy = try JSONEncoder().encode(db)
     db = try JSONDecoder().decode(Inbox.self, from: legacy)
     #expect(db.preferences.triage == .api)
+    #expect(db.preferences.needsGmailConsent && db.candidate(db.items[0]) == nil)
+    db.preferences.triageSources = [.gmail]
     let api = try #require(db.candidate(db.items[0]))
     db.preferences.selectTriage(.codex)
     #expect(db.preferences.triageSources == nil)

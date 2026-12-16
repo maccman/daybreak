@@ -21,7 +21,8 @@ private func parsedMail(_ body: String, html: Bool = false, files: [[String: Any
     #expect(item.posts[0].text == text)
     #expect(item.searchText.contains("Payment failed"))
     var db = Inbox()
-    db.preferences.decisionSources = [.gmail]
+    db.preferences.selectTriage(.api)
+    db.preferences.triageSources = [.gmail]
     db.merge([item])
     #expect(db.items[0].bucket == .seeing)
     let input = try #require(db.candidate(db.items[0]))

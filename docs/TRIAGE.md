@@ -6,19 +6,23 @@ Daybreak can classify incoming agent notifications and messages from Gmail, Slac
 
 Gmail opens in **Priority**. The first 12 conversations favor recent personal exchanges, direct requests and urgent alerts. Most Gmail threads drop out of Priority after seven days. Saved conversations, drafts, returned snoozes and manual choices can stay longer. Other connected sources keep their normal routing. Choose **All** to see the full inbox. Search includes hidden and archived mail.
 
-Daybreak uses Gmail categories, list headers and unsubscribe links to spot bulk mail. Gmail’s Important label helps keep messages visible, but it cannot put an email in Follow-ups by itself. Local rules provide an initial sort while AI runs. A campaign asking you to “please confirm” can stay in **All** while a failed payment can get priority.
+New mail starts in **Following** unless a rule, a tracked request or your own activity takes precedence. Before AI review, Gmail categories, list headers and unsubscribe links help keep automated messages out of Priority. You can always find these messages in **All**. Words in the subject or body cannot move mail to Hidden or flag it as urgent. Your own phrase rules still apply.
+
+With **Local Rules Only**, Daybreak uses this initial view. Enable AI to identify requests, alerts and substantive answers from message content. If AI fails, new mail keeps its initial placement.
 
 **Follow-ups** (⌘6) lists only email where AI identifies a specific action still waiting on you in the current message. Reading it leaves it there. Reply, archive or choose **Done** to clear it. Use **Go → Tracked Requests** for explicitly tracked work and its history.
 
-Daybreak keeps starred or important messages, existing conversations, attachments, known correspondents and work in progress visible unless you explicitly move them or make a rule. It uses contacts available on this Mac at import and recipients of previous replies in Daybreak. The first launch after upgrading also revisits untouched results from the old keyword sorter on this Mac. It skips manually sorted, saved, edited and snoozed mail.
+A Gmail star keeps a conversation in Priority. Gmail’s Important label alone cannot flag a task. The app uses available contacts and recipients of past messages to identify known senders. Known senders, existing exchanges, attachments, stars and Gmail importance flags protect mail from cloud review. Daybreak also checks for recognizable passcodes before sharing an excerpt.
 
-An enabled cloud provider automatically classifies only unresolved new mail. Gemini Decision 2, OpenAI Decisions and Jev each ask about attention, category, automation, consequences of missing the message, direct requests and substantive answers in one call. The CLI options use the same questions. On-device triage can also review mail already sorted by local rules. If the provider is unavailable or returns an incomplete answer, the message stays visible.
+When Gmail supplies an [`OTP-Token` header](https://datatracker.ietf.org/doc/draft-goto-otp-token/) or the earlier [`One-Time-Code` header](https://datatracker.ietf.org/doc/html/draft-wells-origin-bound-one-time-codes-00), Daybreak skips cloud triage for that message. It saves only a flag for the header. The header has no effect on urgency, sender trust or on-device triage. The original subject and body may still contain the code. Mail without a header and older imports still get a text check, which can miss sensitive messages.
+
+When you enable Gmail for a cloud provider, more new messages can qualify than in older builds, including alerts, promotions and requests that previously matched a keyword. **If you previously used cloud triage for Gmail, turn Gmail on again in Settings → Triage to resume.** Other sources and on-device permissions stay as they were. Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions.
 
 **Hidden** is a local view. Sorting leaves Gmail labels and unread status alone. Open **View options → Hidden** or use search. Choose **Move to Inbox** on a hidden conversation to restore it. To apply the correction to future messages, choose **Always sort** for that sender and select **Following** or **Needs you**.
 
 ## Choose how to sort
 
-Open **Settings → Triage → Sort with**. New inboxes offer **Gemini Decision 2** with **Google sign-in** selected. Existing inboxes keep their previous settings. All sources start off and local sorting works without an account. Changing providers or connection methods turns off all sources.
+Open **Settings → Triage → Sort with**. New inboxes offer **Gemini Decision 2** with **Google sign-in** selected. All sources start off in new inboxes. Existing inboxes keep their selected provider. Local sorting works without an account. Changing providers or connection methods turns off all sources.
 
 ### Gemini Decision 2
 
@@ -34,7 +38,11 @@ For an [AI Studio key](https://aistudio.google.com/apikey), choose **API key** a
 
 Daybreak calls llama.cpp through Metal in the app. After setup, classification works offline. There is no API key, server or provider fallback. Gmail synchronization and optional drafting are separate. Leave automatic drafting off if you want to avoid sharing mail with a writing assistant.
 
-For Gmail, d3 scores attention, category, outstanding requests, substantive answers and relevance to Priority. It can raise or lower the priority assigned by local sorting. Automated messages need stronger evidence of an obligation. The model never hides email. Local filters and your own rules can still hide mail.
+For Gmail, d3 scores attention, category, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. The model never moves visible mail to Hidden.
+
+In Priority, your explicit choices and tracked work come first. For reviewed mail, the full d3 relevance score contributes up to six points. Action needed adds one point and time-sensitive work adds two. A prior reply from you adds one. Recency adds up to one point, declining over seven days. The most recent conversation wins a tie. Choose **Most recent** to sort by date instead.
+
+A message needs an actionable label, at least 15% relevance and at least 80% combined probability of urgent or action needed to enter Needs you. A strong outstanding request score (at least 85%) lowers that action threshold to 70%. Other reviewed messages qualify for Priority at 50% relevance or an 85% substantive answer score. Follow-ups also requires at least 60% confidence that a request is outstanding.
 
 ### Other cloud providers
 
@@ -69,7 +77,9 @@ To start a manual pass, choose **Triage Mail** in the Priority introduction afte
 
 Choose **Newest 25** for a smaller pass or triage the full count shown. If there are 25 or fewer, a single option covers them all. With **On-device AI**, d3 processes the excerpts on this Mac. Cloud providers receive the same excerpts as for new mail and the same quota and billing terms apply. This action only covers the mail already synced when you open the confirmation. If the first import is still running, you can return for the rest later.
 
-Daybreak skips hidden, archived, snoozed, manually moved and rule-sorted conversations. Team discussions, drafts and other work in progress stay protected. On-device review can revisit older predictions and mail from contacts. New arrivals go ahead of waiting older mail. Progress appears in Settings and above the account in the sidebar. Click **AI triage** to open its settings. **Stop** keeps completed results and cancels outstanding work. A provider may already have processed requests in flight. Run the action again to sort remaining eligible messages.
+Daybreak skips manually hidden, archived, snoozed, moved and rule-sorted conversations. Team discussions, drafts and other work in progress stay protected. On-device review can revisit older predictions, mail from contacts and untouched mail hidden by the old keyword filters. It restores the latter to the inbox only when it finds work or relevant news. Cloud providers never review hidden Gmail.
+
+New arrivals go ahead of waiting older mail. Progress appears in Settings and above the account in the sidebar. Click **AI triage** to open its settings. **Stop** keeps completed results and cancels outstanding work. A provider may already have processed requests in flight. Run the action again to sort remaining eligible messages.
 
 ## Timing and routing
 
@@ -98,7 +108,7 @@ Daybreak uses a category at 70% confidence or higher. For cloud providers it app
 - The category is Update, Finance or Other with at least 70% confidence.
 - The thread is still eligible when the answer arrives.
 
-These scores are thresholds for routing. They do not guarantee accuracy. The model cannot hide agent notifications, close threads, mark mail as read, grant approval, start an agent or send replies. Automatic drafting is a separate setting that uses the initial local sorting.
+These scores are thresholds for routing. They do not guarantee accuracy. The model cannot hide agent notifications, close threads, mark mail as read, grant approval, start an agent or send replies. Automatic drafting is a separate setting. For Gmail, only explicit requests and user rules that put a message in Needs you at import can trigger it. AI classifications do not start a writing assistant.
 
 Matching rules, snoozes, sample threads, private agent conversations and your own replies skip classification. A new message can reopen a previously closed thread. Daybreak discards stale results when the thread changes or you move it. A burst of queued reports for the same task yields one decision for the latest report at import.
 

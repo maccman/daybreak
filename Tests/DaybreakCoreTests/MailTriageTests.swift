@@ -3,9 +3,12 @@ import Testing
 
 @testable import DaybreakCore
 
+private let cloudEngines = TriageEngine.allCases.filter { $0 != .local && $0 != .onDevice }
+
 private func incoming(
     _ title: String = "A short update", body: String = "Here is the latest.",
-    from: String = "sender@example.org", labels: [String] = [], list: Bool = false
+    from: String = "sender@example.org", labels: [String] = [], list: Bool = false,
+    extraHeaders: [[String: String]] = []
 ) throws -> Item {
     let headers =
         [
@@ -15,7 +18,9 @@ private func incoming(
         ] + (list ? [["name": "List-Unsubscribe", "value": "<https://example.org/private-token>"]] : [])
     let message: [String: Any] = [
         "id": "revision", "labelIds": ["INBOX", "UNREAD"] + labels, "internalDate": "1780000000000",
-        "payload": ["headers": headers, "mimeType": "text/plain", "body": ["data": Data(body.utf8).base64URL]],
+        "payload": [
+            "headers": headers + extraHeaders, "mimeType": "text/plain", "body": ["data": Data(body.utf8).base64URL],
+        ],
     ]
     let thread = try JSON(data: JSONSerialization.data(withJSONObject: ["messages": [message]]))
     return try #require(Service.parseThread(thread, id: "thread", account: "me@example.org"))
@@ -29,7 +34,7 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
     return inbox
 }
 
-@Test func obviousBulkSkipsProvidersAndStaysSearchable() throws {
+@Test func bulkHintsLeaveMailVisibleAndAvailableForReview() throws {
     for item in try [
         incoming("Shop now before it’s gone!", body: "Save 50% off. Unsubscribe"),
         incoming("Something new?", labels: ["CATEGORY_PROMOTIONS"], list: true),
@@ -44,11 +49,57 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
     ] {
         let inbox = sorted(item)
         let result = inbox.items[0]
-        #expect(result.bucket == .hidden && result.unread)
-        #expect(inbox.candidate(result) == nil)
+        #expect(result.bucket == .seeing && result.unread)
+        #expect(inbox.candidate(result) != nil)
         #expect(inbox.filtered(search: item.title).first?.id == item.id)
         #expect(!String(decoding: try JSONEncoder().encode(result), as: UTF8.self).contains("private-token"))
     }
+}
+
+@Test func passcodeHeadersWithholdExcerptsWithoutStoringTokensOrChangingPriority() async throws {
+    let body = "Utilisez 101010 pour continuer."
+    let plain = try incoming("Connexion", body: body)
+    let baseline = localReview(plain)
+    let baselineInput = try #require(baseline.candidate(baseline.items[0]))
+    for name in ["OTP-Token", "oTp-ToKeN", "One-Time-Code", "ONE-TIME-CODE"] {
+        let item = try incoming(
+            "Connexion", body: body,
+            extraHeaders: [
+                ["name": name, "value": #""101010"; origin="https://private-origin.example"; token=:cHJpdmF0ZQ==:"#]
+            ])
+        let data = try JSONEncoder().encode(item)
+        let encoded = String(decoding: data, as: UTF8.self)
+        #expect(!encoded.contains("private-origin") && !encoded.contains("cHJpdmF0ZQ"))
+        let restored = try JSONDecoder().decode(Item.self, from: data)
+        let local = localReview(restored)
+        let input = try #require(local.candidate(local.items[0]))
+        #expect(input.evidence == baselineInput.evidence)
+        #expect(local.items[0].priorityRank(at: item.date) == baseline.items[0].priorityRank(at: plain.date))
+        for engine in cloudEngines {
+            var cloud = local
+            cloud.preferences.selectTriage(engine)
+            cloud.preferences.triageSources = [.gmail]
+            #expect(cloud.candidate(cloud.items[0]) == nil)
+            #expect(await cloud.existingMail(contacts: []).isEmpty)
+        }
+    }
+}
+
+@Test func refetchedPasscodeHeaderInvalidatesQueuedCloudReview() throws {
+    let ordinary = try incoming(extraHeaders: [["name": "X-OTP-Token-Info", "value": "receipt"]])
+    var db = sorted(ordinary)
+    let queued = try #require(db.candidate(db.items[0]))
+    let refreshed = try incoming(extraHeaders: [
+        ["name": "OTP-Token", "value": ""], ["name": "OTP-Token", "value": "malformed"],
+    ])
+    var expected = db.items[0]
+    expected.posts[0].mail?.hasPasscodeHeader = true
+    #expect(db.merge([refreshed]).isEmpty)
+    #expect(db.items[0] == expected)
+    #expect(!db.isCurrent(queued))
+    #expect(db.apply(routine(), for: queued) == false)
+    #expect(db.merge([ordinary]).isEmpty)
+    #expect(db.items[0] == expected)
 }
 
 @Test func accessCodeNoticesStayOutOfCloudTriageEvenWithAnOlderRoute() throws {
@@ -59,11 +110,11 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
         incoming("Account access", body: "Your one‑time code is [example]", from: "no-reply@example.org"),
     ] {
         var db = sorted(item)
-        #expect(db.items[0].inInbox && db.items[0].mailRoute == .important)
+        #expect(db.items[0].inInbox && db.items[0].bucket == .seeing)
         let local = localReview(item)
         #expect(local.candidate(local.items[0]) != nil)
-        MailRoute.mixed.apply(to: &db.items[0])
-        for provider in [TriageEngine.api, .jev, .gemini, .geminiOAuth, .codex, .claude] {
+        db.items[0].mailRoute = .mixed
+        for provider in cloudEngines {
             db.preferences.selectTriage(provider)
             db.preferences.triageSources = [.gmail]
             #expect(db.candidate(db.items[0]) == nil)
@@ -73,37 +124,32 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
 
 @Test func passcodeInURLDoesNotBlockTriageOfAnUnresolvedThread() throws {
     var db = sorted(try incoming("Notes", body: "Read more at https://example.org/passcode/info"))
-    MailRoute.mixed.apply(to: &db.items[0])
+    db.items[0].mailRoute = .mixed
     let input = try #require(db.candidate(db.items[0]))
     #expect(!input.evidence.message.contains("passcode"))
 }
 
-@Test func paymentFailureInBodySurvivesBulkHeaders() throws {
-    for body in ["Your payment failed.", "Your payment was declined. Unsubscribe", "Hi Kim,\nyour payment has failed."]
-    {
-        let mail = try incoming(
-            "Account update", body: body, from: "no-reply@example.org", labels: ["CATEGORY_UPDATES"], list: true)
-        let db = localReview(mail)
-        #expect(db.items[0].inInbox && db.items[0].mailRoute == .urgent)
-        #expect(db.candidate(db.items[0]) != nil)
-    }
-}
-
-@Test func alertsAndRealDeadlinesWinEvenWithBulkHeaders() throws {
-    for title in [
-        "Payment failed", "Please approve the budget", "Can you review this before Friday?",
-        "Review requested", "Action required", "Service outage", "Security alert", "Your flight was cancelled",
-        "Password reset", "Your verification code", "Invoice overdue", "Your account was suspended",
+@Test func phrasingCannotSkipReviewOrManufactureUrgency() throws {
+    for (subject, body) in [
+        ("Account update", "Your payment failed."),
+        ("Account update", "We couldn't process your payment."),
+        ("Account update", "Your card was declined."),
+        ("Contract", "Your signature is required by Friday."),
+        ("Domain status", "Your domain will be deleted in 48 hours."),
+        ("No action required", "Your subscription was renewed."),
+        ("What to do if your payment failed", "Read our guide."),
+        ("Payment failed", "Your payment was declined. Unsubscribe"),
+        ("Please approve the budget", "Review requested"),
+        ("Security alert", "Service outage"),
     ] {
-        let db = sorted(
-            try incoming(title, from: "notifications@example.org", labels: ["CATEGORY_PROMOTIONS"], list: true))
-        #expect(db.items[0].inInbox, "\(title)")
-        #expect(db.candidate(db.items[0]) == nil, "\(title)")
+        let item = try incoming(
+            subject, body: body, from: "no-reply@example.org", labels: ["CATEGORY_UPDATES"], list: true)
+        for db in [localReview(item), sorted(item)] {
+            let mail = db.items[0]
+            #expect(mail.bucket == .seeing && mail.unread && mail.mailRoute == .mixed)
+            #expect(!mail.awaitingMe && db.candidate(mail) != nil)
+        }
     }
-    let urgent = sorted(try incoming("Can you review the plan before Friday?"))
-    #expect(urgent.items[0].priority == 4)
-    let request = sorted(try incoming("Please approve the budget"))
-    #expect(request.items[0].bucket == .needs)
 }
 
 @Test func weakSignalsOnlyQualifyForOptionalTriage() throws {
@@ -137,7 +183,8 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
     reply.posts[0].mail = Envelope(
         from: "me@example.org", to: [sender], cc: [], replyTo: [], messageID: "", references: [], attachments: [])
     var db = Inbox()
-    db.preferences.decisionSources = [.gmail]
+    db.preferences.selectTriage(.api)
+    db.preferences.triageSources = [.gmail]
     db.merge([promo, reply])
     #expect(db.items[0].inInbox && db.candidate(db.items[0]) == nil)
     var ongoing = promo
@@ -194,33 +241,49 @@ private func routine(
     }
 }
 
-@Test func historicalCleanupSkipsUserChoicesAndRechecksLateEdits() async throws {
-    var promo = try incoming("Shop now before it’s gone!", body: "Unsubscribe")
-    promo.reason = "Time-sensitive request"
-    var db = Inbox()
-    db.items = (0..<9).map { i in
-        var item = promo
-        item.id += "-\(i)"
-        return item
+private func legacyHide() throws -> Item {
+    var item = try incoming("Account update", body: "We couldn't process your payment.", list: true)
+    item.reason = Triage.automated
+    item.mailRoute = .bulk
+    item.bucket = .hidden
+    item.priority = 1
+    return item
+}
+
+@Test func onlyDeviceCanRevisitUntouchedLegacyHides() async throws {
+    var db = localReview(try incoming())
+    let hidden = try legacyHide()
+    db.items = [hidden]
+    let inputs = await db.existingMail(contacts: [], automaticSince: hidden.date)
+    let input = try #require(inputs.first)
+    let alert = prediction(action: 0.98, waiting: 0.95, priority: 0.83)
+    for edit: (inout Item) -> Void in [
+        { $0.reason = Triage.moved }, { $0.saved = true }, { $0.bucket = .closed }, { $0.bucket = .later },
+        { $0.lastReadPostID = "read" }, { $0.decision = routine() }, { $0.draft = "Draft" },
+        { $0.historyOnly = true }, { $0.mailSignals = routine().signals },
+    ] {
+        var changed = db
+        edit(&changed.items[0])
+        #expect(changed.apply(alert, for: input) == false)
+        #expect(await changed.existingMail(contacts: []).isEmpty)
     }
-    db.items[1].reason = Triage.moved
-    db.items[2].saved = true
-    db.items[3].bucket = .closed
-    db.items[4].bucket = .later
-    db.items[5].lastReadPostID = promo.revision
-    db.items[6].decision = routine()
-    db.items[7].reason = Triage.automated
-    db.items[7].bucket = .hidden
-    db.items[7].title = "Payment failed"
-    let changes = await db.mailCleanup()
-    db.items[8].draft = "New draft"
-    let old = db.items
-    db.applyMailCleanup(changes)
-    #expect(db.items[0].bucket == .hidden && db.items[0].unread)
-    #expect(db.items[1...6] == old[1...6])
-    #expect(db.items[7].bucket == .needs)
-    #expect(db.items[8] == old[8])
-    #expect(await db.mailCleanup().isEmpty)
+    for engine in cloudEngines {
+        var cloud = db
+        cloud.preferences.selectTriage(engine)
+        cloud.preferences.triageSources = [.gmail]
+        #expect(cloud.candidate(hidden) == nil)
+        #expect(await cloud.existingMail(contacts: []).isEmpty)
+    }
+    var quiet = db
+    #expect(quiet.apply(prediction(action: 0.01, waiting: 0, priority: 0.02), for: input) == true)
+    #expect(quiet.items[0].bucket == .hidden && quiet.items[0].unread)
+    #expect(await quiet.existingMail(contacts: []).isEmpty)
+    var news = db
+    #expect(news.apply(prediction(action: 0.01, waiting: 0, priority: 0.8), for: input) == true)
+    #expect(news.items[0].bucket == .seeing && news.items[0].isPriority(at: hidden.date))
+    #expect(db.apply(alert, for: input) == true)
+    #expect(db.items[0].awaitingMe && db.items[0].unread && db.items[0].isPriority(at: hidden.date))
+    #expect(await db.existingMail(contacts: []).isEmpty)
 }
 
 @Test func refusalsIncompleteAndInvalidEvidenceFailSafely() throws {
@@ -261,7 +324,7 @@ private func routine(
     db.items[0].receiveTeamReply()
     #expect(db.items[0].bucket == .needs && db.items[0].unread)
     #expect(db.candidate(db.items[0]) == nil)
-    var promo = sorted(try incoming("Shop now", list: true)).items[0]
+    var promo = try legacyHide()
     #expect(promo.bucket == .hidden)
     promo.receiveTeamReply()
     #expect(promo.bucket == .needs)
@@ -276,20 +339,14 @@ private func routine(
     #expect(input.evidence.message.utf8.count == 1598)
 }
 
-@Test func campaignReferencesAloneDoNotEstablishACorrespondence() throws {
-    let old = try incoming("December edition", body: "View this post on the web at https://substack.com/redirect/1")
-    var message = old
+@Test func replyReferencesStayLocalRegardlessOfCampaignWording() throws {
+    var message = try incoming("December edition", body: "View this post on the web at https://substack.com/redirect/1")
     message.posts[0].mail = Envelope(
         from: "sender@example.org", to: ["me@example.org"], cc: [], replyTo: [], messageID: "",
         references: ["<prior@example.org>"], attachments: [])
-    #expect(sorted(message).items[0].bucket == .hidden)
-    #expect(sorted(message, contacts: ["sender@example.org"]).items[0].inInbox)
-    message.title = "Re: December edition"
-    #expect(sorted(message).items[0].inInbox)
-    message.title = "December edition"
-    message.posts[0].text = "View this post on the web at https://example.org"
     let db = sorted(message)
     #expect(db.items[0].inInbox && db.candidate(db.items[0]) == nil)
+    #expect(localReview(message).candidate(db.items[0]) != nil)
 }
 
 private func existingInbox() throws -> Inbox {
@@ -362,23 +419,18 @@ private func existingInbox() throws -> Inbox {
     #expect(!db.canStillTriage(inputs[15], protectedBy: MailProtection(db, contacts: [])))
 }
 
-@Test func priorityProtectsPeopleAndUrgentAlertsFromCampaignPrompts() throws {
-    let campaign = sorted(
-        try incoming("A quick poll", body: "Please confirm your choice.", labels: ["CATEGORY_PROMOTIONS"], list: true))
-    let prompt = campaign.items[0]
-    #expect(prompt.inInbox && prompt.mailRoute == .mixed)
-    #expect(!prompt.isPriority(at: prompt.date))
-    #expect(campaign.candidate(prompt) != nil)
-    let alert = sorted(
-        try incoming("Payment failed", from: "notifications@example.org", labels: ["CATEGORY_PROMOTIONS"], list: true))
-    let payment = alert.items[0]
-    #expect(payment.isPriority(at: payment.date))
-    #expect(alert.candidate(payment) == nil)
-    let colleague = sorted(
-        try incoming("A quick poll", body: "Please confirm your choice.", list: true), contacts: ["sender@example.org"])
-    let personal = colleague.items[0]
-    #expect(personal.isPriority(at: personal.date))
-    #expect(colleague.candidate(personal) == nil)
+@Test func deliveryHintsDoNotVetoModelJudgments() throws {
+    for list in [true, false] {
+        var db = localReview(try incoming("Notice", list: list))
+        let item = db.items[0]
+        #expect(item.isPriority(at: item.date) == !list)
+        let input = try #require(db.candidate(item))
+        var info = db
+        #expect(info.apply(prediction(action: 0.02, waiting: 0, priority: 0.66), for: input) == true)
+        #expect(info.items[0].isPriority(at: item.date) && !info.items[0].awaitingMe)
+        #expect(db.apply(prediction(action: 0.84, waiting: 0.95, priority: 0.65), for: input) == true)
+        #expect(db.items[0].isPriority(at: item.date) && db.items[0].awaitingMe)
+    }
 }
 
 @Test func olderMailInPriorityNeedsExplicitUserActivity() throws {
@@ -394,28 +446,21 @@ private func existingInbox() throws -> Inbox {
     #expect(db.items[0].isPriority(at: now))
 }
 
-@Test func priorityCleanupRechecksContactsBeforeDemotingCampaigns() async throws {
-    var campaign = try incoming("A quick poll", body: "Please confirm your choice.", list: true)
-    MailRoute.request.apply(to: &campaign)
-    var db = Inbox()
-    db.items = [campaign]
-    let review = await db.mailCleanup()
-    #expect(review.count == 1)
-    db.applyMailCleanup(review, contacts: ["sender@example.org"])
-    #expect(db.items[0] == campaign)
-    db.applyMailCleanup(review)
-    #expect(db.items[0].mailRoute == .mixed && db.items[0].inInbox)
-    #expect(await db.mailCleanup().isEmpty)
-}
-
-@Test func oldKeywordSaleIsRankedBelowRealRequests() throws {
-    var sale = try incoming("Holiday sale ends tonight")
-    MailRoute.urgent.apply(to: &sale)
-    let personal = sorted(try incoming("Can you review the plan?")).items[0]
-    #expect(sale.priorityRank(at: sale.date) < personal.priorityRank(at: sale.date))
-    var shipping = try incoming("Shipping dates", body: "Holiday sale, 30% off before tonight.")
-    MailRoute.urgent.apply(to: &shipping)
-    #expect(shipping.priorityRank(at: shipping.date) < personal.priorityRank(at: shipping.date))
+@Test func rankUsesContinuousRelevanceRatherThanOfferWords() throws {
+    var db = localReview(try incoming("Holiday sale ends tonight", labels: ["CATEGORY_PROMOTIONS"]))
+    let when = db.items[0].date
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(prediction(action: 0, waiting: 0, priority: 0.73), for: input) == true)
+    let ranked = db.items[0]
+    var other = ranked
+    other.title = "Contract terms"
+    other.posts[0].text = "Can you please approve by Friday?"
+    other.posts[0].mail?.hints = nil
+    #expect(ranked.priorityRank(at: when) == other.priorityRank(at: when))
+    other.mailSignals?.priority = 0.72
+    #expect(ranked.priorityRank(at: when) > other.priorityRank(at: when))
+    other.saved = true
+    #expect(ranked.priorityRank(at: when) < other.priorityRank(at: when))
 }
 
 private func localReview(_ item: Item) -> Inbox {
@@ -464,7 +509,7 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
 @Test func deviceReviewSeparatesPriorityFromWaitingAndCanOverruleLocalPredictions() throws {
     let question = try incoming("Any ideas?", labels: ["IMPORTANT"])
     var db = localReview(question)
-    #expect(db.items[0].bucket == .needs && !db.items[0].awaitingMe)
+    #expect(db.items[0].bucket == .seeing && !db.items[0].awaitingMe)
     let input = try #require(db.candidate(db.items[0]))
     #expect(db.apply(prediction(action: 0.04, waiting: 0.03, priority: 0.01), for: input) == true)
     #expect(db.items[0].bucket == .seeing && !db.items[0].isPriority(at: question.date))
@@ -519,7 +564,7 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
         edit(&changed.items[0])
         #expect(changed.apply(prediction(action: 1, waiting: 1, priority: 1), for: input) == false)
     }
-    for engine in [TriageEngine.api, .jev, .gemini, .geminiOAuth, .codex, .claude] {
+    for engine in cloudEngines {
         db.preferences.selectTriage(engine)
         db.preferences.triageSources = [.gmail]
         #expect(await db.existingMail(contacts: [], automaticSince: mail.date).isEmpty)
@@ -527,17 +572,19 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
     }
 }
 
-@Test func currentSortRepairsLegacyImportantCampaignsWithoutHidingThem() async throws {
-    var item = try incoming(
-        "December issue", body: "Your thoughts?", labels: ["CATEGORY_UPDATES", "IMPORTANT"], list: true)
-    item.posts.insert(item.posts[0], at: 0)
-    MailRoute.request.apply(to: &item)
-    var db = Inbox()
-    db.items = [item]
-    db.applyMailCleanup(await db.mailCleanup())
+@Test func deviceReviewCanCorrectOldKeywordRequests() async throws {
+    var db = localReview(try incoming("No action required", labels: ["CATEGORY_UPDATES", "IMPORTANT"], list: true))
+    db.items[0].mailRoute = .urgent
+    db.items[0].bucket = .needs
+    db.items[0].priority = 4
+    db.items[0].reason = "Time-sensitive request"
+    let item = db.items[0]
+    let inputs = await db.existingMail(contacts: [])
+    let input = try #require(inputs.first)
+    #expect(db.apply(prediction(action: 0.02, waiting: 0, priority: 0.01), for: input) == true)
     #expect(db.items[0].bucket == .seeing && !db.items[0].isPriority(at: item.date))
     #expect(db.items[0].posts == item.posts && db.items[0].unread == item.unread)
-    #expect(await db.mailCleanup().isEmpty)
+    #expect(await db.existingMail(contacts: []).isEmpty)
 }
 
 @Test func unsubscribeLinkInHTMLIsASignalEvenWhenLinkTextIsGeneric() throws {
@@ -556,4 +603,42 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
     let db = localReview(item)
     #expect(!db.items[0].isPriority(at: item.date))
     #expect(db.candidate(db.items[0])?.evidence.gmailContext?.contains("unsubscribe link") == true)
+}
+
+@Test(arguments: cloudEngines)
+func oldCloudConsentDoesNotExpandToMoreGmail(engine: TriageEngine) async throws {
+    var db = try existingInbox()
+    db.preferences.selectTriage(engine)
+    if engine == .geminiOAuth { db.preferences.geminiProject = "daybreak-test" }
+    db.preferences.triageSources = [.gmail, .local]
+    let current = try #require(db.candidate(db.items[0]))
+    let data = try JSONEncoder().encode(db.preferences)
+    var old = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    old.removeValue(forKey: "cloudGmailConsent")
+    db.preferences = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: old))
+    #expect(db.preferences.needsGmailConsent)
+    #expect(db.preferences.triageSources == [.local])
+    #expect(!db.isCurrent(current))
+    #expect(await db.existingMail(contacts: []).isEmpty)
+    db.preferences.triageSources?.insert(.gmail)
+    #expect(db.isCurrent(current))
+    #expect(!db.preferences.needsGmailConsent)
+}
+
+@Test func unsubscribeDetectionRequiresALinkOrListHeader() throws {
+    for body in ["Unsubscribe from these emails?", "Please help me unsubscribe from the digest."] {
+        let db = localReview(try incoming(body: body))
+        #expect(!db.items[0].hasAutomationHints)
+    }
+    for body in ["https://example.com/opt-out?id=123", "mailto:unsubscribe@example.com", "https://a.org/unsubscribe"] {
+        let db = localReview(try incoming(body: body))
+        #expect(db.items[0].hasUnsubscribeLink)
+        #expect(db.candidate(db.items[0])?.evidence.gmailContext?.contains("unsubscribe link") == true)
+    }
+}
+
+@Test func codeDescriptionBeyondOutgoingExcerptStillStaysLocal() throws {
+    let body = String(repeating: "x", count: 1580) + " 654321 is your one-time code."
+    let db = sorted(try incoming("Account", body: body))
+    #expect(db.candidate(db.items[0]) == nil)
 }

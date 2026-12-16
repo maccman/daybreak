@@ -92,3 +92,48 @@ func nativeBenchmark() async throws {
     }
     print("1,600-byte median (ms)", long.sorted()[2])
 }
+
+// Exercise the complete inbox path, including the former pre-model bulk filter.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["DAYBREAK_D3_FOLDER"] != nil))
+func nativeMailWording() async throws {
+    let folder = try #require(ProcessInfo.processInfo.environment["DAYBREAK_D3_FOLDER"])
+    let classifier = DeviceClassifier(folder: URL(fileURLWithPath: folder))
+    defer { classifier.shutdown() }
+    let fixtures = [
+        ("Account update", "Your payment failed. Update your card to keep your subscription active.", true),
+        (
+            "Account update", "We couldn't process your payment. Update your card to keep your subscription active.",
+            true
+        ),
+        ("Account update", "Your card was declined. Update your card to keep your subscription active.", true),
+        ("Contract", "Your signature is required by Friday to finalize this contract.", true),
+        (
+            "Domain status",
+            "Your domain will be deleted in 48 hours. Renew it in the console to keep your site online.", true
+        ),
+        ("No action required", "Your account was renewed successfully. You are all set.", false),
+        ("What to do if your payment failed", "A guide to common billing issues. Read more on our blog.", false),
+        ("Survey", "Please confirm whether you liked our latest update. Take our optional survey.", false),
+    ]
+    for (title, body, actionable) in fixtures {
+        var post = Post("Service", body)
+        post.mail = Envelope(
+            from: "no-reply@example.org", to: ["me@example.org"], cc: [], replyTo: [], messageID: "", references: [],
+            attachments: [])
+        post.mail?.hints = MailHints(promoted: false, list: true, automated: true, important: false)
+        var db = Inbox()
+        db.preferences.selectTriage(.onDevice)
+        db.preferences.triageSources = [.gmail]
+        db.merge([
+            Item(
+                id: "test", source: .gmail, sender: "Service", title: title, posts: [post],
+                destination: .gmail(thread: "test", to: "no-reply@example.org", messageID: "", subject: title))
+        ])
+        let input = try #require(db.candidate(db.items[0]))
+        let result = try await classifier.classify(input.evidence)
+        #expect(db.apply(result, for: input) == true)
+        #expect(db.items[0].isPriority(at: .now) == actionable, "\(body)")
+        #expect(db.items[0].awaitingMe == actionable, "\(body)")
+        #expect(db.items[0].inInbox)
+    }
+}
