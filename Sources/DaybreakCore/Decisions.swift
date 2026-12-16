@@ -287,7 +287,7 @@ extension Inbox {
             return true
         }
         if result.signals?.kind == .outreach, (result.signals?.kindConfidence ?? 0) >= 0.85,
-            preferences.hideColdOutreach != false, item.canBeColdOutreach,
+            item.canBeColdOutreach,
             !MailRoute.protectFromOutreach(subject: input.evidence.subject, message: input.evidence.message),
             let contacts = contacts(),
             !MailProtection(self, contacts: contacts).contains(item)

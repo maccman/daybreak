@@ -51,7 +51,13 @@ import SwiftUI
         } catch is CancellationError {} catch { self.error = error.localizedDescription }
     }
 
-    var route = Route()
+    var openingUnread: UnreadRange?
+    var route = Route() {
+        didSet {
+            // Back and Forward restore routes without calling open again.
+            if let openingUnread, openingUnread.thread != route.thread { self.openingUnread = nil }
+        }
+    }
     // Window selection is independent of inbox navigation and its back stack.
     var settingsSection: SettingsSection = .general
     var settingsRequest = 0
@@ -143,7 +149,6 @@ import SwiftUI
     @ObservationIgnored private var noticeJob: Task<Void, Never>?
 
     var reportIssue = false
-    var readBoundary: (thread: String, post: String)?
 
     @ObservationIgnored private var positions: [String: Int] = [:]
     @ObservationIgnored private var cachedIndex: (generation: Int, value: ConversationIndex)?

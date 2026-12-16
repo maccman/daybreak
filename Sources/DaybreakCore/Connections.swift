@@ -50,6 +50,16 @@ extension Inbox {
         mailboxes.first { $0.id == connection }
     }
 
+    package func gmailThreadIDs(for box: Mailbox) -> Set<String> {
+        Set(
+            items.compactMap { item -> String? in
+                guard !item.sample, item.mailAccount == box.email,
+                    case .gmail(let thread, _, _, _) = item.destination
+                else { return nil }
+                return thread
+            })
+    }
+
     package func threadID(for draft: MailDraft) -> String? {
         guard let thread = draft.thread else { return nil }
         return mailbox(for: draft.from)?.threadID(thread)

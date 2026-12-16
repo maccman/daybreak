@@ -7,6 +7,7 @@ struct MailHints: Codable, Equatable, Sendable {
     let automated: Bool
     let important: Bool
     var starred: Bool?
+    var unread: Bool?
     var unsubscribe: Bool?
 }
 
@@ -205,7 +206,7 @@ package struct MailProtection {
 
 extension Inbox {
     /// No remote fetch. Cloud and CLI submissions still require the reviewed snapshot.
-    var canTriageExistingMail: Bool {
+    package var canTriageExistingMail: Bool {
         !activeMailboxes.isEmpty
             && preferences.triage != .local && preferences.triageSources?.contains(.gmail) == true
     }

@@ -10,11 +10,13 @@ In **People**, add a colleague or agent, verify the exact email address and sele
 
 ## Reading a conversation
 
+When you open an unread thread, Daybreak brings the newest unread message into view. Scroll up to the **New messages** divider to see where the unread messages start. If another message arrives while you’re reading further up, Daybreak keeps your place. Use the new-message button to catch up.
+
 Each email starts with the sender, recipients and time. Daybreak highlights changes to the audience. Click the recipient names to check the full addresses and access private tracking. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Hover over the reply arrow beside the timestamp to see the recipient’s name.
 
 Use **earlier messages** to expand long threads. A forward that repeats an email above it has its own disclosure, so you can check the forwarded text and attachments. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
 
-When Apple Intelligence is available, Daybreak summarizes up to ten recent external email excerpts on this Mac. The reader and Inbox share the same one-sentence summary. If the latest activity is a team post or a message you sent, the Inbox keeps its original preview. The reader labels the summary **External email summary** so you can tell which part of the conversation it covers. Check the original messages before acting. Summaries never become part of a reply.
+When Apple Intelligence is available, Daybreak summarizes the latest external email on this Mac. It uses excerpts from up to nine earlier external messages to clarify what the reply refers to. The reader and Inbox share the same one-sentence summary. If the latest activity is a team post or a message you sent, the Inbox keeps its original preview. The reader labels the summary **External email summary** so you can tell which part of the conversation it covers. Check the original messages before acting. Summaries never become part of a reply.
 
 Daybreak generates summaries as messages arrive, as older Inbox rows appear and when you open a conversation. It skips short standalone messages of 60 characters or fewer. You see the usual preview while a summary is loading or if generation fails. Turn off **Summarize messages automatically** in **Settings → General** to return to manual summaries in email conversations with six or more messages.
 
@@ -56,8 +58,6 @@ Each teammate sees only the emails their own account received or sent. A teammat
 ## Coordinating replies
 
 With teammates selected and a blank team composer, **I’ll reply** fills in a short team note. Send it through the usual team flow. Daybreak displays the latest volunteer until the next customer exchange. Only recognized team messages count. This indication is advisory and can arrive late. If a new team message arrives during the countdown, Daybreak stops the customer reply and keeps the draft even if the recipients stayed the same.
-
-The unread divider marks where to resume. New arrivals leave your reading position alone when you are scrolling through earlier messages. Use the new-message button to catch up.
 
 ## Follow-ups
 

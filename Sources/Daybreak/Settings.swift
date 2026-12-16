@@ -8,7 +8,7 @@ extension Source {
     var guidance: String {
         switch self {
         case .gmail:
-            "Start with recent conversations, requests and alerts. Daybreak sorts 30 days of Inbox and Sent on this Mac. You can load older mail in Search and choose AI triage separately."
+            "Daybreak starts with your 20 most recent Inbox conversations, then syncs new mail. To import older mail, choose Load Earlier Mail in Search. AI triage is optional."
         case .slack:
             "Paste a Slack user OAuth token (xoxp) with search:read. Add chat:write to reply. The search query controls which messages you import."
         case .github:
@@ -31,7 +31,7 @@ extension Source {
     }
     var scope: String {
         switch self {
-        case .gmail: "Inbox and Sent · recent 30 days, then incremental"
+        case .gmail: "20 recent Inbox conversations, then new mail"
         case .github: "Issue and pull request notifications"
         case .slack: "Direct messages or a custom Slack search"
         case .linear: "Open issues assigned to you"
@@ -265,7 +265,7 @@ struct AccountSheet: View {
     @State private var oauth = true
     @State private var task: Task<Void, Never>?
     @State private var login: GoogleLogin?
-    @State private var issue: String?
+    @State private var issue: (any Error)?
     @State private var advanced = false
     private let desktop = Credential.desktopClient
     private var google: Bool { source == .gmail && oauth }
@@ -292,7 +292,11 @@ struct AccountSheet: View {
                 Spacer()
                 if !builtIn { Link("Account Setup", destination: URL(string: source.setup)!) }
             }
-            Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if source == .gmail, reconnecting != nil {
+                Text("Sign in with the same account to resume syncing where you left off.").foregroundStyle(.secondary)
+            } else {
+                Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if source == .gmail {
                 if reconnecting == nil, !m.db.mailboxes.isEmpty {
                     Text(
@@ -340,7 +344,7 @@ struct AccountSheet: View {
                                         client = imported.id
                                         secret = imported.secret
                                         issue = nil
-                                    } catch { issue = error.localizedDescription }
+                                    } catch { issue = error }
                                 }
                             }
                             GridRow {
@@ -365,8 +369,16 @@ struct AccountSheet: View {
                 }.disabled(task != nil).textFieldStyle(.roundedBorder)
             }
             if let issue {
-                Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(issue.localizedDescription).fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                        if let url = (issue as? SyncFailure)?.gmailSetupURL {
+                            Link("Open Gmail API in Google Cloud", destination: url)
+                        }
+                    }
+                }
             }
             HStack {
                 if task != nil {
@@ -398,7 +410,7 @@ struct AccountSheet: View {
                                 source, credential: credential, slackQuery: source == .slack ? slackSearch : nil,
                                 reconnecting: reconnecting)
                             dismiss()
-                        } catch { issue = error.localizedDescription }
+                        } catch { issue = error }
                     }
                 }.keyboardShortcut(.defaultAction).disabled(
                     task != nil || (!builtIn && (secret.trimmed.isEmpty || (google && client.trimmed.isEmpty))))
@@ -469,7 +481,9 @@ private struct GeneralSettings: View {
                         get: { m.db.preferences.agentVisibility ?? .decisions },
                         set: { m.db.preferences.agentVisibility = $0 })
                 ) {
-                    ForEach(AgentVisibility.allCases, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
+                    ForEach(AgentVisibility.allCases, id: \.self) { choice in
+                        Text(choice == .stream ? "Keep out of Priority" : choice.rawValue).tag(choice)
+                    }
                 }
                 Toggle(
                     "Include recent emails from teammates",
@@ -477,7 +491,7 @@ private struct GeneralSettings: View {
                         get: { m.db.preferences.includeRecentTeam != false },
                         set: { m.db.preferences.includeRecentTeam = $0 }))
                 Text(
-                    "Include direct mail from teammates in People for three days. Pinned conversations stay in Inbox. Stream keeps all active conversations in time order."
+                    "Include direct mail from teammates in People for three days. Pinned conversations stay at the top of Priority. All shows active conversations in time order."
                 )
                 .font(.callout).foregroundStyle(.secondary)
                 Toggle("Summarize messages automatically", isOn: $m.automaticSummaries)
@@ -579,7 +593,7 @@ struct KeysView: View {
         ("Quick Lookup", "⌘K"), ("Search", "⌘F"), ("Toggle avatars", "⌃⌘S"), ("Sync", "⌘R"), ("New message", "⌘N"),
         ("New agent conversation", "⇧⌘N"),
         ("Navigate", "↑ ↓  or  K J"),
-        ("Open", "↵"), ("Inbox, Stream, Archive", "⌘1, ⌘2, ⌘3"), ("Drafts & saved", "⌘5"), ("Connections", "⌘4"),
+        ("Open", "↵"), ("Priority, All, Archive", "⌘1, ⌘2, ⌘3"), ("Drafts & saved", "⌘5"), ("Connections", "⌘4"),
         ("Follow-ups", "⌘6"),
         ("Newsletters", "⌘7"), ("Updates", "⌘8"),
         ("Clear filters or go back", "Esc"), ("Reply to latest", "R"), ("Team chat", "T"),

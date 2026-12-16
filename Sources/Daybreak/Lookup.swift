@@ -9,9 +9,29 @@ enum LookupScope: String, CaseIterable {
     case commands = "Commands"
 }
 
+enum LookupLocation: Hashable {
+    case inbox(InboxScope)
+    case archive
+
+    var title: String {
+        switch self {
+        case .inbox(let scope): scope.rawValue
+        case .archive: Page.archive.rawValue
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .inbox(.priority): "tray"
+        case .inbox(.all): "tray.full"
+        case .archive: "archivebox"
+        }
+    }
+}
+
 enum DestinationCommand: Hashable {
     case newMessage
-    case go(MailboxTab)
+    case go(LookupLocation)
     case settings, sidebar, drafts, people, later, followUps, newsletters, updates, connections, newAgent
     func label(compact: Bool) -> String {
         switch self {
@@ -24,7 +44,7 @@ enum DestinationCommand: Hashable {
         case .connections: "Connections"
         case .newAgent: "New Agent Conversation"
         case .newMessage: "New Message"
-        case .go(let place): "Go to " + place.rawValue
+        case .go(let place): "Go to " + place.title
         case .settings: "Inbox Settings"
         case .sidebar: compact ? "Expand Sidebar" : "Show Avatars Only"
         }
@@ -55,8 +75,8 @@ enum DestinationCommand: Hashable {
         case .followUps: ["⌘", "6"]
         case .people, .later: []
         case .newMessage: ["⌘", "N"]
-        case .go(.inbox): ["⌘", "1"]
-        case .go(.stream): ["⌘", "2"]
+        case .go(.inbox(.priority)): ["⌘", "1"]
+        case .go(.inbox(.all)): ["⌘", "2"]
         case .go(.archive): ["⌘", "3"]
         case .settings: ["⌘", ","]
         case .sidebar: ["⌃", "⌘", "S"]
@@ -65,7 +85,9 @@ enum DestinationCommand: Hashable {
     var aliases: String {
         switch self {
         case .newMessage: "compose write email"
-        case .go: "open view"
+        case .go(.inbox(.priority)): "open view inbox"
+        case .go(.inbox(.all)): "open view inbox stream"
+        case .go(.archive): "open view"
         case .followUps: "follow ups followups tracked requests your turn waiting on others"
         case .settings: "preferences configure"
         case .sidebar: "collapse compact minify avatars"
@@ -78,7 +100,7 @@ enum LookupAction: String, CaseIterable {
     case open = "Open Conversation"
     case reply = "Reply"
     case team = "Discuss with Team"
-    case pin = "Pin to Inbox"
+    case pin = "Pin to Priority"
     case unpin = "Unpin"
     case archive = "Archive"
     case restore = "Restore"
@@ -103,7 +125,7 @@ struct LookupRow: Identifiable {
     let id: Target
     let title: String
     let subtitle: String
-    let location: MailboxTab?
+    let location: LookupLocation?
     let group: String
     var conversationID: String? {
         if case .chat(let id) = id { return id }
@@ -194,9 +216,9 @@ struct LookupRow: Identifiable {
             var seen: Set<String> = []
             for id in ids where seen.insert(id).inserted {
                 guard let item = m.visibleItem(id) else { continue }
-                let place: MailboxTab? =
+                let place: LookupLocation? =
                     item.bucket == .closed
-                    ? .archive : item.inInbox ? (focus.includes(item, at: m.clock) ? .inbox : .stream) : nil
+                    ? .archive : item.inInbox ? .inbox(focus.includes(item, at: m.clock) ? .priority : .all) : nil
                 let subtitle = [item.title, item.decision?.category.rawValue].compactMap { $0 }.joined(separator: " · ")
                 rows.append(
                     LookupRow(
@@ -207,7 +229,7 @@ struct LookupRow: Identifiable {
         }
         if scope == .commands || scope == .all {
             let commands: [DestinationCommand] = [
-                .newMessage, .go(.inbox), .go(.stream), .go(.archive), .newAgent,
+                .newMessage, .go(.inbox(.priority)), .go(.inbox(.all)), .go(.archive), .newAgent,
                 .drafts, .people, .later, .followUps, .newsletters, .updates, .settings, .connections, .sidebar,
             ]
             let words = key.query.split(whereSeparator: \.isWhitespace)
@@ -251,15 +273,16 @@ extension Model {
             switch cmd {
             case .newMessage: compose()
             case .newAgent: newAgent = db.preferences.agent
-            case .go(let tab): switchTab(tab)
+            case .go(.inbox(let scope)): chooseScope(scope)
+            case .go(.archive): showMailboxPage(.archive)
             case .settings: showSettings(.general)
             case .sidebar: toggleSidebar += 1
             case .drafts: showMailboxPage(.workspace)
-            case .people: navigate(Route(page: .people))
-            case .later: navigate(Route(page: .later))
+            case .people: showMailboxPage(.people)
+            case .later: showMailboxPage(.later)
             case .followUps: showMailboxPage(.followUps)
-            case .newsletters: navigate(Route(page: .newsletters))
-            case .updates: navigate(Route(page: .updates))
+            case .newsletters: showMailboxPage(.newsletters)
+            case .updates: showMailboxPage(.updates)
             case .connections: showSettings(.connections)
             }
         case .chat(let id):

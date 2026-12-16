@@ -66,8 +66,8 @@ struct Listing: View {
                         if m.route.filters.reportsOnly && !m.db.items.contains(where: \.isNotification) {
                             Button("Set Up Agents") { m.showSettings(.skills) }
                         }
-                        Button(filtered ? "Clear Filters" : "Show Stream") {
-                            if filtered { m.route.filters = .init() } else { m.switchTab(.stream) }
+                        Button(filtered ? "Clear Filters" : "Show All") {
+                            if filtered { m.route.filters = .init() } else { m.chooseScope(.all) }
                         }
                     }
                 }
@@ -103,12 +103,13 @@ struct Listing: View {
             return "Recent conversations will appear here as Gmail syncs."
         }
         if needsConnection { return "Choose the accounts you want to see in Daybreak." }
-        if m.inboxScope != .all { return "Switch to Stream to see the rest of your inbox." }
+        if m.inboxScope != .all { return "Choose All to see the rest of your inbox." }
         return switch m.route.page {
         case .search: "Try a different name or phrase."
         case .newsletters: "Newsletters, digests and promotional mail from Gmail appear here."
         case .updates: "Receipts, delivery notices and account updates from Gmail appear here."
         case .workspace: "Bookmark a thread or write a draft to keep it here."
+        case .archive: "Conversations you archive in Daybreak appear here."
         case .hidden: "Automated updates and threads you hide appear here."
         case .later: "Press L on a thread to bring it back tomorrow at 9 AM."
         default: "New threads will appear here."

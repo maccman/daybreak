@@ -119,7 +119,7 @@ struct ConversationRow: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             Button("Open") { m.open(item.id) }
-            if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Inbox") { m.togglePin(item) } }
+            if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
             FollowUpMenu(m: m, item: item)
             Button(readLabel) { m.toggleRead(item) }
             Button(item.saved ? "Remove Bookmark" : "Save to Workspace") { m.edit(item.id) { $0.saved.toggle() } }

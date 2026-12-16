@@ -50,7 +50,7 @@ struct DaybreakApp: App {
                     "s", modifiers: [.control, .command])
                 SidebarPicker().pickerStyle(.menu)
                 ConversationLayoutMenu()
-                if model.route.page != .people {
+                if model.route.page.supportsAccountFilter {
                     Menu("Filter") { ConversationFilterMenu(m: model) }
                 }
             }
@@ -58,20 +58,20 @@ struct DaybreakApp: App {
                 Button("Back") { model.back() }.keyboardShortcut("[").disabled(model.backStack.isEmpty)
                 Button("Forward") { model.forward() }.keyboardShortcut("]").disabled(model.forwardStack.isEmpty)
                 Divider()
-                Button("Inbox") { model.switchTab(.inbox) }.keyboardShortcut("1")
-                Button("Stream") { model.switchTab(.stream) }.keyboardShortcut("2")
-                Button("Archive") { model.switchTab(.archive) }.keyboardShortcut("3")
+                Button("Priority") { model.chooseScope(.priority) }.keyboardShortcut("1")
+                Button("All") { model.chooseScope(.all) }.keyboardShortcut("2")
+                Button("Archive") { model.showMailboxPage(.archive) }.keyboardShortcut("3")
                 Divider()
                 Button("Follow-ups") { model.showMailboxPage(.followUps) }.keyboardShortcut("6")
-                Button("Newsletters") { model.navigate(Route(page: .newsletters)) }.keyboardShortcut("7")
-                Button("Updates") { model.navigate(Route(page: .updates)) }.keyboardShortcut("8")
+                Button("Newsletters") { model.showMailboxPage(.newsletters) }.keyboardShortcut("7")
+                Button("Updates") { model.showMailboxPage(.updates) }.keyboardShortcut("8")
                 Button("Drafts & Saved") { model.showMailboxPage(.workspace) }.keyboardShortcut("5")
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")
                 Divider()
-                Button("Later") { model.navigate(Route(page: .later)) }
-                Button("Following") { model.navigate(Route(page: .seeing)) }
-                Button("Hidden") { model.navigate(Route(page: .hidden)) }
-                Button("People") { model.navigate(Route(page: .people)) }
+                Button("Later") { model.showMailboxPage(.later) }
+                Button("Following") { model.showMailboxPage(.seeing) }
+                Button("Hidden") { model.showMailboxPage(.hidden) }
+                Button("People") { model.showMailboxPage(.people) }
             }
             CommandGroup(replacing: .help) {
                 Button("Keyboard Shortcuts") { model.showKeys = true }.keyboardShortcut("/")

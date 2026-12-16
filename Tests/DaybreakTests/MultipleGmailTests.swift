@@ -40,6 +40,7 @@ private final class FakeGmail: Sendable {
             return Data(#"{"emailAddress":"\#(email)","historyId":"\#(cursor)"}"#.utf8)
         case "threads":
             if url.query?.contains("before:") == true { return Data("{}".utf8) }
+            #expect(url.query?.contains("maxResults=20") == true && url.query?.contains("labelIds=INBOX") == true)
             return Data(#"{"threads":[{"id":"same"}]}"#.utf8)
         case "history":
             #expect(url.query?.contains("startHistoryId=" + cursor) == true)
@@ -102,7 +103,7 @@ private final class FakeGmail: Sendable {
     try #require(model.issues.isEmpty && model.db.items.count == 2)
     #expect(first.cursor == "101" && second.cursor == "202")
     #expect(first.id != second.id && model.db.connections == [first.id, second.id])
-    #expect(first.importing && second.importing)
+    #expect(!first.importing && !second.importing && model.nextImport == nil)
     #expect(model.db.items[0].id != model.db.items[1].id)
     #expect(model.db.items.allSatisfy { $0.revision == "in" })
     #expect(model.db.synced.count == 2)
@@ -145,7 +146,7 @@ private final class FakeGmail: Sendable {
         #expect(server.credentials.withLock { $0 } == original)
         #expect(model.db.mailboxes == [first, second])
         model.toggleSync(first.id)
-        #expect(model.nextImport == second.nextBatch)
+        #expect(model.nextImport == nil)
         model.refresh(manual: true)
         try await waitForSync(model)
         #expect(model.db.mailbox(for: first.id) == first)
@@ -156,11 +157,18 @@ private final class FakeGmail: Sendable {
         #expect(model.db.mailbox(for: home)?.importing == false)
         #expect(model.db.mailboxes.count == 2 && model.db.items.count == 2)
         #expect(server.requests.withLock { $0.filter { $0.hasSuffix("/same") }.count } == 2)
+        #expect(server.requests.withLock { $0.filter { $0.hasSuffix("/threads") }.count } == 2)
     }
 }
 
 @Test @MainActor func gmailRelaunchAndDisconnectPreserveOtherAccountAndIndependentTimers() async throws {
     try await withMailboxes { model, server, first, second in
+        var first = first
+        var second = second
+        first.pending = .init(ids: ["same"], initial: true, older: true, processed: 16, nextBatch: .now)
+        second.pending = .init(ids: ["same"], initial: false, processed: 16, nextBatch: .now)
+        model.db.updateMailbox(first)
+        model.db.updateMailbox(second)
         model.retries[first.id, default: SyncRetry()].failed(SyncFailure.throttle(120), now: .now)
         #expect(model.nextImport == second.nextBatch)
         model.syncing.insert(second.id)
@@ -378,9 +386,30 @@ private final class FakeGmail: Sendable {
     }
 }
 
+@Test @MainActor func globalPagesPreserveTheInboxAccountWithoutFilteringTheDirectory() async throws {
+    try await withMailboxes { model, _, _, _ in
+        model.chooseScope(.priority)
+        model.filterMailbox(work)
+        model.showMailboxPage(.people)
+        #expect(model.route.filters.mailAccount == nil)
+        model.showMailboxPage(.search, query: "Project")
+        await model.runSearch()
+        #expect(Set(model.rows.compactMap(\.mailAccount)) == Set([home, work]))
+        model.closeSearch()
+        model.showMailboxPage(.followUps)
+        #expect(model.route.filters.mailAccount == work)
+        model.showMailboxPage(.inbox)
+        #expect(model.route.filters.mailAccount == work && model.inboxScope == .priority)
+        model.showMailboxPage(.archive)
+        model.filterMailbox(home)
+        model.showMailboxPage(.inbox)
+        #expect(model.route.filters.mailAccount == home)
+    }
+}
+
 @Test @MainActor func conversationNavigationRetainsTheSelectedMailbox() async throws {
     try await withMailboxes { model, _, _, _ in
-        model.switchTab(.stream)
+        model.chooseScope(.all)
         model.filterMailbox(work)
         let row = try #require(model.rows.first)
         model.open(row.id)
@@ -392,8 +421,12 @@ private final class FakeGmail: Sendable {
         model.db.keep(draft)
         model.filterMailbox(home)
         #expect(model.item == nil && model.newMessage == nil && model.draftRow == nil)
-        model.switchTab(.archive)
+        model.showMailboxPage(.archive)
         #expect(model.route.filters.mailAccount == home)
+        model.showMailboxPage(.later)
+        model.showMailboxPage(.inbox)
+        #expect(model.inboxScope == .all && model.route.filters.mailAccount == home)
+        model.showMailboxPage(.archive)
         model.compose()
         #expect(model.newMessage?.from == home)
         model.startSearch()
