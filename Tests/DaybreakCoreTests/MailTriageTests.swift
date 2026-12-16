@@ -3,6 +3,8 @@ import Testing
 
 @testable import DaybreakCore
 
+private let cloudEngines = TriageEngine.allCases.filter { $0 != .local && $0 != .onDevice }
+
 private func incoming(
     _ title: String = "A short update", body: String = "Here is the latest.",
     from: String = "sender@example.org", labels: [String] = [], list: Bool = false,
@@ -73,7 +75,7 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
         let input = try #require(local.candidate(local.items[0]))
         #expect(input.evidence == baselineInput.evidence)
         #expect(local.items[0].priorityRank(at: item.date) == baseline.items[0].priorityRank(at: plain.date))
-        for engine in [TriageEngine.api, .jev, .claude, .codex] {
+        for engine in cloudEngines {
             var cloud = local
             cloud.preferences.selectTriage(engine)
             cloud.preferences.triageSources = [.gmail]
@@ -112,7 +114,7 @@ private func sorted(_ item: Item, contacts: Set<String> = []) -> Inbox {
         let local = localReview(item)
         #expect(local.candidate(local.items[0]) != nil)
         db.items[0].mailRoute = .mixed
-        for provider in [TriageEngine.api, .jev, .codex, .claude] {
+        for provider in cloudEngines {
             db.preferences.selectTriage(provider)
             db.preferences.triageSources = [.gmail]
             #expect(db.candidate(db.items[0]) == nil)
@@ -265,7 +267,7 @@ private func legacyHide() throws -> Item {
         #expect(changed.apply(alert, for: input) == false)
         #expect(await changed.existingMail(contacts: []).isEmpty)
     }
-    for engine in [TriageEngine.api, .jev, .codex, .claude] {
+    for engine in cloudEngines {
         var cloud = db
         cloud.preferences.selectTriage(engine)
         cloud.preferences.triageSources = [.gmail]
@@ -562,7 +564,7 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
         edit(&changed.items[0])
         #expect(changed.apply(prediction(action: 1, waiting: 1, priority: 1), for: input) == false)
     }
-    for engine in [TriageEngine.api, .jev, .codex, .claude] {
+    for engine in cloudEngines {
         db.preferences.selectTriage(engine)
         db.preferences.triageSources = [.gmail]
         #expect(await db.existingMail(contacts: [], automaticSince: mail.date).isEmpty)
@@ -603,10 +605,11 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
     #expect(db.candidate(db.items[0])?.evidence.gmailContext?.contains("unsubscribe link") == true)
 }
 
-@Test(arguments: [TriageEngine.api, .jev, .codex, .claude])
+@Test(arguments: cloudEngines)
 func oldCloudConsentDoesNotExpandToMoreGmail(engine: TriageEngine) async throws {
     var db = try existingInbox()
     db.preferences.selectTriage(engine)
+    if engine == .geminiOAuth { db.preferences.geminiProject = "daybreak-test" }
     db.preferences.triageSources = [.gmail, .local]
     let current = try #require(db.candidate(db.items[0]))
     let data = try JSONEncoder().encode(db.preferences)

@@ -30,7 +30,7 @@ import Observation
 
     private let client: Decisions
     private let onDevice: @Sendable (DecisionInput.Evidence) async throws -> InboxDecision
-    private let key: @Sendable (DecisionAPI) async throws -> String
+    private let credential: @Sendable (DecisionAPI) async throws -> DecisionCredential
     @ObservationIgnored private var pending: [Job] = []
     @ObservationIgnored private var active: [String: Active] = [:]
     @ObservationIgnored private var retryAfter = Date.distantPast
@@ -55,11 +55,11 @@ import Observation
         onDevice: @escaping @Sendable (DecisionInput.Evidence) async throws -> InboxDecision = { _ in
             throw Problem("On-device triage is unavailable.")
         },
-        key: @escaping @Sendable (DecisionAPI) async throws -> String
+        credential: @escaping @Sendable (DecisionAPI) async throws -> DecisionCredential
     ) {
         self.onDevice = onDevice
         self.client = client
-        self.key = key
+        self.credential = credential
     }
 
     package func submit(
@@ -77,7 +77,7 @@ import Observation
     ) {
         let group = UUID()
         for input in inputs {
-            // Jev shares one state across all questions. Only OpenAI supports our multi-message format.
+            // Gemini and Jev share one input across all questions. Group messages only for OpenAI.
             let grouped = input.engine == .api && input.source == .gmail
             enqueue(
                 Job(
@@ -239,14 +239,14 @@ import Observation
                 results = [.decision(try await cli.classify(first.input.evidence))]
             } else {
                 guard let api = first.input.engine.decisionAPI else { return }
-                let credential = try await key(api)
+                let credential = try await self.credential(api)
                 work = jobs.filter(live)
                 guard !work.isEmpty else { return }
                 if work.count == 1 {
-                    results = [.decision(try await client.classify(work[0].input, key: credential))]
+                    results = [.decision(try await client.classify(work[0].input, credential: credential))]
                 } else {
                     do {
-                        results = try await client.classifyMail(work.map(\.input), key: credential)
+                        results = try await client.classifyMail(work.map(\.input), credential: credential)
                     } catch let error as DecisionError {
                         switch error {
                         case .invalid, .http(400), .http(413), .http(422):

@@ -4,9 +4,11 @@ import Foundation
 package struct DesktopClient: Decodable, Sendable {
     package let id: String
     package let secret: String
+    package let projectID: String?
     private enum CodingKeys: String, CodingKey {
         case id = "client_id"
         case secret = "client_secret"
+        case projectID = "project_id"
     }
 
     package static func read(_ data: Data) throws -> DesktopClient {
@@ -19,11 +21,41 @@ package struct DesktopClient: Decodable, Sendable {
 }
 
 package enum GoogleAccess {
+    package enum Purpose: Sendable {
+        case gmail, gemini
+
+        package var scopes: String {
+            switch self {
+            case .gmail: GoogleAccess.requestedScopes
+            case .gemini: GoogleAccess.cloud
+            }
+        }
+
+        package func validate(_ granted: Set<String>?) throws {
+            switch self {
+            case .gmail:
+                guard granted?.contains(GoogleAccess.mail) == true else {
+                    throw Problem("Gmail access was declined. Sign in again and allow reading and sending mail.")
+                }
+            case .gemini:
+                guard granted?.contains(GoogleAccess.cloud) == true else {
+                    throw Problem("Google Cloud access was declined. Sign in again to use Gemini.")
+                }
+            }
+        }
+    }
+
+    package static let cloud = "https://www.googleapis.com/auth/cloud-platform"
+    package static func validProject(_ id: String) -> Bool {
+        (6...30).contains(id.utf8.count) && id.wholeMatch(of: /[a-z][a-z0-9-]*[a-z0-9]/) != nil
+    }
     package static let mail = "https://www.googleapis.com/auth/gmail.modify"
     package static let contacts = "https://www.googleapis.com/auth/contacts.readonly"
     package static let otherContacts = "https://www.googleapis.com/auth/contacts.other.readonly"
     package static let profile = "https://www.googleapis.com/auth/userinfo.profile"
-    package static func authorization(clientID: String, port: UInt16, state: String, challenge: String)
+    package static func authorization(
+        clientID: String, port: UInt16, state: String, challenge: String, purpose: Purpose = .gmail
+    )
         throws -> URL
     {
         guard !clientID.isEmpty, !state.isEmpty, !challenge.isEmpty, port != 0,
@@ -33,7 +65,7 @@ package enum GoogleAccess {
         }
         let parameters = [
             "client_id": clientID, "redirect_uri": "http://127.0.0.1:\(port)/", "response_type": "code",
-            "scope": requestedScopes, "code_challenge_method": "S256",
+            "scope": purpose.scopes, "code_challenge_method": "S256",
             "code_challenge": challenge, "state": state, "access_type": "offline", "prompt": "consent",
         ]
         url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) }

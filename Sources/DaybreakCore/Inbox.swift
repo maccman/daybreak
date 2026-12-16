@@ -201,15 +201,25 @@ package struct Preferences: Codable, Sendable {
     // A non-nil set selects on-device triage, even before enabling any source.
     // Older builds see local rules and have no permission to send anything.
     private var deviceSources: Set<Source>?
-    // Like on-device triage, Jev must look like local rules to builds that predate it.
+    // New providers must also look like local rules to builds that predate them.
     private var jevSources: Set<Source>?
+    private var geminiSources: Set<Source>?
+    private var geminiOAuthSources: Set<Source>?
+    package var geminiProject: String?
 
     // Earlier builds only submitted Gmail after a keyword filter. With that
     // filter removed, require a fresh Gmail opt-in for each cloud provider.
     private var cloudGmailConsent: TriageEngine?
 
     private var selectedSources: Set<Source>? {
-        jevSources ?? deviceSources ?? (triage.agent == nil ? decisionSources : cliSources)
+        switch triage {
+        case .geminiOAuth: geminiOAuthSources
+        case .gemini: geminiSources
+        case .jev: jevSources
+        case .onDevice: deviceSources
+        case .codex, .claude: cliSources
+        case .local, .api: decisionSources
+        }
     }
 
     package var needsGmailConsent: Bool {
@@ -222,6 +232,8 @@ package struct Preferences: Codable, Sendable {
         set {
             cloudGmailConsent = triage != .onDevice && newValue?.contains(.gmail) == true ? triage : nil
             switch triage {
+            case .geminiOAuth: geminiOAuthSources = newValue ?? []
+            case .gemini: geminiSources = newValue ?? []
             case .jev: jevSources = newValue ?? []
             case .onDevice: deviceSources = newValue ?? []
             case .codex, .claude: cliSources = newValue
@@ -231,16 +243,20 @@ package struct Preferences: Codable, Sendable {
     }
 
     package var triage: TriageEngine {
-        // The only engine available to older inboxes with enabled sources was Decisions.
+        if geminiOAuthSources != nil { return .geminiOAuth }
+        if geminiSources != nil { return .gemini }
         if jevSources != nil { return .jev }
         if deviceSources != nil { return .onDevice }
+        // The only engine available to older inboxes with enabled sources was OpenAI Decisions.
         return decisionEngine ?? (decisionSources?.isEmpty == false ? .api : .local)
     }
 
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
         cloudGmailConsent = nil
-        decisionEngine = engine == .onDevice || engine == .jev ? .local : engine
+        decisionEngine = [.onDevice, .jev, .gemini, .geminiOAuth].contains(engine) ? .local : engine
+        geminiOAuthSources = engine == .geminiOAuth ? [] : nil
+        geminiSources = engine == .gemini ? [] : nil
         jevSources = engine == .jev ? [] : nil
         deviceSources = engine == .onDevice ? [] : nil
         cliSources = nil
