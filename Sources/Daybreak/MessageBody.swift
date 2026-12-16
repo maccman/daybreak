@@ -5,10 +5,11 @@ import SwiftUI
 struct MessageBody: View, Equatable {
     let post: Post
     var speaker: String?
+    var mentions: Set<String> = []
     @State private var original = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.post == rhs.post && lhs.speaker == rhs.speaker
+        lhs.post == rhs.post && lhs.speaker == rhs.speaker && lhs.mentions == rhs.mentions
     }
 
     var body: some View {
@@ -16,7 +17,11 @@ struct MessageBody: View, Equatable {
         let styled = speaker == nil && post.mail != nil
         VStack(alignment: .leading, spacing: 6) {
             Group {
-                if styled { Text(MailTypography.styled(compact)) } else { Text(verbatim: compact) }
+                if styled || !mentions.isEmpty {
+                    Text(MailTypography.message(compact, mentions: mentions, bubble: !styled))
+                } else {
+                    Text(verbatim: compact)
+                }
             }
             .font(.system(size: 15)).lineSpacing(styled ? 3 : 1)
             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)

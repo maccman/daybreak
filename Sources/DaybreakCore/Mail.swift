@@ -257,7 +257,7 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         let targets = try Address.resolve(to, people: people)
         let copies = try Address.resolve(cc, people: people).filter { !targets.contains($0) }
         if !bcc.isEmpty {
-            guard case .customer = intent?.audience, intent?.teamReference == nil,
+            guard let intent, intent.audience != .team, intent.teamReference == nil,
                 Set(bcc).count == bcc.count, Set(bcc).isDisjoint(with: targets + copies + [copy.from]),
                 try bcc.allSatisfy({ try Address.email($0) == $0 })
             else { throw Problem("Check the blind copy recipients.") }
