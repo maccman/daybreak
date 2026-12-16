@@ -333,6 +333,8 @@ extension Model {
     func reconcile(_ items: [Item]) {
         for draft in db.drafts where draft.attempted != nil {
             if let matched = items.first(where: { $0.posts.contains(where: draft.matches) }) {
+                // Sync can find the sent copy while the delivery task is still fetching the thread.
+                if delivering?.message.id == draft.id { delivering?.reconciled = true }
                 db.outbox?.removeAll { $0.id == draft.id }
                 if let intent = draft.intent {
                     edit(intent.root) { root in

@@ -226,11 +226,7 @@ extension Item {
         else {
             throw Problem("Review the current sample message.")
         }
-        var post = Post("You", draft.text, mine: true)
-        post.mail = Envelope(
-            from: draft.from, to: try Address.resolve(draft.to, people: []),
-            cc: try Address.resolve(draft.cc, people: []), replyTo: [draft.from],
-            messageID: draft.messageID, references: draft.references, attachments: [], authenticated: true)
+        let post = try draft.outgoingPost()
         posts.append(post)
         revision = post.id
         write("", for: intent.audience)

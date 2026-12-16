@@ -200,6 +200,16 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     }
     package init() {}
 
+    /// A local rendering of a prepared message. Blind copies stay on the sender's draft.
+    package func outgoingPost() throws -> Post {
+        var post = Post("You", body, mine: true, id: id.uuidString)
+        post.mail = Envelope(
+            from: from, to: try Address.resolve(to, people: []), cc: try Address.resolve(cc, people: []),
+            replyTo: [from], messageID: messageID, references: references, attachments: [],
+            record: requestRecord, authenticated: true)
+        return post
+    }
+
     package init(reply item: Item, from: String, all: Bool) throws {
         guard case .gmail(let thread, let to, let messageID, let subject) = item.destination,
             let latest = item.posts.last, Self.validID(messageID)

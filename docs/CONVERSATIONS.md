@@ -25,7 +25,8 @@ The composer opens on the latest incoming email. If the last activity was a team
 - Choose **Reply All** or **Team** to switch audiences. Each has its own draft. A dot marks a draft on the other side of the switch. Outside a text field, press **R** to reply to the latest incoming email or **T** to write to the team.
 - To answer an earlier email, click its reply arrow or the pencil on a saved draft. Choose **Reply to latest** to return. Each email keeps its own reply text.
 - Click the recipient names to check the addresses. Choose **Sender Only** to drop all copies, including Bcc. In **Team**, select who should receive the separate team email. It contains only what you write.
-- Click **Send** or press **⌘Return** in the field. For five seconds, click **Undo** or press **Z** outside a text field to return to the same draft and recipients. For attachments or additional recipients, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft.
+- Click **Send** or press **⌘Return** in the field. Your reply appears in the thread immediately. Daybreak waits five seconds before sending it. Click **Undo** beneath the reply or press **Z** outside a text field to return to the same draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window.
+- For attachments or additional recipients, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft.
 
 Daybreak saves drafts locally. Incoming mail cannot change the target while you write. If the recipient list changes, check the new addresses before sending. Daybreak verifies the message and addresses again before sending. An unclear recipient list or a different Reply-To address requires checking the original in Gmail. If delivery is uncertain, open **Drafts & saved → Check Sent** before retrying.
 

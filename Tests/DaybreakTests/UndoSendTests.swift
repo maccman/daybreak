@@ -29,6 +29,7 @@ private func unexpectedService() async throws -> Service {
         let draft = newDraft(model)
         try model.queueSend(draft, service: unexpectedService)
         let first = try #require(model.pendingSend)
+        #expect(model.outgoing(in: Samples.support()) == nil)
         #expect(first.message.to == "maya@studio.example" && first.message.cc == "finance@studio.example")
         #expect(first.message.record.asks.first?.owner == first.message.to)
         #expect(try model.store.load().drafts == [draft])
@@ -61,9 +62,16 @@ private func unexpectedService() async throws -> Service {
         let draft = try model.db.conversation(for: item).draft(for: mode)
         try model.queueSend(draft, service: unexpectedService)
         let pending = try #require(model.pendingSend)
+        let preview = try #require(model.outgoing(in: item)?.post)
+        #expect(preview.mine && preview.text == "To Anna")
+        #expect(preview.mail?.to == ["anna@pine.example"] && preview.mail?.cc == [])
+        #expect(!model.db.conversation(for: item).internalPost(preview))
+        #expect(try model.store.load().items.first?.posts == item.posts)
         model.navigate(Route(page: .workspace))
+        #expect(!pending.outgoing.belongs(to: model.item))
         model.undoSend(pending.id)
         await pending.job.value
+        #expect(model.outgoing(in: item) == nil)
         #expect(model.item?.posts == item.posts)
         #expect(model.focusCompose == Model.ComposeFocus(thread: item.id, audience: mode))
         let restored = try #require(model.item)
@@ -81,14 +89,87 @@ private func unexpectedService() async throws -> Service {
         let draft = try model.db.conversation(for: item).draft(for: .team)
         try model.queueSend(draft, delay: .milliseconds(30), service: unexpectedService)
         let pending = try #require(model.pendingSend)
+        let preview = try #require(model.outgoing(in: item)?.post)
+        #expect(draft.thread == nil && model.db.conversation(for: item).internalPost(preview))
+        #expect(preview.mine && preview.text == draft.text)
         #expect(model.db.items[0].posts == item.posts)
         await pending.job.value
         #expect(SuspendingClock.now >= pending.deadline)
         model.undoSend(pending.id)
+        #expect(model.outgoing(in: item) == nil)
+        #expect(model.db.items[0].posts.last?.id == preview.id)
         #expect(model.db.items[0].posts.count == item.posts.count + 1)
         #expect(model.db.items[0].posts.last?.text == draft.text)
         #expect(model.db.items[0].text(for: .team).isEmpty)
         #expect(model.db.drafts.isEmpty && model.posting == nil && model.error == nil)
+    }
+}
+
+@Test @MainActor func fullEditorPreviewIsScopedToItsThreadAndUndoRestoresAttachments() async throws {
+    try await withInbox { model in
+        var draft = newDraft(model)
+        var item = Samples.support()
+        item.id = "gmail:invoice"
+        item.destination = .gmail(
+            thread: "invoice", to: "maya@studio.example", messageID: "<invoice@studio.example>", subject: item.title)
+        model.db.items = [item]
+        draft.thread = "invoice"
+        draft.parent = "<invoice@studio.example>"
+        draft.revision = item.revision
+        try model.queueSend(draft, service: unexpectedService)
+        let pending = try #require(model.pendingSend)
+        let outgoing = try #require(model.outgoing(in: item))
+        #expect(outgoing.post.messageText == draft.text && outgoing.message.files == draft.files)
+        #expect(outgoing.post.mail?.to == ["maya@studio.example"])
+        #expect(outgoing.post.mail?.cc == ["finance@studio.example"])
+        var other = item
+        other.id = "gmail:other"
+        #expect(model.outgoing(in: other) == nil)
+        other = item
+        other.mailAccount = "other@studio.example"
+        #expect(model.outgoing(in: other) == nil)
+        model.undoSend(pending.id)
+        await pending.job.value
+        #expect(model.composing == draft && model.outgoing(in: item) == nil)
+    }
+}
+
+@Test @MainActor func syncCanReplaceThePreviewBeforeTheSendRequestReturns() async throws {
+    try await withInbox { model in
+        let account = newDraft(model).from
+        var item = Samples.support()
+        item.id = "gmail:invoice"
+        item.destination = .gmail(
+            thread: "invoice", to: "anna@pine.example", messageID: "<one@pine.example>", subject: item.title)
+        item.posts = [item.posts[0]]
+        item.draft = "Invoice attached"
+        model.db.items = [item]
+        let draft = try MailDraft(reply: item, from: account, all: false)
+        var sent = item
+        var post = try draft.outgoingPost()
+        post.id = "sent"
+        sent.posts.append(post)
+        sent.revision = post.id
+        try model.queueSend(draft, delay: .zero) { [sent] in
+            Service(
+                token: "fixture",
+                transport: Transport { request in
+                    if request.httpMethod == "POST" {
+                        await MainActor.run {
+                            #expect(model.outgoing(in: sent)?.post.text == draft.text)
+                            model.reconcile([sent])
+                            model.merge([sent])
+                            #expect(model.outgoing(in: sent) == nil && model.posting == draft.id)
+                        }
+                        return Data(#"{"id":"sent","threadId":"invoice"}"#.utf8)
+                    }
+                    return Data(#"{"messages":[]}"#.utf8)
+                })
+        }
+        let pending = try #require(model.pendingSend)
+        await pending.job.value
+        #expect(model.error == nil && model.posting == nil && model.db.drafts.isEmpty)
+        #expect(model.lookup(item.id)?.posts == sent.posts)
     }
 }
 
@@ -123,6 +204,7 @@ private func unexpectedService() async throws -> Service {
         let draft = try model.db.conversation(for: item).draft(for: mode)
         try model.queueSend(draft, delay: .zero) {
             #expect(model.pendingSend == nil && model.posting == draft.id)
+            #expect(model.outgoing(in: item)?.post.text == draft.text)
             model.db.items[0].revision = "changed"
             return Service(
                 token: "fixture",
@@ -134,6 +216,7 @@ private func unexpectedService() async throws -> Service {
         let pending = try #require(model.pendingSend)
         await pending.job.value
         #expect(model.error?.contains("not sent") == true)
+        #expect(model.outgoing(in: item) == nil)
         #expect(model.db.drafts.isEmpty && model.db.items[0].text(for: mode) == draft.text)
     }
 }

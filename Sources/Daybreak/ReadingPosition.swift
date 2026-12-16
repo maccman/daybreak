@@ -23,24 +23,41 @@ struct ReadingPosition: ViewModifier {
     let posts: [Post]
     let firstUnread: String?
     let startAtEnd: Bool
+    var outgoingID: String?
     @State private var following = true
     @State private var additions = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private struct Viewport: Equatable {
+        let size: CGSize
+        let nearBottom: Bool
+    }
+
     func body(content: Content) -> some View {
         content
             .onAppear {
-                if let firstUnread, posts.contains(where: { $0.id == firstUnread }) {
+                if outgoingID != nil {
+                    reader.scrollTo("end", anchor: .bottom)
+                } else if let firstUnread, posts.contains(where: { $0.id == firstUnread }) {
                     reader.scrollTo(Self.boundary, anchor: .top)
                 } else if startAtEnd {
                     reader.scrollTo("end", anchor: .bottom)
                 }
             }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height - geometry.visibleRect.maxY < 54
-            } action: { _, nearBottom in
-                following = nearBottom
-                if nearBottom { additions = 0 }
+            .onChange(of: outgoingID) { _, id in
+                if id != nil { reader.scrollTo("end", anchor: .bottom) }
+            }
+            .onScrollGeometryChange(for: Viewport.self) { geometry in
+                Viewport(
+                    size: geometry.containerSize,
+                    nearBottom: geometry.contentSize.height - geometry.visibleRect.maxY < 54)
+            } action: { old, new in
+                // Keep Undo in view when a long reply reflows, unless the reader scrolled away.
+                if outgoingID != nil, old.nearBottom, old.size != new.size, !new.nearBottom {
+                    reader.scrollTo("end", anchor: .bottom)
+                }
+                following = new.nearBottom
+                if new.nearBottom { additions = 0 }
             }
             .onChange(of: posts.map(\.id)) { old, new in
                 guard let last = posts.last, old.last != last.id, new.count > old.count else { return }

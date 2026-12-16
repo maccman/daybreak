@@ -39,6 +39,7 @@ struct ChatBubble: View {
     var brandDomain: String?
     var first = true
     var last = true
+    var outgoingStatus: OutgoingStatus?
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var fill: Color {
@@ -71,7 +72,9 @@ struct ChatBubble: View {
                     .padding(.horizontal, 13).padding(.vertical, 7)
                     .background(fill, in: BubbleShape(mine: post.mine, tail: last))
                     .help(post.date.formatted(date: .abbreviated, time: .shortened))
-                if last && post.mine {
+                if let outgoingStatus {
+                    outgoingStatus.padding(.top, 3)
+                } else if last && post.mine {
                     Text(post.date.formatted(date: showDate ? .abbreviated : .omitted, time: .shortened)).font(.caption)
                         .foregroundStyle(.secondary).padding(.trailing, 6)
                 }

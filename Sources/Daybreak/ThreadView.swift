@@ -17,6 +17,7 @@ struct ThreadView: View {
     private var sending: Bool { m.sending.contains(item.id) }
 
     var body: some View {
+        let outgoing = m.outgoing(in: item)
         VStack(spacing: 0) {
             ReaderBar(
                 m: m, conversation: Conversation(item: item, linked: [], team: []),
@@ -55,14 +56,14 @@ struct ThreadView: View {
                                 }.padding(15).background(Color.shell, in: .rect(cornerRadius: 12))
                             }.buttonStyle(.plain)
                         }
-                        if let saved = m.db.replyDraft(for: item) {
+                        if let outgoing {
+                            messageCard(outgoing.post, agent: false, outgoing: outgoing)
+                        } else if let saved = m.db.replyDraft(for: item) {
                             HStack {
                                 Image(systemName: saved.attempted == nil ? "doc" : "paperplane")
                                 Text(saved.text.isEmpty ? "Saved reply" : saved.text).lineLimit(1)
                                 Spacer()
-                                if m.posting == saved.id {
-                                    Text(m.pendingSend == nil ? "Sending…" : "Queued").foregroundStyle(.secondary)
-                                } else if saved.attempted == nil {
+                                if saved.attempted == nil {
                                     Button("Continue reply") { m.composing = saved }
                                 } else {
                                     Button("View delivery") { m.navigate(Route(page: .workspace)) }
@@ -84,7 +85,7 @@ struct ThreadView: View {
                 .modifier(
                     ReadingPosition(
                         reader: reader, posts: item.posts, firstUnread: m.boundary(for: item),
-                        startAtEnd: item.isNotification && item.posts.count > 1)
+                        startAtEnd: item.isNotification && item.posts.count > 1, outgoingID: outgoing?.post.id)
                 )
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if item.source.agent && !item.isNotification {
@@ -224,7 +225,7 @@ struct ThreadView: View {
         showDocument = true
     }
 
-    private func messageCard(_ post: Post, agent: Bool) -> some View {
+    private func messageCard(_ post: Post, agent: Bool, outgoing: OutgoingMessage? = nil) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 9) {
                 if agent, let src = Source(rawValue: post.author) {
@@ -250,6 +251,7 @@ struct ThreadView: View {
                 Text(subject).fontWeight(.semibold).textSelection(.enabled)
             }
             MessageBody(post: post)
+            if let outgoing { OutgoingStatus(m: m, outgoing: outgoing) }
         }.padding(.horizontal, 17).padding(.top, 12).padding(.bottom, 18)
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule) }
     }
