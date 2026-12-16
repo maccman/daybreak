@@ -16,6 +16,22 @@ private func input(_ item: Item) -> SummaryInput? {
     SummaryInput(Conversation(item: item, linked: [], team: []))
 }
 
+private struct SummaryPayload: Decodable {
+    let earlierContext: [[String: String]]
+    let latestMessage: [String: String]
+}
+
+@Test func shortReplyIsTheSummaryTargetEvenAfterALongerRequest() throws {
+    var mail = Samples.support()
+    mail.posts.removeLast()
+    mail.posts[3].text = "I'll check with finance.\n\nOn Monday, Lee wrote:\n> Please send the invoice."
+    let digest = try #require(input(mail))
+    #expect(digest.canPreview(mail.posts.last))
+    let payload = try JSONDecoder().decode(SummaryPayload.self, from: Data(digest.text.utf8))
+    #expect(payload.latestMessage == ["sender": "Anna Park", "text": "I'll check with finance."])
+    #expect(payload.earlierContext == [["sender": "Anna Park", "text": mail.posts[0].text]])
+}
+
 @Test func summariesRespectTheLatestAudienceAndSkipEmptyAndShortMessages() throws {
     var mail = Samples.support()
     let digest = try #require(input(mail))
@@ -45,10 +61,9 @@ private func input(_ item: Item) -> SummaryInput? {
     var item = message("slack")
     item.posts = (0..<14).map { Post("user@example.org", "Body \($0)", at: Date(timeIntervalSince1970: Double($0))) }
     let original = try #require(input(item))
-    let excerpts = try JSONDecoder().decode([[String: String]].self, from: Data(original.text.utf8))
-    #expect(excerpts.count == 10)
-    #expect(excerpts.first?["text"] == "Body 4")
-    #expect(excerpts.last?["text"] == "Body 13")
+    let payload = try JSONDecoder().decode(SummaryPayload.self, from: Data(original.text.utf8))
+    #expect(payload.earlierContext == (4...12).map { ["sender": "Sender", "text": "Body \($0)"] })
+    #expect(payload.latestMessage == ["sender": "Sender", "text": "Body 13"])
     #expect(!original.text.contains("@"))
     item.notes = [Post("You", "Private note")]
     item.draft = "Draft"
