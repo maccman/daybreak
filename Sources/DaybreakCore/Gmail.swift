@@ -57,6 +57,8 @@ extension Service {
         var params = ["startHistoryId": cursor, "maxResults": "500"]
         var ids = Set<String>()
         var arrivals = [String: Set<String>]()
+        var addedMessages = Set<String>()
+        var labeledMessages: [String: String] = [:]
         var next = cursor
         repeat {
             try Task.checkCancellation()
@@ -66,17 +68,28 @@ extension Service {
                     let message = change["message"]
                     let id = try message.required("threadId")
                     let labels = message["labelIds"].items.map(\.text)
+                    let messageID = message["id"].text
                     if labels.isEmpty || known.contains(id) || labels.contains("INBOX") || labels.contains("SENT") {
                         ids.insert(id)
+                    } else if !messageID.isEmpty {
+                        addedMessages.insert(messageID)
                     }
-                    let messageID = message["id"].text
                     if !messageID.isEmpty && labels.contains("INBOX") {
                         arrivals[id, default: []].insert(messageID)
                     }
                 }
-                // A label change can update a cached thread, but shouldn't
-                // pull an old conversation into a newly connected mailbox.
-                for change in event["labelsAdded"].items + event["labelsRemoved"].items {
+                // A new message and its Inbox or Sent label can appear on
+                // different history pages. Match by message ID, never just thread.
+                for change in event["labelsAdded"].items {
+                    let message = change["message"]
+                    let id = try message.required("threadId")
+                    let labels = (message["labelIds"].items + change["labelIds"].items).map(\.text)
+                    if known.contains(id) { ids.insert(id) }
+                    if labels.contains("INBOX") || labels.contains("SENT") {
+                        labeledMessages[message["id"].text] = id
+                    }
+                }
+                for change in event["labelsRemoved"].items {
                     let id = try change["message"].required("threadId")
                     if known.contains(id) { ids.insert(id) }
                 }
@@ -84,6 +97,7 @@ extension Service {
             next = try page.required("historyId")
             params["pageToken"] = page["nextPageToken"].text
         } while params["pageToken"] != ""
+        ids.formUnion(addedMessages.compactMap { labeledMessages[$0] })
         return (ids, next, arrivals)
     }
 
@@ -128,9 +142,10 @@ extension Service {
     }
 
     package func syncMail(previous: Mailbox?, known: Set<String>, older: Bool = false) async throws -> MailBatch {
-        let previous = previous?.withoutAutomaticHistory
+        let previous = previous?.withoutAutomaticHistory(known: known)
         var mailbox = try await mailProfile(checking: previous)
         mailbox.localAutomationOnly = previous?.localAutomationOnly ?? false
+        mailbox.recoveryStart = previous?.recoveryStart
         mailbox.historyStart = previous?.earliest ?? mailbox.syncedAt
         if older {
             guard let previous, !previous.importing else {
@@ -139,7 +154,8 @@ extension Service {
             let window = previous.earlierWindow
             async let incoming = list(label: "INBOX", window: window)
             async let outgoing = list(label: "SENT", window: window)
-            var seen = known
+            var seen = previous.recoveryStart == nil ? known : Set<String>()
+            if let start = previous.recoveryStart, window.start <= start { mailbox.recoveryStart = nil }
             let ids = try await (incoming + outgoing).filter { seen.insert($0).inserted }
             // Leave the live cursor untouched until we have actually consumed its changes.
             mailbox.cursor = previous.cursor
@@ -151,13 +167,23 @@ extension Service {
                     batchSize: Self.mailBatchSize, older: true)
             }
             var items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), mailbox: mailbox)
-            for i in items.indices { items[i].historyOnly = true }
+            for i in items.indices {
+                if case .gmail(let id, _, _, _) = items[i].destination, !known.contains(id) {
+                    items[i].historyOnly = true
+                }
+            }
             return MailBatch(mailbox: mailbox, items: items, initial: true)
         }
         guard let previous, !previous.preparing else {
             // Gmail may deliver mail between sign-in and this page, even over a
             // failed download. Replay from the original cursor on the next sync.
-            if let previous, !previous.cursor.isEmpty { mailbox.cursor = previous.cursor }
+            if let previous, !previous.cursor.isEmpty {
+                mailbox.cursor = previous.cursor
+                mailbox.syncedAt = previous.syncedAt
+            } else {
+                // Legacy sign-ins had no cursor until the first successful page.
+                mailbox.historyStart = mailbox.syncedAt
+            }
             let items = try await fetchThreads(ids: recentInbox(), mailbox: mailbox)
             return MailBatch(mailbox: mailbox, items: items, initial: true)
         }
@@ -175,6 +201,7 @@ extension Service {
             // Keep the current profile cursor. Let the user choose whether to
             // recover the gap via Load Earlier Mail, starting at this reset.
             historyExpired = true
+            mailbox.recoveryStart = previous.recoveryStart ?? previous.syncedAt
             mailbox.historyStart = mailbox.syncedAt
         }
         if let pending = previous.pending { queue.append(contentsOf: pending.ids) }

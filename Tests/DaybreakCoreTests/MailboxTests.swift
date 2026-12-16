@@ -167,6 +167,96 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
     #expect(!next.historyExpired && next.arrivals == [stale.threadID("new")])
 }
 
+@Test func legacyConnectionWithoutCursorCanRequestMailUpToItsFirstSuccessfulPage() async throws {
+    let verified = Mailbox(email: mailboxUser, cursor: "", syncedAt: .now.addingTimeInterval(-86400))
+    let api = service { path, _ in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"42"}"#
+        case "threads": return "{}"
+        default: throw Problem("Unexpected path")
+        }
+    }
+    let first = try await api.syncMail(previous: verified, known: [])
+    #expect(first.mailbox.cursor == "42" && !first.mailbox.preparing)
+    #expect(first.mailbox.earlierWindow.end == first.mailbox.syncedAt)
+    #expect(first.mailbox.earliest > verified.syncedAt)
+}
+
+@Test func explicitRecoveryRefreshesCachedRepliesOnlyAcrossTheGap() async throws {
+    let stale = Mailbox(email: mailboxUser, cursor: "old", syncedAt: .now.addingTimeInterval(-31 * 86400))
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"42"}"#
+        case "history":
+            if query["startHistoryId"] == "old" { throw MailError.missing }
+            return #"{"historyId":"43"}"#
+        case "threads": return #"{"threads":[{"id":"cached"},{"id":"older"}]}"#
+        case "cached", "older": return fixture(path)
+        default: throw Problem("Unexpected path")
+        }
+    }
+    let reset = try await api.syncMail(previous: stale, known: ["cached"])
+    let live = try await api.syncMail(previous: reset.mailbox, known: ["cached"])
+    #expect(live.items.isEmpty && live.mailbox.recoveryStart == stale.syncedAt)
+    let restored = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(live.mailbox))
+    let first = try await api.syncMail(previous: restored, known: ["cached"], older: true)
+    #expect(first.mailbox.recoveryStart == stale.syncedAt && first.arrivals.isEmpty)
+    #expect(first.items.filter(\.inInbox).map(\.id) == [stale.threadID("cached")])
+    #expect(first.items.filter { $0.historyOnly == true }.map(\.id) == [stale.threadID("older")])
+    let second = try await api.syncMail(previous: first.mailbox, known: ["cached", "older"], older: true)
+    #expect(second.mailbox.recoveryStart == nil && second.items.count == 2)
+    let past = try await api.syncMail(previous: second.mailbox, known: ["cached", "older"], older: true)
+    #expect(past.items.isEmpty && past.mailbox.cursor == "43")
+}
+
+@Test func splitGmailEventsOnlyFetchLabelsOnNewMessagesOrKnownThreads() async throws {
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"7"}"#
+        case "history":
+            if query["pageToken"] == "second" {
+                return """
+                    {"historyId":"8","history":[{"labelsAdded":[
+                        {"message":{"threadId":"new","id":"mnew"},"labelIds":["INBOX"]},
+                        {"message":{"threadId":"out","id":"mout"},"labelIds":["SENT"]},
+                        {"message":{"threadId":"other","id":"old"},"labelIds":["INBOX"]}]}]}
+                    """
+            }
+            return """
+                {"historyId":"7","nextPageToken":"second","history":[{"messagesAdded":[
+                    {"message":{"threadId":"new","id":"mnew","labelIds":["UNREAD"]}},
+                    {"message":{"threadId":"out","id":"mout","labelIds":["IMPORTANT"]}},
+                    {"message":{"threadId":"other","id":"different","labelIds":["UNREAD"]}}]}]}
+                """
+        case "new", "out": return fixture(path, sent: path == "out")
+        default: throw Problem("Unexpected historical fetch")
+        }
+    }
+    let box = Mailbox(email: mailboxUser, cursor: "6")
+    let batch = try await api.syncMail(previous: box, known: [])
+    #expect(Set(batch.items.map(\.id)) == [box.threadID("new"), box.threadID("out")])
+    #expect(batch.arrivals.isEmpty && batch.mailbox.cursor == "8")
+}
+
+@Test func upgradeKeepsQueuedUpdatesForCachedThreadsInTheirOwnMailbox() throws {
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
+    var inbox = Inbox()
+    var home = Mailbox(email: mailboxUser, cursor: "5")
+    var work = Mailbox(email: "work@example.org", cursor: "6")
+    home.pending = .init(ids: ["cached", "unknown"], initial: true, processed: 16, nextBatch: .now)
+    work.pending = home.pending
+    inbox.mailboxes = [home, work]
+    let cached = try #require(
+        Service.parseThread(try JSON(data: Data(fixture("cached").utf8)), id: "cached", account: mailboxUser))
+    inbox.merge([cached])
+    try store.save(inbox)
+    let restored = try store.load()
+    #expect(restored.mailboxes[0].pending?.ids == ["cached"])
+    #expect(!restored.mailboxes[1].importing && restored.items == inbox.items)
+}
+
 @Test func incrementalCursorSkipsDuplicatesAndRefusesAccountSwitch() async throws {
     let api = service { path, query in
         switch path {

@@ -21,9 +21,11 @@ package final class Persistence {
             }
             let decoder = JSONDecoder()
             var state = try decoder.decode(Inbox.self, from: packed)
-            state.mailboxes = state.mailboxes.map(\.withoutAutomaticHistory)
             state.items = try db.query("SELECT data FROM threads ORDER BY rowid").map {
                 try decoder.decode(Item.self, from: $0)
+            }
+            for box in state.mailboxes where box.hasAutomaticHistory {
+                state.updateMailbox(box.withoutAutomaticHistory(known: state.gmailThreadIDs(for: box)))
             }
             previous = try index(state.items)
             hasBaseline = true

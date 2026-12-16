@@ -376,13 +376,7 @@ extension Model {
             return (try await service.sync(connection.source, slackQuery: db.preferences.slackSearch), nil)
         }
         guard let box = db.mailbox(for: connection) else { throw Problem("Account disconnected.") }
-        let ids = Set(
-            db.items.compactMap { item -> String? in
-                guard !item.sample, item.mailAccount == box.email,
-                    case .gmail(let thread, _, _, _) = item.destination
-                else { return nil }
-                return thread
-            })
+        let ids = db.gmailThreadIDs(for: box)
         let batch = try await service.syncMail(previous: box, known: ids, older: older)
         return (batch.items, batch)
     }

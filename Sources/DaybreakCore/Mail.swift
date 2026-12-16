@@ -95,6 +95,9 @@ package struct Mailbox: Codable, Equatable, Sendable {
     package var syncedAt: Date
     // The lower bound is independent of the incremental history cursor.
     package var historyStart: Date?
+    // While recovering an expired cursor, a cached conversation may have
+    // replies we missed. Refresh it only if the user requests that window.
+    var recoveryStart: Date?
     let connectionID: UUID
     package var localAutomationOnly = false
 
@@ -115,14 +118,15 @@ package struct Mailbox: Codable, Equatable, Sendable {
     package var loadingOlder: Bool { pending?.older == true }
     package var importing: Bool { preparing || pending != nil }
 
-    // Earlier releases queued the rest of Inbox and Sent automatically. Only
-    // confirmed deliveries in that queue should survive the upgrade. A partial
-    // import doesn't count as coverage of the whole 30-day window.
-    var withoutAutomaticHistory: Self {
-        guard let pending, pending.initial && !pending.older else { return self }
+    var hasAutomaticHistory: Bool { pending?.initial == true && !loadingOlder }
+
+    // Older releases mixed new deliveries and changes to cached threads into
+    // automatic history queues. Keep those updates without resuming the import.
+    func withoutAutomaticHistory(known: Set<String>) -> Self {
+        guard hasAutomaticHistory, let pending else { return self }
         var box = self
         box.historyStart = syncedAt
-        let live = pending.ids.filter { pending.arrivals[$0]?.isEmpty == false }
+        let live = pending.ids.filter { known.contains($0) || pending.arrivals[$0]?.isEmpty == false }
         box.pending =
             live.isEmpty
             ? nil
