@@ -1,51 +1,56 @@
 import DaybreakCore
 import Foundation
 
-/// The inbox and chronological stream share the same conversations and read state.
-enum MailboxTab: String, CaseIterable {
-    case inbox = "Inbox"
-    case stream = "Stream"
-    case archive = "Archive"
-
-    var symbol: String {
-        switch self {
-        case .inbox: "tray"
-        case .stream: "waveform"
-        case .archive: "archivebox"
-        }
-    }
-
-    var route: Route {
-        switch self {
-        case .inbox: Route(scope: .priority)
-        case .stream: Route(scope: .all)
-        case .archive: Route(page: .archive)
-        }
-    }
-}
-
 extension Model {
-    var tab: MailboxTab? {
-        switch route.page {
-        case .inbox: inboxScope == .priority ? .inbox : .stream
-        case .archive: .archive
-        default: nil
-        }
+    // People and Tracked Requests are global. Keep the mailbox selection when leaving either.
+    private var selectedAccount: String? {
+        if route.page.supportsAccountFilter { return route.filters.mailAccount }
+        return backStack.last(where: { $0.page.supportsAccountFilter })?.filters.mailAccount
     }
 
-    func switchTab(_ destination: MailboxTab) {
-        let current = route.thread
-        var next = destination.route
-        next.filters.mailAccount = route.filters.mailAccount
-        if let scope = next.scope, !db.mailboxes.isEmpty { db.preferences.preferAll = scope == .all }
-        navigate(next)
-        if let current, rows.contains(where: { $0.id == current }) { route.thread = current }
+    func chooseScope(_ scope: InboxScope) {
+        var next = Route(scope: scope)
+        if route.page == .inbox {
+            // Keep the previous history entry independent of the new default.
+            if route.scope == nil { route.scope = inboxScope }
+            next.filters = route.filters
+        } else {
+            next.filters.mailAccount = selectedAccount
+        }
+        if !db.mailboxes.isEmpty { db.preferences.preferAll = scope == .all }
+        showListKeepingReader(next)
     }
 
     func showMailboxPage(_ page: Page, query: String = "") {
         var next = Route(page: page, query: query)
-        next.filters.mailAccount = route.filters.mailAccount
+        if page.supportsAccountFilter { next.filters.mailAccount = selectedAccount }
+        switch page {
+        case .inbox:
+            guard route.page != .inbox else { return }
+            if let inbox = backStack.last(where: { $0.page == .inbox }) {
+                next.scope = inbox.scope
+                if inbox.filters.mailAccount == next.filters.mailAccount {
+                    next.filters = inbox.filters
+                    next.expandedPriority = inbox.expandedPriority
+                }
+            }
+            navigate(next)
+        case .archive:
+            showListKeepingReader(next)
+        default:
+            navigate(next)
+        }
+    }
+
+    private func showListKeepingReader(_ next: Route) {
+        let current = route.thread
         navigate(next)
+        // Archive and Escape pop the reader. Leave its new list directly underneath it.
+        if let current, rows.contains(where: { $0.id == current }) {
+            var reader = next
+            reader.thread = current
+            navigate(reader)
+        }
     }
 
     func filterMailbox(_ account: String?) {

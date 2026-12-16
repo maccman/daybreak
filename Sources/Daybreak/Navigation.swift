@@ -14,6 +14,7 @@ enum Page: String, Hashable {
     case requests = "Tracked Requests"
     case archive = "Archive"
     case search = "Search"
+    var supportsAccountFilter: Bool { self != .people && self != .requests }
     var isMailSection: Bool { self == .newsletters || self == .updates }
 
     var bucket: Bucket? {
@@ -28,7 +29,7 @@ enum Page: String, Hashable {
 }
 enum SettingsSection: Hashable { case general, connections, agents, triage, skills }
 
-enum InboxScope: String, Hashable {
+enum InboxScope: String, CaseIterable {
     case priority = "Priority"
     case all = "All"
 }
@@ -100,13 +101,6 @@ extension Model {
         if let scope = route.scope { return scope }
         guard !db.mailboxes.isEmpty else { return .all }
         return db.preferences.preferAll ? .all : .priority
-    }
-
-    func chooseScope(_ scope: InboxScope) {
-        route.scope = scope
-        route.expandedPriority = false
-        selection = nil
-        if !db.mailboxes.isEmpty { db.preferences.preferAll = scope == .all }
     }
 
     func closeSearch() {
@@ -213,7 +207,7 @@ extension Model {
         guard let current = visibleItem(item.id), current.inInbox else { return }
         let undo = Reversal(item: current, route: route, pinOnly: true)
         edit(current.id) { $0.pinned = current.pinned == true ? nil : true }
-        notify(current.pinned == true ? "Unpinned" : "Pinned to Inbox", undo: undo)
+        notify(current.pinned == true ? "Unpinned" : "Pinned to Priority", undo: undo)
     }
 
     func dismissFollowUp(_ item: Item) {

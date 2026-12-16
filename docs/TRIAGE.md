@@ -4,9 +4,9 @@ Daybreak can classify incoming agent notifications and messages from Gmail, Slac
 
 ## How Daybreak sorts Gmail
 
-Gmail opens in **Inbox**. By default, the first 12 conversations favor recent personal exchanges, direct requests and urgent alerts. Most Gmail threads drop out of Inbox after seven days. Saved conversations, drafts, returned snoozes and manual choices can stay longer. Other connected sources keep their normal routing. Choose **Stream** to see the full inbox. Search includes hidden and archived mail.
+The **Priority** view of Inbox opens by default when you connect Gmail. By default, the first 12 conversations favor recent personal exchanges, direct requests and urgent alerts. Most Gmail threads drop out of Priority after seven days. Saved conversations, drafts, returned snoozes and manual choices can stay longer. Other connected sources keep their normal routing. Choose **All** to see every active conversation in time order. Search includes hidden and archived mail.
 
-New mail starts in **Following** unless a rule, a tracked request or your own activity takes precedence. Before AI review, Gmail categories, list headers and unsubscribe links help keep automated messages out of Inbox. You can always find these messages in **Stream**. Words in the subject or body cannot move mail to Hidden or flag it as urgent. Your own phrase rules still apply.
+New mail starts in **Following** unless a rule, a tracked request or your own activity takes precedence. Before AI review, Gmail categories, list headers and unsubscribe links help keep automated messages out of Priority. You can find these active messages in **All**. Words in the subject or body cannot move mail to Hidden or flag it as urgent. Your own phrase rules still apply.
 
 With **Local Rules Only**, Daybreak uses this initial view. Enable AI to identify requests, alerts and substantive answers from message content. If AI fails, new mail keeps its initial placement.
 
@@ -16,7 +16,7 @@ With Gmail triage enabled, the model identifies newsletters, updates, cold outre
 
 **Follow-ups** (⌘6) lists only email where AI identifies a specific action still waiting on you in the current message. Reading it leaves it there. Reply, archive or choose **Done** to clear it. Use **Go → Tracked Requests** for explicitly tracked work and its history.
 
-A Gmail star on any message keeps the conversation in Inbox unless you move it. Gmail’s Important label alone cannot flag a task. With cloud triage enabled for Gmail, Daybreak sends excerpts of new mail automatically, including mail from contacts, replies in existing conversations, starred or important messages and mail with attachments. It skips messages with recognizable passcodes. Daybreak sends only the subject and latest message excerpts, without attachment contents or separate earlier messages. Reading, saving or pinning a conversation leaves it eligible for cloud triage. A bookmark or pin protects its placement.
+A Gmail star on any message keeps the conversation in Priority unless you move it. Gmail’s Important label alone cannot flag a task. With cloud triage enabled for Gmail, Daybreak sends excerpts of new mail automatically, including mail from contacts, replies in existing conversations, starred or important messages and mail with attachments. It skips messages with recognizable passcodes. Daybreak sends only the subject and latest message excerpts, without attachment contents or separate earlier messages. Reading, saving or pinning a conversation leaves it eligible for cloud triage. A bookmark or pin protects its placement.
 
 When Gmail supplies an [`OTP-Token` header](https://datatracker.ietf.org/doc/draft-goto-otp-token/) or the earlier [`One-Time-Code` header](https://datatracker.ietf.org/doc/html/draft-wells-origin-bound-one-time-codes-00), Daybreak skips cloud triage for that message. It saves only a flag for the header. The header also prevents automatic cold outreach filtering. The original subject and body may still contain the code. Daybreak checks the subject and full message text for recognizable passcodes before sending an excerpt. It rechecks after login or credential lookup and before a retry. Detection can still miss sensitive messages.
 
@@ -60,11 +60,11 @@ Apple Intelligence returns labels. Daybreak shows the category without a confide
 
 Daybreak calls llama.cpp through Metal in the app. After setup, classification works offline. There is no API key, server or provider fallback. Gmail synchronization and optional drafting are separate. Leave automatic drafting off if you want to avoid sharing mail with a writing assistant.
 
-For Gmail, d3 scores attention, category, kind of email, outstanding requests, substantive answers and relevance to Inbox. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. Only the cold outreach setting allows d3 to move visible mail to Hidden.
+For Gmail, d3 scores attention, category, kind of email, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. Only the cold outreach setting allows d3 to move visible mail to Hidden.
 
-In Inbox, your explicit choices and tracked work come first. For reviewed mail, the full d3 relevance score contributes up to six points. Action needed adds one point and time-sensitive work adds two. A prior reply from you adds one. Recency adds up to one point, declining over seven days. The most recent conversation wins a tie. Choose **Most recent** to sort by date instead.
+In Priority, your explicit choices and tracked work come first. For reviewed mail, the full d3 relevance score contributes up to six points. Action needed adds one point and time-sensitive work adds two. A prior reply from you adds one. Recency adds up to one point, declining over seven days. The most recent conversation wins a tie. Choose **Most recent** to sort by date instead.
 
-A message needs an actionable label, at least 15% relevance and at least 80% combined probability of urgent or action needed to enter Needs you. A strong outstanding request score (at least 85%) lowers that action threshold to 70%. Other reviewed messages qualify for Inbox at 50% relevance or an 85% substantive answer score. Follow-ups also requires at least 60% confidence that a request is outstanding.
+A message needs an actionable label, at least 15% relevance and at least 80% combined probability of urgent or action needed to enter Needs you. A strong outstanding request score (at least 85%) lowers that action threshold to 70%. Other reviewed messages qualify for Priority at 50% relevance or an 85% substantive answer score. Follow-ups also requires at least 60% confidence that a request is outstanding.
 
 ### Other cloud providers
 
