@@ -11,21 +11,23 @@ extension Model {
     func chooseScope(_ scope: InboxScope) {
         var next = Route(scope: scope)
         if route.page == .inbox {
-            // Keep the previous history entry independent of the new default.
-            if route.scope == nil { route.scope = inboxScope }
             next.filters = route.filters
         } else {
             next.filters.mailAccount = selectedAccount
         }
-        if !db.mailboxes.isEmpty { db.preferences.preferAll = scope == .all }
         showListKeepingReader(next)
+        if !db.mailboxes.isEmpty { db.preferences.preferAll = scope == .all }
     }
 
     func showMailboxPage(_ page: Page, query: String = "") {
         var next = Route(page: page, query: query)
-        if page.supportsAccountFilter { next.filters.mailAccount = selectedAccount }
-        switch page {
-        case .inbox:
+        if page == .search {
+            // Search respects the scope shown in the field, including global pages.
+            next.filters.mailAccount = route.filters.mailAccount
+        } else if page.supportsAccountFilter {
+            next.filters.mailAccount = selectedAccount
+        }
+        if page == .inbox {
             guard route.page != .inbox else { return }
             if let inbox = backStack.last(where: { $0.page == .inbox }) {
                 next.scope = inbox.scope
@@ -34,10 +36,10 @@ extension Model {
                     next.expandedPriority = inbox.expandedPriority
                 }
             }
-            navigate(next)
-        case .archive:
+        }
+        if page == .inbox || page == .archive {
             showListKeepingReader(next)
-        default:
+        } else {
             navigate(next)
         }
     }

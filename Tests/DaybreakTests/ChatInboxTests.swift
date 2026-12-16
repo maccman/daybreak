@@ -66,6 +66,34 @@ import Testing
     }
 }
 
+@Test @MainActor func returningFromSavedKeepsAConversationThatStillAppearsInPriority() async throws {
+    try await withInbox { m in
+        m.chooseScope(.priority)
+        let id = try #require(m.rows.first?.id)
+        m.edit(id) { $0.saved = true }
+        m.showMailboxPage(.workspace)
+        try #require(m.rows.contains { $0.id == id })
+        m.open(id)
+        m.showMailboxPage(.inbox)
+        #expect(m.inboxScope == .priority && m.item?.id == id)
+        m.back()
+        #expect(m.route.page == .inbox && m.item == nil)
+    }
+}
+
+@Test @MainActor func returningFromLaterRestoresTheOriginalImplicitPriorityScope() async {
+    await withInbox { m in
+        m.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
+        #expect(m.route.scope == nil && m.inboxScope == .priority)
+        m.showMailboxPage(.later)
+        m.chooseScope(.all)
+        m.back()
+        #expect(m.route.page == .later)
+        m.showMailboxPage(.inbox)
+        #expect(m.inboxScope == .priority)
+    }
+}
+
 @Test @MainActor func lookupFindsAllByItsOldNameAndKeepsTheShortcut() async throws {
     try await withInbox { m in
         m.chooseScope(.priority)

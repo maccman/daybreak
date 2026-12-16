@@ -129,11 +129,18 @@ extension Model {
         }
     }
 
+    // An implicit inbox scope follows the current preference. History should keep the view we left.
+    private var historyRoute: Route {
+        var entry = route
+        if entry.page == .inbox { entry.scope = inboxScope }
+        return entry
+    }
+
     func navigate(_ next: Route) {
         leaveNewMessage()
         quickLookup = nil
         guard route != next else { return }
-        backStack.append(route)
+        backStack.append(historyRoute)
         if backStack.count > 60 { backStack.removeFirst() }
         forwardStack = []
         route = next
@@ -145,7 +152,7 @@ extension Model {
             return
         }
         if let last = backStack.popLast() {
-            forwardStack.append(route)
+            forwardStack.append(historyRoute)
             selection = route.thread
             route = last
             if let selection, !rows.contains(where: { $0.id == selection }) { self.selection = nil }
@@ -157,7 +164,7 @@ extension Model {
     func forward() {
         leaveNewMessage()
         if let next = forwardStack.popLast() {
-            backStack.append(route)
+            backStack.append(historyRoute)
             route = next
             selection = nil
         }
