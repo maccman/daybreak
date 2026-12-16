@@ -4,14 +4,8 @@ import SwiftUI
 extension Mailbox {
     var importDescription: String {
         if loadingOlder { return "Loading earlier mail · \(remaining) left" }
-        if !preparing { return "Updating Gmail · \(remaining) left" }
-        if remaining > 0 {
-            if let processed {
-                return "Importing Gmail · \(processed.formatted()) of \((processed + remaining).formatted())"
-            }
-            return "Importing Gmail · \(remaining.formatted()) left"
-        }
-        return cursor.isEmpty ? "Finding recent conversations…" : "Checking Inbox and Sent…"
+        if preparing { return "Finding recent Inbox conversations…" }
+        return "Updating Gmail · \(remaining) left"
     }
 }
 
@@ -131,7 +125,7 @@ struct MailHistoryBar: View {
                     ProgressView().controlSize(.small)
                 }
             } else {
-                Text("Gmail since \(mailbox.earliest.formatted(date: .abbreviated, time: .omitted))")
+                Text("Before \(mailbox.earliest.formatted(date: .abbreviated, time: .omitted))")
                 Spacer()
                 Button("Load Earlier Mail…") { review = mailbox.earlierWindow }
                     .disabled(!m.writable || m.syncing.contains(mailbox.id))

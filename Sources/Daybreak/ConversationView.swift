@@ -49,7 +49,7 @@ struct ConversationView: View {
                     }.help(item.bucket == .closed ? "Reopen" : "Archive for me  E")
                     Menu {
                         if item.inInbox {
-                            Button(item.pinned == true ? "Unpin" : "Pin to Inbox") { m.togglePin(item) }
+                            Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) }
                         }
                         if m.jobs[item.id] != nil {
                             Button("Stop drafting") { m.jobs[item.id]?.cancel() }
@@ -111,7 +111,7 @@ struct ConversationView: View {
         let window =
             history
             ?? ReaderHistory(
-                posts: posts, unread: m.boundary(for: item),
+                posts: posts, unread: m.unreadRange(for: item)?.first,
                 showAll: searching || [.requests, .followUps].contains(m.route.page) || item.hasConversationDraft)
         let earlier = window.earlier(in: posts)
         return VStack(spacing: 0) {
@@ -122,6 +122,7 @@ struct ConversationView: View {
 
     private func messages(_ c: Conversation, window: ReaderHistory, earlier: Int, searching: Bool) -> some View {
         let outgoing = m.outgoing(in: item)
+        let unread = m.unreadRange(for: item)
         let status = outgoing.map { OutgoingStatus(m: m, outgoing: $0) }
         let posts = outgoing.map { c.posts + [$0.post] } ?? c.posts
         let start = showingEarlier ? 0 : earlier
@@ -150,7 +151,7 @@ struct ConversationView: View {
                         } else if !c.internalPost(post) && !c.internalPost(posts[i - 1]) {
                             line.padding(.leading, 44).padding(.top, 20)
                         }
-                        if m.boundary(for: item) == post.id { UnreadDivider() }
+                        if unread?.first == post.id { UnreadDivider() }
                         if c.internalPost(post) && !c.internalOnly {
                             TeamMessage(m: m, c: c, post: post, status: preview ? status : nil) {
                                 switchTo(.team)
@@ -158,9 +159,9 @@ struct ConversationView: View {
                         } else if c.internalPost(post) {
                             let person = c.contact(post)
                             let first =
-                                i == start || m.boundary(for: item) == post.id || !c.groups(posts[i - 1], with: post)
+                                i == start || unread?.first == post.id || !c.groups(posts[i - 1], with: post)
                             let last =
-                                i + 1 == posts.count || m.boundary(for: item) == posts[i + 1].id
+                                i + 1 == posts.count || unread?.first == posts[i + 1].id
                                 || !c.groups(post, with: posts[i + 1])
                             ChatBubble(
                                 post: post, name: person?.name ?? post.author, agent: person?.kind == .agent,
@@ -199,7 +200,7 @@ struct ConversationView: View {
                     maxWidth: .infinity)
             }.modifier(
                 ReadingPosition(
-                    reader: reader, posts: c.posts, firstUnread: m.boundary(for: item),
+                    reader: reader, posts: c.posts, latestUnread: unread?.latest,
                     startAtEnd: false, outgoingID: outgoing?.post.id)
             )
             .onAppear { history = window }

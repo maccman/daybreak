@@ -404,7 +404,9 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     update.posts.append(Post("Anna", "More detail", id: "new"))
     db.merge([update])
     let posts = db.conversation(for: db.items[0]).posts
-    #expect(db.items[0].firstUnread(in: posts) == original[1].id)
+    let unread = UnreadRange(item: db.items[0], posts: posts)
+    #expect(unread?.first == original[1].id)
+    #expect(unread?.latest == "new")
 }
 
 @Test func linkedSearchUsesLiveTextAndTheRootFilters() async throws {

@@ -355,7 +355,7 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine.runsOnMac {
                     Text(
-                        "For Gmail, \(engine.localModelName) reviews new mail and the last 30 days on this Mac. It can move clear pitches to Hidden and restore relevant mail hidden by older filters."
+                        "For Gmail, \(engine.localModelName) reviews new mail and conversations from the last 30 days already on this Mac. It can move clear pitches to Hidden and restore relevant mail hidden by older filters."
                     )
                 } else {
                     if m.db.preferences.needsGmailConsent {

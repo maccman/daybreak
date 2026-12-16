@@ -1,5 +1,32 @@
 import Foundation
 
+/// Capture both ends before opening marks the thread read. The divider and history
+/// disclosure use the first unread message, while the reader opens on the latest.
+package struct UnreadRange {
+    package let thread: String
+    package let first: String
+    package let latest: String
+
+    package init?(item: Item, posts: [Post]) {
+        guard item.unread, posts.count > 1 else { return nil }
+        let lastRead = item.lastReadPostID.flatMap { id in posts.firstIndex { $0.id == id } }
+        let incoming = posts.dropFirst(lastRead.map { $0 + 1 } ?? 0).lazy.filter {
+            !$0.mine && $0.mail?.hints?.unread != false
+        }
+        guard let earliest = incoming.first, let newest = incoming.last else { return nil }
+        thread = item.id
+        latest = newest.id
+        if lastRead != nil || earliest.mail?.hints?.unread == true {
+            first = earliest.id
+        } else if let initial = item.initialUnreadPostID, incoming.contains(where: { $0.id == initial }) {
+            // Older Gmail imports stored just the first unread ID.
+            first = initial
+        } else {
+            first = latest
+        }
+    }
+}
+
 /// Pin the first visible message by ID for the lifetime of an open conversation.
 /// New arrivals and syncs must never push a message the user was reading behind the disclosure.
 package struct ReaderHistory {

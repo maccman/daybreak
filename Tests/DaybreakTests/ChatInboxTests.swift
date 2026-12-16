@@ -4,26 +4,108 @@ import Testing
 @testable import Daybreak
 @testable import DaybreakCore
 
-@Test @MainActor func streamIsChronologicalAndPinningDoesNotMoveMail() async throws {
+@Test @MainActor func allIsChronologicalAndPinningDoesNotMoveMail() async throws {
     try await withInbox { model in
         model.db.preferences.inboxLimit = 6
-        model.switchTab(.inbox)
+        model.chooseScope(.priority)
         #expect(model.rows.count == 6)
-        model.switchTab(.stream)
-        let stream = model.rows
-        #expect(stream.count > 6)
-        #expect(stream.map(\.date) == stream.map(\.date).sorted(by: >))
-        let oldest = try #require(stream.last)
+        model.chooseScope(.all)
+        let all = model.rows
+        #expect(all.count > 6)
+        #expect(all.map(\.date) == all.map(\.date).sorted(by: >))
+        let oldest = try #require(all.last)
         model.togglePin(oldest)
-        #expect(model.rows.map(\.id) == stream.map(\.id))
-        model.switchTab(.inbox)
+        #expect(model.rows.map(\.id) == all.map(\.id))
+        model.chooseScope(.priority)
         #expect(model.rows.first?.id == oldest.id)
         #expect(model.rows.first?.unread == oldest.unread)
         model.move(try #require(model.rows.first), to: .closed)
-        model.switchTab(.archive)
+        model.showMailboxPage(.archive)
         #expect(model.rows.contains { $0.id == oldest.id && $0.pinned != true })
         model.undo()
         #expect(model.rows.first?.pinned == true)
+    }
+}
+
+@Test @MainActor func archiveAfterSwitchingScopeClosesTheReaderAndKeepsTheNewList() async throws {
+    try await withInbox { m in
+        m.chooseScope(.priority)
+        let thread = try #require(m.rows.first)
+        m.open(thread.id)
+        m.chooseScope(.all)
+        #expect(m.item?.id == thread.id)
+        m.move(try #require(m.item), to: .closed)
+        #expect(m.item == nil && m.route.page == .inbox && m.inboxScope == .all)
+        #expect(!m.rows.contains { $0.id == thread.id })
+        m.chooseScope(.priority)
+        #expect(!m.rows.contains { $0.id == thread.id })
+        m.showMailboxPage(.archive)
+        #expect(m.rows.contains { $0.id == thread.id })
+        m.undo()
+        #expect(m.item?.id == thread.id && m.inboxScope == .all)
+    }
+}
+
+@Test @MainActor func mailboxMenuAndSearchReturnToThePreviousInboxView() async {
+    await withInbox { m in
+        m.chooseScope(.priority)
+        m.route.filters.unreadOnly = true
+        m.chooseScope(.all)
+        #expect(m.route.filters.unreadOnly)
+        for scope in InboxScope.allCases {
+            m.chooseScope(scope)
+            m.showMailboxPage(.archive)
+            #expect(!m.route.filters.unreadOnly)
+            m.showMailboxPage(.hidden)
+            m.startSearch()
+            m.closeSearch()
+            #expect(m.route.page == .hidden)
+            m.showMailboxPage(.inbox)
+            #expect(m.inboxScope == scope && m.route.filters.unreadOnly)
+        }
+    }
+}
+
+@Test @MainActor func returningFromSavedKeepsAConversationThatStillAppearsInPriority() async throws {
+    try await withInbox { m in
+        m.chooseScope(.priority)
+        let id = try #require(m.rows.first?.id)
+        m.edit(id) { $0.saved = true }
+        m.showMailboxPage(.workspace)
+        try #require(m.rows.contains { $0.id == id })
+        m.open(id)
+        m.showMailboxPage(.inbox)
+        #expect(m.inboxScope == .priority && m.item?.id == id)
+        m.back()
+        #expect(m.route.page == .inbox && m.item == nil)
+    }
+}
+
+@Test @MainActor func returningFromLaterRestoresTheOriginalImplicitPriorityScope() async {
+    await withInbox { m in
+        m.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
+        #expect(m.route.scope == nil && m.inboxScope == .priority)
+        m.showMailboxPage(.later)
+        m.chooseScope(.all)
+        m.back()
+        #expect(m.route.page == .later)
+        m.showMailboxPage(.inbox)
+        #expect(m.inboxScope == .priority)
+    }
+}
+
+@Test @MainActor func lookupFindsAllByItsOldNameAndKeepsTheShortcut() async throws {
+    try await withInbox { m in
+        m.chooseScope(.priority)
+        m.toggleLookup()
+        let lookup = try #require(m.quickLookup)
+        lookup.scope = .commands
+        lookup.query = "Stream"
+        let command = try #require(lookup.rows(in: m, compact: false).first)
+        #expect(command.title == "Go to All")
+        #expect(DestinationCommand.go(.inbox(.all)).keys == ["⌘", "2"])
+        m.performLookup(command)
+        #expect(m.route.page == .inbox && m.inboxScope == .all)
     }
 }
 
@@ -53,7 +135,7 @@ import Testing
         m.compose()
         let fresh = try #require(m.newMessage)
         #expect(fresh.id != draft.id && fresh.isEmpty && m.db.drafts == [draft])
-        m.switchTab(.stream)
+        m.chooseScope(.all)
         #expect(m.newMessage == nil && m.draftRow == draft)
     }
 }

@@ -92,14 +92,6 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var unread = true
     package var lastReadPostID: String?
     package var initialUnreadPostID: String?
-
-    package func firstUnread(in timeline: [Post]) -> String? {
-        guard unread, timeline.count > 1 else { return nil }
-        if let lastReadPostID, let last = timeline.firstIndex(where: { $0.id == lastReadPostID }) {
-            return timeline.dropFirst(last + 1).first(where: { !$0.mine })?.id
-        }
-        return initialUnreadPostID ?? timeline.last(where: { !$0.mine })?.id
-    }
     package var wake: Date?
     package var draft: String = ""
     package var draftedBy: String?

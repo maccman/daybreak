@@ -15,7 +15,7 @@ If a grant expires or is revoked, choose **Change…** and sign in again. **Disc
 
 ## Create a Gmail test client
 
-1. Select a dedicated [Google Cloud project](https://console.cloud.google.com/projectselector2/home/dashboard). Enable the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) and the [People API](https://console.cloud.google.com/apis/library/people.googleapis.com).
+1. Select a dedicated [Google Cloud project](https://console.cloud.google.com/projectselector2/home/dashboard). Enable the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) in the project that owns the desktop client. Enable the [People API](https://console.cloud.google.com/apis/library/people.googleapis.com) for profile photos and contacts.
 2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure the app name, support email, audience and developer email. Review the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy). For external testing, keep the audience in **Testing** and add each approved tester in [Audience](https://console.cloud.google.com/auth/audience).
 3. Configure the following scopes under [Data Access](https://console.cloud.google.com/auth/scopes). Use the exact values requested by [GoogleAccess](../Sources/DaybreakCore/Google.swift).
 4. In [Clients](https://console.cloud.google.com/auth/clients), create a **Desktop app** client. Download its JSON into a private location outside the checkout. Import it in Daybreak. A web client or service account cannot be substituted.
@@ -29,6 +29,8 @@ If a grant expires or is revoked, choose **Change…** and sign in again. **Disc
 | `https://www.googleapis.com/auth/contacts.other.readonly` | Read email addresses and profile photos from [Other contacts](https://developers.google.com/people/api/rest/v1/otherContacts/list) for photo matching only. |
 
 Signing in uses the [installed-app browser flow](https://developers.google.com/identity/protocols/oauth2/native-app) with an ephemeral IPv4 loopback port, PKCE and a fresh state value. Daybreak keeps grants in macOS Keychain. Users can decline either Contacts permission and still use Gmail. Existing accounts need to reconnect for Other contacts. To revoke the grant itself, use [Google Account connections](https://myaccount.google.com/connections).
+
+Google can approve sign-in even when the Gmail API is disabled. Daybreak checks your Gmail profile before saving the connection. If that check reports a disabled API, choose **Open Gmail API in Google Cloud**. Check that the selected project matches the `project_id` in the desktop client JSON, enable the API, then wait a few minutes and sign in again with the same client.
 
 ## Packaging
 
