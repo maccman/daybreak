@@ -5,14 +5,11 @@ import SQLite3
 /// the incremental sync cursor, so an interrupted import can always be replayed.
 package final class Persistence {
     package let url: URL
-    private let legacy: URL
     private var previous: [String: Item] = [:]
     private var hasBaseline = false
 
     package init(url: URL) {
-        let base = url.deletingPathExtension()
-        self.url = base.appendingPathExtension("sqlite")
-        legacy = base.appendingPathExtension("json")
+        self.url = url
     }
 
     package func load() throws -> Inbox {
@@ -30,14 +27,6 @@ package final class Persistence {
             previous = try index(state.items)
             hasBaseline = true
             return state
-        }
-        if fm.fileExists(atPath: legacy.path) {
-            let decoded = try JSONDecoder().decode(Inbox.self, from: Data(contentsOf: legacy))
-            try save(decoded)
-            // Keep the old inbox intact as a backup, even if renaming it fails.
-            let backup = legacy.deletingPathExtension().appendingPathExtension("pre-sqlite.json")
-            if !fm.fileExists(atPath: backup.path) { try? fm.moveItem(at: legacy, to: backup) }
-            return decoded
         }
         var state = Inbox()
         // Offer Google sign-in on first launch. All sources remain off until explicitly enabled.

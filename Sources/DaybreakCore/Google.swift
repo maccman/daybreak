@@ -66,7 +66,8 @@ package enum GoogleAccess {
         let parameters = [
             "client_id": clientID, "redirect_uri": "http://127.0.0.1:\(port)/", "response_type": "code",
             "scope": purpose.scopes, "code_challenge_method": "S256",
-            "code_challenge": challenge, "state": state, "access_type": "offline", "prompt": "consent",
+            "code_challenge": challenge, "state": state, "access_type": "offline",
+            "prompt": purpose == .gmail ? "select_account consent" : "consent",
         ]
         url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let result = url.url else { throw Problem("Invalid sign-in URL.") }

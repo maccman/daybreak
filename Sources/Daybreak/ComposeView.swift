@@ -47,7 +47,10 @@ struct ComposeView: View {
                 }
             }
         }
-        .onAppear { focus = draft.to.isEmpty ? .to : (draft.subject.isEmpty ? .subject : .body) }
+        .onAppear {
+            if draft.from.isEmpty && draft.thread == nil { draft.from = m.db.mailboxes.first?.email ?? "" }
+            focus = draft.to.isEmpty ? .to : (draft.subject.isEmpty ? .subject : .body)
+        }
         .onChange(of: draft) { _, value in
             m.db.keep(value)
             warning = nil
@@ -76,8 +79,12 @@ struct ComposeView: View {
             .overlay {
                 VStack(spacing: 2) {
                     Text("New Message").font(.title3.weight(.semibold))
-                    if m.db.accounts.contains(.gmail) {
-                        Text(m.db.mailbox?.email ?? "Local draft").lineLimit(1)
+                    if m.db.mailboxes.count > 1 {
+                        Picker("From", selection: $draft.from) {
+                            ForEach(m.db.mailboxes) { box in Text(verbatim: box.email).tag(box.email) }
+                        }.labelsHidden().pickerStyle(.menu).controlSize(.small).frame(maxWidth: 280).help(draft.from)
+                    } else if !m.db.mailboxes.isEmpty {
+                        Text(draft.from).lineLimit(1)
                             .truncationMode(.middle).font(.callout).foregroundStyle(.secondary)
                     } else {
                         connectGmail.buttonStyle(.link).font(.callout)
@@ -86,7 +93,8 @@ struct ComposeView: View {
             }
             pendingSend
             NewMessageRecipients(
-                m: m, to: $draft.to, cc: $draft.cc, showCc: $showCc, edit: $editRecipients, focus: $focus,
+                m: m, from: draft.from, to: $draft.to, cc: $draft.cc, showCc: $showCc, edit: $editRecipients,
+                focus: $focus,
                 next: draft.subject.isEmpty ? .subject : .body
             )
             .frame(minHeight: 150, idealHeight: 150)
@@ -152,7 +160,7 @@ struct ComposeView: View {
                 Text("Reply").font(.title3.weight(.semibold))
                 Spacer()
                 Image(systemName: "envelope")
-                Text(m.db.mailbox?.email ?? "Local draft").foregroundStyle(Color.dim)
+                Text(draft.from).foregroundStyle(Color.dim)
             }.padding(.bottom, 16)
             pendingSend.padding(.bottom, 10)
             Divider()
@@ -177,7 +185,7 @@ struct ComposeView: View {
                 .font(.system(size: 15)).lineSpacing(4).padding(.vertical, 12)
                 .frame(minHeight: 88)
             draftExtras
-            if let thread = draft.thread, let current = m.lookup("gmail:" + thread),
+            if let id = m.db.threadID(for: draft), let current = m.lookup(id),
                 current.revision != draft.revision
             {
                 HStack {
@@ -213,7 +221,7 @@ struct ComposeView: View {
                     }.fixedSize()
                 }
                 Spacer()
-                if !m.db.accounts.contains(.gmail) { connectGmail }
+                if m.db.mailboxes.isEmpty { connectGmail }
                 Button("Send", action: send)
                     .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                     .disabled(sending).help("Send with Gmail  ⌘↵")
@@ -353,7 +361,7 @@ struct ComposeView: View {
                     .lineLimit(1).truncationMode(.middle).padding(.leading, 64).help(emails)
             }
             if focus == field && needle.count > 1 && !needle.hasPrefix("@") && text.wrappedValue.hasSuffix(needle) {
-                let results = m.photos.contacts.lazy.filter {
+                let results = (m.photos.google[draft.from]?.contacts ?? []).lazy.filter {
                     $0.name.localizedCaseInsensitiveContains(needle)
                         || $0.email.localizedCaseInsensitiveContains(needle)
                 }

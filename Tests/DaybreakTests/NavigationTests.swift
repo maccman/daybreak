@@ -121,8 +121,7 @@ import Testing
 @Test @MainActor func priorityOpensWithAShortListAndRemembersAll() async throws {
     try await withInbox { model in
         model.db.items = []
-        model.db.accounts = [.gmail]
-        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+        model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
         let items = (0..<16).map { i in
             let at = model.clock.addingTimeInterval(-Double(i == 15 ? 864000 : i))
             let subject = "Dinner \(i)"
@@ -147,7 +146,7 @@ import Testing
         model.route = Route()
         #expect(model.inboxScope == .all)
         model.chooseScope(.priority)
-        #expect(model.db.mailbox?.preferAll == false)
+        #expect(model.db.preferences.preferAll == false)
         #expect(model.rows.count == 12)
     }
 }
@@ -156,43 +155,43 @@ import Testing
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let existing = Model(folder: folder)
-    existing.db.accounts = [.gmail]
     existing.useBrandLogos = true
-    existing.db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+    existing.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
+    let mailbox = existing.db.mailboxes[0]
     existing.db.items = [
         Item(
-            id: "gmail:cached", source: .gmail, sender: "Jamie", title: "Lunch",
+            id: mailbox.threadID("cached"), source: .gmail, sender: "Jamie", title: "Lunch",
             posts: [Post("Jamie", "Lunch at noon?", at: .now)],
             destination: .gmail(
                 thread: "cached", to: "jamie@example.org", messageID: "<lunch@example.org>", subject: "Lunch"),
             revision: "1")
     ]
+    existing.db.items[0].mailAccount = mailbox.email
     existing.stop()
 
     let model = Model(folder: folder)
     defer { model.stop() }
     #expect(model.restoringGmail && !model.canPrepareMail)
     #expect(model.useBrandLogos && !model.photos.useBrandLogos)
-    #expect(model.rows.map(\.id) == ["gmail:cached"])
+    #expect(model.rows.map(\.id) == [mailbox.threadID("cached")])
     await model.restoreGmail { source, interactive in
-        #expect(source == .gmail && !interactive)
+        #expect(source == mailbox.id && !interactive)
         throw Vault.InteractionRequired()
     }
     #expect(!model.restoringGmail && !model.canPrepareMail)
     #expect(!model.photos.useBrandLogos)
-    #expect(model.syncWarning == .gmail)
-    #expect(model.syncStatus(.gmail).contains("Keychain"))
+    #expect(model.syncWarning == mailbox.id)
+    #expect(model.syncStatus(mailbox.id).contains("Keychain"))
     model.refresh(manual: false)
     #expect(model.syncing.isEmpty)
-    #expect(model.rows.map(\.id) == ["gmail:cached"])
+    #expect(model.rows.map(\.id) == [mailbox.threadID("cached")])
 }
 
 @Test @MainActor func followUpsShowOnlyOutstandingAIRequestsAndSupportDoneAndUndo() async throws {
     try await withInbox { model in
-        model.db.accounts = [.gmail]
-        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+        model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
         let item = Item(
-            id: "gmail:q", source: .gmail, sender: "Kim", title: "Proposal",
+            id: model.db.mailboxes[0].threadID("q"), source: .gmail, sender: "Kim", title: "Proposal",
             posts: [Post("Kim", "Could you review the proposal?")],
             destination: .gmail(thread: "q", to: "kim@example.org", messageID: "q", subject: "Proposal"),
             revision: "original")
@@ -245,25 +244,25 @@ import Testing
 
 @Test @MainActor func automaticImportRespectsManualModeAndConnectionProblems() async {
     await withInbox { model in
-        model.db.accounts = [.gmail]
-        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "")
+        model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "")]
+        let connection = model.db.mailboxes[0].id
         #expect(model.nextImport != nil)
         model.db.preferences.refreshMinutes = 0
         #expect(model.nextImport == nil)
         model.db.preferences.refreshMinutes = 10
-        model.syncing.insert(.gmail)
+        model.syncing.insert(connection)
         #expect(model.nextImport == nil)
         model.syncing = []
-        model.db.preferences.pausedSources = [.gmail]
+        model.db.setPaused(true, for: connection)
         #expect(model.nextImport == nil)
-        model.db.preferences.pausedSources = nil
-        model.keychainRequired.insert(.gmail)
+        model.db.setPaused(false, for: connection)
+        model.keychainRequired.insert(connection)
         #expect(model.nextImport == nil)
         model.keychainRequired = []
-        model.retries[.gmail, default: SyncRetry()].failed(SyncFailure.throttle(120), now: .now)
+        model.retries[connection, default: SyncRetry()].failed(SyncFailure.throttle(120), now: .now)
         #expect(model.nextImport == nil)
         model.retries = [:]
-        model.db.mailbox?.cursor = "done"
+        model.db.mailboxes[0].cursor = "done"
         #expect(model.nextImport == nil)
     }
 }
@@ -292,33 +291,33 @@ import Testing
 
 @Test @MainActor func sidebarProgressTracksImportsIndependentlyOfTheWelcomeMessage() async {
     await withInbox { model in
-        model.db.accounts = [.gmail]
-        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "")
-        model.db.mailbox?.welcomeDismissed = true
+        model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "")]
+        let connection = model.db.mailboxes[0].id
+        model.db.preferences.welcomeDismissed = true
         model.db.preferences.refreshMinutes = 0
         #expect(model.activeImport != nil)
         model.restoringGmail = true
         #expect(model.activeImport == nil)
         model.restoringGmail = false
-        model.keychainRequired.insert(.gmail)
+        model.keychainRequired.insert(connection)
         #expect(model.activeImport == nil)
         model.keychainRequired = []
-        model.db.preferences.pausedSources = [.gmail]
+        model.db.setPaused(true, for: connection)
         #expect(model.activeImport == nil)
-        model.db.preferences.pausedSources = nil
-        model.issues[.gmail] = "Retry later"
+        model.db.setPaused(false, for: connection)
+        model.issues[connection] = "Retry later"
         #expect(model.activeImport == nil)
         model.issues = [:]
-        model.syncing.insert(.gmail)
+        model.syncing.insert(connection)
         #expect(model.activeImport != nil)
-        model.db.mailbox?.cursor = "done"
+        model.db.mailboxes[0].cursor = "done"
         #expect(model.activeImport == nil)
     }
 }
 
 @Test @MainActor func mailSectionsTrackReadStateFiltersAndMovesWithoutChangingInboxScope() async throws {
     try await withInbox { model in
-        model.db.mailbox = Mailbox(email: "me@example.org", cursor: "1")
+        model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
         for page in [Page.newsletters, .updates] {
             model.navigate(Route(page: page))
             #expect(model.rows.count == 1)

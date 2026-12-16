@@ -48,13 +48,14 @@ package struct OutreachInput: Equatable, Sendable {
     package let id: String
     package let text: String
     let revision: String
-    let account: String
+    package let account: String
     let engine: TriageEngine
 
     init?(_ item: Item, inbox: Inbox, protection: MailProtection) {
         let preferences = inbox.preferences
         guard inbox.canReviewOutreach,
-            let account = inbox.mailbox?.email, item.mailAccount == account,
+            let account = item.mailAccount, let owner = inbox.mailbox(for: account), !inbox.paused(owner.id),
+            !owner.importing,
             item.outreachCheckedRevision != item.revision, item.mailSignals?.kind == nil,
             item.source == .gmail, item.inInbox, let post = item.posts.last, let mail = post.mail
         else { return nil }

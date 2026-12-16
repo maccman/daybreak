@@ -305,6 +305,7 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     let start = try budget()
     let answer = try reply(cfo, start, "The spreadsheet is attached.")
     var db = Inbox()
+    _ = try db.addMailbox(Mailbox(email: alex, cursor: "1"))
     db.merge([try mailbox([start, answer])])
     db.items[0].draft = "Private reply in progress"
     let decision = try publish(.resolve, 0, db.items[0], "Publish this.")

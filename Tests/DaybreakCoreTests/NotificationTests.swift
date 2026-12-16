@@ -94,7 +94,7 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     let notice = try AgentNotice.parse(args) { Data("One\nTwo 🕊".utf8) }
     try notice.enqueue(in: dir)
     try notice.enqueue(in: dir)
-    let store = Persistence(url: dir.appendingPathComponent("inbox.json"))
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
     let reports = try store.reports()
     #expect(reports.count == 2)
     var inbox = Inbox()

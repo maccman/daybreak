@@ -3,12 +3,13 @@ import Foundation
 
 extension Model {
     var canPrepareMail: Bool {
-        writable && !restoringGmail && !photos.loading && !keychainRequired.contains(.gmail)
+        writable && !restoringGmail && !photos.loading
+            && db.activeMailboxes.contains { !keychainRequired.contains($0.id) }
     }
 
     var shouldReviewMail: Bool {
-        canPrepareMail && db.mailbox != nil && db.preferences.triage.runsOnMac
-            && db.preferences.triageSources?.contains(.gmail) == true && !paused(.gmail)
+        canPrepareMail && db.preferences.triage.runsOnMac
+            && db.preferences.triageSources?.contains(.gmail) == true
     }
 
     func prepareMail() async {
@@ -20,53 +21,67 @@ extension Model {
     }
 
     // Render the local inbox before attempting any Keychain or network access.
-    func restoreGmail(read: @Sendable (Source, Bool) async throws -> Credential = Vault.read) async {
+    func restoreGmail(read: (@Sendable (Connection, Bool) async throws -> Credential)? = nil) async {
         guard restoringGmail else { return }
         defer {
             restoringGmail = false
             updateBrandAccess()
         }
-        guard let account = db.mailbox?.email, !paused(.gmail) else { return }
-        do {
-            let credential = try await read(.gmail, false)
-            guard !Task.isCancelled, account == db.mailbox?.email, !paused(.gmail) else { return }
-            photos.refresh(account: account, credential: credential)
-        } catch is Vault.InteractionRequired {
-            guard !Task.isCancelled, account == db.mailbox?.email, !paused(.gmail) else { return }
-            requireKeychain(.gmail)
-        } catch {
-            // Regular sync handles a missing or invalid account.
+        for box in db.activeMailboxes {
+            guard !Task.isCancelled else { return }
+            do {
+                let credential = try await (read ?? access.read)(box.id, false)
+                guard !Task.isCancelled, active(box.id) else { continue }
+                photos.refresh(account: box.email, credential: credential, transport: access.transport)
+            } catch is Vault.InteractionRequired {
+                if !Task.isCancelled, active(box.id) { requireKeychain(box.id) }
+            } catch {
+                // Regular sync handles a missing or invalid account.
+            }
         }
     }
 
-    private func requireKeychain(_ source: Source) {
-        keychainRequired.insert(source)
-        if source == .gmail { updateBrandAccess() }
-        issues[source] = Vault.InteractionRequired().localizedDescription
-        retries[source] = nil
+    private func active(_ connection: Connection) -> Bool {
+        db.connections.contains(connection) && !paused(connection)
     }
 
-    var syncWarning: Source? {
-        db.accounts.first { source in
-            issues[source] != nil || paused(source)
-                || (db.preferences.refreshMinutes > 0 && !syncing.contains(source)
-                    && clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast)
+    private func requireKeychain(_ connection: Connection) {
+        keychainRequired.insert(connection)
+        if connection.source == .gmail { updateBrandAccess() }
+        issues[connection] = Vault.InteractionRequired().localizedDescription
+        retries[connection] = nil
+    }
+
+    var syncWarning: Connection? {
+        db.connections.first { connection in
+            issues[connection] != nil || paused(connection)
+                || (db.preferences.refreshMinutes > 0 && !syncing.contains(connection)
+                    && clock.timeIntervalSince(db.synced[connection] ?? .distantPast)
                         > Double(db.preferences.refreshMinutes * 60 + 90))
         }
     }
-    func syncStatus(_ source: Source) -> String {
+
+    func accountName(_ connection: Connection) -> String {
+        if db.mailboxes.count > 1, let box = db.mailbox(for: connection) { return box.email }
+        return connection.source.rawValue
+    }
+
+    func syncStatus(_ connection: Connection) -> String {
+        let name = accountName(connection)
         let last =
-            db.synced[source.rawValue].map { "Last synced " + $0.formatted(.relative(presentation: .named)) }
+            db.synced[connection].map { "Last synced " + $0.formatted(.relative(presentation: .named)) }
             ?? "No successful sync"
-        if paused(source) { return "\(source.rawValue) paused · \(last)" }
-        if keychainRequired.contains(source) { return "\(source.rawValue) needs Keychain access" }
-        if issues[source] == nil { return "\(source.rawValue) out of date · \(last)" }
-        if retries[source]?.retryAt == nil { return "\(source.rawValue) needs attention · \(last)" }
-        let reason = retries[source]?.offline == true ? "offline" : "will retry"
-        return "\(source.rawValue) \(reason) · \(last)"
+        if paused(connection) { return "\(name) paused · \(last)" }
+        if keychainRequired.contains(connection) { return "\(name) needs Keychain access" }
+        if issues[connection] == nil { return "\(name) out of date · \(last)" }
+        if retries[connection]?.retryAt == nil { return "\(name) needs attention · \(last)" }
+        let reason = retries[connection]?.offline == true ? "offline" : "will retry"
+        return "\(name) \(reason) · \(last)"
     }
     func wake() {
-        for source in db.accounts where retries[source]?.offline == true { retries[source]?.retryAt = .now }
+        for connection in db.connections where retries[connection]?.offline == true {
+            retries[connection]?.retryAt = .now
+        }
         tick()
         refresh(manual: false)
     }
@@ -102,103 +117,149 @@ extension Model {
         if db.items.contains(where: { ($0.wake ?? .distantFuture) <= clock }) { db.wakeDue(clock) }
     }
 
-    func connect(_ source: Source, credential: Credential, slackQuery: String?) async throws {
+    func connect(_ source: Source, credential: Credential, slackQuery: String?, reconnecting: Connection? = nil)
+        async throws
+    {
         guard writable else { throw Problem("The local inbox must be writable to connect an account.") }
-        guard !syncing.contains(source) else { throw Problem("Already syncing.") }
-        syncing.insert(source)
-        defer { syncing.remove(source) }
-        let service = Service(token: credential.token)
-        let mailbox: Mailbox?
+        guard reconnecting == nil || reconnecting?.source == source else {
+            throw Problem("Check the selected account.")
+        }
+        // Adding Gmail doesn't need to wait for any existing account's import.
+        let target = source == .gmail ? reconnecting : Connection.service(source)
+        if let target, !syncing.insert(target).inserted { throw Problem("Already syncing.") }
+        var start: Connection?
+        defer {
+            if let target { syncing.remove(target) }
+            if let start { startSync(start, manual: false) }
+        }
+        let service = Service(token: credential.token, transport: access.transport)
         let incoming: [Item]
+        let connection: Connection
+        var updated: Inbox
         if source == .gmail {
-            mailbox = try await service.verifiedMailbox(previous: db.mailbox)
+            let prior = reconnecting.flatMap { db.mailbox(for: $0) }
+            guard reconnecting == nil || prior != nil else {
+                throw Problem("Account disconnected.")
+            }
+            let verified = try await service.verifiedMailbox(previous: prior)
+            updated = db
+            if let prior {
+                guard db.mailbox(for: prior.id)?.email == verified.email else { throw Problem("Account disconnected.") }
+                connection = prior.id
+            } else {
+                connection = try updated.addMailbox(verified).id
+            }
             incoming = []
         } else {
-            mailbox = nil
+            connection = Connection.service(source)
             incoming = try await service.sync(source, slackQuery: slackQuery ?? db.preferences.slackSearch)
+            updated = db
+            if !updated.services.contains(source) { updated.services.append(source) }
+            if source == .slack, let slackQuery { updated.preferences.slackSearch = slackQuery }
         }
         try Task.checkCancellation()
-        try Vault.set(source, credential)
-        if !db.accounts.contains(source) { db.accounts.append(source) }
-        if source == .slack, let slackQuery { db.preferences.slackSearch = slackQuery }
-        db.preferences.pausedSources?.remove(source)
-        db.preferences.showSample = false
+        try access.save(connection.key, credential)
+        let firstConnection = db.mailboxes.isEmpty
+        updated.setPaused(false, for: connection)
+        updated.preferences.showSample = false
+        db = updated
         selection = nil
-        issues[source] = nil
-        keychainRequired.remove(source)
-        retries[source] = nil
-        if let mailbox {
-            let firstConnection = db.mailbox == nil
-            db.mailbox = mailbox
+        issues[connection] = nil
+        keychainRequired.remove(connection)
+        retries[connection] = nil
+        if let mailbox = db.mailbox(for: connection) {
             if firstConnection {
                 navigate(Route())
                 backStack = []
                 forwardStack = []
             }
-            if mailbox.cursor.isEmpty { db.synced[source.rawValue] = nil }
+            if mailbox.cursor.isEmpty { db.synced[connection] = nil }
             save()
-            photos.forgetGoogle()
+            if reconnecting != nil { photos.forgetGoogle(account: mailbox.email) }
             updateBrandAccess()
-            photos.refresh(account: mailbox.email, credential: credential)
-            notify("Connected Gmail")
-            // Start after this method releases the connection lock.
-            Task { startSync(.gmail, manual: false) }
+            photos.refresh(account: mailbox.email, credential: credential, transport: access.transport)
+            notify("Connected \(accountName(connection))")
+            start = connection
         } else {
-            db.synced[source.rawValue] = .now
+            db.synced[connection] = .now
             merge(incoming)
             save()
             notify("Connected \(source.rawValue) · \(incoming.count) threads")
         }
     }
-    func disconnect(_ source: Source) {
+
+    func disconnect(_ connection: Connection) {
+        guard writable, db.connections.contains(connection), !syncing.contains(connection) else { return }
+        let source = connection.source
+        let email = db.mailbox(for: connection)?.email
+        if source == .gmail && (posting != nil || checking != nil || composing != nil) {
+            error = "Finish composing or sending before disconnecting this account."
+            return
+        }
         do {
-            try Vault.remove(source)
-            keychainRequired.remove(source)
-            decisions.cancel(source: source)
-            summaries.clear(source: source)
-            db.preferences.triageSources?.remove(source)
-            for item in db.items where item.source == source { jobs[item.id]?.cancel() }
-            db.remove(source)
-            if source == .gmail {
-                route.scope = nil
-                attachments.clear()
-                useBrandLogos = false
-                photos.forgetGoogle()
+            try access.remove(connection.key)
+            keychainRequired.remove(connection)
+            let name = accountName(connection)
+            if let email {
+                for item in db.items where !item.sample && item.mailAccount == email { summaries.cancel(id: item.id) }
             }
-            db.preferences.pausedSources?.remove(source)
+            db.removeConnection(connection)
+            decisions.cancel(source: source, account: email)
+            if !db.connections.contains(where: { $0.source == source }) {
+                summaries.clear(source: source)
+                db.preferences.triageSources?.remove(source)
+                if route.filters.source == source { route.filters.source = nil }
+            }
+            for id in jobs.keys where lookup(id) == nil { jobs[id]?.cancel() }
+            if let email {
+                if route.filters.mailAccount == email { route.filters.mailAccount = nil }
+                attachments.clear(account: email)
+                photos.forgetGoogle(account: email)
+            }
+            if source == .gmail {
+                if db.mailboxes.isEmpty {
+                    route.scope = nil
+                    useBrandLogos = false
+                }
+                updateBrandAccess()
+            }
             if route.thread != nil && item == nil { route.thread = nil }
-            if route.filters.source == source { route.filters.source = nil }
-            issues[source] = nil
-            retries[source] = nil
+            issues[connection] = nil
+            retries[connection] = nil
             backStack.removeAll()
             forwardStack.removeAll()
             reversal = nil
             selection = nil
             save()
-            notify("Disconnected \(source.rawValue)")
+            notify("Disconnected \(name)")
         } catch { self.error = error.localizedDescription }
     }
-    func toggleSync(_ source: Source) {
-        var paused = db.preferences.pausedSources ?? []
-        if !paused.insert(source).inserted { paused.remove(source) }
-        db.preferences.pausedSources = paused
-        if source == .gmail { updateBrandAccess() }
-        if paused.contains(source) {
-            decisions.cancel(source: source)
+
+    func toggleSync(_ connection: Connection) {
+        let pause = !paused(connection)
+        db.setPaused(pause, for: connection)
+        if connection.source == .gmail { updateBrandAccess() }
+        if pause {
+            decisions.cancel(source: connection.source, account: db.mailbox(for: connection)?.email)
         } else {
-            refresh(manual: true, only: source)
+            refresh(manual: true, only: connection)
         }
         save()
     }
-    func paused(_ source: Source) -> Bool { db.preferences.pausedSources?.contains(source) == true }
-    // Continue pending imports independently of the general 30-second poll.
-    // Retry, pause, Keychain and manual-only states still own their own timing.
-    var nextImport: Date? {
-        guard db.preferences.refreshMinutes > 0, db.accounts.contains(.gmail),
-            !syncing.contains(.gmail), !paused(.gmail), !keychainRequired.contains(.gmail),
-            retries[.gmail] == nil, db.mailbox?.importing == true
+    func paused(_ connection: Connection) -> Bool { db.paused(connection) }
+
+    private func importDate(_ box: Mailbox) -> Date? {
+        guard box.importing, !syncing.contains(box.id), !paused(box.id),
+            !keychainRequired.contains(box.id), retries[box.id] == nil
         else { return nil }
-        return db.mailbox?.nextBatch ?? db.synced[Source.gmail.rawValue]?.addingTimeInterval(22) ?? .distantPast
+        return box.nextBatch ?? .distantPast
+    }
+
+    // The earliest runnable checkpoint wakes the importer. Each mailbox
+    // still checks its own quota timer before starting a batch.
+    var nextImport: Date? {
+        guard db.preferences.refreshMinutes > 0 else { return nil }
+        return db.mailboxes.compactMap { importDate($0) }.min()
     }
 
     func continueImport() async {
@@ -207,12 +268,14 @@ extension Model {
             do { try await Task.sleep(for: .seconds(max(0, nextImport.timeIntervalSinceNow))) } catch { return }
         }
         guard !Task.isCancelled, self.nextImport == nextImport else { return }
-        refresh(manual: false, only: .gmail)
+        for box in db.mailboxes {
+            if let date = importDate(box), date <= .now { startSync(box.id, manual: false) }
+        }
     }
 
-    func refresh(manual: Bool, only: Source? = nil) {
+    func refresh(manual: Bool, only: Connection? = nil) {
         let imported = importReports()
-        if db.accounts.isEmpty {
+        if db.connections.isEmpty {
             if manual && !imported {
                 if db.items.contains(where: { $0.isNotification }) {
                     notify("No new agent notifications")
@@ -222,68 +285,69 @@ extension Model {
             }
             return
         }
-        for source in db.accounts where only == nil || only == source {
+        for connection in db.connections where only == nil || only == connection {
             if !manual {
-                guard db.preferences.refreshMinutes > 0, !keychainRequired.contains(source) else { continue }
-                if let retry = retries[source] {
+                guard db.preferences.refreshMinutes > 0, !keychainRequired.contains(connection) else { continue }
+                if let retry = retries[connection] {
                     guard let next = retry.retryAt, next <= clock else { continue }
-                } else if source == .gmail, db.mailbox?.importing == true {
-                    guard let nextImport, nextImport <= .now else { continue }
-                } else if clock.timeIntervalSince(db.synced[source.rawValue] ?? .distantPast)
+                } else if let box = db.mailbox(for: connection), box.importing {
+                    guard let date = importDate(box), date <= .now else { continue }
+                } else if clock.timeIntervalSince(db.synced[connection] ?? .distantPast)
                     < Double(db.preferences.refreshMinutes * 60)
                 {
                     continue
                 }
             }
-            startSync(source, manual: manual)
+            startSync(connection, manual: manual)
         }
     }
 
-    func loadEarlierMail(_ window: DateInterval) {
-        guard writable, let mailbox = db.mailbox, !mailbox.importing,
-            mailbox.earlierWindow == window, !paused(.gmail), !syncing.contains(.gmail)
+    func loadEarlierMail(_ window: DateInterval, for connection: Connection) {
+        guard writable, let mailbox = db.mailbox(for: connection), !mailbox.importing,
+            mailbox.earlierWindow == window, !paused(connection), !syncing.contains(connection)
         else {
             notify("Gmail changed. Check the date range and try again.")
             return
         }
-        if let wait = retries[.gmail]?.blockedUntil, wait > .now {
+        if let wait = retries[connection]?.blockedUntil, wait > .now {
             notify("Gmail is rate limited. Try again later.")
             return
         }
-        startSync(.gmail, manual: true, older: true)
+        startSync(connection, manual: true, older: true)
     }
 
-    private func startSync(_ source: Source, manual: Bool, older: Bool = false) {
-        guard db.accounts.contains(source), !paused(source), !syncing.contains(source) else { return }
-        if let wait = retries[source]?.blockedUntil, wait > Date.now { return }
-        syncing.insert(source)
+    private func startSync(_ connection: Connection, manual: Bool, older: Bool = false) {
+        guard active(connection), !syncing.contains(connection) else { return }
+        if let wait = retries[connection]?.blockedUntil, wait > Date.now { return }
+        syncing.insert(connection)
         Task {
-            defer { syncing.remove(source) }
+            defer { syncing.remove(connection) }
             do {
                 let credential: Credential
                 do {
-                    credential = try await Vault.read(source, interactive: manual)
+                    credential = try await access.read(connection, manual)
                 } catch is Vault.InteractionRequired {
-                    if db.accounts.contains(source), !paused(source) { requireKeychain(source) }
+                    if active(connection) { requireKeychain(connection) }
                     return
                 } catch {
-                    guard db.accounts.contains(source), !paused(source) else { return }
-                    keychainRequired.remove(source)
+                    guard active(connection) else { return }
+                    keychainRequired.remove(connection)
                     throw SyncFailure.signIn
                 }
-                guard db.accounts.contains(source), !paused(source) else { return }
-                if keychainRequired.remove(source) != nil, source == .gmail, let email = db.mailbox?.email {
-                    photos.refresh(account: email, credential: credential)
-                    updateBrandAccess()
+                guard active(connection) else { return }
+                let unlocked = keychainRequired.remove(connection) != nil
+                if let email = db.mailbox(for: connection)?.email, unlocked || photos.google[email] == nil {
+                    photos.refresh(account: email, credential: credential, transport: access.transport)
+                    if unlocked { updateBrandAccess() }
                 }
                 let token = try await credential.access()
-                let (incoming, batch) = try await collect(source, token: token, older: older)
-                guard db.accounts.contains(source), !paused(source) else { return }
-                let finishingHistory = older || (source == .gmail && db.mailbox?.loadingOlder == true)
+                let (incoming, batch) = try await collect(connection, token: token, older: older)
+                guard active(connection) else { return }
+                let finishingHistory = older || (db.mailbox(for: connection)?.loadingOlder == true)
                 integrate(incoming, batch: batch)
-                db.synced[source.rawValue] = .now
-                issues[source] = nil
-                retries[source] = nil
+                db.synced[connection] = .now
+                issues[connection] = nil
+                retries[connection] = nil
                 if finishingHistory && batch?.mailbox.importing == false {
                     notify(
                         older && incoming.isEmpty
@@ -292,47 +356,54 @@ extension Model {
                     if let count = batch?.mailbox.remaining, count > 0 {
                         notify("Importing Gmail · \(count) threads remaining")
                     } else {
-                        notify("\(source.rawValue) is up to date")
+                        notify("\(accountName(connection)) is up to date")
                     }
                 }
             } catch {
-                guard db.accounts.contains(source), !paused(source) else { return }
-                retries[source, default: SyncRetry()].failed(error, now: .now)
-                issues[source] = error.localizedDescription
-                if manual { self.error = "\(source.rawValue) · \(error.localizedDescription)" }
+                guard active(connection) else { return }
+                retries[connection, default: SyncRetry()].failed(error, now: .now)
+                issues[connection] = error.localizedDescription
+                if manual { self.error = "\(accountName(connection)) · \(error.localizedDescription)" }
             }
         }
     }
 
-    func collect(_ source: Source, token: String, older: Bool = false) async throws -> ([Item], MailBatch?) {
-        let service = Service(token: token)
-        guard source == .gmail else {
-            return (try await service.sync(source, slackQuery: db.preferences.slackSearch), nil)
+    func collect(_ connection: Connection, token: String, older: Bool = false) async throws -> ([Item], MailBatch?) {
+        let service = Service(token: token, transport: access.transport)
+        guard connection.source == .gmail else {
+            return (try await service.sync(connection.source, slackQuery: db.preferences.slackSearch), nil)
         }
+        guard let box = db.mailbox(for: connection) else { throw Problem("Account disconnected.") }
         let ids = Set(
             db.items.compactMap { item -> String? in
-                if case .gmail(let thread, _, _, _) = item.destination { return thread }
-                return nil
+                guard !item.sample, item.mailAccount == box.email,
+                    case .gmail(let thread, _, _, _) = item.destination
+                else { return nil }
+                return thread
             })
-        let batch = try await service.syncMail(previous: db.mailbox, known: ids, quickStart: true, older: older)
+        let batch = try await service.syncMail(previous: box, known: ids, quickStart: true, older: older)
         return (batch.items, batch)
     }
 
     func integrate(_ incoming: [Item], batch: MailBatch?) {
-        if let batch {
-            var mailbox = batch.mailbox
-            // The reader can change these while the request is in flight.
-            mailbox.welcomeDismissed = db.mailbox?.welcomeDismissed
-            mailbox.preferAll = db.mailbox?.preferAll
-            db.mailbox = mailbox
-            reconcile(incoming)
+        guard let batch else {
+            merge(incoming)
+            return
         }
-        merge(incoming, importing: batch?.initial == true ? batch?.arrivals : nil)
+        var mailbox = batch.mailbox
+        guard let current = db.mailbox(for: mailbox.id), current.email == mailbox.email else { return }
+        // Permission can change while the request is in flight.
+        mailbox.localAutomationOnly = current.localAutomationOnly
+        db.updateMailbox(mailbox)
+        reconcile(batch.items)
+        merge(batch.items, importing: batch.initial ? batch.arrivals : nil)
     }
 
     func reconcile(_ items: [Item]) {
         for draft in db.drafts where draft.attempted != nil {
-            if let matched = items.first(where: { $0.posts.contains(where: draft.matches) }) {
+            if let matched = items.first(where: {
+                $0.mailAccount == draft.from && $0.posts.contains(where: draft.matches)
+            }) {
                 // Sync can find the sent copy while the delivery task is still fetching the thread.
                 if delivering?.message.id == draft.id { delivering?.reconciled = true }
                 db.outbox?.removeAll { $0.id == draft.id }
@@ -382,7 +453,9 @@ extension Model {
         guard arrivals == nil, db.preferences.autoDraft else { return }
         var remaining = 3
         for item in db.items where roots.contains(item.id) && item.bucket == .needs && item.draft.isEmpty {
-            guard db.replyDraft(for: item) == nil else { continue }
+            guard db.mailbox(for: item.mailAccount)?.localAutomationOnly != true, db.replyDraft(for: item) == nil else {
+                continue
+            }
             ask(item, instruction: "Draft a concise reply.", purpose: .draft)
             remaining -= 1
             if remaining == 0 { break }

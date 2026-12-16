@@ -4,6 +4,7 @@ import SwiftUI
 struct NewMessageRecipients: View {
     typealias Field = ComposeView.Field
     let m: Model
+    let from: String
     @Binding var to: String
     @Binding var cc: String
     @Binding var showCc: Bool
@@ -64,7 +65,8 @@ struct NewMessageRecipients: View {
 
     private var picker: some View {
         let field = editing == .cc ? $cc : $to
-        let search = RecipientSearch(field.wrappedValue, people: m.db.people, contacts: m.photos.contacts)
+        let search = RecipientSearch(
+            field.wrappedValue, people: m.db.people, contacts: m.photos.google[from]?.contacts ?? [])
         return VStack(spacing: 8) {
             address("To", text: $to, field: .to, search: search)
             if includesCc { address("Cc", text: $cc, field: .cc, search: search) }

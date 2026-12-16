@@ -92,11 +92,15 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
 
 @Test func forgetAccount() {
     var inbox = Inbox()
-    inbox.accounts = [.gmail, .slack]
-    inbox.items = Samples.make() + [mail("Ready?")]
-    inbox.rules = [Rule(.gmail, phrase: "year", bucket: .seeing)]
-    inbox.remove(.gmail)
-    #expect(inbox.accounts == [.slack])
+    let box = Mailbox(email: "me@example.org", cursor: "1")
+    inbox.services = [.slack]
+    inbox.mailboxes = [box]
+    var item = mail("Ready?")
+    item.mailAccount = box.email
+    inbox.items = Samples.make() + [box.localItem(item)]
+    inbox.rules = [Rule(.gmail, phrase: "year", bucket: .seeing, mailAccount: box.email)]
+    inbox.removeConnection(box.id)
+    #expect(inbox.connections == [.service(.slack)])
     #expect(inbox.items.allSatisfy { $0.sample })
     #expect(inbox.rules.isEmpty)
 }
@@ -104,7 +108,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
 @Test func localRoundTrip() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: dir) }
-    let store = Persistence(url: dir.appendingPathComponent("inbox.json"))
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
     var inbox = try store.load()
     inbox.items.append(mail("Question?"))
     inbox.preferences.voice = "Friendly"
@@ -169,7 +173,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     try "Build finished\nTests passed.".write(
         to: incoming.appendingPathComponent(name), atomically: true, encoding: .utf8)
     try "Ignore me".write(to: incoming.appendingPathComponent("temporary.txt"), atomically: true, encoding: .utf8)
-    let store = Persistence(url: dir.appendingPathComponent("inbox.json"))
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
     let reports = try store.reports()
     #expect(reports.count == 1)
     let item = try #require(reports.values.first)
@@ -221,7 +225,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     item.posts = [Post("Chris", "Newsletter \n review\t REQUESTED")]
     Triage.sort(&item, rules: [])
     #expect(item.bucket == .needs && item.priority == 4)
-    Triage.sort(&item, rules: [Rule(.gmail, phrase: "Newsletter", bucket: .hidden)])
+    Triage.sort(&item, rules: [Rule(.gmail, phrase: "Newsletter", bucket: .hidden, mailAccount: item.mailAccount)])
     #expect(item.bucket == .hidden)
     item.posts[0].mine = true
     Triage.sort(&item, rules: [])

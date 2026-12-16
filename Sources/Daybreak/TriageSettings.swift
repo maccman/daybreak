@@ -188,7 +188,7 @@ struct TriageSettings: View {
                         "Choose Gemini Decision 2 to sort messages with Google, or On-device AI to classify privately on this Mac."
                     )
                 }
-                if engine != .onDevice && m.db.accounts.contains(.gmail) {
+                if engine != .onDevice && !m.db.mailboxes.isEmpty {
                     Text(
                         "Daybreak keeps filtered mail in View options → Hidden. Sorting leaves your Gmail inbox unchanged."
                     )
@@ -215,7 +215,12 @@ struct TriageSettings: View {
                 ForEach(m.db.rules) { rule in
                     HStack {
                         Mark(source: rule.source)
-                        Text(rule.subject).lineLimit(2).help(rule.subject)
+                        VStack(alignment: .leading) {
+                            Text(rule.subject).lineLimit(2).help(rule.subject)
+                            if m.db.mailboxes.count > 1, let account = rule.mailAccount {
+                                Text(account).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                         Text(rule.bucket.label).foregroundStyle(.secondary)
                         Button("Remove") { m.db.rules.removeAll { $0.id == rule.id } }
@@ -313,7 +318,7 @@ struct TriageSettings: View {
                 }
                 .disabled(
                     test != nil || replacing || (!enabled.contains(source) && !ready))
-                if source == .gmail, enabled.contains(.gmail), m.db.accounts.contains(.gmail) {
+                if source == .gmail, enabled.contains(.gmail), !m.db.mailboxes.isEmpty {
                     Toggle(
                         isOn: Binding(
                             get: { m.db.preferences.hideColdOutreach != false },

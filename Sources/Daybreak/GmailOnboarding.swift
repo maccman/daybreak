@@ -17,10 +17,8 @@ extension Mailbox {
 
 extension Model {
     var activeImport: Mailbox? {
-        guard let mailbox = db.mailbox, mailbox.importing, !paused(.gmail), issues[.gmail] == nil,
-            !keychainRequired.contains(.gmail), !restoringGmail
-        else { return nil }
-        return mailbox
+        guard !restoringGmail else { return nil }
+        return db.activeMailboxes.first { $0.importing && issues[$0.id] == nil && !keychainRequired.contains($0.id) }
     }
 }
 
@@ -31,10 +29,10 @@ struct MailActivity: View {
 
     var body: some View {
         if let mailbox = m.activeImport {
-            let manual = m.db.preferences.refreshMinutes == 0 && !m.syncing.contains(.gmail)
+            let manual = m.db.preferences.refreshMinutes == 0 && !m.syncing.contains(mailbox.id)
             let title = mailbox.loadingOlder ? "Earlier mail" : mailbox.preparing ? "Importing Gmail" : "Updating Gmail"
             Button {
-                if manual { m.refresh(manual: true, only: .gmail) } else { m.showSettings(.connections) }
+                if manual { m.refresh(manual: true, only: mailbox.id) } else { m.showSettings(.connections) }
             } label: {
                 status(manual ? "Continue Import" : title, remaining: mailbox.remaining) {
                     if manual {
@@ -49,7 +47,9 @@ struct MailActivity: View {
             .buttonStyle(Hover())
             .accessibilityLabel(manual ? "Continue Gmail import" : "Gmail import progress")
             .accessibilityValue(mailbox.importDescription)
-            .help(manual ? "Continue Import · Automatic sync is off" : mailbox.importDescription)
+            .help(
+                mailbox.email + " · " + (manual ? "Continue Import · Automatic sync is off" : mailbox.importDescription)
+            )
         }
         if let pass = m.decisions.existingMail, pass.running {
             Button {
@@ -95,7 +95,7 @@ struct GmailWelcome: View {
             } else {
                 Button("Set Up AI Triage…") { m.showSettings(.triage) }
             }
-            Button("Dismiss", systemImage: "xmark.circle.fill") { m.db.mailbox?.welcomeDismissed = true }
+            Button("Dismiss", systemImage: "xmark.circle.fill") { m.db.preferences.welcomeDismissed = true }
                 .buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(.tertiary).help("Dismiss introduction")
         }
         .font(.callout).padding(.horizontal, 22).padding(.vertical, 6)
@@ -105,21 +105,28 @@ struct GmailWelcome: View {
 struct MailHistoryBar: View {
     let m: Model
     let mailbox: Mailbox
+    @Binding var selection: String?
     @State private var review: DateInterval?
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary)
-            if m.paused(.gmail) || m.issues[.gmail] != nil {
-                Text(m.syncStatus(.gmail)).lineLimit(1)
+            if m.db.mailboxes.count > 1 && m.route.filters.mailAccount == nil {
+                Picker("Load history for", selection: Binding(get: { mailbox.email }, set: { selection = $0 })) {
+                    ForEach(m.db.mailboxes) { box in Text(verbatim: box.email).tag(box.email) }
+                }.labelsHidden().frame(maxWidth: 205).help("Choose the mailbox for earlier mail")
+            } else {
+                Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary)
+            }
+            if m.paused(mailbox.id) || m.issues[mailbox.id] != nil {
+                Text(m.syncStatus(mailbox.id)).lineLimit(1)
                 Spacer()
                 Button("Connections") { m.showSettings(.connections) }
             } else if mailbox.importing {
                 Text(mailbox.importDescription).monospacedDigit()
                 Spacer()
                 if m.db.preferences.refreshMinutes == 0 {
-                    Button("Continue Import") { m.refresh(manual: true, only: .gmail) }
-                        .disabled(m.syncing.contains(.gmail))
+                    Button("Continue Import") { m.refresh(manual: true, only: mailbox.id) }
+                        .disabled(m.syncing.contains(mailbox.id))
                 } else {
                     ProgressView().controlSize(.small)
                 }
@@ -127,7 +134,7 @@ struct MailHistoryBar: View {
                 Text("Gmail since \(mailbox.earliest.formatted(date: .abbreviated, time: .omitted))")
                 Spacer()
                 Button("Load Earlier Mail…") { review = mailbox.earlierWindow }
-                    .disabled(!m.writable || m.syncing.contains(.gmail))
+                    .disabled(!m.writable || m.syncing.contains(mailbox.id))
             }
         }
         .font(.callout).foregroundStyle(.secondary)
@@ -138,11 +145,11 @@ struct MailHistoryBar: View {
                 get: { review != nil }, set: { if !$0 { review = nil } }),
             presenting: review
         ) { window in
-            Button("Load Earlier Mail") { m.loadEarlierMail(window) }
+            Button("Load Earlier Mail") { m.loadEarlierMail(window, for: mailbox.id) }
             Button("Cancel", role: .cancel) {}
         } message: { window in
             Text(
-                "Daybreak will search Inbox and Sent from \(window.start.formatted(date: .abbreviated, time: .omitted)) to \(window.end.formatted(date: .abbreviated, time: .omitted)). Older conversations stay in local search. Your search terms stay on this Mac."
+                "Daybreak will search Inbox and Sent for \(mailbox.email) from \(window.start.formatted(date: .abbreviated, time: .omitted)) to \(window.end.formatted(date: .abbreviated, time: .omitted)). Older conversations stay in local search. Your search terms stay on this Mac."
             )
         }
     }

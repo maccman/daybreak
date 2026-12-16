@@ -144,7 +144,7 @@ package struct MailProtection {
         senders.remove("")
         conversations = Set(
             db.drafts.compactMap { draft in
-                draft.intent?.root ?? draft.thread.map { "gmail:" + $0 }
+                draft.intent?.root ?? db.threadID(for: draft)
             })
         if !db.team.isEmpty {
             let index = ConversationIndex(items: db.items, team: db.team)
@@ -164,13 +164,12 @@ package struct MailProtection {
 extension Inbox {
     /// No remote fetch. Cloud and CLI submissions still require the reviewed snapshot.
     var canTriageExistingMail: Bool {
-        accounts.contains(.gmail) && mailbox?.email.isEmpty == false
-            && preferences.pausedSources?.contains(.gmail) != true
+        !activeMailboxes.isEmpty
             && preferences.triage != .local && preferences.triageSources?.contains(.gmail) == true
     }
 
     private func existingMailCandidate(_ item: Item, protectedBy protection: MailProtection) -> DecisionInput? {
-        guard item.source == .gmail, item.mailAccount == mailbox?.email,
+        guard item.source == .gmail, let owner = mailbox(for: item.mailAccount), !paused(owner.id),
             !protection.hasConversation(item)
         else { return nil }
         if preferences.triage.runsOnMac {

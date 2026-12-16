@@ -45,8 +45,11 @@ struct Route: Equatable {
 
 extension InboxFilters {
     var labels: [String] {
-        [reportsOnly ? "Agent reports" : nil, unreadOnly ? "Unread" : nil, source?.rawValue, category?.rawValue]
-            .compactMap { $0 }
+        [
+            reportsOnly ? "Agent reports" : nil, unreadOnly ? "Unread" : nil, source?.rawValue, mailAccount,
+            category?.rawValue,
+        ]
+        .compactMap { $0 }
     }
 }
 
@@ -93,15 +96,15 @@ struct ListRequest: Equatable {
 extension Model {
     var inboxScope: InboxScope {
         guard route.page == .inbox else { return .all }
-        guard let mailbox = db.mailbox else { return .all }
-        return route.scope ?? (mailbox.preferAll == true ? .all : .priority)
+        guard !db.mailboxes.isEmpty else { return .all }
+        return route.scope ?? (db.preferences.preferAll ? .all : .priority)
     }
 
     func chooseScope(_ scope: InboxScope) {
         route.scope = scope
         route.expandedPriority = false
         selection = nil
-        if db.mailbox != nil { db.mailbox?.preferAll = scope == .all }
+        if !db.mailboxes.isEmpty { db.preferences.preferAll = scope == .all }
     }
 
     func startSearch() {

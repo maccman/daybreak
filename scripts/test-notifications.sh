@@ -39,8 +39,7 @@ for file in "${files[@]}"; do
   test "$(stat -f%OLp "$file")" = 600
   /usr/bin/python3 -I -m json.tool "$file" >/dev/null
 done
-test ! -e "$HOME/Library/Application Support/$name/inbox.json"
-test ! -e "$HOME/Library/Application Support/$name/inbox.sqlite"
+test ! -e "$HOME/Library/Application Support/$name/inbox-v2.sqlite"
 
 # Exercise the examples with the installed link, without evaluating Markdown as shell code.
 /usr/bin/python3 -I - "$resources/Skills" "$reports" <<'PYTEST'

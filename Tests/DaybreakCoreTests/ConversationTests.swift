@@ -10,20 +10,19 @@ private let finance = "finance@studio.example"
 
 private func mailbox(linked: Bool = false) -> Inbox {
     var inbox = Inbox()
-    inbox.accounts = [.gmail]
-    inbox.mailbox = Mailbox(email: support, cursor: "7")
+    inbox.mailboxes = [Mailbox(email: support, cursor: "7")]
     inbox.directory = Array(Samples.members.prefix(2))
     inbox.teammates = [maya, finance]
     var root = Samples.support()
     let posts = root.posts
-    root.id = "gmail:customer"
+    root.id = inbox.mailboxes[0].threadID("customer")
     root.posts = [posts[0], posts[3]]
     root.revision = posts[3].id
     root.destination = .gmail(thread: "customer", to: anna, messageID: posts[3].mail!.messageID, subject: root.title)
     inbox.items = [root]
     if linked {
         var team = root
-        team.id = "gmail:team"
+        team.id = inbox.mailboxes[0].threadID("team")
         team.title = "Team · November invoice"
         team.posts = [posts[1], posts[2], posts[4]]
         team.posts[0].mail?.teamReference = Envelope.reference(posts[0].mail!.messageID)
@@ -138,7 +137,7 @@ private func decoded(_ draft: MailDraft) throws -> String {
     db.items[0].write("Modified", for: target)
     #expect(throws: Problem.self) { try db.verifiedConversationDraft(letter) }
     db.items[0].write("Thanks", for: target)
-    db.mailbox?.email = "another@studio.example"
+    db.mailboxes[0].email = "another@studio.example"
     #expect(throws: Problem.self) { try db.verifiedConversationDraft(letter) }
 }
 
@@ -417,7 +416,7 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     let search = InboxSearch()
     let first = ConversationIndex(items: db.items, team: db.team)
     let results = try await search.find("sharedterm", in: db, generation: 0, index: first)
-    #expect(results.map(\.id) == ["gmail:customer"])
+    #expect(results.map(\.id) == [db.items[0].id])
     let mixed = try await search.find("teamonly rootonly", in: db, generation: 0, index: first)
     #expect(mixed.isEmpty)
     var unread = InboxFilters()
@@ -427,7 +426,7 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     db.items[1].draft = "Changed in café"
     let refreshed = ConversationIndex(items: db.items, team: db.team, reusing: first)
     let changed = try await search.find("CAFE\u{301}", in: db, generation: 1, index: refreshed)
-    #expect(changed.map(\.id) == ["gmail:customer"])
+    #expect(changed.map(\.id) == [db.items[0].id])
     let stale = try await search.find("teamonly", in: db, generation: 1, index: refreshed)
     #expect(stale.isEmpty)
 }
@@ -435,7 +434,7 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
 @Test func linksRevalidateHeadersAndMembershipEvenAtTheSameRevision() {
     var db = mailbox(linked: true)
     let first = ConversationIndex(items: db.items, team: db.team)
-    #expect(first.parent["gmail:team"] == "gmail:customer")
+    #expect(first.parent[db.items[1].id] == db.items[0].id)
     let changed = ConversationIndex(items: db.items, team: [], reusing: first)
     #expect(changed.parent.isEmpty)
     db.items[1].posts[0].mail?.uncertainAudience = true

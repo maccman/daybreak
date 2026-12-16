@@ -138,7 +138,8 @@ struct ConversationView: View {
                             )
                             .padding(.top, first ? 16 : 3)
                             if let mail = post.mail, !mail.attachments.isEmpty {
-                                MailAttachments(m: m, mail: mail, post: post.id).padding(.leading, 40)
+                                MailAttachments(m: m, account: item.mailAccount ?? "", mail: mail, post: post.id)
+                                    .padding(.leading, 40)
                             }
                         } else {
                             let target = Audience.customer(postID: post.id)

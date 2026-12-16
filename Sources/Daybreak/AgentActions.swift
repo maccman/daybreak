@@ -61,7 +61,8 @@ extension Model {
         var examples: [String] = []
         if purpose == .draft && prefs.learnVoice && !item.sample && !item.source.agent {
             examples = db.items.filter {
-                $0.source == item.source && !$0.sample && $0.correspondent == item.correspondent
+                $0.source == item.source && $0.mailAccount == item.mailAccount && !$0.sample
+                    && $0.correspondent == item.correspondent
             }
             .flatMap(\.posts).filter(\.mine).sorted { $0.date > $1.date }.prefix(3).map { String($0.text.prefix(500)) }
         }

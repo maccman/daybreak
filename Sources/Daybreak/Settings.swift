@@ -42,86 +42,125 @@ extension Source {
 
 struct Connections: View {
     @Bindable var m: Model
-    @State private var selected: Source?
-    @State private var removing: Source?
+    private struct Setup: Identifiable {
+        let id = UUID()
+        var source: Source
+        var reconnecting: Connection?
+    }
+    @State private var selected: Setup?
+    @State private var removing: Connection?
     @State private var openingInbox = false
     @Environment(\.dismiss) private var dismiss
+
+    func externalAutomation(for connection: Connection) -> Binding<Bool> {
+        Binding(
+            get: { m.db.mailbox(for: connection)?.localAutomationOnly == false },
+            set: { enabled in
+                guard let box = m.db.mailbox(for: connection) else { return }
+                m.db.setLocalAutomationOnly(!enabled, for: connection)
+                if !enabled { m.decisions.cancel(source: .gmail, account: box.email, externalOnly: true) }
+            })
+    }
+
+    private func row(_ connection: Connection) -> some View {
+        let source = connection.source
+        let linked = m.db.connections.contains(connection)
+        let mailbox = m.db.mailbox(for: connection)
+        let account = mailbox?.email
+        let book = account.flatMap { m.photos.google[$0] }
+        return HStack(spacing: 12) {
+            if let account {
+                ContactAvatar(name: book?.profile?.name ?? account, email: account, size: 29)
+            } else {
+                Mark(source: source, size: 23).frame(width: 29)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(source.rawValue).fontWeight(.medium)
+                    if let account {
+                        Text(verbatim: account).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(
+                            account)
+                    }
+                }
+                if m.paused(connection) {
+                    Text("Sync paused").foregroundStyle(.secondary).font(.callout)
+                } else if let problem = m.issues[connection] {
+                    if let next = m.retries[connection]?.retryAt, m.db.preferences.refreshMinutes > 0 {
+                        Text("Retrying \(next.formatted(.relative(presentation:.named)))").font(.caption)
+                    }
+                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                        .font(.callout).textSelection(.enabled)
+                } else if let mailbox, mailbox.importing {
+                    Text(mailbox.importDescription).foregroundStyle(.secondary).font(.callout)
+                } else {
+                    Text(m.db.synced[connection].map { "Synced \($0.formatted())" } ?? source.scope)
+                        .foregroundStyle(.secondary).font(.callout)
+                }
+                if let issue = book?.issue {
+                    Text(issue).foregroundStyle(.secondary).font(.callout)
+                }
+            }
+            Spacer()
+            if m.syncing.contains(connection) || book?.loading == true {
+                ProgressView().controlSize(.small)
+            }
+            Group {
+                if linked {
+                    Menu("Manage") {
+                        if !m.paused(connection) {
+                            Button(m.keychainRequired.contains(connection) ? "Allow Access…" : "Sync Now") {
+                                m.refresh(manual: true, only: connection)
+                            }.disabled((m.retries[connection]?.blockedUntil ?? .distantPast) > m.clock)
+                        }
+                        Button(m.paused(connection) ? "Resume Sync" : "Pause Sync") { m.toggleSync(connection) }
+                        if let account {
+                            Button("Refresh Contacts") {
+                                Task {
+                                    do {
+                                        let credential = try await m.access.read(connection, true)
+                                        guard m.db.mailbox(for: account)?.id == connection, !m.paused(connection) else {
+                                            return
+                                        }
+                                        m.photos.refresh(
+                                            account: account, credential: credential, transport: m.access.transport)
+                                    } catch { m.error = error.localizedDescription }
+                                }
+                            }.disabled(book?.loading == true || m.paused(connection))
+                        }
+                        Button("Reconnect…") { selected = Setup(source: source, reconnecting: connection) }
+                        Button("Disconnect and Remove Data…", role: .destructive) { removing = connection }
+                    }.fixedSize()
+                } else {
+                    Button("Connect…") {
+                        openingInbox = source == .gmail
+                        selected = Setup(source: source)
+                    }
+                }
+            }.disabled(
+                m.syncing.contains(connection)
+                    || (source == .gmail && (m.posting != nil || m.checking != nil))
+                    || m.db.items.contains { $0.source == source && m.sending.contains($0.id) }
+            )
+            .accessibilityLabel((linked ? "Manage " : "Connect ") + (account ?? source.rawValue))
+        }.padding(.vertical, 3)
+    }
 
     var body: some View {
         Form {
             Section {
                 ForEach(Source.services) { source in
-                    let linked = m.db.accounts.contains(source)
-                    let account = source == .gmail ? m.db.mailbox?.email : nil
-                    HStack(spacing: 12) {
-                        if let account {
-                            ContactAvatar(name: m.photos.profile?.name ?? account, email: account, size: 29)
-                        } else {
-                            Mark(source: source, size: 23).frame(width: 29)
-                        }
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(source.rawValue).fontWeight(.medium)
-                                if let account {
-                                    Text(account).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                                }
-                            }
-                            if m.paused(source) {
-                                Text("Sync paused").foregroundStyle(.secondary).font(.callout)
-                            } else if let problem = m.issues[source] {
-                                if let next = m.retries[source]?.retryAt, m.db.preferences.refreshMinutes > 0 {
-                                    Text("Retrying \(next.formatted(.relative(presentation:.named)))").font(.caption)
-                                }
-                                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                                    .font(.callout).textSelection(.enabled)
-                            } else if source == .gmail, let mailbox = m.db.mailbox, mailbox.importing {
-                                Text(mailbox.importDescription)
-                                    .foregroundStyle(.secondary).font(.callout)
-                            } else {
-                                Text(m.db.synced[source.rawValue].map { "Synced \($0.formatted())" } ?? source.scope)
-                                    .foregroundStyle(.secondary).font(.callout)
-                            }
-                            if account != nil, let issue = m.photos.issue {
-                                Text(issue).foregroundStyle(.secondary).font(.callout)
-                            }
-                        }
-                        Spacer()
-                        if m.syncing.contains(source) || (account != nil && m.photos.loading) {
-                            ProgressView().controlSize(.small)
-                        }
-                        Group {
-                            if linked {
-                                Menu("Manage") {
-                                    Button(m.paused(source) ? "Resume Sync" : "Pause Sync") { m.toggleSync(source) }
-                                    if let account {
-                                        Button("Refresh Contacts") {
-                                            do {
-                                                m.photos.refresh(account: account, credential: try Vault.get(.gmail))
-                                            } catch { m.error = error.localizedDescription }
-                                        }.disabled(m.photos.loading || m.paused(.gmail))
-                                    }
-                                    Button("Reconnect…") { selected = source }
-                                    Button("Disconnect and Remove Data…", role: .destructive) { removing = source }
-                                }.fixedSize()
-                            } else {
-                                Button("Connect…") {
-                                    openingInbox = source == .gmail
-                                    selected = source
-                                }
-                            }
-                        }.disabled(
-                            m.syncing.contains(source)
-                                || (source == .gmail && (m.posting != nil || m.checking != nil))
-                                || m.db.items.contains { $0.source == source && m.sending.contains($0.id) }
-                        )
-                        .accessibilityLabel((linked ? "Manage " : "Connect ") + source.rawValue)
-                    }.padding(.vertical, 3)
+                    if source == .gmail, !m.db.mailboxes.isEmpty {
+                        ForEach(m.db.mailboxes) { mailbox in row(mailbox.id) }
+                        Button("Add Gmail Account…", systemImage: "plus") { selected = Setup(source: .gmail) }
+                    } else {
+                        row(.service(source))
+                    }
                 }
-                if !m.db.accounts.isEmpty {
+                if !m.db.connections.isEmpty {
                     LabeledContent("Connected accounts") {
-                        Text("\(m.db.accounts.count)").foregroundStyle(.secondary)
+                        Text("\(m.db.connections.count)").foregroundStyle(.secondary)
                         Button("Sync Now", systemImage: "arrow.clockwise") { m.refresh(manual: true) }
-                            .disabled(!m.syncing.isEmpty)
+                            .disabled(m.db.connections.allSatisfy { m.syncing.contains($0) || m.paused($0) })
                     }
                 }
             } header: {
@@ -130,10 +169,26 @@ struct Connections: View {
                 Text("Daybreak stores credentials in Keychain.")
             }
 
+            if !m.db.mailboxes.isEmpty {
+                Section {
+                    ForEach(m.db.mailboxes) { box in
+                        Toggle(box.email, isOn: externalAutomation(for: box.id))
+                    }
+                } header: {
+                    Text("External AI automation for Gmail")
+                } footer: {
+                    Text(
+                        "Allow cloud or CLI triage and automatic reply drafts when enabled in Settings. These can send message text to a provider. On-device sorting works either way."
+                    )
+                }
+            }
+
             Section {
                 Toggle("Use photos from Apple Contacts", isOn: $m.useMacPhotos)
-                if m.db.mailbox != nil && !m.photos.hasOtherContactsAccess && !m.paused(.gmail)
-                    && !m.restoringGmail && !m.keychainRequired.contains(.gmail)
+                if !m.restoringGmail
+                    && m.db.activeMailboxes.contains(where: {
+                        !m.keychainRequired.contains($0.id) && m.photos.google[$0.email]?.hasOtherContactsAccess != true
+                    })
                 {
                     Text("For photos of unsaved senders, choose Gmail → Manage → Reconnect and allow Other contacts.")
                         .foregroundStyle(.secondary)
@@ -148,7 +203,7 @@ struct Connections: View {
                 }
             }
 
-            if m.db.mailbox != nil {
+            if !m.db.mailboxes.isEmpty {
                 Section {
                     Toggle("Show BIMI brand logos", isOn: $m.useBrandLogos)
                 } footer: {
@@ -158,7 +213,7 @@ struct Connections: View {
                 }
             }
 
-            if m.db.accounts.contains(.slack) {
+            if m.db.services.contains(.slack) {
                 Section {
                     TextField("Slack search", text: $m.db.preferences.slackSearch, prompt: Text("to:me"))
                         .textFieldStyle(.roundedBorder)
@@ -178,12 +233,15 @@ struct Connections: View {
         }.sheet(
             item: $selected,
             onDismiss: {
-                if openingInbox && m.db.mailbox != nil { dismiss() }
+                if openingInbox && !m.db.mailboxes.isEmpty { dismiss() }
                 openingInbox = false
             }
-        ) { src in AccountSheet(m: m, source: src, slackSearch: m.db.preferences.slackSearch) }
+        ) { setup in
+            AccountSheet(
+                m: m, source: setup.source, reconnecting: setup.reconnecting, slackSearch: m.db.preferences.slackSearch)
+        }
         .alert(
-            "Disconnect \(removing?.rawValue ?? "account")?",
+            "Disconnect \(removing.map { m.db.mailbox(for: $0)?.email ?? $0.source.rawValue } ?? "account")?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing
         ) { source in
             Button("Disconnect", role: .destructive) { m.disconnect(source) }
@@ -199,6 +257,7 @@ struct Connections: View {
 struct AccountSheet: View {
     @Bindable var m: Model
     var source: Source
+    var reconnecting: Connection?
     @Environment(\.dismiss) var dismiss
     @State var slackSearch: String
     @State private var secret = ""
@@ -224,12 +283,23 @@ struct AccountSheet: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 10) {
                 Mark(source: source, size: 24)
-                Text("Connect \(source.rawValue)").font(.title2.weight(.semibold))
+                if let reconnecting, let owner = m.db.mailbox(for: reconnecting) {
+                    Text("Reconnect \(owner.email)").font(.title2.weight(.semibold)).lineLimit(1).truncationMode(
+                        .middle)
+                } else {
+                    Text("Connect \(source.rawValue)").font(.title2.weight(.semibold))
+                }
                 Spacer()
                 if !builtIn { Link("Account Setup", destination: URL(string: source.setup)!) }
             }
             Text(source.guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if source == .gmail {
+                if reconnecting == nil, !m.db.mailboxes.isEmpty {
+                    Text(
+                        "Choose another Google account. Its mail will appear in the same inbox. Cloud triage and automatic drafts are off for this account until you allow them in Connections."
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
                 if google {
                     Text(
                         "Daybreak can read and send Gmail and update read status. You have five seconds to undo a send. Google Contacts provides names, photos and address suggestions. Other contacts adds photos of unsaved senders. Both contact permissions are optional and read-only."
@@ -325,7 +395,8 @@ struct AccountSheet: View {
                             }
                             try Task.checkCancellation()
                             try await m.connect(
-                                source, credential: credential, slackQuery: source == .slack ? slackSearch : nil)
+                                source, credential: credential, slackQuery: source == .slack ? slackSearch : nil,
+                                reconnecting: reconnecting)
                             dismiss()
                         } catch { issue = error.localizedDescription }
                     }

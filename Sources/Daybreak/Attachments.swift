@@ -6,15 +6,16 @@ import SwiftUI
 
 struct MailAttachments: View {
     let m: Model
+    let account: String
     let mail: Envelope
     let post: String
     var details = false
     var repeatedParts: Set<String> = []
 
     var body: some View {
-        let account = m.db.mailbox?.email ?? ""
+        let connection = m.db.mailbox(for: account)?.id
         let files = mail.attachments.filter { details || ($0.decoration != true && !repeatedParts.contains($0.id)) }
-            .map { MailAttachment(account: account, message: post, part: $0) }
+            .map { MailAttachment(account: account, message: post, part: $0, connection: connection) }
         let images = files.filter(\.photo)
         VStack(alignment: .leading, spacing: 7) {
             if details {
@@ -55,11 +56,10 @@ struct MailAttachments: View {
 private struct AttachmentExport: Transferable {
     let file: MailAttachment
     let store: AttachmentStore
-    let generation: Int
+    let generation: UUID
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .data) { item in
-            guard await item.store.generation == item.generation else { throw CancellationError() }
-            let url = try await item.store.url(for: item.file)
+            let url = try await item.store.url(for: item.file, generation: item.generation)
             return SentTransferredFile(url)
         }.suggestedFileName { $0.file.name }
     }
@@ -99,7 +99,9 @@ private struct AttachmentTile: View {
         .accessibilityLabel("Preview \(file.name), \(file.size)")
         .accessibilityAction(named: "Save As") { save() }
         .help(failed ? "Preview unavailable. Click to retry." : "\(file.name) · \(file.size)")
-        .draggable(AttachmentExport(file: file, store: m.attachments, generation: m.attachments.generation))
+        .draggable(
+            AttachmentExport(file: file, store: m.attachments, generation: m.attachments.generation(for: file.account))
+        )
         .overlay(alignment: file.photo ? .topTrailing : .trailing) {
             if busy || loading {
                 ProgressView().controlSize(.small).padding(5).background(.regularMaterial, in: Circle()).padding(8)
@@ -124,7 +126,7 @@ private struct AttachmentTile: View {
             guard visible, file.automatic, thumbnail == nil, !failed else { return }
             do {
                 try await Task.sleep(for: .milliseconds(150))
-                guard m.db.mailbox?.email == file.account else { return }
+                guard file.connection != nil, m.db.mailbox(for: file.account)?.id == file.connection else { return }
                 loading = true
                 defer { loading = false }
                 let url = try await m.attachments.url(for: file, automatic: true)
@@ -185,7 +187,7 @@ private struct AttachmentTile: View {
     private func open() {
         perform {
             let url = try await m.attachments.url(for: file)
-            if m.db.mailbox?.email == file.account { preview = url }
+            if file.connection != nil, m.db.mailbox(for: file.account)?.id == file.connection { preview = url }
         }
     }
 
@@ -197,7 +199,7 @@ private struct AttachmentTile: View {
     }
 
     private func perform(_ work: @escaping @MainActor () async throws -> Void) {
-        guard !busy, m.db.mailbox?.email == file.account else { return }
+        guard !busy, file.connection != nil, m.db.mailbox(for: file.account)?.id == file.connection else { return }
         busy = true
         Task {
             defer { busy = false }

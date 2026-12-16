@@ -2,11 +2,17 @@
 
 Open **Settings → Connections** with ⌘4. The Settings window opens alongside the inbox. Daybreak verifies Gmail against the mailbox profile and other services by importing recent results. It saves credentials in Keychain after validation. A successful import does not establish write access. If a send fails, check the original conversation before retrying.
 
+The multi-account version starts with a fresh local inbox. Reconnect your accounts in **Settings → Connections**. Earlier inbox files remain on disk. Local drafts, notes and settings from those files are not imported.
+
 ## Gmail
 
 1. Choose **Gmail → Connect**. Google sign-in requests read-only Google Contacts access for names, photos and address suggestions. If you previously declined it, choose **Manage → Reconnect** to grant access.
 2. Choose **Sign In with Google** and complete the browser prompt. A build without a configured client asks for a [desktop client](GOOGLE.md). Use **Import Desktop Client** to load its JSON. For temporary connections you can use an access token that cannot refresh itself.
 3. Daybreak requests offline Gmail read/write access and your profile. You can decline Contacts and still use Gmail. Connecting does not enable Gmail triage. The browser redirects to an ephemeral loopback port. Daybreak checks the state value and uses PKCE.
+
+Choose **Add Gmail Account** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
+
+Additional mailboxes start with cloud and CLI triage and automatic drafting disabled. Turn these features on or off for each address under **Connections → External AI automation for Gmail**, even if only one mailbox remains. On-device sorting follows your Gmail triage preferences and continues when you turn off external automation.
 
 Daybreak opens the local inbox before reading credentials. If macOS requires Keychain approval, choose **Allow Access** in the inbox or press ⌘R for **Sync Now**. You can continue reading local conversations while sync waits.
 
@@ -14,11 +20,11 @@ The first import uses Gmail’s unread labels. Opening, archiving and snoozing i
 
 Daybreak opens **Priority** as soon as you connect Gmail. It checks for up to 16 recent Primary conversations first, then imports the last 30 days of Inbox and Sent in the background. You can read and reply while the import continues.
 
-To search further back, press ⌘K and choose **Load Earlier Mail**. Each confirmation adds the previous 30 days of Inbox and Sent to local search. Only the date range and folders go into the Gmail query. Older conversations stay out of the inbox, unread counts and AI triage until you move one into the inbox or receive a new reply.
+To search further back, press ⌘K, select the account at the bottom of Search and choose **Load Earlier Mail**. Each confirmation adds the previous 30 days of Inbox and Sent to local search. Only the date range and folders go into the Gmail query. Older conversations stay out of the inbox, unread counts and AI triage until you move one into the inbox or receive a new reply.
 
 Daybreak saves progress on this Mac. After the first batch it downloads up to eight threads at a time and saves the remaining IDs with the history cursor. The sidebar shows Gmail import progress separately from AI review. Settings shows how many threads remain. New arrivals take priority. If Google limits the import, Daybreak keeps the connection and retries after a delay. In manual mode, use **Continue Import** in the sidebar or **Sync Now** for each subsequent batch. It stores full returned conversations including sent-only messages. Later syncs use Gmail history. If the cursor expires, the app reloads the window, extending it back to the previous sync, and checks known conversations. Local history survives upstream archival. With Gmail enabled for on-device AI, Daybreak also reviews eligible inbox mail from the last 30 days locally. To apply a cloud provider to unresolved historical inbox messages, choose [Triage Existing Mail](TRIAGE.md#sort-mail-already-in-daybreak). Confirmed new arrivals during the import can use an enabled triage provider. [Gmail synchronization](https://developers.google.com/workspace/gmail/api/guides/sync)
 
-Compose with ⌘N. Use simple email addresses or @handles separated by commas. Daybreak sends from the connected primary address. It uses the name set for that address in Gmail’s **Send mail as** settings, then your Google profile name if the setting is blank. If neither name is available, the sender is just your email address. Check the recipients and attachment names in the editor. **Send** starts a five-second countdown. Click **Undo** to edit the draft before Daybreak submits it to Gmail. Reply All includes visible To and Cc recipients and excludes your primary address. Check aliases manually. View plain text or a text rendering of HTML. New drafts and attachment copies stay on this Mac. The outgoing file limit is 18 MB combined. Encrypted content, complex address formats and remote Gmail drafts should be handled in Gmail.
+Compose with ⌘N. The sender defaults to the first connected Gmail account or the one selected in the current account filter. Use the address at the top of the composer to change it. Replies and saved reply drafts stay with the account that received the conversation. Use simple email addresses or @handles separated by commas. Daybreak sends from the connected primary address. It uses the name set for that address in Gmail’s **Send mail as** settings, then your Google profile name if the setting is blank. If neither name is available, the sender is just your email address. Check the recipients and attachment names in the editor. **Send** starts a five-second countdown. Click **Undo** to edit the draft before Daybreak submits it to Gmail. Reply All includes visible To and Cc recipients and excludes your primary address. Check aliases manually. View plain text or a text rendering of HTML. New drafts and attachment copies stay on this Mac. The outgoing file limit is 18 MB combined. Encrypted content, complex address formats and remote Gmail drafts should be handled in Gmail.
 
 If a delivery is uncertain, use **Drafts & saved → Check Sent**. Daybreak checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. A negative check keeps the delivery locked. **Review Again** warns of a possible duplicate and reopens the draft for review. It never resends automatically. Disconnecting Gmail also removes its local drafts and delivery records.
 
@@ -30,8 +36,6 @@ If a delivery is uncertain, use **Drafts & saved → Check Sent**. Daybreak chec
   {"name":"Marketing","handle":"cmo","email":"marketing@example.org","kind":"Human"}
 ]
 ```
-
-On first launch, Daybreak imports the existing JSON inbox into SQLite. It retains the original as `inbox.pre-sqlite.json` in Application Support. Keep that file private. The backup is a snapshot and will not reflect later changes.
 
 See Google’s [desktop flow](https://developers.google.com/identity/protocols/oauth2/native-app) and [thread guide](https://developers.google.com/workspace/gmail/api/guides/threads).
 
@@ -57,13 +61,13 @@ Daybreak queries the 40 most recently updated assignments, skips completed or ca
 
 Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/DaybreakCore/Agent.swift) are required. Choose the writing assistant in **Settings → Agents**. Expand a tool to choose its executable in Finder or enter an absolute path. Choose **Use Automatic Detection** to clear an override. Automatic detection prefers the copy of Codex inside ChatGPT when installed. Detection checks for a binary only. To use a signed-in CLI for priority and categories, choose it separately in [Settings → Triage](TRIAGE.md).
 
-A request includes up to 20 recent messages and your writing preferences. Private notes from earlier versions stay out of the prompt. Drafting can include the current reply draft. Style matching may add up to three previous replies to the same correspondent in that service. Automatic drafting submits up to three changed priority threads per service per sync, excluding the initial Gmail sync. Gmail drafts require a tracked request or a user rule that assigns the incoming thread to Needs you. Both options default off. Your CLI may contact its model provider and use your plan or API quota.
+A request includes up to 20 recent messages and your writing preferences. Private notes from earlier versions stay out of the prompt. Drafting can include the current reply draft. Style matching may add up to three previous replies to the same correspondent in that account. Automatic drafting submits up to three changed priority threads per service per sync, excluding the initial Gmail sync. Gmail drafts require a tracked request or a user rule that assigns the incoming thread to Needs you. Both options default off. Your CLI may contact its model provider and use your plan or API quota.
 
 ## Disconnecting
 
 Choose **Manage → Pause Sync** to keep data and stop automatic imports. **Resume Sync** checks for updates. Temporary failures retry with backoff when polling is enabled. Reconnect if access expires.
 
-Choose **Manage → Disconnect and Remove Data** to remove a credential, local imports, pending drafts, workspace documents, private notes and sorting rules associated with that provider. Export any work to keep first. Revoke the app or token in the provider’s own settings to terminate authorization there.
+Choose **Manage → Disconnect and Remove Data** to remove a credential, local imports, pending drafts, workspace documents, private notes and sorting rules associated with that account. Other Gmail accounts keep their own messages and settings. Export any work to keep first. Revoke the app or token in the provider’s own settings to terminate authorization there.
 
 ## Conversation photos
 

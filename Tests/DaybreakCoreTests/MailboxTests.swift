@@ -10,10 +10,10 @@ private func temp() throws -> URL {
     return dir
 }
 
-@Test func migrateAndSearchSQLite() throws {
+@Test func saveAndSearchSQLite() throws {
     let dir = try temp()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let old = dir.appendingPathComponent("inbox.json")
+    let file = dir.appendingPathComponent("inbox.sqlite")
     var state = Inbox()
     state.items = Samples.make()
     state.items[0].notes = [Post("Assistant", "UniquePrivatePhrase")]
@@ -21,13 +21,11 @@ private func temp() throws -> URL {
     state.items[0].draft = "Draft"
     state.items[0].saved = true
     state.rules = [Rule(.gmail, phrase: "invoice", bucket: .needs)]
-    let original = try JSONEncoder().encode(state)
-    try original.write(to: old)
-    let store = Persistence(url: old)
-    let migrated = try store.load()
-    #expect(migrated.items == state.items)
-    #expect(migrated.rules == state.rules)
-    #expect(try Data(contentsOf: dir.appendingPathComponent("inbox.pre-sqlite.json")) == original)
+    let store = Persistence(url: file)
+    try store.save(state)
+    let saved = try store.load()
+    #expect(saved.items == state.items)
+    #expect(saved.rules == state.rules)
     #expect(try store.search("uniquepri") == [state.items[0].id])
     var pending = MailDraft()
     pending.to = mailboxUser
@@ -37,24 +35,13 @@ private func temp() throws -> URL {
     state.items.removeFirst()
     try store.save(state)
     #expect(try store.search("uniquepri").isEmpty)
-    let reloaded = try Persistence(url: old).load()
+    let reloaded = try Persistence(url: file).load()
     #expect(reloaded.drafts == [pending])
     #expect(reloaded.items == state.items)
     var invalid = state
     invalid.items.append(invalid.items[0])
     #expect(throws: Problem.self) { try store.save(invalid) }
     #expect(try store.load().items == state.items)
-}
-
-@Test func migrationPreservesBrokenJSON() throws {
-    let dir = try temp()
-    defer { try? FileManager.default.removeItem(at: dir) }
-    let old = dir.appendingPathComponent("inbox.json")
-    try Data("broken".utf8).write(to: old)
-    let store = Persistence(url: old)
-    #expect(throws: DecodingError.self) { try store.load() }
-    #expect(try Data(contentsOf: old) == Data("broken".utf8))
-    #expect(!FileManager.default.fileExists(atPath: store.url.path))
 }
 
 @Test func addressesAttachmentsAndFrozenMessage() throws {
@@ -151,9 +138,9 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
         #expect(batch.items.count == 4)
         #expect(batch.initial && batch.arrivals.isEmpty)
         #expect(batch.mailbox.cursor == "550")
-        let item = try #require(batch.items.first { $0.id == "gmail:out" })
+        let item = try #require(batch.items.first { $0.id == batch.mailbox.threadID("out") })
         #expect(item.posts.last?.mine == true)
-        let incoming = try #require(batch.items.first { $0.id == "gmail:first" })
+        let incoming = try #require(batch.items.first { $0.id == batch.mailbox.threadID("first") })
         #expect(incoming.preview == "Review & sign")
         #expect(incoming.posts.last?.mail?.attachments.first?.name == "numbers.csv")
         let reply = try MailDraft(reply: incoming, from: mailboxUser, all: true)
@@ -321,7 +308,7 @@ private actor DelayedSent {
     #expect(verified.email == mailboxUser && verified.cursor.isEmpty)
     await #expect(throws: SyncFailure.self) { try await api.syncMail(previous: verified, known: []) }
     var previous = Mailbox(email: mailboxUser, cursor: "42")
-    previous.pending = .init(ids: ["to-download"], initial: true)
+    previous.pending = .init(ids: ["to-download"], initial: true, processed: 1, nextBatch: .now)
     let reconnected = try await api.verifiedMailbox(previous: previous)
     #expect(reconnected == previous)
     await #expect(throws: Problem.self) {
@@ -355,9 +342,9 @@ private actor DelayedSent {
     let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
     var inbox = Inbox()
     inbox.items = first.items
-    inbox.mailbox = first.mailbox
+    inbox.mailboxes = [first.mailbox]
     try store.save(inbox)
-    let paused = try #require(try store.load().mailbox)
+    let paused = try #require(try store.load().mailboxes.first)
     let slow = service { path, _ in
         switch path {
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"502"}"#
@@ -366,19 +353,20 @@ private actor DelayedSent {
         }
     }
     await #expect(throws: SyncFailure.self) { try await slow.syncMail(previous: paused, known: []) }
-    let checkpoint = try #require(try store.load().mailbox)
+    let checkpoint = try #require(try store.load().mailboxes.first)
     #expect(checkpoint == first.mailbox)
     let last = try await api.syncMail(previous: checkpoint, known: [])
     #expect(last.initial && last.mailbox.remaining == 0)
     #expect(last.mailbox.cursor == "501")
-    #expect(last.arrivals == ["gmail:arrival"])
-    #expect(last.items.count == 3 && last.items.contains { $0.id == "gmail:arrival" })
+    #expect(last.arrivals == [last.mailbox.threadID("arrival")])
+    #expect(last.items.count == 3 && last.items.contains { $0.id == last.mailbox.threadID("arrival") })
     #expect(Set((first.items + last.items).map(\.id)).count == count + 1)
 }
 
 @Test func historicalLabelChangesAndOlderRevisionsDoNotEnterTriage() async throws {
     var mailbox = Mailbox(email: mailboxUser, cursor: "9")
-    mailbox.pending = .init(ids: ["older", "labeled", "new"], initial: true, arrivals: ["new": ["mnew"]])
+    mailbox.pending = .init(
+        ids: ["older", "labeled", "new"], initial: true, arrivals: ["new": ["mnew"]], processed: 1, nextBatch: .now)
     let stored = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(mailbox))
     let api = service { path, _ in
         switch path {
@@ -395,7 +383,7 @@ private actor DelayedSent {
     }
     let batch = try await api.syncMail(previous: stored, known: [])
     #expect(batch.initial && batch.items.count == 3)
-    #expect(batch.arrivals == ["gmail:new"])
+    #expect(batch.arrivals == [batch.mailbox.threadID("new")])
 }
 
 @Test func primaryPageResumesWithFullListingAndLiveArrivals() async throws {
@@ -421,17 +409,19 @@ private actor DelayedSent {
     }
     let first = try await api.syncMail(previous: Mailbox(email: mailboxUser, cursor: ""), known: [], quickStart: true)
     #expect(first.initial && first.arrivals.isEmpty)
-    #expect(first.items.map(\.id) == ["gmail:p1"])
+    #expect(first.items.map(\.id) == [first.mailbox.threadID("p1")])
     #expect(first.mailbox.preparing && first.mailbox.importing)
     #expect(first.mailbox.earliest == first.mailbox.syncedAt.addingTimeInterval(-30 * 86400))
     var checkpoint = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(first.mailbox))
-    checkpoint.preferAll = true
-    checkpoint.welcomeDismissed = true
+    checkpoint.localAutomationOnly = true
     let rest = try await api.syncMail(previous: checkpoint, known: ["p1"], quickStart: true)
-    #expect(Set(rest.items.map(\.id)) == ["gmail:p2", "gmail:sent", "gmail:now"])
-    #expect(rest.initial && rest.arrivals == ["gmail:now"])
+    #expect(
+        Set(rest.items.map(\.id)) == [
+            rest.mailbox.threadID("p2"), rest.mailbox.threadID("sent"), rest.mailbox.threadID("now"),
+        ])
+    #expect(rest.initial && rest.arrivals == [rest.mailbox.threadID("now")])
     #expect(!rest.mailbox.importing && rest.mailbox.cursor == "501")
-    #expect(rest.mailbox.preferAll == true && rest.mailbox.welcomeDismissed == true)
+    #expect(rest.mailbox.id == first.mailbox.id && rest.mailbox.localAutomationOnly)
     #expect(rest.mailbox.earliest == first.mailbox.earliest)
 }
 
@@ -447,7 +437,7 @@ private actor DelayedSent {
     }
     let first = try await api.syncMail(previous: nil, known: [], quickStart: true)
     #expect(first.initial && !first.mailbox.importing)
-    #expect(Set(first.items.map(\.id)) == ["gmail:INBOX", "gmail:SENT"])
+    #expect(Set(first.items.map(\.id)) == [first.mailbox.threadID("INBOX"), first.mailbox.threadID("SENT")])
 }
 
 @Test func earlierMailStaysInSearchAndPreservesLiveCursor() async throws {
@@ -482,11 +472,11 @@ private actor DelayedSent {
     #expect(InboxOverview(inbox: db, index: index, now: .now).unread == 0)
     let known = Set((1...16).map { "old\($0)" }).union(["known"])
     let rest = try await api.syncMail(previous: first.mailbox, known: known)
-    #expect(rest.initial && rest.arrivals == ["gmail:now"])
+    #expect(rest.initial && rest.arrivals == [rest.mailbox.threadID("now")])
     #expect(rest.mailbox.cursor == "46" && !rest.mailbox.importing)
     #expect(rest.mailbox.earlierWindow.end == window.start)
-    #expect(rest.items.filter { $0.historyOnly == true }.map(\.id) == ["gmail:old17"])
-    #expect(rest.items.filter(\.inInbox).map(\.id) == ["gmail:now"])
+    #expect(rest.items.filter { $0.historyOnly == true }.map(\.id) == [rest.mailbox.threadID("old17")])
+    #expect(rest.items.filter(\.inInbox).map(\.id) == [rest.mailbox.threadID("now")])
     var reply = try #require(first.items.first)
     reply.revision += "-reply"
     reply.historyOnly = nil
@@ -497,7 +487,8 @@ private actor DelayedSent {
 @Test func newDeliveryQueuedBehindOtherLiveMailStillSurfacesDuringEarlierImport() async throws {
     var mailbox = Mailbox(email: mailboxUser, cursor: "77")
     mailbox.pending = .init(
-        ids: ["deferred", "old"], initial: true, arrivals: ["deferred": ["mdeferred"]], older: true)
+        ids: ["deferred", "old"], initial: true, arrivals: ["deferred": ["mdeferred"]], older: true, processed: 1,
+        nextBatch: .now)
     let api = service { path, _ in
         switch path {
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"78"}"#
@@ -508,14 +499,14 @@ private actor DelayedSent {
         }
     }
     let batch = try await api.syncMail(previous: mailbox, known: [])
-    #expect(batch.arrivals == ["gmail:deferred"])
-    #expect(batch.items.filter(\.inInbox).map(\.id) == ["gmail:deferred"])
-    #expect(batch.items.filter { $0.historyOnly == true }.map(\.id) == ["gmail:old"])
+    #expect(batch.arrivals == [batch.mailbox.threadID("deferred")])
+    #expect(batch.items.filter(\.inInbox).map(\.id) == [batch.mailbox.threadID("deferred")])
+    #expect(batch.items.filter { $0.historyOnly == true }.map(\.id) == [batch.mailbox.threadID("old")])
 }
 
-@Test func legacyImportResumesWithDurableProgressAndFinishes() async throws {
+@Test func importResumesWithDurableProgressAndFinishes() async throws {
     var mailbox = Mailbox(email: mailboxUser, cursor: "7")
-    mailbox.pending = .init(ids: (0..<19).map { "p\($0)" }, initial: true)
+    mailbox.pending = .init(ids: (0..<19).map { "p\($0)" }, initial: true, processed: 2, nextBatch: .now)
     let api = service { path, _ in
         switch path {
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"8"}"#

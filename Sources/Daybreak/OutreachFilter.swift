@@ -4,16 +4,19 @@ import FoundationModels
 
 extension Model {
     struct OutreachScan: Equatable {
-        let account: String
-        let cursor: String
+        let cursors: [String: String]
         let engine: TriageEngine
     }
 
     var outreachScan: OutreachScan? {
-        guard canPrepareMail, db.canReviewOutreach, let mailbox = db.mailbox, !mailbox.importing,
+        guard canPrepareMail, db.canReviewOutreach,
             decisions.existingMail?.stopped != true
         else { return nil }
-        return OutreachScan(account: mailbox.email, cursor: mailbox.cursor, engine: db.preferences.triage)
+        let ready = db.activeMailboxes.filter { !$0.importing && !keychainRequired.contains($0.id) }
+        guard !ready.isEmpty else { return nil }
+        return OutreachScan(
+            cursors: Dictionary(uniqueKeysWithValues: ready.map { ($0.email, $0.cursor) }),
+            engine: db.preferences.triage)
     }
 
     func reviewOutreach(
@@ -23,7 +26,7 @@ extension Model {
         guard available, let scan = outreachScan else { return }
         let inputs = await db.outreachCandidates(
             since: clock.addingTimeInterval(-30 * 86400), contacts: Set(photos.contacts.map(\.email)))
-        for input in inputs {
+        for input in inputs where scan.cursors[input.account] != nil {
             guard !Task.isCancelled, scan == outreachScan else { return }
             let match: Bool
             do {
