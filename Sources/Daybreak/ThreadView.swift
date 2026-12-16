@@ -31,7 +31,8 @@ struct ThreadView: View {
                             if m.boundary(for: item) == post.id { UnreadDivider() }
                             postView(post, agent: item.source.agent && !post.mine)
                             if let mail = post.mail {
-                                MailAttachments(m: m, mail: mail, post: post.id, details: true)
+                                MailAttachments(
+                                    m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
                                 if mail.record == nil { PrivateTracking(m: m, item: item, post: post) }
                             }
                         }
@@ -139,7 +140,10 @@ struct ThreadView: View {
                     Spacer()
                     Button("Cancel") { showRule = false }.keyboardShortcut(.cancelAction)
                     Button("Save Rule") {
-                        m.db.rules.append(Rule(item.source, phrase: rulePhrase.trimmed, bucket: ruleBucket))
+                        m.db.rules.append(
+                            Rule(
+                                item.source, phrase: rulePhrase.trimmed, bucket: ruleBucket,
+                                mailAccount: item.mailAccount))
                         showRule = false
                         m.notify("Rule saved for future threads")
                     }.keyboardShortcut(.defaultAction).disabled(rulePhrase.trimmed.isEmpty)
@@ -257,7 +261,7 @@ struct ThreadView: View {
     }
     private var replyTitle: String {
         guard item.source == .gmail else { return "Reply in thread" }
-        guard !item.sample, let reply = try? MailDraft(reply: item, from: m.db.mailbox?.email ?? "", all: true)
+        guard !item.sample, let reply = try? MailDraft(reply: item, from: item.mailAccount ?? "", all: true)
         else { return "Reply to \(item.sender)" }
         return "Reply to " + reply.to + (reply.cc.isEmpty ? "" : " · Cc " + reply.cc)
     }

@@ -7,6 +7,7 @@ struct MailAttachment: Identifiable, Sendable {
     let account: String
     let message: String
     let part: MailPart
+    var connection: Connection?
 
     var id: String { Data([account, message, part.id, part.name].joined(separator: "\0").utf8).sha256Hex }
     var name: String {
@@ -36,14 +37,16 @@ struct MailAttachment: Identifiable, Sendable {
     private(set) var generation = 0
     private var thumbnails = 0
 
-    init(
-        limit: Int = 100_000_000,
-        load: @escaping Loader = { attachment in
+    convenience init(access: AccountAccess) {
+        self.init { attachment in
             if let bytes = attachment.part.bytes { return bytes }
-            let api = Service(token: try await Vault.get(.gmail).access())
+            guard let connection = attachment.connection else { throw Problem("Account disconnected.") }
+            let api = try await access.service(for: connection)
             return try await api.download(attachment.part, post: attachment.message)
         }
-    ) {
+    }
+
+    init(limit: Int = 100_000_000, load: @escaping Loader) {
         self.limit = limit
         self.load = load
     }

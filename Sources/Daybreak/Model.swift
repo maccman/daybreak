@@ -100,14 +100,15 @@ import SwiftUI
     }
     var focusSearch = 0
     var restoringGmail = false
-    var keychainRequired: Set<Source> = []
-    var syncing: Set<Source> = []
-    var issues: [Source: String] = [:]
-    var retries: [Source: SyncRetry] = [:]
+    var keychainRequired: Set<Connection> = []
+    var syncing: Set<Connection> = []
+    var issues: [Connection: String] = [:]
+    var retries: [Connection: SyncRetry] = [:]
     var sending: Set<String> = []
     var jobs: [String: Task<Void, Never>] = [:]
     var clock = Date()
-    let attachments = AttachmentStore()
+    let access: AccountAccess
+    let attachments: AttachmentStore
     let photos: Portraits
     let writer: InboxWriter
     let store: Persistence
@@ -125,9 +126,11 @@ import SwiftUI
 
     init(
         folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init(),
-        summaries: SummaryQueue = SummaryQueue()
+        summaries: SummaryQueue = SummaryQueue(), access: AccountAccess = AccountAccess()
     ) {
         self.summaries = summaries
+        self.access = access
+        attachments = AttachmentStore(access: access)
         let classifier = DeviceClassifier(folder: folder)
         deviceModel = DeviceModel(classifier: classifier)
         decisions = DecisionQueue(
@@ -141,11 +144,12 @@ import SwiftUI
             self.error =
                 "Couldn’t load the inbox. Your data has been preserved and saving is paused.\n\(error.localizedDescription)"
         }
+        db.normalizeMailOwnership()
         db.normalizeReportRouting()
         db.protectExistingReplyDrafts()
         db.wakeDue(.now)
         photos.updateLocalAccess(enabled: useMacPhotos)
-        restoringGmail = db.mailbox != nil && db.accounts.contains(.gmail) && !paused(.gmail)
+        restoringGmail = !db.activeMailboxes.isEmpty && db.accounts.contains(.gmail)
         updateBrandAccess()
     }
 
@@ -158,7 +162,8 @@ import SwiftUI
     }
 
     func updateBrandAccess() {
-        photos.useBrandLogos = useBrandLogos && !paused(.gmail) && !restoringGmail && !keychainRequired.contains(.gmail)
+        let blocked = db.mailboxes.contains { paused($0.id) || keychainRequired.contains($0.id) }
+        photos.useBrandLogos = useBrandLogos && !paused(.gmail) && !restoringGmail && !blocked
     }
 
     var useMacPhotos: Bool {

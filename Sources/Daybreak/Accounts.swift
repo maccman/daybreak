@@ -52,6 +52,19 @@ struct Credential: Codable, Sendable {
     }
 }
 
+/// Keep the credential and Gmail transport together for all mailbox operations.
+struct AccountAccess: Sendable {
+    var read: @Sendable (Connection, Bool) async throws -> Credential = Vault.read
+    var save: @Sendable (String, Credential) throws -> Void = Vault.set
+    var remove: @Sendable (String) throws -> Void = Vault.remove
+    var transport: Transport = .live
+
+    func service(for connection: Connection) async throws -> Service {
+        let credential = try await read(connection, true)
+        return Service(token: try await credential.access(), transport: transport)
+    }
+}
+
 enum Vault {
     private static let backgroundReads = NSLock()
     static func account(for api: DecisionAPI) -> String {
@@ -84,8 +97,8 @@ enum Vault {
     }
 
     // Keychain reads can wait on macOS, even when the user has already granted access.
-    @concurrent static func read(_ source: Source, interactive: Bool) async throws -> Credential {
-        try get(source.rawValue, interactive: interactive)
+    @concurrent static func read(_ connection: Connection, interactive: Bool) async throws -> Credential {
+        try get(connection.key, interactive: interactive)
     }
 
     static func get(_ account: String, interactive: Bool = true) throws -> Credential {
@@ -113,9 +126,6 @@ enum Vault {
         }
         return try JSONDecoder().decode(Credential.self, from: bytes)
     }
-    static func set(_ source: Source, _ credential: Credential) throws {
-        try set(source.rawValue, credential)
-    }
     static func set(_ account: String, _ credential: Credential) throws {
         var query = query(account)
         let data = try JSONEncoder().encode(credential)
@@ -127,9 +137,6 @@ enum Vault {
             result = SecItemAdd(query as CFDictionary, nil)
         }
         guard result == errSecSuccess else { throw Problem("Can’t save credentials to Keychain (\(result)).") }
-    }
-    static func remove(_ source: Source) throws {
-        try remove(source.rawValue)
     }
     static func remove(_ account: String) throws {
         let result = SecItemDelete(query(account) as CFDictionary)

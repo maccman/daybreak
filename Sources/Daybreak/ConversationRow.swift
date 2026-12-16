@@ -111,6 +111,7 @@ struct ConversationRow: View {
 
     private var details: String {
         var lines = [item.source.rawValue, "Priority \(item.priority) of 4"]
+        if m.db.mailboxes.count > 1, let account = item.mailAccount { lines.append(account) }
         if let decision = item.decision {
             if decision.categorical == true {
                 lines.append(decision.category.rawValue)
@@ -148,6 +149,10 @@ struct ConversationRow: View {
         let context: String
         if item.isNotification && item.posts.count > 1 {
             context = "\(item.posts.count)"
+        } else if !item.sample, let account = item.mailAccount, m.db.mailboxes.count > 1,
+            m.route.filters.mailAccount == nil
+        {
+            context = "· " + account
         } else {
             context = item.usesTimeline ? "" : item.context
         }

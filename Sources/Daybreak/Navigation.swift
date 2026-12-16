@@ -45,8 +45,11 @@ struct Route: Equatable {
 
 extension InboxFilters {
     var labels: [String] {
-        [reportsOnly ? "Agent reports" : nil, unreadOnly ? "Unread" : nil, source?.rawValue, category?.rawValue]
-            .compactMap { $0 }
+        [
+            reportsOnly ? "Agent reports" : nil, unreadOnly ? "Unread" : nil, source?.rawValue, mailAccount,
+            category?.rawValue,
+        ]
+        .compactMap { $0 }
     }
 }
 

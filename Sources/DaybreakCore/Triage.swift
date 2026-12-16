@@ -3,17 +3,21 @@ import Foundation
 package struct Rule: Codable, Sendable, Identifiable, Equatable {
     package var id: UUID = UUID()
     package var source: Source
+    package var mailAccount: String?
     package var sender: String
     package var phrase: String
     package var bucket: Bucket
-    package init(_ source: Source, sender: String = "", phrase: String = "", bucket: Bucket) {
+    package init(_ source: Source, sender: String = "", phrase: String = "", bucket: Bucket, mailAccount: String? = nil)
+    {
         self.source = source
+        self.mailAccount = mailAccount
         self.sender = sender
         self.phrase = phrase
         self.bucket = bucket
     }
     package func matches(_ item: Item) -> Bool {
-        source == item.source && (!phrase.isEmpty || !sender.isEmpty)
+        source == item.source && (mailAccount == nil || mailAccount == item.mailAccount)
+            && (!phrase.isEmpty || !sender.isEmpty)
             && (sender.isEmpty || item.correspondent.caseInsensitiveCompare(sender) == .orderedSame)
             && (phrase.isEmpty || (item.title + " " + item.preview).localizedCaseInsensitiveContains(phrase))
     }

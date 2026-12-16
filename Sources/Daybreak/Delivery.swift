@@ -6,6 +6,7 @@ import SwiftUI
 struct OutgoingMessage {
     let message: MailDraft
     let post: Post
+    let threadID: String?
     var reconciled = false
 
     func belongs(to item: Item?) -> Bool {
@@ -13,8 +14,7 @@ struct OutgoingMessage {
         else { return false }
         // Team mail may use a different Gmail thread, or start a new one.
         if let intent = message.intent { return intent.root == item.id }
-        guard let thread = message.thread else { return false }
-        return item.id == "gmail:" + thread
+        return item.id == threadID
     }
 
     var recipients: String {
@@ -35,6 +35,11 @@ struct PendingSend: Identifiable {
 }
 
 extension Model {
+    var visibleDrafts: [MailDraft] {
+        guard let email = route.filters.mailAccount else { return db.drafts }
+        return db.drafts.filter { $0.from == email }
+    }
+
     func outgoing(in item: Item) -> OutgoingMessage? {
         guard let outgoing = pendingSend?.outgoing ?? delivering, !outgoing.reconciled, outgoing.belongs(to: item)
         else { return nil }
@@ -42,19 +47,21 @@ extension Model {
     }
 
     func markMail(_ item: Item, thread: String, read: Bool) {
-        guard let email = db.mailbox?.email, item.mailAccount == email, !syncing.contains(.gmail) else {
+        guard !item.sample, let connection = db.mailbox(for: item.mailAccount)?.id, !syncing.contains(connection),
+            case .gmail(let current, _, _, _) = item.destination, current == thread
+        else {
             error = "Wait for Gmail to finish syncing and try again."
             return
         }
-        syncing.insert(.gmail)
+        syncing.insert(connection)
         Task {
-            defer { syncing.remove(.gmail) }
+            defer { syncing.remove(connection) }
             do {
-                let credential = try Vault.get(.gmail)
+                let credential = try await access.read(connection, true)
                 if let scopes = credential.scopes, !scopes.contains(GoogleAccess.mail) {
                     throw Problem("Reconnect Gmail to allow read status changes.")
                 }
-                let service = Service(token: try await credential.access())
+                let service = Service(token: try await credential.access(), transport: access.transport)
                 try await service.setMailRead(read, thread: thread)
                 edit(item.id) { $0.unread = !read }
                 notify(read ? "Marked read in Gmail" : "Marked unread in Gmail")
@@ -74,7 +81,7 @@ extension Model {
                 guard db.replyDraft(for: current) == nil else {
                     throw Problem("Continue the saved reply in Drafts & saved.")
                 }
-                try queueSend(MailDraft(reply: current, from: db.mailbox?.email ?? "", all: true))
+                try queueSend(MailDraft(reply: current, from: current.mailAccount ?? "", all: true))
             } catch { self.error = error.localizedDescription }
             return
         }
@@ -107,10 +114,11 @@ extension Model {
     func compose(reply: Item? = nil, all: Bool = true, address: String = "") {
         do {
             var draft = MailDraft()
-            draft.from = db.mailbox?.email ?? ""
+            draft.from = db.mailbox(for: route.filters.mailAccount)?.email ?? db.mailbox?.email ?? ""
             draft.to = address
             if let reply {
-                draft = try MailDraft(reply: reply, from: draft.from, all: all)
+                guard let owner = db.mailbox(for: reply.mailAccount) else { throw Problem("Account disconnected.") }
+                draft = try MailDraft(reply: reply, from: owner.email, all: all)
                 if let existing = db.replyDraft(for: reply) {
                     guard existing.attempted == nil, existing.id != posting else {
                         throw Problem("Check delivery in Drafts & saved before replying again.")
@@ -124,12 +132,13 @@ extension Model {
     }
 
     func prepare(_ draft: MailDraft) throws -> MailDraft {
-        guard writable, let mailbox = db.mailbox, db.accounts.contains(.gmail) else {
+        guard writable, let mailbox = db.mailbox(for: draft.from), db.accounts.contains(.gmail) else {
             throw Problem("Save the draft and connect Gmail in Connections to send mail.")
         }
         if draft.intent != nil { return try db.verifiedConversationDraft(draft) }
-        if let thread = draft.thread {
-            guard let item = lookup("gmail:" + thread), item.revision == draft.revision
+        if draft.thread != nil {
+            guard let id = db.threadID(for: draft), let item = lookup(id), item.mailAccount == draft.from,
+                item.revision == draft.revision
             else {
                 throw Problem("This conversation changed. Review the latest messages before composing a new reply.")
             }
@@ -151,16 +160,15 @@ extension Model {
     // Only the editable draft survives a restart. Never persist a scheduled send.
     func queueSend(
         _ draft: MailDraft, delay: Duration = .seconds(5),
-        service: @escaping @MainActor () async throws -> Service = {
-            Service(token: try await Vault.get(.gmail).access())
-        }
+        service: (@MainActor () async throws -> Service)? = nil
     ) throws {
         guard posting == nil, checking == nil else { throw Problem("Wait for the current delivery to finish.") }
         let sample = draft.intent.flatMap { lookup($0.root) }?.sample == true
         let message = sample ? draft : try prepare(draft)
         try checkDelivery(message)
         _ = try message.raw()
-        let outgoing = OutgoingMessage(message: message, post: try message.outgoingPost())
+        let outgoing = OutgoingMessage(
+            message: message, post: try message.outgoingPost(), threadID: db.threadID(for: message))
         var updated = db
         if draft.intent == nil { updated.keep(draft) }
         try writer.save(updated)
@@ -184,9 +192,16 @@ extension Model {
                 self.delivering = outgoing
                 defer { self.delivering = nil }
                 try self.validateSend(draft, message: message)
-                let gmail = try await service()
+                guard let owner = self.db.mailbox(for: message.from) else { throw Problem("Account disconnected.") }
+                let gmail: Service
+                if let service {
+                    gmail = try await service()
+                } else {
+                    gmail = try await self.access.service(for: owner.id)
+                }
                 try self.validateSend(draft, message: message)
-                let sender = try await gmail.mailSender(account: message.from, profile: self.photos.profile)
+                let sender = try await gmail.mailSender(
+                    account: message.from, profile: self.photos.google[message.from]?.profile)
                 try Task.checkCancellation()
                 try self.validateSend(draft, message: message)
                 try await self.deliver(message, senderName: sender.name, with: gmail)
@@ -243,7 +258,10 @@ extension Model {
             frozen.accepted = sent.id
             if db.drafts.contains(where: { $0.id == message.id }) { db.keep(frozen) }
             save()
-            if let item = try await service.thread(sent.thread, account: frozen.from) {
+            if let remote = try await service.thread(sent.thread, account: frozen.from),
+                let owner = db.mailbox(for: frozen.from)
+            {
+                let item = owner.localItem(remote)
                 reconcile([item])
                 merge([item])
             }
@@ -258,7 +276,8 @@ extension Model {
     }
 
     func reviewAgain(_ draft: MailDraft) {
-        guard posting == nil, checking == nil, !syncing.contains(.gmail), draft.from == db.mailbox?.email,
+        guard posting == nil, checking == nil, let connection = db.mailbox(for: draft.from)?.id,
+            !syncing.contains(connection),
             db.drafts.contains(draft)
         else {
             error = "Delivery changed. Check Sent again."
@@ -283,26 +302,28 @@ extension Model {
     }
 
     func checkSent(_ draft: MailDraft) {
-        guard checking == nil, posting == nil, draft.attempted != nil, draft.from == db.mailbox?.email,
+        guard checking == nil, posting == nil, draft.attempted != nil, let owner = db.mailbox(for: draft.from),
             db.drafts.contains(draft)
         else { return }
-        guard !syncing.contains(.gmail) else {
+        let connection = owner.id
+        guard !syncing.contains(connection) else {
             error = "Wait for Gmail sync to finish, then check Sent."
             return
         }
         checking = draft.id
-        syncing.insert(.gmail)
+        syncing.insert(connection)
         Task {
             defer {
                 checking = nil
-                syncing.remove(.gmail)
+                syncing.remove(connection)
             }
             do {
-                let access = try await Vault.get(.gmail).access()
-                let service = Service(token: access)
-                let result = try await collect(.gmail, token: access)
+                let token = try await access.read(connection, true).access()
+                let service = Service(token: token, transport: access.transport)
+                let result = try await collect(connection, token: token)
                 integrate(result.0, batch: result.1)
-                if db.drafts.contains(where: { $0.id == draft.id }), let found = try await service.lookup(draft) {
+                if db.drafts.contains(where: { $0.id == draft.id }), let remote = try await service.lookup(draft) {
+                    let found = owner.localItem(remote)
                     reconcile([found])
                     merge([found])
                 }
@@ -391,11 +412,14 @@ struct OutboxView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(m.db.drafts) { draft in
+                ForEach(m.visibleDrafts) { draft in
                     HStack {
                         Image(systemName: draft.attempted == nil ? "doc" : "paperplane")
                         VStack(alignment: .leading) {
                             Text(draft.subject.isEmpty ? "New message" : draft.subject).lineLimit(1)
+                            if m.db.mailboxes.count > 1 && !draft.from.isEmpty {
+                                Text(draft.from).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
                             Text(
                                 draft.attempted == nil
                                     ? draft.to
@@ -424,7 +448,7 @@ struct OutboxView: View {
                     Divider()
                 }
             }
-        }.frame(height: min(CGFloat(m.db.drafts.count) * 56, 182)).padding(.horizontal, 24)
+        }.frame(height: min(CGFloat(m.visibleDrafts.count) * 56, 182)).padding(.horizontal, 24)
             .alert(
                 "Could this send a duplicate?",
                 isPresented: Binding(get: { retrying != nil }, set: { if !$0 { retrying = nil } }), presenting: retrying

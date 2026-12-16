@@ -211,6 +211,11 @@ extension Inbox {
         else { return nil }
         if item.source == .gmail {
             let device = preferences.triage.runsOnMac
+            if mailbox != nil {
+                guard let owner = mailbox(for: item.mailAccount), !paused(owner.id),
+                    device || owner.localAutomationOnly != true
+                else { return nil }
+            }
             guard item.historyOnly != true, item.inInbox || (device && item.legacyAutomaticHide),
                 item.requestRouting == nil, !item.hasMailEdits, !item.reason.hasPrefix("Your rule for "),
                 item.reason != "Team reply", item.reason != "Snooze ended", replyDraft(for: item) == nil,
@@ -218,9 +223,7 @@ extension Inbox {
             else { return nil }
             if device {
                 // On-device review can include contacts, attachments and prior replies.
-                guard item.mailAccount == mailbox?.email || mailbox == nil,
-                    preferences.pausedSources?.contains(.gmail) != true,
-                    item.posts.last?.mail?.teamReference == nil,
+                guard item.posts.last?.mail?.teamReference == nil,
                     item.ignoredSuggestion != item.revision
                 else { return nil }
             } else {

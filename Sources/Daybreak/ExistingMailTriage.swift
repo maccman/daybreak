@@ -26,7 +26,7 @@ struct ExistingMailTriage: View {
         Group {
             if compact {
                 Button(checking ? "Checking…" : "Triage Mail…") { checking = true }
-                    .disabled(checking || running || !m.writable || m.paused(.gmail) || m.photos.loading)
+                    .disabled(checking || running || !m.writable || m.db.activeMailboxes.isEmpty || m.photos.loading)
             } else {
                 settingsRow
             }
@@ -71,7 +71,7 @@ struct ExistingMailTriage: View {
                 Spacer()
                 Button("Stop") { m.decisions.stopExistingMail() }
                     .help("Keep completed results and stop sorting existing mail")
-            } else if m.paused(.gmail) {
+            } else if m.db.activeMailboxes.isEmpty {
                 Text("Resume Gmail sync to sort existing mail.").foregroundStyle(.secondary)
             } else if let candidates {
                 VStack(alignment: .leading, spacing: 3) {
@@ -101,7 +101,7 @@ struct ExistingMailTriage: View {
         }
         .task(id: running ? nil : Scan(inbox: m.dbGeneration, photos: m.photos.revision, loading: m.photos.loading)) {
             candidates = nil
-            guard !running, !m.photos.loading, !m.paused(.gmail) else { return }
+            guard !running, !m.photos.loading, !m.db.activeMailboxes.isEmpty else { return }
             let inputs = await m.db.existingMail(contacts: Set(m.photos.contacts.map(\.email)))
             guard !Task.isCancelled else { return }
             candidates = inputs

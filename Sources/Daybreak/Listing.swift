@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Listing: View {
     @Bindable var m: Model
+    @State private var historyAccount: String?
     @AppStorage(ConversationLayout.preference) private var layout: ConversationLayout = .sender
     @AppStorage(ConversationLayout.previews) private var showPreviews = true
 
@@ -45,12 +46,12 @@ struct Listing: View {
                     Button("Dismiss") { m.reportIssue = false }
                 }.font(.callout).padding(.horizontal, 22).padding(.vertical, 6)
             }
-            if m.route.page == .workspace && !m.db.drafts.isEmpty { OutboxView(m: m) }
+            if m.route.page == .workspace && !m.visibleDrafts.isEmpty { OutboxView(m: m) }
             if m.searching {
                 Spacer()
                 ProgressView("Searching…").controlSize(.small)
                 Spacer()
-            } else if list.isEmpty && !(m.route.page == .workspace && !m.db.drafts.isEmpty) {
+            } else if list.isEmpty && !(m.route.page == .workspace && !m.visibleDrafts.isEmpty) {
                 Spacer()
                 ContentUnavailableView {
                     Label(emptyTitle, systemImage: m.route.page == .search ? "magnifyingglass" : "tray")
@@ -107,8 +108,10 @@ struct Listing: View {
                         }
                 }
             }
-            if m.route.page == .search, let mailbox = m.db.mailbox {
-                MailHistoryBar(m: m, mailbox: mailbox)
+            if m.route.page == .search,
+                let mailbox = m.db.mailbox(for: m.route.filters.mailAccount ?? historyAccount) ?? m.db.mailbox
+            {
+                MailHistoryBar(m: m, mailbox: mailbox, selection: $historyAccount).id(mailbox.id)
             }
         }.toolbar {
             if m.route.page == .inbox, m.db.mailbox != nil {
@@ -187,7 +190,7 @@ struct Listing: View {
     private var emptyTitle: String {
         if filtered { return "No matching conversations" }
         if m.route.page == .inbox && m.syncWarning != nil { return "No conversations on this Mac" }
-        if m.route.page == .inbox && m.db.mailbox?.preparing == true { return "Preparing your inbox…" }
+        if m.route.page == .inbox && m.activeImport?.preparing == true { return "Preparing your inbox…" }
         if m.inboxScope == .priority { return "No priority mail right now" }
         return switch m.route.page {
         case .followUps:
@@ -204,7 +207,7 @@ struct Listing: View {
     }
     private var emptyHint: String {
         if filtered { return "Change your filters or press Esc to clear them." }
-        if m.route.page == .inbox && m.db.mailbox?.preparing == true {
+        if m.route.page == .inbox && m.activeImport?.preparing == true {
             return "Recent conversations will appear here as Gmail syncs."
         }
         if m.inboxScope != .all { return "Switch to All to see the rest of your inbox." }
@@ -238,9 +241,32 @@ struct ConversationFilterMenu: View {
             Divider()
         }
         if !m.route.page.isMailSection {
-            Picker("Source", selection: $m.route.filters.source) {
+            Picker(
+                "Source",
+                selection: Binding(
+                    get: { m.route.filters.source },
+                    set: { value in
+                        m.route.filters.source = value
+                        m.route.filters.mailAccount = nil
+                    })
+            ) {
                 Text("All sources").tag(nil as Source?)
                 ForEach(Source.allCases) { src in Text(src.rawValue).tag(Optional(src)) }
+            }
+        }
+        if m.db.mailboxes.count > 1 {
+            Picker(
+                "Gmail account",
+                selection: Binding(
+                    get: { m.route.filters.mailAccount },
+                    set: { value in
+                        m.route.filters.mailAccount = value
+                        m.route.filters.source = nil
+                        if value != nil { m.route.filters.reportsOnly = false }
+                    })
+            ) {
+                Text("All accounts").tag(nil as String?)
+                ForEach(m.db.mailboxes) { box in Text(verbatim: box.email).tag(Optional(box.email)) }
             }
         }
         Picker("Category", selection: $m.route.filters.category) {
@@ -276,7 +302,10 @@ struct MoveOptions: View {
             Menu("Always sort \(item.correspondent) into") {
                 ForEach([Bucket.needs, .seeing, .hidden], id: \.self) { bucket in
                     Button(bucket.label) {
-                        m.move(item, to: bucket, rule: Rule(item.source, sender: item.correspondent, bucket: bucket))
+                        m.move(
+                            item, to: bucket,
+                            rule: Rule(
+                                item.source, sender: item.correspondent, bucket: bucket, mailAccount: item.mailAccount))
                     }
                 }
             }

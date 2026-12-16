@@ -94,6 +94,8 @@ package struct Mailbox: Codable, Equatable, Sendable {
     package var syncedAt: Date
     // The lower bound is independent of the incremental history cursor.
     package var historyStart: Date?
+    var connectionID: UUID?
+    package var localAutomationOnly: Bool?
     package var welcomeDismissed: Bool?
     package var preferAll: Bool?
 

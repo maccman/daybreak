@@ -6,15 +6,16 @@ import SwiftUI
 
 struct MailAttachments: View {
     let m: Model
+    let account: String
     let mail: Envelope
     let post: String
     var details = false
     var repeatedParts: Set<String> = []
 
     var body: some View {
-        let account = m.db.mailbox?.email ?? ""
+        let connection = m.db.mailbox(for: account)?.id
         let files = mail.attachments.filter { details || ($0.decoration != true && !repeatedParts.contains($0.id)) }
-            .map { MailAttachment(account: account, message: post, part: $0) }
+            .map { MailAttachment(account: account, message: post, part: $0, connection: connection) }
         let images = files.filter(\.photo)
         VStack(alignment: .leading, spacing: 7) {
             if details {
@@ -124,7 +125,7 @@ private struct AttachmentTile: View {
             guard visible, file.automatic, thumbnail == nil, !failed else { return }
             do {
                 try await Task.sleep(for: .milliseconds(150))
-                guard m.db.mailbox?.email == file.account else { return }
+                guard file.connection != nil, m.db.mailbox(for: file.account)?.id == file.connection else { return }
                 loading = true
                 defer { loading = false }
                 let url = try await m.attachments.url(for: file, automatic: true)
@@ -185,7 +186,7 @@ private struct AttachmentTile: View {
     private func open() {
         perform {
             let url = try await m.attachments.url(for: file)
-            if m.db.mailbox?.email == file.account { preview = url }
+            if file.connection != nil, m.db.mailbox(for: file.account)?.id == file.connection { preview = url }
         }
     }
 
@@ -197,7 +198,7 @@ private struct AttachmentTile: View {
     }
 
     private func perform(_ work: @escaping @MainActor () async throws -> Void) {
-        guard !busy, m.db.mailbox?.email == file.account else { return }
+        guard !busy, file.connection != nil, m.db.mailbox(for: file.account)?.id == file.connection else { return }
         busy = true
         Task {
             defer { busy = false }

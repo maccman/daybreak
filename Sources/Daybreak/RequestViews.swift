@@ -4,12 +4,12 @@ import SwiftUI
 extension Model {
     func act(_ action: RequestAction, on request: TrackedRequest, in item: Item) {
         do {
-            guard let account = db.mailbox?.email else {
+            guard let account = db.mailbox(for: item.mailAccount)?.email else {
                 throw Problem("Connect the Gmail account that owns this request.")
             }
             let draft = try MailDraft(action: action, request: request, item: item, from: account)
             if let existing = db.drafts.first(where: {
-                $0.requestRecord?.update == draft.record.update && $0.thread == draft.thread
+                $0.from == draft.from && $0.requestRecord?.update == draft.record.update && $0.thread == draft.thread
             }) {
                 guard existing.attempted == nil, existing.id != posting else {
                     throw Problem("Check the pending delivery in Drafts & saved.")
@@ -126,7 +126,7 @@ struct ThreadRequests: View {
                                         Image(systemName: "ellipsis")
                                     }.fixedSize()
                                 }
-                            } else if request.ask.owner == m.db.mailbox?.email {
+                            } else if request.ask.owner == item.mailAccount {
                                 Button("Answer…") { m.act(.answer, on: request, in: item) }
                             }
                         }

@@ -27,7 +27,7 @@ package struct MailBatch: Sendable {
 extension Service {
     static let google = "https://gmail.googleapis.com/gmail/v1/users/me"
     func gmail() async throws -> [Item] {
-        try await fetchThreads(ids: Set(list(label: "INBOX", since: nil)), account: "")
+        try await fetchThreads(ids: Set(list(label: "INBOX", since: nil)), mailbox: nil)
     }
     private func list(label: String, since: Date?, before: Date? = nil, primary: Bool = false) async throws -> [String]
     {
@@ -87,7 +87,9 @@ extension Service {
         let profile = try await request(Self.google + "/profile")
         let email = try Address.email(profile.required("emailAddress"))
         if let previous, previous.email != email {
-            throw Problem("Disconnect the previous Gmail account before switching.")
+            throw Problem(
+                "Sign in with the Gmail account you’re reconnecting. To use a different address, choose Add Gmail Account."
+            )
         }
         return try Mailbox(email: email, cursor: profile.required("historyId"))
     }
@@ -127,6 +129,8 @@ extension Service {
         let loadingOlder = older || previous?.loadingOlder == true
         var initial = first || previous?.pending?.initial == true || loadingOlder
         let since = mailbox.syncedAt.addingTimeInterval(-30 * 86400)
+        mailbox.connectionID = previous?.connectionID
+        mailbox.localAutomationOnly = previous?.localAutomationOnly
         mailbox.historyStart = first ? since : previous?.earliest
         mailbox.welcomeDismissed = previous?.welcomeDismissed
         mailbox.preferAll = previous?.preferAll
@@ -136,7 +140,7 @@ extension Service {
             let ids = try await list(label: "INBOX", since: since, primary: true)
             if !ids.isEmpty {
                 let started = Date.now
-                let items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), account: mailbox.email)
+                let items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), mailbox: mailbox)
                 mailbox.pending = importCheckpoint(
                     [], processed: items.count, batchSize: Self.mailBatchSize, initial: true, discovering: true,
                     started: started)
@@ -161,7 +165,7 @@ extension Service {
                     Array(ids.dropFirst(Self.mailBatchSize)), processed: Self.mailBatchSize,
                     batchSize: Self.mailBatchSize, initial: true, older: true)
             }
-            var items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), account: mailbox.email)
+            var items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), mailbox: mailbox)
             for i in items.indices { items[i].historyOnly = true }
             return MailBatch(mailbox: mailbox, items: items, initial: true)
         }
@@ -200,7 +204,7 @@ extension Service {
         let limit = previous?.pending == nil ? Self.mailBatchSize : Self.continuationSize
         let batch = Set(queue.prefix(limit))
         let started = Date.now
-        var items = try await fetchThreads(ids: batch, account: mailbox.email)
+        var items = try await fetchThreads(ids: batch, mailbox: mailbox)
         // During backfill only an exact new INBOX message from history can opt
         // into cloud triage. A label change on an old message never qualifies.
         let fresh = items.filter { item in
@@ -236,14 +240,17 @@ extension Service {
         return MailBatch(mailbox: mailbox, items: items, initial: initial, arrivals: Set(fresh.map(\.id)))
     }
 
-    private func fetchThreads(ids: Set<String>, account: String) async throws -> [Item] {
+    private func fetchThreads(ids: Set<String>, mailbox: Mailbox?) async throws -> [Item] {
         try await withThrowingTaskGroup(of: Item?.self) { group in
             var items = [Item]()
             for (i, id) in ids.enumerated() {
                 try Task.checkCancellation()
                 if i >= 4, let next = try await group.next(), let item = next { items.append(item) }
                 group.addTask {
-                    do { return try await thread(id, account: account) } catch MailError.missing { return nil }
+                    do {
+                        guard let item = try await thread(id, account: mailbox?.email ?? "") else { return nil }
+                        return mailbox?.localItem(item) ?? item
+                    } catch MailError.missing { return nil }
                 }
             }
             for try await item in group { if let item { items.append(item) } }
@@ -446,11 +453,24 @@ extension Service {
             id: "gmail:\(id)", source: .gmail, sender: sender.fallback("Unknown sender"),
             title: subject.fallback("(No subject)"),
             posts: posts, destination: .gmail(thread: id, to: recipient, messageID: mail.messageID, subject: subject),
-            link: URL(string: "https://mail.google.com/mail/u/0/#all/\(id)"), revision: last.id)
+            link: gmailLink(thread: id, account: account), revision: last.id)
         item.mailAccount = account
         item.initialUnreadPostID = firstUnread
         item.unread = firstUnread != nil
         return item
+    }
+
+    static func gmailLink(thread: String, account: String) -> URL? {
+        guard thread.matches(#"^[a-zA-Z0-9_-]+$"#) else { return nil }
+        var url = URLComponents(string: "https://mail.google.com/mail/")
+        if !account.isEmpty {
+            url?.queryItems = [URLQueryItem(name: "authuser", value: account)]
+            if let query = url?.percentEncodedQuery {
+                url?.percentEncodedQuery = query.replacingOccurrences(of: "+", with: "%2B")
+            }
+        }
+        url?.fragment = "all/" + thread
+        return url?.url
     }
 
     static func htmlText(_ html: String) -> String {

@@ -215,7 +215,12 @@ struct TriageSettings: View {
                 ForEach(m.db.rules) { rule in
                     HStack {
                         Mark(source: rule.source)
-                        Text(rule.subject).lineLimit(2).help(rule.subject)
+                        VStack(alignment: .leading) {
+                            Text(rule.subject).lineLimit(2).help(rule.subject)
+                            if m.db.mailboxes.count > 1, let account = rule.mailAccount {
+                                Text(account).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                         Text(rule.bucket.label).foregroundStyle(.secondary)
                         Button("Remove") { m.db.rules.removeAll { $0.id == rule.id } }

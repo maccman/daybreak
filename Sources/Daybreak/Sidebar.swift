@@ -109,14 +109,16 @@ struct Sidebar: View {
     }
 
     private var accountName: String {
-        if let email = m.db.mailbox?.email { return m.photos.profile?.name ?? email }
+        if m.db.mailboxes.count > 1 { return "All accounts" }
+        if let email = m.db.mailbox?.email { return m.photos.google[email]?.profile?.name ?? email }
         return m.db.accounts.isEmpty && m.db.preferences.showSample ? "Sample inbox" : "Connections"
     }
 
     private var accountStatus: String {
         if !m.issues.isEmpty { return "Check connections" }
         if !m.syncing.isEmpty { return "Syncing…" }
-        if m.paused(.gmail) { return "Gmail paused" }
+        if m.db.mailbox != nil && m.db.activeMailboxes.isEmpty { return "Gmail paused" }
+        if m.db.mailboxes.count > 1 { return "\(m.db.mailboxes.count) Gmail accounts" }
         if let email = m.db.mailbox?.email { return email }
         return m.db.accounts.isEmpty ? "Connect apps" : "\(m.db.accounts.count) connected"
     }
@@ -129,7 +131,7 @@ struct Sidebar: View {
             } label: {
                 HStack(spacing: 9) {
                     Group {
-                        if let email = m.db.mailbox?.email {
+                        if m.db.mailboxes.count == 1, let email = m.db.mailbox?.email {
                             ContactAvatar(name: accountName, email: email, size: compact ? 25 : 29)
                         } else {
                             SidebarIcon.connections.image

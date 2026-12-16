@@ -189,6 +189,7 @@ package struct Preferences: Codable, Sendable {
     package var hideColdOutreach: Bool?
     package var useBrandLogos: Bool?
     package var pausedSources: Set<Source>?
+    var pausedMailboxes: Set<UUID>?
     package var voice = ""
     package var autoDraft = false
     package var learnVoice = false
@@ -282,6 +283,7 @@ package struct Preferences: Codable, Sendable {
 
 package struct InboxFilters: Equatable, Sendable {
     package var source: Source?
+    package var mailAccount: String?
     package var category: InboxCategory?
     package var unreadOnly = false
     package var reportsOnly = false
@@ -293,6 +295,7 @@ package struct InboxFilters: Equatable, Sendable {
     func matches(_ item: Item) -> Bool {
         (!unreadOnly || item.unread) && (!reportsOnly || item.isNotification)
             && (source == nil || source == item.source)
+            && (mailAccount == nil || (!item.sample && item.mailAccount == mailAccount))
             && (category == nil || category == item.decision?.category)
     }
 }
@@ -304,6 +307,7 @@ package struct Inbox: Codable, Sendable {
     package var accounts: [Source] = []
     package var synced: [String: Date] = [:]
     package var mailbox: Mailbox?
+    var additionalMailboxes: [Mailbox]?
     package var teammates: Set<String>?
     package var directory: [Identity]?
     package var outbox: [MailDraft]?
@@ -311,13 +315,15 @@ package struct Inbox: Codable, Sendable {
     package var drafts: [MailDraft] { outbox ?? [] }
     package func replyDraft(for item: Item) -> MailDraft? {
         guard case .gmail(let thread, _, _, _) = item.destination else { return nil }
-        return drafts.first { $0.thread == thread && $0.record.update == nil && $0.intent == nil }
+        return drafts.first {
+            $0.from == item.mailAccount && $0.thread == thread && $0.record.update == nil && $0.intent == nil
+        }
     }
     package mutating func keep(_ draft: MailDraft) {
         // Once the full editor owns the reply, keep only one editable copy.
         // An explicit request update is independent of a regular reply.
-        if let thread = draft.thread, draft.record.update == nil, draft.intent == nil,
-            let index = items.firstIndex(where: { $0.id == "gmail:" + thread }),
+        if let id = threadID(for: draft), draft.record.update == nil, draft.intent == nil,
+            let index = items.firstIndex(where: { $0.id == id && $0.mailAccount == draft.from }),
             items[index].revision == draft.revision, !draft.isEmpty
         {
             items[index].draft = ""
@@ -345,6 +351,9 @@ package struct Inbox: Codable, Sendable {
             incoming.contains(where: { $0.source == .gmail })
             ? MailProtection(self, incoming: incoming, contacts: contacts) : nil
         for var item in incoming {
+            if item.source == .gmail, !item.sample, let owner = mailbox(for: item.mailAccount) {
+                item = owner.localItem(item)
+            }
             let protected = protection?.contains(item) == true
             if let i = positions[item.id] {
                 let old = items[i]
@@ -388,7 +397,9 @@ package struct Inbox: Codable, Sendable {
 
     package mutating func remove(_ source: Source) {
         if source == .gmail {
-            mailbox = nil
+            for box in mailboxes { synced[box.id.key] = nil }
+            mailboxes = []
+            preferences.pausedMailboxes = nil
             outbox = nil
         }
         accounts.removeAll { $0 == source }

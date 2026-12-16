@@ -40,7 +40,7 @@ struct EmailMessage: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ContactAvatar(
-                name: post.mine ? m.photos.profile?.name ?? item.mailAccount ?? name : name,
+                name: post.mine ? m.photos.name(item.mailAccount) ?? item.mailAccount ?? name : name,
                 email: post.mine ? item.mailAccount : post.mail?.from, brandDomain: item.brandDomain(for: post),
                 size: 32)
             VStack(alignment: .leading, spacing: 7) {
@@ -54,7 +54,7 @@ struct EmailMessage: View {
                     if canReply { replyButton }
                 }.frame(minHeight: 26)
                 if let mail = post.mail, details {
-                    MailAttachments(m: m, mail: mail, post: post.id, details: true)
+                    MailAttachments(m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
                 }
                 if let forward {
                     if !expanded && !forward.introduction.isEmpty {
@@ -83,7 +83,7 @@ struct EmailMessage: View {
                 } else if let mail = post.mail, !item.sample {
                     if !details && !mail.attachments.isEmpty {
                         MailAttachments(
-                            m: m, mail: mail, post: post.id,
+                            m: m, account: item.mailAccount ?? "", mail: mail, post: post.id,
                             repeatedParts: expanded ? [] : forward?.repeatedParts ?? [])
                     }
                     if mail.record == nil

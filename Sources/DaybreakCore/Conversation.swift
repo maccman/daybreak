@@ -76,7 +76,8 @@ extension Inbox {
     /// Rebuild transport fields at confirmation time, including after credentials refresh.
     package func verifiedConversationDraft(_ draft: MailDraft) throws -> MailDraft {
         guard let intent = draft.intent, let root = items.first(where: { $0.id == intent.root }),
-            !root.sample, let email = mailbox?.email, root.mailAccount == email, accounts.contains(.gmail),
+            !root.sample, let email = root.mailAccount, mailbox(for: email) != nil, draft.from == email,
+            accounts.contains(.gmail),
             draft.attempted == nil, draft.accepted == nil
         else { throw Problem("Check the connected mailbox.") }
         let conversation = conversation(for: root)

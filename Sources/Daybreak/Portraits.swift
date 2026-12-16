@@ -68,18 +68,26 @@ struct ContactPhotoPermission {
 }
 
 @Observable @MainActor final class Portraits {
-    private(set) var profile: PhotoContact?
+    struct GoogleDirectory {
+        var profile: PhotoContact?
+        var contacts: [PhotoContact] = []
+        // Other contacts must never become address suggestions or affect inbox triage.
+        var otherPhotos: [String: URL] = [:]
+        var hasOtherContactsAccess = false
+        var issue: String?
+        var loading = false
+    }
+    private(set) var google = [String: GoogleDirectory]()
     private(set) var contacts: [PhotoContact] = []
     private var directory: [String: PhotoContact] = [:]
-    // Other contacts must never become address suggestions or affect inbox triage.
     private var otherPhotos: [String: URL] = [:]
-    private(set) var hasOtherContactsAccess = false
+    var hasOtherContactsAccess: Bool { google.values.contains(where: \.hasOtherContactsAccess) }
+    var issue: String? { google.values.compactMap(\.issue).first }
+    var loading: Bool { google.values.contains(where: \.loading) }
     private(set) var revision = 0
     private(set) var localAccess: CNAuthorizationStatus?
     private let permission: ContactPhotoPermission
-    var issue: String?
-    private(set) var loading = false
-    @ObservationIgnored private var job: Task<Void, Never>?
+    @ObservationIgnored private var jobs = [String: Task<Void, Never>]()
     @ObservationIgnored private var cache = NSCache<NSString, NSImage>()
     @ObservationIgnored private var logos: [String: (expires: Date, task: Task<Data?, Never>)] = [:]
     private let loadLogo: @Sendable (String) async -> Data?
@@ -106,18 +114,33 @@ struct ContactPhotoPermission {
         revision += 1
         cache.removeAllObjects()
     }
-    func forgetGoogle() {
-        job?.cancel()
-        clearLogos()
-        loading = false
-        issue = nil
-        profile = nil
-        contacts = []
+    private func rebuildDirectory() {
         directory = [:]
         otherPhotos = [:]
-        hasOtherContactsAccess = false
-        try? FileManager.default.removeItem(at: remote)
+        contacts = []
+        for key in google.keys.sorted() {
+            guard let book = google[key] else { continue }
+            for person in book.contacts where directory[person.email] == nil {
+                contacts.append(person)
+                directory[person.email] = person
+            }
+            otherPhotos.merge(book.otherPhotos) { first, _ in first }
+        }
         reset()
+    }
+
+    func forgetGoogle(account: String? = nil) {
+        if let account {
+            jobs.removeValue(forKey: account)?.cancel()
+            google[account] = nil
+        } else {
+            for job in jobs.values { job.cancel() }
+            jobs.removeAll()
+            google.removeAll()
+        }
+        clearLogos()
+        try? FileManager.default.removeItem(at: remote)
+        rebuildDirectory()
     }
 
     // Only the switch can trigger a prompt. Activation just refreshes a prior opt-in.
@@ -137,62 +160,59 @@ struct ContactPhotoPermission {
     }
 
     func refresh(account: String, credential: Credential, transport: Transport = .live) {
-        job?.cancel()
+        jobs[account]?.cancel()
         let permissions = credential.scopes ?? []
-        hasOtherContactsAccess = permissions.contains(GoogleAccess.otherContacts)
-        if !hasOtherContactsAccess && !otherPhotos.isEmpty {
-            otherPhotos.removeAll()
-            reset()
-        }
-        guard
-            permissions.contains(GoogleAccess.profile) || permissions.contains(GoogleAccess.contacts)
-                || hasOtherContactsAccess
-        else {
-            forgetGoogle()
+        let other = permissions.contains(GoogleAccess.otherContacts)
+        guard permissions.contains(GoogleAccess.profile) || permissions.contains(GoogleAccess.contacts) || other else {
+            if google[account] != nil { forgetGoogle(account: account) }
             return
         }
-        loading = true
-        issue = nil
-        job = Task {
+        var book = google[account] ?? GoogleDirectory()
+        book.hasOtherContactsAccess = other
+        if !other { book.otherPhotos = [:] }
+        if !permissions.contains(GoogleAccess.contacts) { book.contacts = [] }
+        if !permissions.contains(GoogleAccess.profile) { book.profile = nil }
+        book.loading = true
+        book.issue = nil
+        google[account] = book
+        rebuildDirectory()
+        jobs[account] = Task {
             do {
                 let service = Service(token: try await credential.access(), transport: transport)
                 let own =
                     permissions.contains(GoogleAccess.profile) ? try? await service.ownProfile(account: account) : nil
                 try Task.checkCancellation()
-                profile = own
                 let saved = permissions.contains(GoogleAccess.contacts) ? try? await service.googleContacts() : []
                 try Task.checkCancellation()
-                if let saved {
-                    contacts = saved
-                    directory = Dictionary(uniqueKeysWithValues: saved.map { ($0.email, $0) })
-                }
-                if hasOtherContactsAccess { reset() }
-                let others = hasOtherContactsAccess ? try? await service.googleContacts(other: true) : []
+                book.profile = own
+                if let saved { book.contacts = saved }
+                google[account] = book
+                rebuildDirectory()
+                let others = other ? try? await service.googleContacts(other: true) : []
                 try Task.checkCancellation()
-                otherPhotos = Dictionary(uniqueKeysWithValues: (others ?? []).map { ($0.email, $0) }).compactMapValues(
-                    \.photo)
+                book.otherPhotos = Dictionary(uniqueKeysWithValues: (others ?? []).map { ($0.email, $0) })
+                    .compactMapValues(\.photo)
                 if saved == nil || others == nil || (permissions.contains(GoogleAccess.profile) && own == nil) {
-                    issue = "Some Google photos are unavailable. Choose Manage → Refresh Contacts to try again."
+                    book.issue = "Some Google photos are unavailable. Choose Manage → Refresh Contacts to try again."
                 }
             } catch {
-                guard !Task.isCancelled else { return }
-                issue = "Couldn’t load Google Contacts. Choose Manage → Refresh Contacts to try again."
+                book.issue = "Couldn’t load Google Contacts. Choose Manage → Refresh Contacts to try again."
             }
-            if !Task.isCancelled {
-                loading = false
-                reset()
-            }
+            guard !Task.isCancelled else { return }
+            book.loading = false
+            google[account] = book
+            jobs[account] = nil
+            rebuildDirectory()
         }
     }
 
     func name(_ email: String?) -> String? {
         guard let email else { return nil }
-        return profile?.email == email ? profile?.name : directory[email]?.name
+        return google[email]?.profile?.name ?? directory[email]?.name
     }
 
     func googlePhoto(_ email: String) -> URL? {
-        if profile?.email == email { return profile?.photo }
-        return directory[email]?.photo ?? otherPhotos[email]
+        google[email]?.profile?.photo ?? directory[email]?.photo ?? otherPhotos[email]
     }
 
     private func file(_ key: String, in directory: URL) -> URL {
