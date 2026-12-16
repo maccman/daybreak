@@ -396,7 +396,7 @@ extension Model {
         mailbox.localAutomationOnly = current.localAutomationOnly
         db.updateMailbox(mailbox)
         reconcile(batch.items)
-        merge(batch.items, importing: batch.initial ? batch.arrivals : nil)
+        merge(batch.items, arrivals: batch.arrivals, initial: batch.initial)
     }
 
     func reconcile(_ items: [Item]) {
@@ -423,9 +423,9 @@ extension Model {
         }
     }
 
-    func merge(_ items: [Item], importing arrivals: Set<String>? = nil) {
+    func merge(_ items: [Item], arrivals: Set<String>? = nil, initial: Bool = false) {
         let contacts = items.contains { $0.source == .gmail } ? Set(photos.contacts.map(\.email)) : []
-        let changed = Set(db.merge(items, contacts: contacts))
+        let changed = Set(db.merge(items, contacts: contacts, arrivals: arrivals ?? []))
         guard !changed.isEmpty else { return }
         let index = conversations
         var parents = Set<String>()
@@ -440,19 +440,23 @@ extension Model {
             edit(id) { $0.receiveTeamReply() }
         }
         let roots = changed.filter { index.parent[$0] == nil }
-        summarizeArrivals(arrivals.map { roots.intersection($0) } ?? roots)
+        let delivered = arrivals.map { roots.intersection($0) } ?? roots
+        summarizeArrivals(delivered)
         let eligible = roots.filter { index.discussions[$0] == nil }
-        classify(arrivals.map { eligible.intersection($0) } ?? eligible)
-        if let arrivals, db.preferences.triage.runsOnMac,
+        classify(eligible.intersection(delivered))
+        if initial, db.preferences.triage.runsOnMac,
             db.preferences.triageSources?.contains(.gmail) == true
         {
-            let history = eligible.subtracting(arrivals).compactMap(lookup).sorted { $0.date > $1.date }
+            let since = clock.addingTimeInterval(-30 * 86400)
+            let history = eligible.subtracting(delivered).compactMap(lookup).filter { $0.date >= since }
+                .sorted { $0.date > $1.date }
             let inputs = history.compactMap { db.candidate($0) }
             if !inputs.isEmpty { try? triageExistingMail(inputs, automatic: true) }
         }
-        guard arrivals == nil, db.preferences.autoDraft else { return }
+        guard !initial, db.preferences.autoDraft else { return }
         var remaining = 3
-        for item in db.items where roots.contains(item.id) && item.bucket == .needs && item.draft.isEmpty {
+        for item in db.items where delivered.contains(item.id) && item.bucket == .needs && item.draft.isEmpty {
+            guard item.posts.last?.mine == false else { continue }
             guard db.mailbox(for: item.mailAccount)?.localAutomationOnly != true, db.replyDraft(for: item) == nil else {
                 continue
             }
