@@ -58,6 +58,7 @@ struct Reversal {
     var route: Route
     var rule: UUID?
     var readFlagOnly = false
+    var pinOnly = false
 }
 
 /// The selected thread and keyboard focus do not change the list behind a conversation.
@@ -75,13 +76,13 @@ struct ListRequest: Equatable {
         self.now = scope == .all ? .distantPast : now
         history = route.history
         filters = route.filters
-        self.newest = newest || route.page != .inbox
+        self.newest = newest || route.page != .inbox || scope == .all
     }
 
-    func includes(_ item: Item) -> Bool {
+    func includes(_ item: Item, focus: InboxFocus) -> Bool {
         if item.historyOnly == true && page != .search && page != .workspace { return false }
         return switch page {
-        case .inbox: scope == .priority ? item.isPriority(at: now) : item.inInbox
+        case .inbox: scope == .priority ? focus.includes(item, at: now) : item.inInbox
         case .workspace: item.hasConversationDraft || item.saved || !item.draft.isEmpty || item.document != nil
         case .followUps: item.awaitingMe
         case .newsletters: item.mailKind == .newsletter
@@ -96,8 +97,9 @@ struct ListRequest: Equatable {
 extension Model {
     var inboxScope: InboxScope {
         guard route.page == .inbox else { return .all }
+        if let scope = route.scope { return scope }
         guard !db.mailboxes.isEmpty else { return .all }
-        return route.scope ?? (db.preferences.preferAll ? .all : .priority)
+        return db.preferences.preferAll ? .all : .priority
     }
 
     func chooseScope(_ scope: InboxScope) {
@@ -107,8 +109,15 @@ extension Model {
         if !db.mailboxes.isEmpty { db.preferences.preferAll = scope == .all }
     }
 
+    func closeSearch() {
+        guard route.page == .search else { return }
+        while backStack.last?.page == .search { backStack.removeLast() }
+        leaveNewMessage()
+        back()
+    }
+
     func startSearch() {
-        navigate(Route(page: .search))
+        showMailboxPage(.search)
         focusSearch += 1
     }
     // The main window can still be showing a sample when Settings hides or resets it.
@@ -127,6 +136,8 @@ extension Model {
     }
 
     func navigate(_ next: Route) {
+        leaveNewMessage()
+        quickLookup = nil
         guard route != next else { return }
         backStack.append(route)
         if backStack.count > 60 { backStack.removeFirst() }
@@ -135,6 +146,10 @@ extension Model {
         selection = nil
     }
     func back() {
+        if newMessage != nil || firstMessage != nil {
+            leaveNewMessage()
+            return
+        }
         if let last = backStack.popLast() {
             forwardStack.append(route)
             selection = route.thread
@@ -146,6 +161,7 @@ extension Model {
         }
     }
     func forward() {
+        leaveNewMessage()
         if let next = forwardStack.popLast() {
             backStack.append(route)
             route = next
@@ -154,6 +170,10 @@ extension Model {
     }
     func open(_ id: String) {
         guard let root = lookup(id) else { return }
+        leaveNewMessage()
+        recentIDs.removeAll { $0 == id }
+        recentIDs.insert(id, at: 0)
+        recentIDs = Array(recentIDs.prefix(8))
         let timeline =
             root.usesTimeline
             ? Conversation(item: root, linked: conversations.discussions[id] ?? [], team: db.team).posts : root.posts
@@ -189,6 +209,13 @@ extension Model {
         notify(current.unread ? "Marked as read" : "Marked as unread", undo: undo)
     }
 
+    func togglePin(_ item: Item) {
+        guard let current = visibleItem(item.id), current.inInbox else { return }
+        let undo = Reversal(item: current, route: route, pinOnly: true)
+        edit(current.id) { $0.pinned = current.pinned == true ? nil : true }
+        notify(current.pinned == true ? "Unpinned" : "Pinned to Inbox", undo: undo)
+    }
+
     func dismissFollowUp(_ item: Item) {
         guard let current = lookup(item.id), current.awaitingMe, current.revision == item.revision else { return }
         let undo = Reversal(item: current, route: route)
@@ -207,6 +234,7 @@ extension Model {
         edit(item.id) {
             $0.historyOnly = nil
             $0.bucket = bucket
+            if bucket == .closed || bucket == .hidden { $0.pinned = nil }
             $0.wake = until
             if bucket != .needs && bucket != .seeing { $0.unread = false }
             if bucket == .needs { $0.priority = 3 }
@@ -228,9 +256,14 @@ extension Model {
         }
         if let id = previous.rule { db.rules.removeAll { $0.id == id } }
         edit(previous.item.id) {
+            if previous.pinOnly {
+                $0.pinned = previous.item.pinned
+                return
+            }
             $0.unread = previous.item.unread
             // Background triage can reclassify the same revision after a read toggle.
             guard !previous.readFlagOnly else { return }
+            $0.pinned = previous.item.pinned
             $0.ignoredSuggestion = previous.item.ignoredSuggestion
             $0.historyOnly = previous.item.historyOnly
             $0.priority = previous.item.priority

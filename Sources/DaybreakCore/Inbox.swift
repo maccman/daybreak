@@ -80,6 +80,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     // Older mail requested from Search should not count as a new inbox arrival.
     package var historyOnly: Bool?
     package var privateAsks: [String: [Ask]]?
+    package var replyProposal: ReplyProposal?
     package var conversationDrafts: [String: String]?
     package var draftRecipients: [String: ConversationRecipients]?
     package var teamTo: [String]?
@@ -101,6 +102,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var document: String?
     package var notes: [Post] = []
     package var saved = false
+    package var pinned: Bool?
     package var inInbox: Bool { historyOnly != true && [.needs, .active, .seeing].contains(bucket) }
     package var isNotification: Bool { id.hasPrefix("report:") || id.hasPrefix("notification:") }
     package var sample: Bool { destination == .sample }
@@ -193,6 +195,9 @@ package struct Preferences: Codable, Sendable {
     package var welcomeDismissed = false
     package var voice = ""
     package var autoDraft = false
+    package var agentVisibility: AgentVisibility?
+    package var includeRecentTeam: Bool?
+    package var inboxLimit: Int?
     package var learnVoice = false
     package var refreshMinutes = 10
     package var showSample = true
@@ -418,6 +423,10 @@ package struct Inbox: Codable, Sendable {
             matches.append((position, rank, index?.latestDate(in: item) ?? item.date))
         }
         matches.sort {
+            if priorityAt != nil {
+                let pinned = items[$0.position].pinned == true
+                if pinned != (items[$1.position].pinned == true) { return pinned }
+            }
             if !newest && $0.priority != $1.priority { return $0.priority > $1.priority }
             return $0.date > $1.date
         }
@@ -439,6 +448,7 @@ extension Item {
         draftedBy = old.draftedBy
         notes = old.notes
         saved = old.saved
+        pinned = old.pinned
         Triage.sort(&self, rules: rules, protectedMail: protectedMail)
 
         if let last = old.posts.last, last.mine, posts.last?.mail == nil, posts.last?.text == last.text {

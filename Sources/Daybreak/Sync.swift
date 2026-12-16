@@ -456,7 +456,13 @@ extension Model {
             guard db.mailbox(for: item.mailAccount)?.localAutomationOnly != true, db.replyDraft(for: item) == nil else {
                 continue
             }
-            ask(item, instruction: "Draft a concise reply.", purpose: .draft)
+            if item.usesTimeline {
+                let conversation = Conversation(item: item, linked: index.discussions[item.id] ?? [], team: db.team)
+                guard conversation.replyContext != nil else { continue }
+                suggestReply(in: conversation)
+            } else {
+                ask(item, instruction: "Draft a concise reply.", purpose: .draft)
+            }
             remaining -= 1
             if remaining == 0 { break }
         }

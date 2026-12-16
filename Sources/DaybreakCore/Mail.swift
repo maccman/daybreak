@@ -243,6 +243,13 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
             && !id.dropFirst().dropLast().contains { $0 == ">" || $0 == "<" }
     }
 
+    /// Only new conversations use an implicit subject. Show this same value before Send.
+    package var conversationSubject: String {
+        guard thread == nil, subject.isEmpty else { return subject }
+        let line = String(text.trimmed.prefix(while: { !$0.isNewline })).singleLine
+        return line.count > 68 ? String(line.prefix(67)) + "…" : line
+    }
+
     package func prepared(people: [Identity], account: String) throws -> Self {
         var copy = self
         copy.from = try Address.email(account)

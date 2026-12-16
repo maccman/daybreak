@@ -4,7 +4,7 @@ Open **November invoice** in the sample inbox to try switching between chat and 
 
 ## Connect a mailbox
 
-Use the account button at the bottom of the sidebar or press **⌘4** to connect Gmail. Daybreak sends from the connected primary address. For a support inbox use the Gmail account that owns that address. This version does not send as an alias.
+Open **Settings → Connections** or press **⌘4** to connect Gmail. Daybreak sends from the connected primary address. For a support inbox use the Gmail account that owns that address. This version does not send as an alias.
 
 In **People**, add a colleague or agent, verify the exact email address and select **On my team**. Imported contacts require an explicit selection. A shared domain alone never adds a person. Group contacts cannot be chosen for team posts. Check who can read any role address or mailbox before adding it.
 
@@ -27,6 +27,10 @@ The composer opens on the latest incoming email. If the last activity was a team
 - Click the recipient names to check the addresses. Choose **Sender Only** to drop all copies, including Bcc. In **Team**, select who should receive the separate team email. It contains only what you write.
 - Click **Send** or press **⌘Return** in the field. Your reply appears in the thread immediately. Daybreak waits five seconds before sending it. Click **Undo** beneath the reply or press **Z** outside a text field to return to the same draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window.
 - For attachments or additional recipients, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft.
+
+For an eligible customer email, choose **Suggest Reply** from the conversation menu and confirm the assistant. Daybreak provides the assistant with the customer exchange and your writing preferences. Private team messages, local notes and unsent drafts stay out of that prompt. The assistant may use a cloud service. Automatic drafting is optional in **Settings → Agents**.
+
+A suggested reply appears in the customer composer. From **Team**, click **Review suggested reply** to switch audiences. You can edit, dismiss or send the suggestion. A new message or a change in recipients invalidates the suggestion. Sending always requires your action.
 
 Daybreak saves drafts locally. Incoming mail cannot change the target while you write. If the recipient list changes, check the new addresses before sending. Daybreak verifies the message and addresses again before sending. An unclear recipient list or a different Reply-To address requires checking the original in Gmail. If delivery is uncertain, open **Drafts & saved → Check Sent** before retrying.
 

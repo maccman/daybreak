@@ -14,6 +14,7 @@ struct ConversationView: View {
     @State private var restoring: Audience?
     @State private var showingRecipients = false
     @State private var document = false
+    @State private var reviewingAgent = false
     @State private var expanded = false
     @State private var issue: String?
     @State private var history: ReaderHistory?
@@ -21,8 +22,12 @@ struct ConversationView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var writing: Audience?
 
+    private var conversation: Conversation {
+        Conversation(item: item, linked: m.conversations.discussions[item.id] ?? [], team: m.db.team)
+    }
+
     var body: some View {
-        let conversation = Conversation(item: item, linked: m.conversations.discussions[item.id] ?? [], team: m.db.team)
+        let conversation = self.conversation
         timeline(conversation)
             .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { event in
                 guard let mode = restoring, let editor = event.object as? NSTextView else { return }
@@ -41,6 +46,16 @@ struct ConversationView: View {
                         m.move(item, to: item.bucket == .closed ? .needs : .closed)
                     }.help(item.bucket == .closed ? "Reopen" : "Archive for me  E")
                     Menu {
+                        if item.inInbox {
+                            Button(item.pinned == true ? "Unpin" : "Pin to Inbox") { m.togglePin(item) }
+                        }
+                        if m.jobs[item.id] != nil {
+                            Button("Stop drafting") { m.jobs[item.id]?.cancel() }
+                        } else if conversation.replyContext != nil, m.db.replyDraft(for: item) == nil,
+                            conversation.suggestion == nil
+                        {
+                            Button("Suggest Reply with \(m.db.preferences.agent.rawValue)…") { reviewingAgent = true }
+                        }
                         Button(item.saved ? "Remove Bookmark" : "Bookmark") { m.edit(item.id) { $0.saved.toggle() } }
                         Button(item.document == nil ? "New Workspace Document…" : "Edit Workspace Document…") {
                             document = true
@@ -68,6 +83,16 @@ struct ConversationView: View {
                         .accessibilityLabel("More actions")
 
                 }
+            }
+            .confirmationDialog(
+                "Suggest a reply with \(m.db.preferences.agent.rawValue)?", isPresented: $reviewingAgent,
+                titleVisibility: .visible
+            ) {
+                Button("Suggest Reply") { m.suggestReply(in: conversation) }
+            } message: {
+                Text(
+                    "The agent’s configured model receives the subject, messages visible to this customer and your writing preferences. Team discussions and private notes stay out. You review the reply before sending."
+                )
             }
             .sheet(isPresented: $document) { DocumentEditor(m: m, item: item) }
             .onAppear {
@@ -124,7 +149,11 @@ struct ConversationView: View {
                             line.padding(.leading, 44).padding(.top, 20)
                         }
                         if m.boundary(for: item) == post.id { UnreadDivider() }
-                        if c.internalPost(post) {
+                        if c.internalPost(post) && !c.internalOnly {
+                            TeamMessage(m: m, c: c, post: post, status: preview ? status : nil) {
+                                switchTo(.team)
+                            }.padding(.top, 12)
+                        } else if c.internalPost(post) {
                             let person = c.contact(post)
                             let first =
                                 i == start || m.boundary(for: item) == post.id || !c.groups(posts[i - 1], with: post)
@@ -155,10 +184,11 @@ struct ConversationView: View {
                             }.padding(.top, newDay ? 14 : 19)
                         }
                     }
+                    AgentNotes(notes: item.notes)
                     if let draft = m.db.replyDraft(for: item), draft.id != m.posting {
                         Button("Continue saved email…") { m.compose(reply: item) }.padding(.top, 16)
                     }
-                    Color.clear.frame(height: 25).id("end")
+                    Color.clear.frame(height: item.notes.isEmpty ? 25 : 44).id("end")
                 }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 4).frame(
                     maxWidth: .infinity)
             }.modifier(
@@ -178,6 +208,12 @@ struct ConversationView: View {
                 m.focusCompose = nil
                 reader.scrollTo("end", anchor: .bottom)
                 switchTo(mode)
+            }
+            .task(id: writing) {
+                guard let writing, writing == c.suggestion?.audience else { return }
+                // Allow the multi-line suggestion to lay out before revealing the last team note.
+                await Task.yield()
+                if !Task.isCancelled { reader.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: writing) { _, focused in
                 if let focused, focused == selection.current(in: c) { selection.select(focused) }
@@ -208,15 +244,24 @@ struct ConversationView: View {
     private func switchTo(_ next: Audience) {
         issue = nil
         showingRecipients = false
-        restoring = item.text(for: next).isEmpty ? nil : next
+        restoring = initialText(for: next).isEmpty ? nil : next
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.18)) { selection.select(next) }
         writing = next
+    }
+
+    private func initialText(for mode: Audience) -> String {
+        if item.replyProposal?.audience == mode, m.db.replyDraft(for: item) == nil,
+            let proposal = conversation.suggestion
+        {
+            return proposal.text
+        }
+        return item.text(for: mode)
     }
 
     // AppKit selects all on programmatic focus. Collapse only that first selection,
     // before a keystroke can overwrite a restored draft. Keep manual selections intact.
     private func restoreCaret(in editor: NSTextView, for mode: Audience) {
-        let saved = item.text(for: mode)
+        let saved = initialText(for: mode)
         guard writing == mode, editor.isEditable, editor.window == NSApp.keyWindow,
             !saved.isEmpty, editor.string == saved,
             editor.selectedRange() == NSRange(location: 0, length: saved.utf16.count)
@@ -244,9 +289,12 @@ struct ConversationView: View {
         let pending = m.db.drafts.contains {
             $0.intent?.root == item.id && $0.intent?.audience == mode && $0.attempted != nil
         }
+        let proposal = c.suggestion.flatMap { $0.audience == mode && m.db.replyDraft(for: item) == nil ? $0 : nil }
         let value = Binding<String>(
-            get: { m.lookup(item.id)?.text(for: mode) ?? "" },
+            get: { proposal?.text ?? m.lookup(item.id)?.text(for: mode) ?? "" },
             set: { newValue in
+                // AppKit can commit an unchanged field when focus moves between audiences.
+                guard newValue != (proposal?.text ?? m.lookup(item.id)?.text(for: mode)) else { return }
                 selection.select(mode)
                 m.edit(item.id) { $0.write(newValue, for: mode, recipients: recipients) }
             }
@@ -262,6 +310,24 @@ struct ConversationView: View {
             ) {
                 value.wrappedValue = Conversation.ownershipNote
                 writing = .team
+            }
+            if m.jobs[item.id] != nil {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Preparing reply…").foregroundStyle(.secondary)
+                    Button("Stop") { m.jobs[item.id]?.cancel() }.buttonStyle(.link)
+                }
+            } else if let proposal {
+                HStack {
+                    Label("Suggested reply · \(proposal.author)", systemImage: "sparkles")
+                    Spacer()
+                    Button("Dismiss suggestion", systemImage: "xmark") {
+                        m.edit(item.id) { $0.replyProposal = nil }
+                    }.labelStyle(.iconOnly).buttonStyle(.plain)
+                }.font(.callout.weight(.medium)).foregroundStyle(.tint)
+            } else if team, let suggestion = c.suggestion, m.db.replyDraft(for: item) == nil {
+                Button("Review suggested reply", systemImage: "sparkles") { switchTo(suggestion.audience) }
+                    .buttonStyle(.link)
             }
             if let issue { Text(issue).font(.callout).foregroundStyle(Color.discussionInk) }
             if pending {
@@ -294,7 +360,8 @@ struct ConversationView: View {
                             }
                             restoring = nil
                         }
-                    submitButton(c, mode: mode, empty: value.wrappedValue.trimmed.isEmpty, changed: changed)
+                    submitButton(
+                        c, mode: mode, proposal: proposal, empty: value.wrappedValue.trimmed.isEmpty, changed: changed)
                 }
             }
         }
@@ -320,7 +387,9 @@ struct ConversationView: View {
         .composerMargins()
     }
 
-    private func submitButton(_ c: Conversation, mode: Audience, empty: Bool, changed: Bool) -> some View {
+    private func submitButton(_ c: Conversation, mode: Audience, proposal: ReplyProposal?, empty: Bool, changed: Bool)
+        -> some View
+    {
         let team = mode == .team
         let choose = changed || (team && c.teamRecipients.isEmpty)
         let label = choose ? "Recipients" : item.sample ? "Simulate send" : "Send"
@@ -334,7 +403,11 @@ struct ConversationView: View {
                     showingRecipients = true
                     return
                 }
-                try m.queueSend(live.draft(for: mode))
+                if let proposal {
+                    try m.queueSuggestedReply(proposal)
+                } else {
+                    try m.queueSend(live.draft(for: mode))
+                }
                 writing = nil
                 issue = nil
             } catch { issue = error.localizedDescription }

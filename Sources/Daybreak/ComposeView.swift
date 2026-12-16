@@ -8,6 +8,7 @@ struct ComposeView: View {
     @State var warning: String?
     @State private var suggestions: RequestSuggestions?
     @State private var showCc = false
+    @State private var showSubject = false
     @State private var editRecipients: Field?
     @State private var selection: TextSelection?
     private var recipients: [String] { (try? Address.resolve(draft.to, people: m.db.people)) ?? [] }
@@ -47,78 +48,97 @@ struct ComposeView: View {
                 }
             }
         }
-        .onAppear {
+        .task {
             if draft.from.isEmpty && draft.thread == nil { draft.from = m.db.mailboxes.first?.email ?? "" }
-            focus = draft.to.isEmpty ? .to : (draft.subject.isEmpty ? .subject : .body)
+            showSubject = !draft.subject.isEmpty
+            await Task.yield()
+            focus = draft.to.isEmpty ? .to : .body
+            if focus == .body && !draft.text.isEmpty {
+                await Task.yield()
+                selection = TextSelection(insertionPoint: draft.text.endIndex)
+            }
         }
         .onChange(of: draft) { _, value in
             m.db.keep(value)
+            if m.newMessage?.id == value.id { m.composing = value }
             warning = nil
         }
     }
 
     private var newMessage: some View {
         VStack(spacing: 12) {
-            HStack {
-                Button(action: saveAndClose) {
-                    Image(systemName: "xmark").frame(width: 30, height: 30).contentShape(Circle())
-                }
-                .glassEffect(.regular.interactive(), in: .circle)
-                .keyboardShortcut(.cancelAction).help("Save & Close  Esc").accessibilityLabel("Save & Close")
-                Spacer()
-                Menu {
-                    moreActions
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 30, height: 30)
-                }
-                .menuIndicator(.hidden).menuStyle(.button).frame(width: 30, height: 30)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("More").help("More")
-            }
-            .font(.system(size: 14, weight: .medium)).buttonStyle(.plain).frame(height: 36)
-            .overlay {
-                VStack(spacing: 2) {
-                    Text("New Message").font(.title3.weight(.semibold))
-                    if m.db.mailboxes.count > 1 {
-                        Picker("From", selection: $draft.from) {
-                            ForEach(m.db.mailboxes) { box in Text(verbatim: box.email).tag(box.email) }
-                        }.labelsHidden().pickerStyle(.menu).controlSize(.small).frame(maxWidth: 280).help(draft.from)
-                    } else if !m.db.mailboxes.isEmpty {
-                        Text(draft.from).lineLimit(1)
-                            .truncationMode(.middle).font(.callout).foregroundStyle(.secondary)
-                    } else {
-                        connectGmail.buttonStyle(.link).font(.callout)
-                    }
-                }.padding(.horizontal, 48)
-            }
-            pendingSend
             NewMessageRecipients(
                 m: m, from: draft.from, to: $draft.to, cc: $draft.cc, showCc: $showCc, edit: $editRecipients,
                 focus: $focus,
-                next: draft.subject.isEmpty ? .subject : .body
+                next: .body
             )
-            .frame(minHeight: 150, idealHeight: 150)
+            .frame(minHeight: 135)
             if !draft.record.asks.isEmpty || !draft.files.isEmpty { VStack(spacing: 0) { draftExtras } }
             issue
+            if m.db.mailboxes.isEmpty {
+                HStack {
+                    Text("Saved on this Mac").foregroundStyle(.secondary)
+                    Spacer()
+                    connectGmail.buttonStyle(.link)
+                }.font(.callout)
+            } else if !showSubject && !draft.text.trimmed.isEmpty {
+                Button {
+                    showSubject = true
+                    focus = .subject
+                } label: {
+                    Text(verbatim: "Subject · " + draft.conversationSubject).lineLimit(1)
+                        .font(.callout).foregroundStyle(.secondary)
+                }.buttonStyle(.plain).help("Set a different email subject")
+            }
             messageBar.fixedSize(horizontal: false, vertical: true)
         }
-        .padding(18).frame(width: 560).frame(minHeight: 472)
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 24).padding(.bottom, 20)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if m.db.mailboxes.count > 1 {
+                    Picker("From", selection: $draft.from) {
+                        ForEach(m.db.mailboxes) { box in Text(verbatim: box.email).tag(box.email) }
+                    }.labelsHidden().pickerStyle(.menu).controlSize(.small).frame(maxWidth: 240).help(draft.from)
+                } else if let from = m.db.mailboxes.first?.email {
+                    Text(verbatim: from).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .truncationMode(.middle).frame(maxWidth: 180)
+                }
+            }.sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .primaryAction) {
+                Button(draft.isEmpty ? "Cancel" : "Save & Close", action: saveAndClose)
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
     }
 
     private var messageBar: some View {
-        let disabled =
-            sending || draft.to.trimmed.isEmpty || draft.subject.trimmed.isEmpty || draft.text.trimmed.isEmpty
+        let disabled = sending || recipients.isEmpty || draft.text.trimmed.isEmpty || editRecipients != nil
         return HStack(alignment: .bottom, spacing: 10) {
-            Button("Attach", systemImage: "paperclip", action: attach)
-                .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
-                .controlSize(.large).help("Attach files")
+            Menu {
+                Button("Attach Files…", systemImage: "paperclip", action: attach)
+                if draft.subject.isEmpty {
+                    Button(showSubject ? "Hide Subject" : "Add Subject", systemImage: "textformat") {
+                        showSubject.toggle()
+                        focus = showSubject ? .subject : .body
+                    }
+                }
+                moreActions
+            } label: {
+                Image(systemName: "plus").font(.system(size: 16, weight: .medium))
+                    .frame(width: 36, height: 36).contentShape(.circle)
+            }.menuIndicator(.hidden).menuStyle(.button).buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle).padding(.bottom, 5)
+                .accessibilityLabel("Message options").help("Add a subject, Cc, attachments or requests")
             HStack(alignment: .bottom, spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
-                    TextField("Subject", text: $draft.subject)
-                        .font(.callout.weight(.medium)).focused($focus, equals: .subject)
+                    if showSubject || !draft.subject.isEmpty {
+                        TextField(
+                            draft.text.trimmed.isEmpty ? "Subject" : draft.conversationSubject, text: $draft.subject
+                        )
+                        .accessibilityLabel("Subject").font(.callout.weight(.medium)).focused($focus, equals: .subject)
                         .onSubmit { focus = .body }
-                    Divider()
+                        Divider()
+                    }
                     // Measure up to six lines while keeping TextEditor's selection and Return behavior.
                     Text(verbatim: draft.text + "\u{200B}")
                         .lineLimit(draft.record.asks.isEmpty ? 6 : 3).hidden().accessibilityHidden(true)
@@ -312,7 +332,7 @@ struct ComposeView: View {
         Button("Connect Gmail") {
             m.db.keep(draft)
             m.save()
-            dismiss()
+            closeEditor()
             m.showSettings(.connections)
         }
     }
@@ -320,14 +340,21 @@ struct ComposeView: View {
     private func saveAndClose() {
         m.db.keep(draft)
         m.save()
-        dismiss()
+        closeEditor()
+    }
+
+    private func closeEditor() {
+        if draft.thread == nil { m.leaveNewMessage() } else { dismiss() }
     }
 
     private var sending: Bool { m.posting != nil || m.checking != nil }
 
     private func send() {
         do {
-            try m.queueSend(draft)
+            var sending = draft
+            if draft.thread == nil { sending.subject = draft.conversationSubject }
+            try m.queueSend(sending)
+            if draft.thread == nil { m.previewSendID = draft.id }
             m.composing = nil
         } catch { warning = error.localizedDescription }
     }

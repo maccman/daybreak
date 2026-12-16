@@ -44,6 +44,7 @@ extension Item {
         conversationDrafts?.values.contains(where: { !$0.trimmed.isEmpty }) == true
     }
     package mutating func write(_ value: String, for audience: Audience, recipients: ConversationRecipients? = nil) {
+        if replyProposal?.audience == audience { replyProposal = nil }
         if value.isEmpty {
             // Erasing a line while editing must not expand Sender Only back to Reply All.
             setRecipients(recipients?.senderOnly == true ? recipients : nil, for: audience)

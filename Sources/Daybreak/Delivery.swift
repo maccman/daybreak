@@ -112,6 +112,7 @@ extension Model {
     }
 
     func compose(reply: Item? = nil, all: Bool = true, address: String = "") {
+        quickLookup = nil
         do {
             var draft = MailDraft()
             draft.from = db.mailbox(for: route.filters.mailAccount)?.email ?? db.mailboxes.first?.email ?? ""
@@ -129,6 +130,16 @@ extension Model {
             }
             composing = draft
         } catch { self.error = error.localizedDescription }
+    }
+
+    /// Accept only the text and audience the user just reviewed. Undo returns an editable reply.
+    func queueSuggestedReply(_ proposal: ReplyProposal) throws {
+        guard let item, db.replyDraft(for: item) == nil, db.conversation(for: item).suggestion == proposal else {
+            throw Problem("This suggestion changed. Review the latest message.")
+        }
+        edit(item.id) { $0.write(proposal.text, for: proposal.audience, recipients: proposal.recipients) }
+        guard let updated = lookup(item.id) else { throw Problem("This conversation is no longer available.") }
+        try queueSend(db.conversation(for: updated).draft(for: proposal.audience))
     }
 
     func prepare(_ draft: MailDraft) throws -> MailDraft {
@@ -264,6 +275,9 @@ extension Model {
                 let item = owner.localItem(remote)
                 reconcile([item])
                 merge([item])
+                if previewSendID == message.id, let sent = visibleItem(item.id) {
+                    openFromLookup(sent)
+                }
             }
             save()
             notify("Sent with Gmail")

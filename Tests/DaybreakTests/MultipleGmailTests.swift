@@ -377,3 +377,37 @@ private final class FakeGmail: Sendable {
         #expect(model.photos.contacts.map(\.email) == ["friend-" + work])
     }
 }
+
+@Test @MainActor func conversationNavigationRetainsTheSelectedMailbox() async throws {
+    try await withMailboxes { model, _, _, _ in
+        model.switchTab(.stream)
+        model.filterMailbox(work)
+        let row = try #require(model.rows.first)
+        model.open(row.id)
+        #expect(model.recentRecipients(from: home).isEmpty)
+        #expect(model.recentRecipients(from: work).contains("customer@example.org"))
+        model.compose()
+        var draft = try #require(model.newMessage)
+        draft.text = "Work in progress"
+        model.db.keep(draft)
+        model.filterMailbox(home)
+        #expect(model.item == nil && model.newMessage == nil && model.draftRow == nil)
+        model.switchTab(.archive)
+        #expect(model.route.filters.mailAccount == home)
+        model.compose()
+        #expect(model.newMessage?.from == home)
+        model.startSearch()
+        model.route.query = "Project"
+        await model.runSearch()
+        let hit = try #require(model.rows.first)
+        #expect(model.rows.count == 1 && hit.mailAccount == home)
+        model.open(hit.id)
+        #expect(model.rows.first?.id == hit.id)
+        await model.runSearch()
+        #expect(model.rows.count == 1 && model.rows.first?.unread == false)
+        model.filterMailbox(work)
+        #expect(model.rows.isEmpty && model.draftRow == draft)
+        await model.runSearch()
+        #expect(model.rows.map(\.id) == [row.id])
+    }
+}

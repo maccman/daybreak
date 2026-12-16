@@ -36,6 +36,7 @@ struct ThreadView: View {
                                 if mail.record == nil { PrivateTracking(m: m, item: item, post: post) }
                             }
                         }
+                        AgentNotes(notes: item.notes)
                         if let document = item.document {
                             Button {
                                 showDocument = true

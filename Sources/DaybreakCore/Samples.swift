@@ -215,6 +215,14 @@ extension Samples {
         item.teamTo = recipients
         item.priority = 4
         item.reason = "Customer email"
+        item.notes = [
+            Post("Daybreak", "Finance can keep the original invoice number. Maya is checking the revised PDF.", at: now)
+        ]
+        item.replyProposal = ReplyProposal(
+            in: Conversation(item: item, linked: [], team: []), author: "Daybreak",
+            text:
+                "Hi Anna, we’ll keep the original invoice number and reissue it under Pine Studio LLC. I’ll send the updated PDF once we’ve checked it."
+        )
         return item
     }
 }

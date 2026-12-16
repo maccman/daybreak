@@ -1,0 +1,276 @@
+import DaybreakCore
+import SwiftUI
+
+enum LookupScope: String, CaseIterable {
+    case all = "All"
+    case people = "People"
+    case agents = "Agents"
+    case archive = "Archive"
+    case commands = "Commands"
+}
+
+enum DestinationCommand: Hashable {
+    case newMessage
+    case go(MailboxTab)
+    case settings, sidebar, drafts, people, later, requests, newsletters, updates, connections, newAgent
+    func label(compact: Bool) -> String {
+        switch self {
+        case .drafts: "Drafts & Saved"
+        case .people: "People"
+        case .later: "Later"
+        case .requests: "Tracked Requests"
+        case .newsletters: "Newsletters"
+        case .updates: "Updates"
+        case .connections: "Connections"
+        case .newAgent: "New Agent Conversation"
+        case .newMessage: "New Message"
+        case .go(let place): "Go to " + place.rawValue
+        case .settings: "Inbox Settings"
+        case .sidebar: compact ? "Expand Sidebar" : "Show Avatars Only"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .drafts: "bookmark"
+        case .people: "person.2"
+        case .later: "clock"
+        case .requests: "checklist"
+        case .newsletters: "newspaper"
+        case .updates: "bell"
+        case .connections: "link"
+        case .newAgent: "sparkles"
+        case .newMessage: "square.and.pencil"
+        case .go(let place): place.symbol
+        case .settings: "gearshape"
+        case .sidebar: "sidebar.left"
+        }
+    }
+    var keys: [String] {
+        switch self {
+        case .newAgent: ["⇧", "⌘", "N"]
+        case .connections: ["⌘", "4"]
+        case .drafts: ["⌘", "5"]
+        case .newsletters: ["⌘", "7"]
+        case .updates: ["⌘", "8"]
+        case .people, .requests, .later: []
+        case .newMessage: ["⌘", "N"]
+        case .go(.inbox): ["⌘", "1"]
+        case .go(.stream): ["⌘", "2"]
+        case .go(.archive): ["⌘", "3"]
+        case .settings: ["⌘", ","]
+        case .sidebar: ["⌃", "⌘", "S"]
+        }
+    }
+    var aliases: String {
+        switch self {
+        case .newMessage: "compose write email"
+        case .go: "open view"
+        case .settings: "preferences configure"
+        case .sidebar: "collapse compact minify avatars"
+        default: ""
+        }
+    }
+}
+
+enum LookupAction: String, CaseIterable {
+    case open = "Open Conversation"
+    case reply = "Reply"
+    case team = "Discuss with Team"
+    case pin = "Pin to Inbox"
+    case unpin = "Unpin"
+    case archive = "Archive"
+    case restore = "Restore"
+    var symbol: String {
+        switch self {
+        case .open: "bubble.left"
+        case .reply: "arrowshape.turn.up.left"
+        case .team: "person.2"
+        case .pin: "pin"
+        case .unpin: "pin.slash"
+        case .archive: "archivebox"
+        case .restore: "tray.and.arrow.up"
+        }
+    }
+}
+
+struct LookupRow: Identifiable {
+    enum Target: Hashable {
+        case chat(String)
+        case command(DestinationCommand)
+    }
+    let id: Target
+    let title: String
+    let subtitle: String
+    let location: MailboxTab?
+    let group: String
+    var conversationID: String? {
+        if case .chat(let id) = id { return id }
+        return nil
+    }
+}
+
+@Observable @MainActor final class Lookup {
+    var query = "" { didSet { resetSelection() } }
+    var scope: LookupScope = .all { didSet { resetSelection() } }
+    var selection: LookupRow.Target?
+    var action: LookupAction?
+    func resetSelection() {
+        selection = nil
+        action = nil
+    }
+
+    func selected(_ rows: [LookupRow]) -> LookupRow? {
+        rows.first { $0.id == selection } ?? rows.first
+    }
+    func step(_ direction: Int, rows: [LookupRow], actions: [LookupAction]) {
+        if let action, !actions.isEmpty {
+            let index = actions.firstIndex(of: action) ?? 0
+            self.action = actions[(index + direction + actions.count) % actions.count]
+        } else if !rows.isEmpty {
+            let index = rows.firstIndex { $0.id == selection } ?? 0
+            selection = rows[(index + direction + rows.count) % rows.count].id
+        }
+    }
+    func toggleActions(for row: LookupRow?) {
+        guard let row, row.conversationID != nil else { return }
+        selection = row.id
+        action = action == nil ? .open : nil
+    }
+
+    struct Request: Equatable {
+        var query: String
+        var scope: LookupScope
+        var generation: Int
+    }
+    private var hits: [String] = []
+    private var completed: Request?
+    private(set) var searching = false
+
+    func request(in m: Model) -> Request {
+        Request(query: query.trimmed, scope: scope, generation: m.dbGeneration)
+    }
+
+    func search(in m: Model) async {
+        let key = request(in: m)
+        guard key.scope != .commands else {
+            searching = false
+            return
+        }
+        searching = true
+        let filter: InboxSearch.Scope
+        switch key.scope {
+        case .people: filter = .people
+        case .agents: filter = .agents
+        case .archive: filter = .archive
+        default: filter = .all
+        }
+        do {
+            if !key.query.isEmpty { try await Task.sleep(for: .milliseconds(40)) }
+            guard key == request(in: m) else { return }
+            let rows = try await m.finder.find(
+                key.query, in: m.db, generation: key.generation, index: m.conversations,
+                limit: key.query.isEmpty && key.scope == .all ? 4 : 48, scope: filter)
+            guard !Task.isCancelled, key == request(in: m) else { return }
+            hits = rows.map(\.id)
+            completed = key
+            searching = false
+        } catch is CancellationError {
+        } catch {
+            searching = false
+            m.error = error.localizedDescription
+        }
+    }
+
+    func rows(in m: Model, compact: Bool) -> [LookupRow] {
+        let key = request(in: m)
+        let initial = key.query.isEmpty && scope == .all
+        var rows: [LookupRow] = []
+        if scope != .commands {
+            guard completed == key else { return [] }
+            let focus = InboxFocus(m.db)
+            let ids = initial ? m.recentIDs + hits : hits
+            var seen: Set<String> = []
+            for id in ids where seen.insert(id).inserted {
+                guard let item = m.visibleItem(id) else { continue }
+                let place: MailboxTab? =
+                    item.bucket == .closed
+                    ? .archive : item.inInbox ? (focus.includes(item, at: m.clock) ? .inbox : .stream) : nil
+                let subtitle = [item.title, item.decision?.category.rawValue].compactMap { $0 }.joined(separator: " · ")
+                rows.append(
+                    LookupRow(
+                        id: .chat(id), title: item.sender, subtitle: subtitle, location: place,
+                        group: initial ? "Recent conversations" : "Conversations"))
+                if initial && rows.count == 4 { break }
+            }
+        }
+        if scope == .commands || scope == .all {
+            let commands: [DestinationCommand] = [
+                .newMessage, .go(.inbox), .go(.stream), .go(.archive), .newAgent,
+                .drafts, .people, .later, .requests, .newsletters, .updates, .settings, .connections, .sidebar,
+            ]
+            let words = key.query.split(whereSeparator: \.isWhitespace)
+            for cmd in commands {
+                let title = cmd.label(compact: compact)
+                guard words.allSatisfy({ (title + " " + cmd.aliases).localizedStandardContains($0) }) else { continue }
+                rows.append(LookupRow(id: .command(cmd), title: title, subtitle: "", location: nil, group: "Commands"))
+            }
+        }
+        return rows
+    }
+}
+
+extension Model {
+    func toggleLookup() {
+        quickLookup = quickLookup == nil ? Lookup() : nil
+    }
+
+    func choices(_ row: LookupRow?) -> [LookupAction] {
+        guard let id = row?.conversationID, let item = visibleItem(id) else { return [] }
+        var choices: [LookupAction] = [.open]
+        if item.usesTimeline {
+            let conversation = Conversation(item: item, linked: conversations.discussions[id] ?? [], team: db.team)
+            if conversation.latestReply != nil || conversation.internalOnly && !conversation.members.isEmpty {
+                choices.append(.reply)
+            }
+            if !conversation.members.isEmpty && !conversation.internalOnly { choices.append(.team) }
+        } else if !item.isNotification {
+            choices.append(.reply)
+        }
+        if item.inInbox { choices.append(item.pinned == true ? .unpin : .pin) }
+        choices.append(item.bucket == .closed ? .restore : .archive)
+        return choices
+    }
+
+    func performLookup(_ row: LookupRow?, action: LookupAction = .open) {
+        guard let row else { return }
+        switch row.id {
+        case .command(let cmd):
+            quickLookup = nil
+            switch cmd {
+            case .newMessage: compose()
+            case .newAgent: newAgent = db.preferences.agent
+            case .go(let tab): switchTab(tab)
+            case .settings: showSettings(.general)
+            case .sidebar: toggleSidebar += 1
+            case .drafts: showMailboxPage(.workspace)
+            case .people: navigate(Route(page: .people))
+            case .later: navigate(Route(page: .later))
+            case .requests: navigate(Route(page: .requests))
+            case .newsletters: navigate(Route(page: .newsletters))
+            case .updates: navigate(Route(page: .updates))
+            case .connections: showSettings(.connections)
+            }
+        case .chat(let id):
+            guard let item = visibleItem(id), choices(row).contains(action) else { return }
+            quickLookup = nil
+            switch action {
+            case .open, .reply, .team:
+                openFromLookup(item)
+                if action != .open { focusComposer(for: item, team: action == .team) }
+            case .pin, .unpin: togglePin(item)
+            case .archive: move(item, to: .closed)
+            case .restore: move(item, to: .needs)
+            }
+        }
+    }
+}
