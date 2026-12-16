@@ -8,6 +8,7 @@ extension DecisionAPI {
         switch self {
         case .openAI: "OpenAI Decisions"
         case .jev: "Jev by TypeSafe AI"
+        case .gemini: "Gemini Decision 2"
         }
     }
 
@@ -15,6 +16,7 @@ extension DecisionAPI {
         switch self {
         case .openAI: URL(string: "https://platform.openai.com/api-keys")!
         case .jev: URL(string: "https://console.typesafe.ai/keys")!
+        case .gemini: URL(string: "https://aistudio.google.com/apikey")!
         }
     }
 
@@ -22,6 +24,8 @@ extension DecisionAPI {
         switch self {
         case .openAI: "Testing sends one example to GPT-6 Luna. OpenAI bills API usage separately from ChatGPT."
         case .jev: "Testing sends one fictional message to Jev. TypeSafe AI charges for API usage."
+        case .gemini:
+            "Testing sends one fictional message to Google. API charges may apply. Use a paid project for private messages. Google may review free-tier inputs to improve its products."
         }
     }
 }
@@ -42,7 +46,7 @@ struct TriageSettings: View {
         switch engine {
         case .local: false
         case .onDevice: device.installed && !device.busy && DeviceClassifier.supported
-        case .api, .jev: saved
+        case .api, .jev, .gemini: saved
         case .codex, .claude: installed
         }
     }
@@ -73,6 +77,7 @@ struct TriageSettings: View {
                     Text("Local Rules Only").tag(TriageEngine.local)
                     Text("On-device AI · d3").tag(TriageEngine.onDevice)
                     Text("OpenAI Decisions · API Key").tag(TriageEngine.api)
+                    Text("Gemini Decision 2 · API Key").tag(TriageEngine.gemini)
                     Text("Jev · API Key").tag(TriageEngine.jev)
                     Divider()
                     Text("Codex CLI · ChatGPT").tag(TriageEngine.codex)
@@ -123,8 +128,15 @@ struct TriageSettings: View {
                 } else if let api = engine.decisionAPI {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(api.testNotice)
-                        if !saved || replacing {
-                            Link("Get an API Key", destination: api.keyPage)
+                        HStack {
+                            if !saved || replacing {
+                                Link("Get an API Key", destination: api.keyPage)
+                            }
+                            if api == .gemini {
+                                Link(
+                                    "Gemini API Terms",
+                                    destination: URL(string: "https://aistudio.google.com/docs/terms")!)
+                            }
                         }
                     }
                 } else {
@@ -335,7 +347,7 @@ struct TriageSettings: View {
                     .foregroundStyle(.secondary)
             }
             HStack {
-                let label = api == .jev ? "TypeSafe API key" : "OpenAI API key"
+                let label = api == .jev ? "TypeSafe API key" : "\(api.rawValue) API key"
                 SecureField(label, text: $key, prompt: Text(label))
                     .labelsHidden().textFieldStyle(.roundedBorder).onSubmit { check(save: true) }
                 if replacing {

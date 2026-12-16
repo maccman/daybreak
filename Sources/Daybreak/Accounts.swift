@@ -57,6 +57,7 @@ enum Vault {
         switch api {
         case .openAI: "OpenAI Decisions"
         case .jev: "TypeSafe Jev"
+        case .gemini: "Gemini Decisions"
         }
     }
 

@@ -201,14 +201,16 @@ package struct Preferences: Codable, Sendable {
     // A non-nil set selects on-device triage, even before enabling any source.
     // Older builds see local rules and have no permission to send anything.
     private var deviceSources: Set<Source>?
-    // Like on-device triage, Jev must look like local rules to builds that predate it.
+    // New providers must also look like local rules to builds that predate them.
     private var jevSources: Set<Source>?
+    private var geminiSources: Set<Source>?
 
     // Keep CLI consent out of the legacy field. Older builds interpret it as API consent.
     package var triageSources: Set<Source>? {
-        get { jevSources ?? deviceSources ?? (triage.agent == nil ? decisionSources : cliSources) }
+        get { geminiSources ?? jevSources ?? deviceSources ?? (triage.agent == nil ? decisionSources : cliSources) }
         set {
             switch triage {
+            case .gemini: geminiSources = newValue ?? []
             case .jev: jevSources = newValue ?? []
             case .onDevice: deviceSources = newValue ?? []
             case .codex, .claude: cliSources = newValue
@@ -218,15 +220,17 @@ package struct Preferences: Codable, Sendable {
     }
 
     package var triage: TriageEngine {
-        // The only engine available to older inboxes with enabled sources was Decisions.
+        if geminiSources != nil { return .gemini }
         if jevSources != nil { return .jev }
         if deviceSources != nil { return .onDevice }
+        // The only engine available to older inboxes with enabled sources was OpenAI Decisions.
         return decisionEngine ?? (decisionSources?.isEmpty == false ? .api : .local)
     }
 
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
-        decisionEngine = engine == .onDevice || engine == .jev ? .local : engine
+        decisionEngine = [.onDevice, .jev, .gemini].contains(engine) ? .local : engine
+        geminiSources = engine == .gemini ? [] : nil
         jevSources = engine == .jev ? [] : nil
         deviceSources = engine == .onDevice ? [] : nil
         cliSources = nil

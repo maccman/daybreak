@@ -285,11 +285,13 @@ extension Inbox {
 package enum DecisionAPI: String, Sendable {
     case openAI = "OpenAI"
     case jev = "Jev"
+    case gemini = "Gemini"
 
     var endpoint: URL {
         switch self {
         case .openAI: URL(string: "https://api.openai.com/v1/decisions")!
         case .jev: URL(string: "https://api.typesafe.ai/v1/systemone")!
+        case .gemini: URL(string: "https://generativelanguage.googleapis.com/v1beta/decisions")!
         }
     }
 }
@@ -302,6 +304,8 @@ package enum DecisionError: LocalizedError, Equatable, Sendable {
     package func message(for api: DecisionAPI) -> String {
         let provider = api.rawValue
         switch self {
+        case .http(400) where api == .gemini:
+            return "Gemini rejected the request. Check your API key and project settings."
         case .http(401), .http(403): return "Check the \(provider) API key and model access."
         case .http(402) where api == .jev: return "Check your TypeSafe AI credits and billing."
         case .http(429): return "\(provider) rate limit or quota reached. Check API usage and billing."
@@ -435,7 +439,10 @@ package struct Decisions: Sendable {
         var request = URLRequest(url: api.endpoint, timeoutInterval: 5)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        switch api {
+        case .openAI, .jev: request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        case .gemini: request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        }
         request.httpBody = try JSONEncoder().encode(payload)
         try Task.checkCancellation()
         do {
@@ -478,8 +485,11 @@ package struct Decisions: Sendable {
             let data = try await fetch(Self.payload(evidence), api: api, key: key)
             return try Self.decode(data, mail: mail)
         case .jev:
-            let data = try await fetch(JevRequest(evidence), api: api, key: key)
-            return try JevRequest.decode(data, mail: mail)
+            let data = try await fetch(NamedDecisions.Jev(evidence), api: api, key: key)
+            return try NamedDecisions.decode(data, mail: mail)
+        case .gemini:
+            let data = try await fetch(NamedDecisions.Gemini(evidence), api: api, key: key)
+            return try NamedDecisions.decode(data, mail: mail)
         }
     }
 

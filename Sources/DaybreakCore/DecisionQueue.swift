@@ -77,7 +77,7 @@ import Observation
     ) {
         let group = UUID()
         for input in inputs {
-            // Jev shares one state across all questions. Only OpenAI supports our multi-message format.
+            // Gemini and Jev share one input across all questions. Group messages only for OpenAI.
             let grouped = input.engine == .api && input.source == .gmail
             enqueue(
                 Job(
