@@ -23,6 +23,7 @@ struct ReadingPosition: ViewModifier {
     let posts: [Post]
     let firstUnread: String?
     let startAtEnd: Bool
+    var outgoingID: String?
     @State private var following = true
     @State private var additions = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,11 +31,16 @@ struct ReadingPosition: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear {
-                if let firstUnread, posts.contains(where: { $0.id == firstUnread }) {
+                if outgoingID != nil {
+                    reader.scrollTo("end", anchor: .bottom)
+                } else if let firstUnread, posts.contains(where: { $0.id == firstUnread }) {
                     reader.scrollTo(Self.boundary, anchor: .top)
                 } else if startAtEnd {
                     reader.scrollTo("end", anchor: .bottom)
                 }
+            }
+            .onChange(of: outgoingID) { _, id in
+                if id != nil { reader.scrollTo("end", anchor: .bottom) }
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 geometry.contentSize.height - geometry.visibleRect.maxY < 54

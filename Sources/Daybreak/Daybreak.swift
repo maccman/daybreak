@@ -170,7 +170,7 @@ struct RootView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if let pending = model.pendingSend {
+                    if let pending = model.pendingSend, !pending.outgoing.belongs(to: model.item) {
                         UndoSendBar(pending: pending) { model.undoSend(pending.id) }
                             .padding(.horizontal, 24).padding(.bottom, 18)
                     }

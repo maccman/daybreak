@@ -46,10 +46,11 @@ struct ConversationView: View {
                             document = true
                         }
                         if !item.sample {
-                            Button(
-                                m.db.replyDraft(for: item) == nil ? "Open Full Email Editor…" : "Continue Saved Email…"
-                            ) {
-                                m.compose(reply: item)
+                            let saved = m.db.replyDraft(for: item)
+                            if saved == nil || saved?.id != m.posting {
+                                Button(saved == nil ? "Open Full Email Editor…" : "Continue Saved Email…") {
+                                    m.compose(reply: item)
+                                }
                             }
                             if case .gmail(let thread, _, _, _) = item.destination {
                                 Menu("Gmail Read Status") {
@@ -93,7 +94,9 @@ struct ConversationView: View {
     }
 
     private func messages(_ c: Conversation, window: ReaderHistory, earlier: Int, searching: Bool) -> some View {
-        let posts = c.posts
+        let outgoing = m.outgoing(in: item)
+        let status = outgoing.map { OutgoingStatus(m: m, outgoing: $0) }
+        let posts = outgoing.map { c.posts + [$0.post] } ?? c.posts
         let start = showingEarlier ? 0 : earlier
         return ScrollViewReader { reader in
             ScrollView {
@@ -108,6 +111,7 @@ struct ConversationView: View {
                             Color.shell, in: .rect(cornerRadius: 9))
                     }
                     ForEach(posts.enumerated().dropFirst(start), id: \.element.id) { i, post in
+                        let preview = i == c.posts.count
                         let newDay = i == start || !Calendar.current.isDate(posts[i - 1].date, inSameDayAs: post.date)
                         if newDay {
                             HStack(spacing: 12) {
@@ -129,24 +133,28 @@ struct ConversationView: View {
                                 || !c.groups(post, with: posts[i + 1])
                             ChatBubble(
                                 post: post, name: person?.name ?? post.author, agent: person?.kind == .agent,
-                                brandDomain: item.brandDomain(for: post), first: first, last: last
+                                brandDomain: item.brandDomain(for: post), first: first, last: last,
+                                outgoingStatus: preview ? status : nil
                             )
                             .padding(.top, first ? 16 : 3)
                             if let mail = post.mail, !mail.attachments.isEmpty {
                                 MailAttachments(m: m, mail: mail, post: post.id).padding(.leading, 40)
                             }
                         } else {
+                            let target = Audience.customer(postID: post.id)
                             EmailMessage(
                                 m: m, item: item, post: post,
-                                canReply: c.customer(for: .customer(postID: post.id)) != nil,
-                                changedAudience: c.audienceChanged(at: i),
-                                forward: searching ? nil : c.repeatedForward(at: i, startingAt: start)
+                                canReply: outgoing?.message.intent?.audience != target
+                                    && c.customer(for: target) != nil,
+                                changedAudience: !preview && c.audienceChanged(at: i),
+                                forward: searching || preview ? nil : c.repeatedForward(at: i, startingAt: start),
+                                outgoingStatus: preview ? status : nil
                             ) {
-                                switchTo(.customer(postID: post.id))
+                                switchTo(target)
                             }.padding(.top, newDay ? 14 : 19)
                         }
                     }
-                    if m.db.replyDraft(for: item) != nil {
+                    if let draft = m.db.replyDraft(for: item), draft.id != m.posting {
                         Button("Continue saved email…") { m.compose(reply: item) }.padding(.top, 16)
                     }
                     Color.clear.frame(height: 25).id("end")
@@ -154,8 +162,8 @@ struct ConversationView: View {
                     maxWidth: .infinity)
             }.modifier(
                 ReadingPosition(
-                    reader: reader, posts: posts, firstUnread: m.boundary(for: item),
-                    startAtEnd: false)
+                    reader: reader, posts: c.posts, firstUnread: m.boundary(for: item),
+                    startAtEnd: false, outgoingID: outgoing?.post.id)
             )
             .onAppear { history = window }
             .onChange(of: showingEarlier) { _, _ in
@@ -173,8 +181,8 @@ struct ConversationView: View {
             .onChange(of: writing) { _, focused in
                 if let focused, focused == selection.current(in: c) { selection.select(focused) }
             }
-            .onChange(of: posts.map(\.id)) { previous, current in
-                guard current != previous, item.hasConversationDraft, posts.last?.mine != true else { return }
+            .onChange(of: c.posts.map(\.id)) { previous, current in
+                guard current != previous, item.hasConversationDraft, c.posts.last?.mine != true else { return }
                 issue = "The conversation changed. Check the latest messages before sending."
             }
         }
@@ -219,8 +227,7 @@ struct ConversationView: View {
     @ViewBuilder
     private func footer(_ c: Conversation) -> some View {
         if let mode = selection.current(in: c) {
-            let queued = m.pendingSend?.message.intent
-            if queued?.root != item.id || queued?.audience != mode {
+            if m.outgoing(in: item)?.message.intent?.audience != mode {
                 composer(c, mode: mode)
             }
         } else if !item.sample {
@@ -233,12 +240,9 @@ struct ConversationView: View {
         let team = mode == .team
         let recipients = c.displayedRecipients(for: mode)
         let changed = c.recipientsChanged(for: mode)
-        let delivering = m.delivering?.intent
-        let pending =
-            (delivering?.root == item.id && delivering?.audience == mode)
-            || m.db.drafts.contains {
-                $0.intent?.root == item.id && $0.intent?.audience == mode && $0.attempted != nil
-            }
+        let pending = m.db.drafts.contains {
+            $0.intent?.root == item.id && $0.intent?.audience == mode && $0.attempted != nil
+        }
         let value = Binding<String>(
             get: { m.lookup(item.id)?.text(for: mode) ?? "" },
             set: { newValue in

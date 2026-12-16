@@ -8,6 +8,7 @@ struct EmailMessage: View {
     let canReply: Bool
     let changedAudience: Bool
     let forward: RepeatedForward?
+    var outgoingStatus: OutgoingStatus?
     let reply: () -> Void
     @State private var details = false
     @State private var expanded = false
@@ -77,7 +78,9 @@ struct EmailMessage: View {
                 if forward == nil || expanded {
                     MessageBody(post: post).equatable().frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let mail = post.mail, !item.sample {
+                if let outgoingStatus {
+                    outgoingStatus
+                } else if let mail = post.mail, !item.sample {
                     if !details && !mail.attachments.isEmpty {
                         MailAttachments(
                             m: m, mail: mail, post: post.id,
@@ -111,7 +114,10 @@ struct EmailMessage: View {
             .foregroundStyle(changedAudience ? Color.letterBlue : Color.secondary)
             .frame(minHeight: 24).contentShape(.rect)
         }.buttonStyle(.plain)
-            .help("Email details and private tracking\n" + (mail.to + mail.cc).joined(separator: ", "))
+            .help(
+                (outgoingStatus == nil ? "Email details and private tracking\n" : "Email details\n")
+                    + (mail.to + mail.cc).joined(separator: ", ")
+            )
             .accessibilityLabel((changedAudience ? "Recipients changed, " : "") + label)
             .accessibilityValue(details ? "Expanded" : "Collapsed")
     }

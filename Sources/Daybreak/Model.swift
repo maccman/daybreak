@@ -72,8 +72,8 @@ import SwiftUI
     var showNew = false
     var composing: MailDraft?
     var pendingSend: PendingSend?
-    var delivering: MailDraft?
-    var posting: UUID? { pendingSend?.message.id ?? delivering?.id }
+    var delivering: OutgoingMessage?
+    var posting: UUID? { pendingSend?.message.id ?? delivering?.message.id }
     var checking: UUID?
     struct ComposeFocus: Equatable {
         let thread: String

@@ -2,15 +2,45 @@ import AppKit
 import DaybreakCore
 import SwiftUI
 
+/// Render the reviewed message without changing the thread used for delivery checks.
+struct OutgoingMessage {
+    let message: MailDraft
+    let post: Post
+    var reconciled = false
+
+    func belongs(to item: Item?) -> Bool {
+        guard let item, item.source == .gmail, item.mailAccount == nil || item.mailAccount == message.from
+        else { return false }
+        // Team mail may use a different Gmail thread, or start a new one.
+        if let intent = message.intent { return intent.root == item.id }
+        guard let thread = message.thread else { return false }
+        return item.id == "gmail:" + thread
+    }
+
+    var recipients: String {
+        var addresses = message.to
+        if !message.cc.isEmpty { addresses += " · Cc " + message.cc }
+        if !message.bcc.isEmpty { addresses += " · Bcc " + message.bcc.joined(separator: ", ") }
+        return addresses
+    }
+}
+
 struct PendingSend: Identifiable {
     let id = UUID()
-    let message: MailDraft
+    let outgoing: OutgoingMessage
+    var message: MailDraft { outgoing.message }
     let sample: Bool
     let deadline: SuspendingClock.Instant
     let job: Task<Void, Never>
 }
 
 extension Model {
+    func outgoing(in item: Item) -> OutgoingMessage? {
+        guard let outgoing = pendingSend?.outgoing ?? delivering, !outgoing.reconciled, outgoing.belongs(to: item)
+        else { return nil }
+        return outgoing
+    }
+
     func markMail(_ item: Item, thread: String, read: Bool) {
         guard let email = db.mailbox?.email, item.mailAccount == email, !syncing.contains(.gmail) else {
             error = "Wait for Gmail to finish syncing and try again."
@@ -130,6 +160,7 @@ extension Model {
         let message = sample ? draft : try prepare(draft)
         try checkDelivery(message)
         _ = try message.raw()
+        let outgoing = OutgoingMessage(message: message, post: try message.outgoingPost())
         var updated = db
         if draft.intent == nil { updated.keep(draft) }
         try writer.save(updated)
@@ -150,7 +181,7 @@ extension Model {
                     self.notify("Sample reply saved locally")
                     return
                 }
-                self.delivering = message
+                self.delivering = outgoing
                 defer { self.delivering = nil }
                 try self.validateSend(draft, message: message)
                 let gmail = try await service()
@@ -158,7 +189,7 @@ extension Model {
                 try await self.deliver(message, with: gmail)
             } catch { self.error = "Message not sent. \(error.localizedDescription)" }
         }
-        pendingSend = PendingSend(message: message, sample: sample, deadline: deadline, job: job)
+        pendingSend = PendingSend(outgoing: outgoing, sample: sample, deadline: deadline, job: job)
     }
 
     func cancelPendingSend() {
@@ -289,33 +320,64 @@ extension Model {
     }
 }
 
+struct OutgoingStatus: View {
+    let m: Model
+    let outgoing: OutgoingMessage
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if !outgoing.message.files.isEmpty {
+                let names = outgoing.message.files.map(\.name).joined(separator: ", ")
+                Label(names, systemImage: "paperclip").lineLimit(1).truncationMode(.middle).help(names)
+            }
+            if outgoing.message.intent?.audience == .team {
+                Image(systemName: "lock.fill").accessibilityLabel("Team only").help(outgoing.recipients)
+            }
+            if !outgoing.message.bcc.isEmpty {
+                Text("Bcc " + outgoing.message.bcc.joined(separator: ", ")).lineLimit(1).help(outgoing.recipients)
+            }
+            if let pending = m.pendingSend, pending.message.id == outgoing.message.id {
+                UndoSendControl(pending: pending) { m.undoSend(pending.id) }
+            } else {
+                Text("Sending…")
+            }
+        }
+        .font(.callout).foregroundStyle(.secondary).controlSize(.small)
+    }
+}
+
 struct UndoSendBar: View {
     let pending: PendingSend
     let undo: () -> Void
 
-    private var recipients: String {
-        let message = pending.message
-        var addresses = message.to
-        if !message.cc.isEmpty { addresses += " · Cc " + message.cc }
-        if !message.bcc.isEmpty { addresses += " · Bcc " + message.bcc.joined(separator: ", ") }
-        return addresses
-    }
-
     var body: some View {
+        let recipients = pending.outgoing.recipients
         HStack(spacing: 12) {
             Image(systemName: pending.message.intent?.audience == .team ? "lock.fill" : "paperplane.fill")
                 .foregroundStyle(Color.accentColor)
             Text(verbatim: recipients).lineLimit(1).truncationMode(.middle).help(recipients)
+            UndoSendControl(pending: pending, undo: undo)
+        }
+        .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 8)
+        .glassEffect(.regular, in: .capsule)
+    }
+}
+
+private struct UndoSendControl: View {
+    let pending: PendingSend
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 let left = max(1, SuspendingClock.now.duration(to: pending.deadline).components.seconds + 1)
                 Text(pending.sample ? "Simulating in \(left)s" : "Sending in \(left)s")
                     .monospacedDigit().foregroundStyle(.secondary)
-            }.fixedSize()
-            Button("Undo", action: undo).buttonStyle(.borderedProminent).fixedSize()
+            }.help(pending.outgoing.recipients)
+            Button("Undo", action: undo).buttonStyle(.borderedProminent)
                 .help("Undo send  Z").accessibilityLabel("Undo send")
         }
-        .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 8)
-        .glassEffect(.regular, in: .capsule)
+        .fixedSize()
     }
 }
 
