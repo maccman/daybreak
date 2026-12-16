@@ -131,7 +131,7 @@ import SwiftUI
         let classifier = DeviceClassifier(folder: folder)
         deviceModel = DeviceModel(classifier: classifier)
         decisions = DecisionQueue(
-            onDevice: { try await classifier.classify($0) }, key: Vault.decisionKey)
+            onDevice: { try await classifier.classify($0) }, credential: Vault.decisionCredential)
         photos = Portraits(folder: folder, permission: contactPermission)
         store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
         writer = InboxWriter(url: store.url)

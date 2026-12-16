@@ -204,12 +204,18 @@ package struct Preferences: Codable, Sendable {
     // New providers must also look like local rules to builds that predate them.
     private var jevSources: Set<Source>?
     private var geminiSources: Set<Source>?
+    private var geminiOAuthSources: Set<Source>?
+    package var geminiProject: String?
 
     // Keep CLI consent out of the legacy field. Older builds interpret it as API consent.
     package var triageSources: Set<Source>? {
-        get { geminiSources ?? jevSources ?? deviceSources ?? (triage.agent == nil ? decisionSources : cliSources) }
+        get {
+            if let geminiOAuthSources { return geminiOAuthSources }
+            return geminiSources ?? jevSources ?? deviceSources ?? (triage.agent == nil ? decisionSources : cliSources)
+        }
         set {
             switch triage {
+            case .geminiOAuth: geminiOAuthSources = newValue ?? []
             case .gemini: geminiSources = newValue ?? []
             case .jev: jevSources = newValue ?? []
             case .onDevice: deviceSources = newValue ?? []
@@ -220,6 +226,7 @@ package struct Preferences: Codable, Sendable {
     }
 
     package var triage: TriageEngine {
+        if geminiOAuthSources != nil { return .geminiOAuth }
         if geminiSources != nil { return .gemini }
         if jevSources != nil { return .jev }
         if deviceSources != nil { return .onDevice }
@@ -229,7 +236,8 @@ package struct Preferences: Codable, Sendable {
 
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
-        decisionEngine = [.onDevice, .jev, .gemini].contains(engine) ? .local : engine
+        decisionEngine = [.onDevice, .jev, .gemini, .geminiOAuth].contains(engine) ? .local : engine
+        geminiOAuthSources = engine == .geminiOAuth ? [] : nil
         geminiSources = engine == .gemini ? [] : nil
         jevSources = engine == .jev ? [] : nil
         deviceSources = engine == .onDevice ? [] : nil

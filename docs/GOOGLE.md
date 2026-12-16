@@ -2,7 +2,18 @@
 
 Configured builds offer **Sign In with Google** under **Settings → Connections → Gmail**. To use a different OAuth project, select the custom client option. An unconfigured build supports **Import Desktop Client** directly.
 
-## Create a test client
+## Gemini Decision 2
+
+New inboxes start with **Settings → Triage → Gemini Decision 2 → Google sign-in** selected and all sources off. Gemini sign-in is independent of Gmail. The [Google Cloud Decisions API](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions/developer-guide) uses a billed Cloud project. A Gemini app subscription alone does not provide this access.
+
+1. Choose a [Cloud project](https://console.cloud.google.com/projectselector2/home/dashboard) with billing enabled. Enable the [Gemini platform API](https://console.cloud.google.com/apis/library/aiplatform.googleapis.com). Your account needs `aiplatform.endpoints.predict` and `serviceusage.services.use` on that project. Google’s guide lists the Agent Platform User and Service Usage Consumer roles.
+2. Use a configured desktop client or create one in [Google Auth Platform](https://console.cloud.google.com/auth/overview). Configure the audience, add your account as a test user if needed, and add `https://www.googleapis.com/auth/cloud-platform` under **Data Access**. This scope authorizes broad Cloud access within your account’s permissions. Use an account with limited permissions. Daybreak uses this grant only for Gemini triage. No Gmail or Contacts scopes are needed.
+3. For a custom client, create a **Desktop app** under [Clients](https://console.cloud.google.com/auth/clients). Download the JSON and choose **Import Desktop Client…** or **Change Client…** in Triage. Keep the download private. Check the **Cloud project ID** that will receive the charges. It can differ from the OAuth client’s project.
+4. Click **Sign In with Google**. After browser consent, Daybreak tests the project with a fictional approval request. Only a successful result saves the grant to Keychain. Then enable individual sources. Existing Gmail requires a separate confirmation.
+
+If a grant expires or is revoked, choose **Change…** and sign in again. **Disconnect…** removes the local Gemini grant and turns off all sources. To revoke access at Google, review [Google Account connections](https://myaccount.google.com/connections). Revoking a shared OAuth app there may affect other grants for that app.
+
+## Create a Gmail test client
 
 1. Select a dedicated [Google Cloud project](https://console.cloud.google.com/projectselector2/home/dashboard). Enable the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) and the [People API](https://console.cloud.google.com/apis/library/people.googleapis.com).
 2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure the app name, support email, audience and developer email. Review the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy). For external testing, keep the audience in **Testing** and add each approved tester in [Audience](https://console.cloud.google.com/auth/audience).

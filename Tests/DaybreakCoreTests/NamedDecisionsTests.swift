@@ -37,6 +37,7 @@ private func namedInbox(_ engine: TriageEngine, count: Int = 1) -> Inbox {
     db.accounts = [.gmail]
     db.mailbox = Mailbox(email: "private-account@example.org", cursor: "test")
     db.preferences.selectTriage(engine)
+    if engine == .geminiOAuth { db.preferences.geminiProject = "daybreak-test" }
     db.preferences.triageSources = [.gmail]
     for i in 0..<count {
         var item = Item(
@@ -51,7 +52,7 @@ private func namedInbox(_ engine: TriageEngine, count: Int = 1) -> Inbox {
     return db
 }
 
-@Test(arguments: [TriageEngine.jev, .gemini])
+@Test(arguments: [TriageEngine.jev, .gemini, .geminiOAuth])
 func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageEngine) throws {
     var db = namedInbox(engine)
     let old = try #require(db.candidate(db.items[0]))
@@ -60,7 +61,9 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
     #expect(json["decisionEngine"].text == "local")
     #expect(
         json["decisionSources"].value == nil && json["cliSources"].value == nil && json["deviceSources"].value == nil)
-    #expect(json[engine == .gemini ? "jevSources" : "geminiSources"].value == nil)
+    #expect((json["jevSources"].value != nil) == (engine == .jev))
+    #expect((json["geminiSources"].value != nil) == (engine == .gemini))
+    #expect((json["geminiOAuthSources"].value != nil) == (engine == .geminiOAuth))
     db = try JSONDecoder().decode(Inbox.self, from: data)
     #expect(db.preferences.triage == engine && db.isCurrent(old))
     db.preferences.selectTriage(engine == .gemini ? .jev : .gemini)
@@ -107,10 +110,10 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
                 }}
                 """.utf8)
         })
-    let result = try await client.test(api: .gemini, key: "synthetic-gemini")
+    let result = try await client.test(api: .gemini, credential: .key("synthetic-gemini"))
     #expect(result.category == .decision && result.categoryConfidence == 0.93)
     #expect(result.attention == .action && result.confidence == 0.87 && result.signals == nil)
-    await #expect(throws: DecisionError.noKey) { try await client.test(api: .gemini, key: "bad key") }
+    await #expect(throws: DecisionError.noKey) { try await client.test(api: .gemini, credential: .key("bad key")) }
 }
 
 @Test func geminiMailUsesOnlyTheExcerptAndRoutesWithYesProbabilities() async throws {
@@ -139,13 +142,15 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
             }
             return Data(geminiMail.utf8)
         })
-    let result = try await client.classify(candidate, key: "synthetic")
+    let result = try await client.classify(candidate, credential: .key("synthetic"))
     #expect(result.signals == MailSignals(request: 0.997, response: 0.004, automated: 0, important: 1))
     #expect(db.apply(result, for: candidate) == true)
     #expect(db.items[0].bucket == .needs && db.items[0].reason == "Gemini · Action needed")
     #expect(db.items[0].followUpRevision == db.items[0].revision)
     let incomplete = Decisions(transport: Transport { _ in Data(report.utf8) })
-    await #expect(throws: DecisionError.invalid) { try await incomplete.classify(candidate, key: "synthetic") }
+    await #expect(throws: DecisionError.invalid) {
+        try await incomplete.classify(candidate, credential: .key("synthetic"))
+    }
 }
 
 @Test func jevSettingsProbeUsesOnlySyntheticEvidenceAndChoiceConfidence() async throws {
@@ -167,7 +172,7 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
             #expect(body["questions"]["category"]["criteria"]["Decision"].text == InboxCategory.decision.instruction)
             return Data(report.utf8)
         })
-    let result = try await client.test(api: .jev, key: "synthetic-jev")
+    let result = try await client.test(api: .jev, credential: .key("synthetic-jev"))
     #expect(result.category == .decision && result.categoryConfidence == 0.91)
     #expect(result.attention == .action && result.confidence == 0.88 && result.signals == nil)
 }
@@ -193,7 +198,7 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
             }
             return Data(mail.utf8)
         })
-    let result = try await client.classify(input, key: "synthetic")
+    let result = try await client.classify(input, credential: .key("synthetic"))
     #expect(result.signals == MailSignals(request: 0.02, response: 0.03, automated: 0.99, important: 0.01))
     #expect(db.apply(result, for: input) == true)
     #expect(db.items[0].bucket == .hidden && db.items[0].reason == "Jev · Routine update")
@@ -214,15 +219,24 @@ private actor NamedTraffic {
     private(set) var peak = 0
     private var active = 0
     func handle(_ request: URLRequest, api: DecisionAPI) async throws -> Data {
-        #expect(request.url == api.endpoint)
         let body = try JSON(data: #require(request.httpBody))
         let input: JSON
-        if api == .gemini {
+        switch api {
+        case .geminiOAuth:
+            #expect(request.url?.host == "aiplatform.googleapis.com")
+            #expect(request.value(forHTTPHeaderField: "X-Goog-User-Project") == "daybreak-test")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer temporary-token")
+            #expect(request.value(forHTTPHeaderField: "x-goog-api-key") == nil)
+            input = try JSON(data: Data(body["input"].text.utf8))
+        case .gemini:
+            #expect(request.url?.host == "generativelanguage.googleapis.com")
             #expect(request.value(forHTTPHeaderField: "x-goog-api-key") == "Gemini-key")
             input = try JSON(data: Data(body["input"].text.utf8))
-        } else {
+        case .jev:
+            #expect(request.url?.host == "api.typesafe.ai")
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer Jev-key")
             input = body["state"]
+        case .openAI: throw DecisionError.invalid
         }
         let subject = input["subject"].text
         #expect(input["message"].text == subject.replacingOccurrences(of: "Subject", with: "Message"))
@@ -231,11 +245,11 @@ private actor NamedTraffic {
         peak = max(peak, active)
         defer { active -= 1 }
         try await Task.sleep(for: .milliseconds(15))
-        return Data((api == .gemini ? geminiMail : mail).utf8)
+        return Data((api == .jev ? mail : geminiMail).utf8)
     }
 }
 
-@Test(arguments: [TriageEngine.jev, .gemini], [false, true]) @MainActor
+@Test(arguments: [TriageEngine.jev, .gemini, .geminiOAuth], [false, true]) @MainActor
 func namedProvidersKeepGmailMessagesSeparate(_ engine: TriageEngine, _ existing: Bool) async throws {
     let db = namedInbox(engine, count: 8)
     let inputs = await db.existingMail(contacts: [])
@@ -245,7 +259,8 @@ func namedProvidersKeepGmailMessagesSeparate(_ engine: TriageEngine, _ existing:
     let client = Decisions(transport: Transport { try await traffic.handle($0, api: expected) })
     let queue = DecisionQueue(client: client) { api in
         #expect(api == expected)
-        return api.rawValue + "-key"
+        if api == .geminiOAuth { return .google(accessToken: "temporary-token", project: "daybreak-test") }
+        return .key(api.rawValue + "-key")
     }
     var delivered = 0
     if existing {
@@ -260,17 +275,94 @@ func namedProvidersKeepGmailMessagesSeparate(_ engine: TriageEngine, _ existing:
     if existing { #expect(queue.existingMail?.sorted == 8) }
 }
 
-@Test(arguments: [TriageEngine.jev, .gemini]) @MainActor
+@Test(arguments: [TriageEngine.jev, .gemini, .geminiOAuth]) @MainActor
 func namedProviderFailuresStayLocalAndIdentifyTheCorrectProvider(_ engine: TriageEngine) async throws {
     let db = namedInbox(engine)
     let input = try #require(db.candidate(db.items[0]))
     let client = Decisions(transport: Transport { _ in throw DecisionError.http(engine == .jev ? 402 : 429) })
-    let queue = DecisionQueue(client: client) { _ in "fixture" }
+    let queue = DecisionQueue(client: client) { api in
+        api == .geminiOAuth ? .google(accessToken: "temporary-token", project: "daybreak-test") : .key("fixture")
+    }
     queue.submit(input, current: { true }, deliver: { _ in Issue.record("Unexpected result") })
     for _ in 0..<200 where queue.count > 0 { try await Task.sleep(for: .milliseconds(5)) }
     #expect(queue.issue?.contains(engine == .jev ? "TypeSafe" : "Gemini") == true)
+    if engine == .geminiOAuth { #expect(queue.issue?.contains("quota") == true) }
     #expect(queue.takeSkipped() == [input])
     let api = try #require(engine.decisionAPI)
-    await #expect(throws: DecisionError.noKey) { try await client.test(api: api, key: " ") }
-    await #expect(throws: DecisionError.invalid) { try await client.classifyMail([input, input], key: "fixture") }
+    await #expect(throws: DecisionError.noKey) { try await client.test(api: api, credential: .key(" ")) }
+    await #expect(throws: DecisionError.invalid) {
+        try await client.classifyMail([input, input], credential: .key("fixture"))
+    }
+}
+
+@Test func geminiOAuthUsesCloudProjectAndNeverFallsBackToAPIKeys() async throws {
+    var db = namedInbox(.geminiOAuth)
+    let input = try #require(db.candidate(db.items[0]))
+    let authorization = DecisionCredential.google(accessToken: "temporary-token", project: "daybreak-test")
+    let client = Decisions(
+        transport: Transport { request in
+            #expect(
+                request.url?.absoluteString
+                    == "https://aiplatform.googleapis.com/v1beta1/projects/daybreak-test/locations/global/decisions")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer temporary-token")
+            #expect(request.value(forHTTPHeaderField: "X-Goog-User-Project") == "daybreak-test")
+            #expect(request.value(forHTTPHeaderField: "x-goog-api-key") == nil)
+            let data = try #require(request.httpBody)
+            let body = try JSON(data: data)
+            #expect(body["model"].text == "gemini-decision-2")
+            let text = String(decoding: data, as: UTF8.self)
+            #expect(!text.contains("daybreak-test") && !text.contains("temporary-token") && !text.contains("private-"))
+            let excerpt = try JSON(data: Data(body["input"].text.utf8))
+            #expect(excerpt["message"].text == "Message 0")
+            return Data(geminiMail.utf8)
+        })
+    let result = try await client.classify(input, credential: authorization)
+    #expect(result.signals?.request == 0.997)
+    await #expect(throws: DecisionError.noKey) { try await client.classify(input, credential: .key("synthetic")) }
+    await #expect(throws: DecisionError.noKey) {
+        try await client.classify(
+            input, credential: .google(accessToken: "temporary-token", project: "different-project"))
+    }
+    for api in [DecisionAPI.gemini, .openAI, .jev] {
+        #expect(throws: DecisionError.noKey) { try api.request(using: authorization) }
+    }
+    for invalid in [
+        "example/../../", "bad id", "id\nsecond", "123456", "wrong-", "UPPERCASE", String(repeating: "a", count: 31),
+    ] {
+        #expect(throws: DecisionError.noKey) {
+            try DecisionAPI.geminiOAuth.request(using: .google(accessToken: "temporary-token", project: invalid))
+        }
+    }
+    db.preferences.geminiProject = "different-project"
+    #expect(!db.isCurrent(input))
+    db.preferences.selectTriage(.gemini)
+    #expect(db.preferences.triageSources?.isEmpty == true)
+    db.preferences.triageSources = [.gmail]
+    #expect(db.apply(result, for: input) == false)
+    db.preferences.selectTriage(.geminiOAuth)
+    #expect(db.preferences.triageSources?.isEmpty == true)
+}
+
+@Test func freshInstallOffersGeminiSignInWithoutSharingAnySource() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let store = Persistence(url: home.appendingPathComponent("inbox.sqlite"))
+    var db = try store.load()
+    #expect(db.preferences.triage == .geminiOAuth)
+    #expect(db.preferences.triageSources?.isEmpty == true)
+    let json = try JSON(data: JSONEncoder().encode(db.preferences))
+    #expect(json["decisionEngine"].text == "local" && json["decisionSources"].value == nil)
+    #expect(json["geminiSources"].value == nil && json["deviceSources"].value == nil)
+    db.preferences.selectTriage(.onDevice)
+    db.preferences.triageSources = [.gmail]
+    try store.save(db)
+    let existing = try store.load()
+    #expect(existing.preferences.triage == .onDevice && existing.preferences.triageSources == [.gmail])
+    db.preferences.selectTriage(.geminiOAuth)
+    #expect(db.preferences.triageSources?.isEmpty == true)
+    let client = try DesktopClient.read(
+        Data(
+            #"{"installed":{"client_id":"test.apps.googleusercontent.com","client_secret":"sample","project_id":"test-cloud"}}"#
+                .utf8))
+    #expect(client.projectID == "test-cloud")
 }

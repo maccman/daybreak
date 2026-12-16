@@ -18,7 +18,13 @@ An enabled cloud provider automatically classifies only unresolved new mail. Gem
 
 ## Choose how to sort
 
-Open **Settings → Triage → Sort with**. **Local Rules Only** is the default. No account is required for local sorting. Choose **On-device AI · d3** for private classification on Apple silicon. Changing providers turns off all sources.
+Open **Settings → Triage → Sort with**. New inboxes offer **Gemini Decision 2** with **Google sign-in** selected. Existing inboxes keep their previous settings. All sources start off and local sorting works without an account. Changing providers or connection methods turns off all sources.
+
+### Gemini Decision 2
+
+Choose **Google sign-in** and follow the [Cloud project and desktop client setup](GOOGLE.md#gemini-decision-2). Check the project ID, then click **Sign In with Google**. Daybreak tests a fictional message before saving the grant to Keychain. Google Cloud bills that project. Gmail sign-in stays separate. Switching from d3 unloads the local model and leaves the downloaded file on your Mac.
+
+For an [AI Studio key](https://aistudio.google.com/apikey), choose **API key** and click **Test and Save**. [Gemini API pricing](https://aistudio.google.com/docs/pricing#gemini-decision-2) applies, including the test. A successful test confirms access only. Check the project’s billing status before enabling sources. Under [Google’s unpaid service terms](https://aistudio.google.com/docs/terms#unpaid-services), reviewers may read inputs and Google may use them to improve products. Keep personal, confidential and sensitive information out of unpaid services.
 
 ### On-device AI
 
@@ -30,17 +36,14 @@ Daybreak calls llama.cpp through Metal in the app. After setup, classification w
 
 For Gmail, d3 scores attention, category, outstanding requests, substantive answers and relevance to Priority. It can raise or lower the priority assigned by local sorting. Automated messages need stronger evidence of an obligation. The model never hides email. Local filters and your own rules can still hide mail.
 
-### Cloud providers
+### Other cloud providers
 
 | Option | Setup | Usage |
 | --- | --- | --- |
 | Codex CLI · ChatGPT | Run `codex login` in Terminal and choose ChatGPT. Check `codex login status`. | [Codex uses your ChatGPT plan](https://learn.chatgpt.com/docs/auth). Triage requires access to GPT-6 Luna. |
 | Claude Code | Run `claude auth login` in Terminal and sign in with your Claude account. Check `claude auth status`. | [Claude print mode uses plan limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan). |
-| Gemini Decision 2 · API Key | Enter a [Google AI Studio key](https://aistudio.google.com/apikey) and click **Test and Save**. Daybreak saves the key in Keychain only after a fictional message passes the test. | [Gemini API pricing](https://aistudio.google.com/docs/pricing#gemini-decision-2) applies, including the test. Use a paid project for private messages. |
 | Jev · API Key | Enter a [TypeSafe API key](https://console.typesafe.ai/keys), then click **Test and Save**. Daybreak tests a fictional message and saves the key in Keychain on success. | [TypeSafe AI charges for input tokens](https://typesafe.ai/pricing), including the test. |
 | OpenAI Decisions · API Key | Enter a project [OpenAI API key](https://platform.openai.com/api-keys) and click **Test and Save**. The key is saved in macOS Keychain after a successful test. | [API usage is billed separately](https://developers.openai.com/api/docs/quickstart). |
-
-Gemini uses a separate API key from your Gmail sign-in. Before enabling sources, check the project’s billing status in Google AI Studio. A successful test confirms API access only. Under [Google’s unpaid service terms](https://aistudio.google.com/docs/terms#unpaid-services), reviewers may read inputs and Google may use them to improve products. Keep personal, confidential and sensitive information out of unpaid services.
 
 For either CLI, click **Test** to classify a fictional approval request. No API key is needed in Daybreak. Your installed CLI signs in directly with its provider and sends data to its cloud service. Plan limits, workspace policies and any enabled extra usage charges apply. Daybreak checks the login method before each classification. If the CLI is signed out, reports an API key, or fails, sorting stays local. Daybreak never falls back to a different provider.
 
@@ -103,7 +106,7 @@ Matching rules, snoozes, sample threads, private agent conversations and your ow
 
 - Each cloud classification uses the source type, up to 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Daybreak folds recognizable signatures and quotes first. Daybreak strips web links from the Gmail body excerpt. It does not send list headers, contact lists, agent names or account identifiers as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
 - Turning on a source by itself does not send existing items to a cloud provider. During the initial import Gmail history stays on this Mac, including any on-device review. New inbox arrivals confirmed by message ID during that import can still receive AI triage. Subsequent new imports, including pending agent reports, are eligible. Existing classifications stay visible after switching off a source.
-- Turn a source off to cancel pending work. Changing providers or editing the active CLI path turns off all sources. Gemini, OpenAI and Jev have separate Keychain entries and source permissions. Switching providers keeps saved keys. Select the relevant provider and click **Remove** to delete its key. Replacing a key also resets source selection. To revoke a key, use the provider’s console.
+- Turn a source off to cancel pending work. Changing providers, switching connection methods or editing the active CLI path turns off all sources. Gemini OAuth, Gemini API keys, OpenAI and Jev have separate Keychain entries and source permissions. Switching providers keeps saved credentials. Select the relevant connection and click **Remove** or **Disconnect** to delete its local credential. Replacing a credential also resets source selection. To revoke access, use the provider’s console.
 - API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. Daybreak retries missing or malformed grouped OpenAI results once individually. A refusal keeps local sorting. Transport, quota and authentication failures pause the queue for a minute without automatically retrying each message. Daybreak remembers up to 50 skipped automatic inputs in memory. For an interrupted manual pass, use **Triage Existing Mail** again after the cooldown. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
 
 ## Test the OpenAI Decisions API in Terminal

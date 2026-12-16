@@ -112,6 +112,7 @@ package struct DecisionInput: Equatable, Sendable {
     let reason: String
     let evidence: Evidence
     let engine: TriageEngine
+    let geminiProject: String?
     let path: String
 
     init?(_ item: Item, rules: [Rule], preferences: Preferences) {
@@ -124,6 +125,7 @@ package struct DecisionInput: Equatable, Sendable {
             item.reason != Triage.moved, !rules.contains(where: { $0.matches(item) })
         else { return nil }
         engine = preferences.triage
+        geminiProject = engine == .geminiOAuth ? preferences.geminiProject : nil
         path = engine.agent.flatMap { preferences.paths[$0.rawValue] } ?? ""
         id = item.id
         source = item.source
@@ -282,17 +284,50 @@ extension Inbox {
     }
 }
 
+package enum DecisionCredential: Sendable, Equatable {
+    case key(String)
+    case google(accessToken: String, project: String)
+}
+
 package enum DecisionAPI: String, Sendable {
     case openAI = "OpenAI"
     case jev = "Jev"
     case gemini = "Gemini"
+    case geminiOAuth = "Gemini on Google Cloud"
 
-    var endpoint: URL {
-        switch self {
-        case .openAI: URL(string: "https://api.openai.com/v1/decisions")!
-        case .jev: URL(string: "https://api.typesafe.ai/v1/systemone")!
-        case .gemini: URL(string: "https://generativelanguage.googleapis.com/v1beta/decisions")!
+    func request(using credential: DecisionCredential) throws -> URLRequest {
+        let url: URL
+        let token: String
+        switch (self, credential) {
+        case (.openAI, .key(let key)):
+            url = URL(string: "https://api.openai.com/v1/decisions")!
+            token = key
+        case (.jev, .key(let key)):
+            url = URL(string: "https://api.typesafe.ai/v1/systemone")!
+            token = key
+        case (.gemini, .key(let key)):
+            url = URL(string: "https://generativelanguage.googleapis.com/v1beta/decisions")!
+            token = key
+        case (.geminiOAuth, .google(let accessToken, let project)):
+            guard GoogleAccess.validProject(project) else { throw DecisionError.noKey }
+            url = URL(
+                string: "https://aiplatform.googleapis.com/v1beta1/projects/\(project)/locations/global/decisions")!
+            token = accessToken
+        default: throw DecisionError.noKey
         }
+        guard !token.isEmpty, !token.contains(where: \.isWhitespace) else { throw DecisionError.noKey }
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if self == .gemini {
+            request.setValue(token, forHTTPHeaderField: "x-goog-api-key")
+        } else {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if case .google(_, let project) = credential {
+            request.setValue(project, forHTTPHeaderField: "X-Goog-User-Project")
+        }
+        return request
     }
 }
 
@@ -304,6 +339,10 @@ package enum DecisionError: LocalizedError, Equatable, Sendable {
     package func message(for api: DecisionAPI) -> String {
         let provider = api.rawValue
         switch self {
+        case .noKey where api == .geminiOAuth, .http(401) where api == .geminiOAuth:
+            return "Sign in to Gemini again in Settings → Triage and unlock Keychain."
+        case .http(403) where api == .geminiOAuth, .http(404) where api == .geminiOAuth:
+            return "Check the Google Cloud project ID, billing, Gemini platform API and permissions."
         case .http(400) where api == .gemini:
             return "Gemini rejected the request. Check your API key and project settings."
         case .http(401), .http(403): return "Check the \(provider) API key and model access."
@@ -434,15 +473,10 @@ package struct Decisions: Sendable {
         ]
     }
 
-    private func fetch(_ payload: some Encodable & Sendable, api: DecisionAPI, key: String) async throws -> Data {
-        guard !key.isEmpty, !key.contains(where: \.isWhitespace) else { throw DecisionError.noKey }
-        var request = URLRequest(url: api.endpoint, timeoutInterval: 5)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        switch api {
-        case .openAI, .jev: request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        case .gemini: request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-        }
+    private func fetch(_ payload: some Encodable & Sendable, api: DecisionAPI, credential: DecisionCredential)
+        async throws -> Data
+    {
+        var request = try api.request(using: credential)
         request.httpBody = try JSONEncoder().encode(payload)
         try Task.checkCancellation()
         do {
@@ -476,19 +510,20 @@ package struct Decisions: Sendable {
         return payload
     }
 
-    private func evaluate(_ evidence: DecisionInput.Evidence, api: DecisionAPI, key: String) async throws
+    private func evaluate(_ evidence: DecisionInput.Evidence, api: DecisionAPI, credential: DecisionCredential)
+        async throws
         -> InboxDecision
     {
         let mail = evidence.source == Source.gmail.rawValue
         switch api {
         case .openAI:
-            let data = try await fetch(Self.payload(evidence), api: api, key: key)
+            let data = try await fetch(Self.payload(evidence), api: api, credential: credential)
             return try Self.decode(data, mail: mail)
         case .jev:
-            let data = try await fetch(NamedDecisions.Jev(evidence), api: api, key: key)
+            let data = try await fetch(NamedDecisions.Jev(evidence), api: api, credential: credential)
             return try NamedDecisions.decode(data, mail: mail)
-        case .gemini:
-            let data = try await fetch(NamedDecisions.Gemini(evidence), api: api, key: key)
+        case .gemini, .geminiOAuth:
+            let data = try await fetch(NamedDecisions.Gemini(evidence), api: api, credential: credential)
             return try NamedDecisions.decode(data, mail: mail)
         }
     }
@@ -518,7 +553,7 @@ package struct Decisions: Sendable {
         var questions = [Question]()
     }
 
-    func classifyMail(_ inputs: [DecisionInput], key: String) async throws -> [Outcome] {
+    func classifyMail(_ inputs: [DecisionInput], credential: DecisionCredential) async throws -> [Outcome] {
         guard (2...Self.groupSize).contains(inputs.count),
             inputs.allSatisfy({ $0.source == .gmail && $0.engine == .api })
         else { throw DecisionError.invalid }
@@ -536,7 +571,7 @@ package struct Decisions: Sendable {
                         ]))
             }
         }
-        let data = try await fetch(group, api: .openAI, key: key)
+        let data = try await fetch(group, api: .openAI, credential: credential)
         guard let response = try? JSONDecoder().decode(GroupResponse.self, from: data) else {
             throw DecisionError.invalid
         }
@@ -556,16 +591,17 @@ package struct Decisions: Sendable {
         }
     }
 
-    package func classify(_ input: DecisionInput, key: String) async throws -> InboxDecision {
+    package func classify(_ input: DecisionInput, credential: DecisionCredential) async throws -> InboxDecision {
         guard let api = input.engine.decisionAPI else { throw DecisionError.invalid }
-        return try await evaluate(input.evidence, api: api, key: key)
+        if case .google(_, let project) = credential, input.geminiProject != project { throw DecisionError.noKey }
+        return try await evaluate(input.evidence, api: api, credential: credential)
     }
 
     static let sample = DecisionInput.Evidence(
         source: "Agent notification", subject: "Release approval needed",
         message: "The build passed. Please decide today whether to publish it.")
 
-    package func test(api: DecisionAPI, key: String) async throws -> InboxDecision {
-        try await evaluate(Self.sample, api: api, key: key)
+    package func test(api: DecisionAPI, credential: DecisionCredential) async throws -> InboxDecision {
+        try await evaluate(Self.sample, api: api, credential: credential)
     }
 }
