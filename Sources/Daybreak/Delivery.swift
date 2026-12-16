@@ -142,6 +142,16 @@ extension Model {
         } catch { self.error = error.localizedDescription }
     }
 
+    /// Accept only the text and audience the user just reviewed. Undo returns an editable reply.
+    func queueSuggestedReply(_ proposal: ReplyProposal) throws {
+        guard let item, db.replyDraft(for: item) == nil, db.conversation(for: item).suggestion == proposal else {
+            throw Problem("This suggestion changed. Review the latest message.")
+        }
+        edit(item.id) { $0.write(proposal.text, for: proposal.audience, recipients: proposal.recipients) }
+        guard let updated = lookup(item.id) else { throw Problem("This conversation is no longer available.") }
+        try queueSend(db.conversation(for: updated).draft(for: proposal.audience))
+    }
+
     func prepare(_ draft: MailDraft) throws -> MailDraft {
         guard writable, let mailbox = db.mailbox(for: draft.from) else {
             throw Problem("Save the draft and connect Gmail in Connections to send mail.")

@@ -252,7 +252,7 @@ extension Model {
             case .go(let tab): switchTab(tab)
             case .settings: showSettings(.general)
             case .sidebar: toggleSidebar += 1
-            case .drafts: navigate(Route(page: .workspace))
+            case .drafts: showMailboxPage(.workspace)
             case .people: navigate(Route(page: .people))
             case .later: navigate(Route(page: .later))
             case .requests: navigate(Route(page: .requests))

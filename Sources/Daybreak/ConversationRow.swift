@@ -30,8 +30,11 @@ struct ConversationAvatar: View {
             Mark(source: item.source, size: size * 0.6)
                 .frame(width: size, height: size).background(Color.secondary.opacity(0.09), in: .circle)
         } else {
+            // A private note at the end of a customer conversation does not change its identity.
+            let sender = item.posts.last { !$0.mine && $0.author == item.sender && $0.mail != nil }
             ContactAvatar(
-                name: item.sender, email: item.avatarEmail, brandDomain: item.brandDomain(for: item.posts.last),
+                name: item.sender, email: sender?.mail?.from ?? item.avatarEmail,
+                brandDomain: item.brandDomain(for: sender ?? item.posts.last),
                 size: size
             )
             .overlay(alignment: .bottomTrailing) {
@@ -67,14 +70,19 @@ struct ConversationRow: View {
     private var excerpt: String {
         guard item.usesTimeline, let last else { return item.preview }
         let body = last.readableText.singleLine
-        if Conversation(item: item, linked: m.conversations.discussions[item.id] ?? [], team: m.db.team).internalPost(
-            last),
-            !Conversation(item: item, linked: [], team: m.db.team).internalOnly
-        {
+        let conversation = Conversation(item: item, linked: [], team: m.db.team)
+        if conversation.internalPost(last), !conversation.internalOnly {
             return "Team · " + (last.mine ? "You" : last.author) + ": " + body
         }
         if last.mine { return "You: " + body }
         return last.author == item.sender ? body : last.author + ": " + body
+    }
+
+    private var hasSuggestion: Bool {
+        if item.draftedBy != nil { return true }
+        guard item.replyProposal != nil, m.db.replyDraft(for: item) == nil else { return false }
+        return Conversation(item: item, linked: m.conversations.discussions[item.id] ?? [], team: m.db.team).suggestion
+            != nil
     }
 
     private var selected: Bool {
@@ -155,7 +163,7 @@ struct ConversationRow: View {
                 Text(verbatim: layout == .subject ? item.title : item.sender)
                     .font(.system(size: compact ? 13 : 14, weight: .semibold))
                 if item.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
-                if item.replyProposal != nil || item.draftedBy != nil {
+                if hasSuggestion {
                     Image(systemName: "sparkles").accessibilityLabel("Suggested reply")
                 } else if item.hasConversationDraft || !item.draft.isEmpty {
                     Image(systemName: "pencil").accessibilityLabel("Draft")
@@ -166,7 +174,9 @@ struct ConversationRow: View {
                 Spacer(minLength: 0)
                 Text(age).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize().opacity(hovering ? 0 : 1)
             }.font(.caption).lineLimit(1)
-            if !item.sample, let account = item.mailAccount, m.db.mailboxes.count > 1, m.route.filters.mailAccount == nil {
+            if !item.sample, let account = item.mailAccount, m.db.mailboxes.count > 1,
+                m.route.filters.mailAccount == nil
+            {
                 Text(verbatim: account).lineLimit(1).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
             }
             let fallback = layout == .subject ? item.sender : item.title

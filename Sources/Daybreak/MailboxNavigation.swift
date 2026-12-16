@@ -34,9 +34,27 @@ extension Model {
     }
 
     func switchTab(_ destination: MailboxTab) {
-        let next = destination.route
+        let current = route.thread
+        var next = destination.route
+        next.filters.mailAccount = route.filters.mailAccount
         if let scope = next.scope, !db.mailboxes.isEmpty { db.preferences.preferAll = scope == .all }
         navigate(next)
+        if let current, rows.contains(where: { $0.id == current }) { route.thread = current }
+    }
+
+    func showMailboxPage(_ page: Page, query: String = "") {
+        var next = Route(page: page, query: query)
+        next.filters.mailAccount = route.filters.mailAccount
+        navigate(next)
+    }
+
+    func filterMailbox(_ account: String?) {
+        route.filters.mailAccount = account
+        route.filters.source = nil
+        guard let account else { return }
+        route.filters.reportsOnly = false
+        if item?.mailAccount != account { route.thread = nil }
+        if newMessage?.from != account { leaveNewMessage() }
     }
 
     func visibleItem(_ id: String) -> Item? {
@@ -58,8 +76,7 @@ extension Model {
                 ? Route(scope: .priority, expandedPriority: true) : Route(scope: .all)
         }
         if item.historyOnly == true {
-            startSearch()
-            route.query = item.title
+            navigate(Route(page: .search, query: item.title))
         } else {
             navigate(page)
         }

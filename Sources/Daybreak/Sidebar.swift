@@ -79,7 +79,7 @@ struct Sidebar: View {
                     m.route.query = value
                     m.selection = nil
                 } else if !value.isEmpty {
-                    m.navigate(Route(page: .search, query: value))
+                    m.showMailboxPage(.search, query: value)
                 }
             })
     }
@@ -142,7 +142,7 @@ struct Sidebar: View {
                 }
                 ConversationLayoutMenu()
                 Divider()
-                Button("Drafts & Saved") { m.navigate(Route(page: .workspace)) }
+                Button("Drafts & Saved") { m.showMailboxPage(.workspace) }
                 Button("People") { m.navigate(Route(page: .people)) }
                 Button("Connections…") { m.showSettings(.connections) }
                 Button("Sync Now") { m.refresh(manual: true) }
@@ -153,13 +153,15 @@ struct Sidebar: View {
                         ? "magnifyingglass" : "line.3.horizontal.decrease.circle.fill")
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
                 .help("View options").accessibilityLabel("View options")
-            TextField("Search all conversations", text: query)
-                .textFieldStyle(.plain).focused($searching)
-                .onExitCommand {
-                    m.closeSearch()
-                    searching = false
-                }
-                .onSubmit { if let item = m.active { m.open(item.id) } }
+            TextField(
+                m.route.filters.mailAccount == nil ? "Search all conversations" : "Search this account", text: query
+            )
+            .textFieldStyle(.plain).focused($searching)
+            .onExitCommand {
+                m.closeSearch()
+                searching = false
+            }
+            .onSubmit { if let item = m.active { m.open(item.id) } }
             if !query.wrappedValue.isEmpty {
                 Button("Clear Search", systemImage: "xmark.circle.fill") { m.closeSearch() }
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
@@ -258,7 +260,7 @@ private struct DraftRow: View {
             .help("Draft · " + title).accessibilityLabel("Draft · " + title)
             .contextMenu {
                 Button("New Blank Message") { m.composeBlank() }
-                Button("Manage Drafts…") { m.navigate(Route(page: .workspace)) }
+                Button("Manage Drafts…") { m.showMailboxPage(.workspace) }
             }
     }
 }

@@ -22,8 +22,12 @@ struct ConversationView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var writing: Audience?
 
+    private var conversation: Conversation {
+        Conversation(item: item, linked: m.conversations.discussions[item.id] ?? [], team: m.db.team)
+    }
+
     var body: some View {
-        let conversation = Conversation(item: item, linked: m.conversations.discussions[item.id] ?? [], team: m.db.team)
+        let conversation = self.conversation
         timeline(conversation)
             .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { event in
                 guard let mode = restoring, let editor = event.object as? NSTextView else { return }
@@ -184,7 +188,7 @@ struct ConversationView: View {
                     if let draft = m.db.replyDraft(for: item), draft.id != m.posting {
                         Button("Continue saved email…") { m.compose(reply: item) }.padding(.top, 16)
                     }
-                    Color.clear.frame(height: 25).id("end")
+                    Color.clear.frame(height: item.notes.isEmpty ? 25 : 44).id("end")
                 }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 4).frame(
                     maxWidth: .infinity)
             }.modifier(
@@ -204,6 +208,12 @@ struct ConversationView: View {
                 m.focusCompose = nil
                 reader.scrollTo("end", anchor: .bottom)
                 switchTo(mode)
+            }
+            .task(id: writing) {
+                guard let writing, writing == c.suggestion?.audience else { return }
+                // Allow the multi-line suggestion to lay out before revealing the last team note.
+                await Task.yield()
+                if !Task.isCancelled { reader.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: writing) { _, focused in
                 if let focused, focused == selection.current(in: c) { selection.select(focused) }
@@ -234,15 +244,24 @@ struct ConversationView: View {
     private func switchTo(_ next: Audience) {
         issue = nil
         showingRecipients = false
-        restoring = item.text(for: next).isEmpty ? nil : next
+        restoring = initialText(for: next).isEmpty ? nil : next
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.18)) { selection.select(next) }
         writing = next
+    }
+
+    private func initialText(for mode: Audience) -> String {
+        if item.replyProposal?.audience == mode, m.db.replyDraft(for: item) == nil,
+            let proposal = conversation.suggestion
+        {
+            return proposal.text
+        }
+        return item.text(for: mode)
     }
 
     // AppKit selects all on programmatic focus. Collapse only that first selection,
     // before a keystroke can overwrite a restored draft. Keep manual selections intact.
     private func restoreCaret(in editor: NSTextView, for mode: Audience) {
-        let saved = item.text(for: mode)
+        let saved = initialText(for: mode)
         guard writing == mode, editor.isEditable, editor.window == NSApp.keyWindow,
             !saved.isEmpty, editor.string == saved,
             editor.selectedRange() == NSRange(location: 0, length: saved.utf16.count)
@@ -274,6 +293,8 @@ struct ConversationView: View {
         let value = Binding<String>(
             get: { proposal?.text ?? m.lookup(item.id)?.text(for: mode) ?? "" },
             set: { newValue in
+                // AppKit can commit an unchanged field when focus moves between audiences.
+                guard newValue != (proposal?.text ?? m.lookup(item.id)?.text(for: mode)) else { return }
                 selection.select(mode)
                 m.edit(item.id) { $0.write(newValue, for: mode, recipients: recipients) }
             }
@@ -383,12 +404,7 @@ struct ConversationView: View {
                     return
                 }
                 if let proposal {
-                    guard live.suggestion == proposal, m.db.replyDraft(for: current) == nil else {
-                        throw Problem("This suggestion changed. Review the latest message.")
-                    }
-                    m.edit(item.id) { $0.write(proposal.text, for: mode, recipients: proposal.recipients) }
-                    guard let updated = m.lookup(item.id) else { return }
-                    try m.queueSend(m.db.conversation(for: updated).draft(for: mode))
+                    try m.queueSuggestedReply(proposal)
                 } else {
                     try m.queueSend(live.draft(for: mode))
                 }

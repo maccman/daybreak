@@ -62,7 +62,7 @@ struct DaybreakApp: App {
                 Button("Newsletters") { model.navigate(Route(page: .newsletters)) }.keyboardShortcut("7")
                 Button("Updates") { model.navigate(Route(page: .updates)) }.keyboardShortcut("8")
                 Button("Tracked Requests") { model.navigate(Route(page: .requests)) }
-                Button("Drafts & Saved") { model.navigate(Route(page: .workspace)) }.keyboardShortcut("5")
+                Button("Drafts & Saved") { model.showMailboxPage(.workspace) }.keyboardShortcut("5")
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")
                 Divider()
                 Button("Later") { model.navigate(Route(page: .later)) }
@@ -178,7 +178,10 @@ struct RootView: View {
                         UndoSendBar(pending: pending) { model.undoSend(pending.id) }
                             .padding(.horizontal, 24).padding(.bottom, 18)
                     }
-                    if model.route.page == .search, let mailbox = model.db.mailbox(for: model.route.filters.mailAccount ?? historyAccount) ?? model.db.mailboxes.first {
+                    if model.route.page == .search,
+                        let mailbox = model.db.mailbox(for: model.route.filters.mailAccount ?? historyAccount)
+                            ?? model.db.mailboxes.first
+                    {
                         MailHistoryBar(m: model, mailbox: mailbox, selection: $historyAccount).id(mailbox.id)
                     }
                 }.background(Color.paper)

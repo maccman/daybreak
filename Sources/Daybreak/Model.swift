@@ -25,7 +25,7 @@ import SwiftUI
         var limit: Int
     }
     var searchRequest: SearchRequest? {
-        guard route.page == .search, route.thread == nil, !route.query.trimmed.isEmpty else { return nil }
+        guard route.page == .search, !route.query.trimmed.isEmpty else { return nil }
         return SearchRequest(query: route.query, filters: route.filters, generation: dbGeneration, limit: searchLimit)
     }
     private var resultsFor: SearchRequest?
@@ -287,11 +287,13 @@ import SwiftUI
     }
 
     private var allRows: [Item] {
-        if route.page == .search, route.thread != nil, !route.query.trimmed.isEmpty {
-            return results.prefix(searchLimit).compactMap { visibleItem($0.id) }
-        }
         if let key = searchRequest {
-            return resultsFor == key ? Array(results.prefix(searchLimit)) : []
+            if resultsFor == key { return Array(results.prefix(searchLimit)) }
+            // Opening a result marks it read. Keep the list in place during that refresh.
+            guard route.thread != nil, resultsFor?.query == key.query, resultsFor?.filters == key.filters else {
+                return []
+            }
+            return results.prefix(searchLimit).compactMap { visibleItem($0.id) }
         }
         if route.page == .people { return [] }
         let key = ListRequest(route, newest: newest, scope: inboxScope, now: clock)

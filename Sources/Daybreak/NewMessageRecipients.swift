@@ -1,6 +1,18 @@
 import DaybreakCore
 import SwiftUI
 
+extension Model {
+    func recentRecipients(from account: String) -> [String] {
+        let items = recentIDs.compactMap(visibleItem) + Array(rows.prefix(40))
+        return items.filter { $0.sample ? account.isEmpty : $0.mailAccount == account }.flatMap { item in
+            item.posts.suffix(8).reversed().compactMap { post -> String? in
+                guard let mail = post.mail else { return nil }
+                return post.mine ? (mail.to.count == 1 ? mail.to.first : nil) : mail.from
+            }
+        }
+    }
+}
+
 struct NewMessageRecipients: View {
     typealias Field = ComposeView.Field
     let m: Model
@@ -20,7 +32,8 @@ struct NewMessageRecipients: View {
     }
 
     private func name(_ email: String) -> String {
-        m.db.people.first { $0.email == email }?.name ?? m.photos.name(email)
+        m.db.people.first { $0.email == email }?.name ?? m.photos.google[from]?.contacts.first { $0.email == email }?
+            .name
             ?? samples.first { $0.email == email }?.name ?? email
     }
 
@@ -74,14 +87,14 @@ struct NewMessageRecipients: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: from) {
             // Recent activity only reorders people already available to the recipient picker.
-            recent =
-                m.recentIDs.compactMap { m.visibleItem($0)?.avatarEmail } + m.rows.prefix(40).compactMap(\.avatarEmail)
+            recent = m.recentRecipients(from: from)
         }
     }
 
     private var picker: some View {
         let field = editing == .cc ? $cc : $to
-        let search = RecipientSearch(field.wrappedValue, people: m.db.people, contacts: (m.photos.google[from]?.contacts ?? []) + samples)
+        let search = RecipientSearch(
+            field.wrappedValue, people: m.db.people, contacts: (m.photos.google[from]?.contacts ?? []) + samples)
         let suggestions = search.query.isEmpty ? search.recent(recent) : []
         let showAgents = editing == .to && to.isEmpty && cc.isEmpty
         let others = search.matches.filter { person in !suggestions.contains { $0.id == person.id } }
@@ -96,7 +109,7 @@ struct NewMessageRecipients: View {
                         LazyVStack(spacing: 0) {
                             if !suggestions.isEmpty {
                                 heading("Recent")
-                                HStack(spacing: 6) {
+                                HStack(alignment: .top, spacing: 6) {
                                     ForEach(suggestions) { person in
                                         Button {
                                             field.wrappedValue = search.completing(person)
@@ -107,7 +120,15 @@ struct NewMessageRecipients: View {
                                                     name: person.name, email: person.email,
                                                     agent: person.kind == .agent, size: 52)
                                                 Text(verbatim: person.name).lineLimit(1).font(.body.weight(.medium))
-                                            }.frame(maxWidth: .infinity).padding(.vertical, 9)
+                                                if suggestions.contains(where: {
+                                                    $0.id != person.id && $0.name == person.name
+                                                }) {
+                                                    Text(verbatim: person.email).font(.caption).foregroundStyle(
+                                                        .secondary
+                                                    )
+                                                    .lineLimit(1).truncationMode(.middle)
+                                                }
+                                            }.frame(maxWidth: 118).padding(.vertical, 9)
                                         }.buttonStyle(Hover(active: highlighted == person.id)).help(person.email)
                                             .id(person.id)
                                     }

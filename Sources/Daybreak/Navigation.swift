@@ -117,7 +117,7 @@ extension Model {
     }
 
     func startSearch() {
-        navigate(Route(page: .search))
+        showMailboxPage(.search)
         focusSearch += 1
     }
     // The main window can still be showing a sample when Settings hides or resets it.

@@ -60,20 +60,19 @@ struct Listing: View {
                 } description: {
                     Text(emptyHint)
                 } actions: {
-                    if filtered || m.inboxScope != .all {
+                    if needsConnection {
+                        Button("Connect Accounts") { m.showSettings(.connections) }
+                    } else if filtered || m.inboxScope != .all {
                         if m.route.filters.reportsOnly && !m.db.items.contains(where: \.isNotification) {
                             Button("Set Up Agents") { m.showSettings(.skills) }
                         }
-                        Button("Show All") {
-                            m.route.filters = .init()
-                            if m.route.page == .inbox { m.switchTab(.stream) }
+                        Button(filtered ? "Clear Filters" : "Show Stream") {
+                            if filtered { m.route.filters = .init() } else { m.switchTab(.stream) }
                         }
                     } else if m.route.page == .followUps && !triageEnabled {
                         Button(m.db.mailboxes.isEmpty ? "Connect Gmail…" : "Set Up AI Triage…") {
                             m.showSettings(m.db.mailboxes.isEmpty ? .connections : .triage)
                         }
-                    } else if m.db.connections.isEmpty && m.route.page == .inbox {
-                        Button("Connect Accounts") { m.showSettings(.connections) }
                     }
                 }
                 Spacer()
@@ -88,11 +87,15 @@ struct Listing: View {
             && m.db.preferences.triageSources?.contains(.gmail) == true
     }
 
+    private var needsConnection: Bool {
+        m.db.connections.isEmpty && m.route.page == .inbox && !filtered && !m.db.preferences.showSample
+    }
     private var filtered: Bool { m.route.filters != .init() }
     private var emptyTitle: String {
         if filtered { return "No matching conversations" }
         if m.route.page == .inbox && m.syncWarning != nil { return "No conversations on this Mac" }
         if m.route.page == .inbox && m.activeImport?.preparing == true { return "Preparing your inbox…" }
+        if needsConnection { return "Connect your first account" }
         if m.inboxScope == .priority { return "All quiet" }
         return switch m.route.page {
         case .followUps:
@@ -112,6 +115,7 @@ struct Listing: View {
         if m.route.page == .inbox && m.activeImport?.preparing == true {
             return "Recent conversations will appear here as Gmail syncs."
         }
+        if needsConnection { return "Choose the accounts you want to see in Daybreak." }
         if m.inboxScope != .all { return "Switch to Stream to see the rest of your inbox." }
         return switch m.route.page {
         case .followUps:
@@ -161,11 +165,7 @@ struct ConversationFilterMenu: View {
                 "Gmail account",
                 selection: Binding(
                     get: { m.route.filters.mailAccount },
-                    set: { value in
-                        m.route.filters.mailAccount = value
-                        m.route.filters.source = nil
-                        if value != nil { m.route.filters.reportsOnly = false }
-                    })
+                    set: m.filterMailbox)
             ) {
                 Text("All accounts").tag(nil as String?)
                 ForEach(m.db.mailboxes) { box in Text(verbatim: box.email).tag(Optional(box.email)) }

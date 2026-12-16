@@ -137,3 +137,27 @@ import Testing
     report.bucket = .closed
     #expect(!InboxFocus(db).includes(report, at: .now))
 }
+
+@Test @MainActor func suggestedReplyRequiresReviewAndUndoRestoresOnlyTheCustomerText() async throws {
+    try await withInbox { model in
+        var item = Samples.support()
+        item.write("Private team draft", for: .team)
+        model.db.items = [item]
+        model.open(item.id)
+        let suggestion = try #require(model.db.conversation(for: item).suggestion)
+        #expect(model.pendingSend == nil && item.text(for: suggestion.audience).isEmpty)
+        model.edit(item.id) { $0.teamTo = [] }
+        #expect(throws: Problem.self) { try model.queueSuggestedReply(suggestion) }
+        #expect(model.pendingSend == nil && model.item?.text(for: suggestion.audience) == "")
+        model.edit(item.id) { $0.teamTo = item.teamTo }
+        try model.queueSuggestedReply(suggestion)
+        let pending = try #require(model.pendingSend)
+        #expect(pending.sample && pending.message.text == suggestion.text)
+        #expect(pending.message.to == "anna@pine.example" && pending.message.bcc == suggestion.recipients.bcc)
+        model.undoSend(pending.id)
+        await pending.job.value
+        #expect(model.item?.replyProposal == nil && model.item?.text(for: suggestion.audience) == suggestion.text)
+        #expect(model.item?.text(for: .team) == "Private team draft")
+        #expect(model.item?.posts == item.posts)
+    }
+}

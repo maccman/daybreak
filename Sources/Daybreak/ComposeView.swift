@@ -60,6 +60,7 @@ struct ComposeView: View {
         }
         .onChange(of: draft) { _, value in
             m.db.keep(value)
+            if m.newMessage?.id == value.id { m.composing = value }
             warning = nil
         }
     }
@@ -67,7 +68,8 @@ struct ComposeView: View {
     private var newMessage: some View {
         VStack(spacing: 12) {
             NewMessageRecipients(
-                m: m, from: draft.from, to: $draft.to, cc: $draft.cc, showCc: $showCc, edit: $editRecipients, focus: $focus,
+                m: m, from: draft.from, to: $draft.to, cc: $draft.cc, showCc: $showCc, edit: $editRecipients,
+                focus: $focus,
                 next: .body
             )
             .frame(minHeight: 135)
@@ -122,15 +124,19 @@ struct ComposeView: View {
                 }
                 moreActions
             } label: {
-                Image(systemName: "plus").frame(width: 30, height: 30)
-            }.menuIndicator(.hidden).menuStyle(.button).buttonStyle(.glass).buttonBorderShape(.circle)
-                .fixedSize().accessibilityLabel("Message options").help("Add a subject, Cc, attachments or requests")
+                Image(systemName: "plus").font(.system(size: 16, weight: .medium))
+                    .frame(width: 36, height: 36).contentShape(.circle)
+            }.menuIndicator(.hidden).menuStyle(.button).buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle).padding(.bottom, 5)
+                .accessibilityLabel("Message options").help("Add a subject, Cc, attachments or requests")
             HStack(alignment: .bottom, spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
                     if showSubject || !draft.subject.isEmpty {
-                        TextField("Subject", text: $draft.subject)
-                            .font(.callout.weight(.medium)).focused($focus, equals: .subject)
-                            .onSubmit { focus = .body }
+                        TextField(
+                            draft.text.trimmed.isEmpty ? "Subject" : draft.conversationSubject, text: $draft.subject
+                        )
+                        .accessibilityLabel("Subject").font(.callout.weight(.medium)).focused($focus, equals: .subject)
+                        .onSubmit { focus = .body }
                         Divider()
                     }
                     // Measure up to six lines while keeping TextEditor's selection and Return behavior.
