@@ -39,6 +39,19 @@ If a delivery is uncertain, use **Drafts & saved → Check Sent**. Daybreak chec
 
 See Google’s [desktop flow](https://developers.google.com/identity/protocols/oauth2/native-app) and [thread guide](https://developers.google.com/workspace/gmail/api/guides/threads).
 
+## Google Drive, Docs and Sheets
+
+Connect one account under **Google Drive**. It can differ from your Gmail address. Reconnect checks the Drive account identity before replacing the credential. To switch accounts, disconnect the old one first. [Set up Google sign-in and choose permissions](GOOGLE.md#google-drive-docs-and-sheets).
+
+- Press **⌘9** or choose **Go → Google Drive**. Search sends the file name query to Google. Filter by type, browse folders, or switch to **Starred** or **Shared with me**. Choose **Load More** for the next page. The ordinary sidebar search and Quick Lookup search imported conversations locally.
+- Double-click a Doc or Sheet to preview it. Docs shows text and table values across tabs. Sheets shows formatted values in up to A1–Z100 of a visible grid tab. Open the original in your browser for editing, other file types or the complete layout. A preview button under a recognized file link fetches the file only when clicked.
+- Choose **New** to create a Doc from plain text or a Sheet from tab-separated rows. Sheets treats every value as text. You can also choose **Google Docs…** in a workspace document or **Export to Google Sheets…** in Tracked Requests. Review the destination account and contents before choosing **Create**. These actions create separate files in My Drive. Future edits in Daybreak stay local. If creation is interrupted, check Drive before trying again.
+- Use **Insert Google Drive Link…** in the new message or full reply menu, or the link button in an inline reply. This appends a URL to the draft. Check sharing in Google before sending.
+
+Each sync checks up to 20 recently modified files and one page of up to 50 [comment threads](https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/list) per file modified in the last 30 days. Each open comment becomes a conversation with its replies and up to 500 characters of quoted context. A resolved comment moves to Archive when seen again. Archiving in Daybreak leaves the original open. Older, inaccessible and deleted threads can remain in local history. **Refresh Comment** checks a specific thread even outside the recent window.
+
+By default, Daybreak can reply only on files authorized for this app, and only if your account can comment. To reply elsewhere, reconnect and enable **Allow replies on existing Drive files**. Google requires full Drive access in that mode. Daybreak shows the file, comment, account and reply for confirmation, then checks the current comment revision before posting. Other people with access to the file may see the reply. Check Google before retrying any uncertain delivery.
+
 ## Slack
 
 Install a [Slack app](https://api.slack.com/apps) in your workspace with **user token** scopes `search:read` and, to reply, `chat:write`. Reinstall after changing scopes. Paste the user token in Connections. A bot token won’t work for user search.
@@ -61,7 +74,7 @@ Daybreak queries the 40 most recently updated assignments, skips completed or ca
 
 Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/DaybreakCore/Agent.swift) are required. Choose the writing assistant in **Settings → Agents**. Expand a tool to choose its executable in Finder or enter an absolute path. Choose **Use Automatic Detection** to clear an override. Automatic detection prefers the copy of Codex inside ChatGPT when installed. Detection checks for a binary only. To use a signed-in CLI for priority and categories, choose it separately in [Settings → Triage](TRIAGE.md).
 
-A request includes up to 20 recent messages and your writing preferences. Private notes from earlier versions stay out of the prompt. Drafting can include the current reply draft. Style matching may add up to three previous replies to the same correspondent in that account. Automatic drafting submits up to three changed priority threads per service per sync, excluding the initial Gmail sync. Gmail drafts require a tracked request or a user rule that assigns the incoming thread to Needs you. Both options default off. Your CLI may contact its model provider and use your plan or API quota.
+A request includes up to 20 recent messages and your writing preferences. Private notes from earlier versions stay out of the prompt. Drafting can include the current reply draft. Style matching may add up to three previous replies to the same correspondent in that account. Automatic drafting submits up to three changed priority threads per service per sync, excluding Drive comments and the initial Gmail sync. Gmail drafts require a tracked request or a user rule that assigns the incoming thread to Needs you. Both options default off. Your CLI may contact its model provider and use your plan or API quota.
 
 ## Disconnecting
 

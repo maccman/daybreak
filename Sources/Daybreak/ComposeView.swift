@@ -6,6 +6,7 @@ struct ComposeView: View {
     let m: Model
     @State var draft: MailDraft
     @State var warning: String?
+    @State private var browsingDrive = false
     @State private var suggestions: RequestSuggestions?
     @State private var showCc = false
     @State private var showSubject = false
@@ -34,6 +35,13 @@ struct ComposeView: View {
             }
         }
         .interactiveDismissDisabled()
+        .sheet(isPresented: $browsingDrive) {
+            DriveBrowser(m: m) { url in
+                draft.text = draft.text.appendingDriveLink(url)
+                selection = TextSelection(insertionPoint: draft.text.endIndex)
+                focus = .body
+            }
+        }
         .sheet(item: $suggestions) { snapshot in
             SuggestionView(snapshot: snapshot) { proposed in
                 guard snapshot.matches(draft, people: m.db.people) else {
@@ -301,6 +309,7 @@ struct ComposeView: View {
     }
 
     @ViewBuilder private var moreActions: some View {
+        Button("Insert Google Drive Link…", systemImage: "link") { browsingDrive = true }
         if draft.cc.isEmpty {
             Button(showCc ? "Hide Cc" : "Add Cc") {
                 showCc.toggle()

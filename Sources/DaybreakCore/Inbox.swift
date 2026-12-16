@@ -2,6 +2,7 @@ import Foundation
 
 package enum Source: String, Codable, Sendable, CaseIterable, Identifiable {
     case gmail = "Gmail"
+    case drive = "Google Drive"
     case slack = "Slack"
     case github = "GitHub"
     case linear = "Linear"
@@ -47,6 +48,7 @@ package struct Post: Identifiable, Codable, Sendable, Equatable {
 /// Destination metadata is supplied by the connector, never parsed from a model response.
 package enum Destination: Codable, Equatable, Sendable {
     case gmail(thread: String, to: String, messageID: String, subject: String)
+    case drive(file: DriveFile, comment: String, resolved: Bool)
     case slack(channel: String, timestamp: String)
     case github(repo: String, number: Int)
     case linear(issue: String)
@@ -112,6 +114,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         var text =
             "\(sender) \(source.rawValue) \(title) \(context) \(draft) \(document ?? "") \(decision?.category.rawValue ?? "")"
         for post in posts {
+            if source == .drive { text += " \(post.author)" }
             if let from = post.mail?.from { text += " \(from)" }
         }
         if let conversationDrafts {
@@ -144,6 +147,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var destinationName: String {
         switch destination {
         case .gmail(_, let email, _, _): return email
+        case .drive(let file, _, _): return file.name + " · " + (posts.first?.author ?? "Drive") + "’s comment"
         case .slack: return context
         case .github(let repo, let number): return "\(repo) #\(number)"
         case .linear: return context
@@ -316,6 +320,7 @@ package struct Inbox: Codable, Sendable {
     package var preferences = Preferences()
     package var services: [Source] = []
     package var synced: [Connection: Date] = [:]
+    package var driveAccount: DriveAccount?
     package var mailboxes: [Mailbox] = []
     package var teammates: Set<String>?
     package var directory: [Identity]?
@@ -367,6 +372,13 @@ package struct Inbox: Codable, Sendable {
             if let i = positions[item.id] {
                 let old = items[i]
                 if old.revision == item.revision {
+                    if item.source == .drive {
+                        // Renames and permission changes don't reopen a discussion.
+                        items[i].destination = item.destination
+                        items[i].title = item.title
+                        items[i].link = item.link
+                        continue
+                    }
                     guard item.source == .gmail, let mail = item.posts.last?.mail else { continue }
                     // A header-only backfill must preserve all local state.
                     if old.posts.last?.mail == nil {
@@ -381,11 +393,13 @@ package struct Inbox: Codable, Sendable {
                     }
                     continue
                 }
+                if item.source == .drive, item.date < JSON(old.revision).date { continue }
                 guard item.date >= old.date || (old.posts.last?.mine == true && old.posts.last?.mail == nil)
                 else { continue }
                 item.mergeLocalState(from: old, rules: rules, protectedMail: protected)
                 items[i] = item
             } else {
+                if item.driveResolved { continue }
                 Triage.sort(&item, rules: rules, protectedMail: protected)
                 positions[item.id] = items.count
                 items.append(item)
@@ -457,7 +471,15 @@ extension Item {
         pinned = old.pinned
         Triage.sort(&self, rules: rules, protectedMail: protectedMail)
 
-        if let last = old.posts.last, last.mine, posts.last?.mail == nil, posts.last?.text == last.text {
+        if driveResolved {
+            bucket = .closed
+            unread = false
+            reason = "Resolved in Drive"
+            return
+        }
+        if source != .drive, let last = old.posts.last, last.mine, posts.last?.mail == nil,
+            posts.last?.text == last.text
+        {
             posts[posts.count - 1].mine = true
             posts[posts.count - 1].author = "You"
             bucket = old.bucket

@@ -91,19 +91,34 @@ extension Model {
             do {
                 if !item.sample {
                     guard db.services.contains(item.source) else { throw Problem("Account disconnected.") }
-                    let token = try await Vault.get(item.source).access()
-                    try await Service(token: token).reply(to: item, text: item.draft)
+                    let service = try await access.service(for: .service(item.source))
+                    guard lookup(item.id)?.canSend(reviewed: item) == true,
+                        canReply(item)
+                    else {
+                        throw Problem("Check this conversation and your account before sending.")
+                    }
+                    try await service.reply(to: item, text: item.draft)
                 }
                 edit(item.id) {
+                    if $0.draft == item.draft {
+                        $0.draft = ""
+                        $0.draftedBy = nil
+                    }
+                    if item.source == .drive && $0.revision != item.revision { return }
                     $0.posts.append(Post("You", item.draft, mine: true))
-                    $0.draft = ""
-                    $0.draftedBy = nil
                     $0.bucket = .active
                     $0.reason = "You replied last"
                     $0.wake = nil
                 }
                 save()
                 notify(item.sample ? "Sample reply saved locally" : "Sent via \(item.source.rawValue)")
+                if item.source == .drive && !item.sample {
+                    // A confirmed reply has a new Drive revision. Refresh it without retrying the write.
+                    try? await refreshComment(item)
+                }
+            } catch DriveError.changed {
+                self.error = DriveError.changed.localizedDescription
+                try? await refreshComment(item)
             } catch {
                 self.error =
                     "Delivery unconfirmed. Check \(item.source.rawValue) before retrying.\n\(error.localizedDescription)"

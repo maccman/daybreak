@@ -347,6 +347,9 @@ struct ConversationView: View {
                         .buttonStyle(.link).font(.callout)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
+                    if m.db.driveAccount != nil {
+                        InsertDriveLink(m: m, text: value).id(mode.key)
+                    }
                     TextField(c.placeholder(for: mode, names: m.photos), text: value, axis: .vertical)
                         .id(mode.key).focused($writing, equals: mode).textFieldStyle(.plain)
                         .font(.system(size: 15)).lineLimit(1...6).lineSpacing(3)

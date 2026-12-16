@@ -4,7 +4,7 @@
 
 [![Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml/badge.svg)](https://github.com/maccman/daybreak/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/maccman/daybreak)](https://github.com/maccman/daybreak/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Follow-ups shows email that AI thinks is still waiting on you. Daybreak also collects local agent notifications, Slack, GitHub and Linear.
+A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Follow-ups shows email that AI thinks is still waiting on you. Daybreak also collects Google Drive comments, local agent notifications, Slack, GitHub and Linear.
 
 [Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Agent notifications](docs/AGENT-NOTIFICATIONS.md) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
@@ -66,6 +66,12 @@ Select text and choose **More → Add request** to give each recipient a separat
 Use **More → Suggest requests** to extract questions from a draft with Claude Code or Codex. Check the owners and dates before adding them. On ordinary mail, **Track privately** keeps a reminder on this Mac.
 
 For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its runner needs a separate mailbox. [Agent mailbox setup and pilot checklist](docs/AGENT-MAIL.md)
+
+### Google Drive, Docs and Sheets
+
+Connect **Google Drive** separately in **Settings → Connections**. Press **⌘9** to browse recent, starred and shared files or search by name. Choose **Preview** to read a Google Doc or switch between tabs in a Google Sheet. Use **New** to create either file type. The **+** menu in a new message and the link button in an inline reply insert a Drive link without changing who can open it.
+
+Recent Drive comments appear as conversations. Open the original comment, preview the file, or review and send a reply when authorized. A workspace document can become a new Google Doc. In **Go → Tracked Requests**, export the filtered list to a new Sheet after reviewing the rows. [Permissions and import limits](docs/CONNECTIONS.md#google-drive-docs-and-sheets)
 
 ### Reading email
 
@@ -132,12 +138,13 @@ Open **Stream** and use **View options → Agent reports only** to see every act
 | ⌘1 / ⌘2 / ⌘3 | Inbox / Stream / Archive |
 | ⌘4 / ⌘5 / ⌘6 | Connections / Drafts & saved / Follow-ups |
 | ⌘7 / ⌘8 | Newsletters / Updates |
+| ⌘9 | Browse Google Drive |
 | ⌘N / ⇧⌘N | New message / New agent conversation |
 | ⌘, / ⌘/ | Settings / Keyboard shortcuts |
 
 ## Scope of this release
 
-Daybreak supports multiple Gmail accounts and one account each for Slack, GitHub and Linear. Sync imports bounded recent results and keeps a local history. It does not mirror every change in a remote mailbox. See [the exact import and reply behavior](docs/CONNECTIONS.md). There is no shared team server or hosted co-editing. Shared requests use Gmail for delivery. Each Mac rebuilds its own view from the messages that reached its mailbox. It does not train a personal model.
+Daybreak supports multiple Gmail accounts and one account each for Google Drive, Slack, GitHub and Linear. Sync imports bounded recent results and keeps a local history. It does not mirror every change in a remote mailbox. See [the exact import and reply behavior](docs/CONNECTIONS.md). There is no shared team server or hosted co-editing. Shared requests use Gmail for delivery. Each Mac rebuilds its own view from the messages that reached its mailbox. It does not train a personal model.
 
 ## Development
 

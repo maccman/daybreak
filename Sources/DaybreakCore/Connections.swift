@@ -94,6 +94,7 @@ extension Inbox {
         setPaused(false, for: connection)
         synced[connection] = nil
         if case .service(let source) = connection {
+            if source == .drive { driveAccount = nil }
             services.removeAll { $0 == source }
             items.removeAll { !$0.sample && $0.source == source }
             rules.removeAll { $0.source == source }

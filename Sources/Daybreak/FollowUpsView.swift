@@ -4,6 +4,7 @@ import SwiftUI
 struct TrackedRequestsView: View {
     @Bindable var m: Model
     @State private var query = ""
+    @State private var exportSheet = false
 
     var body: some View {
         let entries = m.overview.trackedEntries.filter { entry in
@@ -14,6 +15,7 @@ struct TrackedRequestsView: View {
             return text.localizedCaseInsensitiveContains(query)
         }
         let groups = Dictionary(grouping: entries, by: \.section)
+        let exportable = entries.filter { !$0.request.privateOnly && m.lookup($0.itemID)?.sample == false }
         VStack(spacing: 0) {
             if entries.isEmpty {
                 ContentUnavailableView(
@@ -50,7 +52,18 @@ struct TrackedRequestsView: View {
                     Text("Open").tag(false)
                     Text("History").tag(true)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 145)
+                if m.db.driveAccount?.canCreate == true {
+                    Button("Export to Google Sheets…", systemImage: "tablecells") { exportSheet = true }
+                        .disabled(exportable.isEmpty)
+                        .help(
+                            "Export filtered requests to Google Sheets. Private and sample requests stay on this Mac.")
+                }
             }
+        }
+        .sheet(isPresented: $exportSheet) {
+            NewDriveFile(
+                m: m, kind: .sheet, title: m.route.history ? "Request history" : "Open requests",
+                content: TrackedEntry.spreadsheet(exportable) ?? "")
         }
     }
 

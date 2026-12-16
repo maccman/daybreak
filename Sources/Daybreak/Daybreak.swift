@@ -16,7 +16,7 @@ struct DaybreakApp: App {
 
     var body: some Scene {
         Window("Daybreak", id: "main") {
-            RootView(model: model).environment(model.photos)
+            RootView(model: model).environment(model.photos).environment(model)
                 .preferredColorScheme(appearance)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     model.stop()
@@ -67,6 +67,10 @@ struct DaybreakApp: App {
                 Button("Updates") { model.navigate(Route(page: .updates)) }.keyboardShortcut("8")
                 Button("Tracked Requests") { model.navigate(Route(page: .requests)) }
                 Button("Drafts & Saved") { model.showMailboxPage(.workspace) }.keyboardShortcut("5")
+                Button("Google Drive…") {
+                    model.showDrive = true
+                    openWindow(id: "main")
+                }.keyboardShortcut("9")
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")
                 Divider()
                 Button("Later") { model.navigate(Route(page: .later)) }
@@ -240,6 +244,7 @@ struct RootView: View {
             }
             .sheet(item: replySheet) { draft in ComposeView(m: model, draft: draft) }
             .sheet(item: $model.newAgent) { source in NewChat(m: model, agent: source) }
+            .sheet(isPresented: $model.showDrive) { DriveBrowser(m: model) }
             .sheet(isPresented: $model.showKeys) { KeysView() }
             .alert("Daybreak", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } }))
         {
@@ -480,7 +485,9 @@ struct Mark: View {
         })
     var body: some View {
         Group {
-            if let image = Self.images[source] {
+            if source == .drive {
+                Image(systemName: "externaldrive.fill").resizable().scaledToFit().foregroundStyle(.blue)
+            } else if let image = Self.images[source] {
                 Image(nsImage: image).renderingMode([.gmail, .slack].contains(source) ? .original : .template)
                     .resizable().scaledToFit()
                     .foregroundStyle(

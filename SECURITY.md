@@ -52,6 +52,14 @@ Use trusted, up-to-date CLIs. Daybreak uses a private temporary working director
 
 Official builds fetch the signed feed and updates from GitHub Releases using Sparkle. Both automatic checks and automatic installation can be turned off in Settings. The update signing key is separate from Apple Developer ID signing. See [release verification](docs/RELEASING.md).
 
+## Google Drive
+
+Drive has a [separate Google grant](docs/GOOGLE.md#google-drive-docs-and-sheets) in Keychain. By default the app requests read access to all accessible Drive files and write access to app-authorized files. Enabling replies on existing files requests full Drive access, including permission to delete files. Daybreak implements creation and confirmed comment replies. It does not change sharing permissions, overwrite existing documents or delete files.
+
+Drive search sends queries to Google. File metadata, comment text, authors, quoted excerpts and original links for imported discussions are stored in the local inbox. A link can include a resource key. Treat copied links and exported threads as sensitive. Drive previews are fetched on demand and kept in memory. They are excluded from triage, summaries and drafting. Imported comments can be summarized locally, and enabling Google Drive in Triage can send the subject and an excerpt to the selected provider. Automatic drafting skips Drive comments. Explicit writing requests include the conversation.
+
+Creating a Doc or Sheet uploads the reviewed title and contents to the displayed Drive account. The Tracked Requests export includes only the request, owner, due date and status for filtered non-private, non-sample entries. Disconnecting Drive removes local imports and the grant. Files in Drive, links inserted in other conversations and separate exports remain.
+
 ## Brand logos
 
 **Show BIMI brand logos** is off by default. When enabled, displaying an incoming Gmail sender without a contact photo can trigger a lookup. Daybreak requires a matching Gmail DMARC pass and checks the domain’s enforcement policy. It queries [Google Public DNS](https://developers.google.com/speed/public-dns/docs/doh/json) for domain records, then requests the mark certificate from the HTTPS host published in DNS. These direct connections can disclose your IP address and the time the inbox or message was displayed. A sender could use a unique subdomain to recognize a request. Daybreak sends no mailbox token, email address or message text. It uses public IPv4 destinations on port 443, with no proxy, cookies or redirects.

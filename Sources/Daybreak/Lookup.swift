@@ -12,9 +12,10 @@ enum LookupScope: String, CaseIterable {
 enum DestinationCommand: Hashable {
     case newMessage
     case go(MailboxTab)
-    case settings, sidebar, drafts, people, later, requests, newsletters, updates, connections, newAgent
+    case settings, sidebar, drive, drafts, people, later, requests, newsletters, updates, connections, newAgent
     func label(compact: Bool) -> String {
         switch self {
+        case .drive: "Google Drive"
         case .drafts: "Drafts & Saved"
         case .people: "People"
         case .later: "Later"
@@ -31,6 +32,7 @@ enum DestinationCommand: Hashable {
     }
     var symbol: String {
         switch self {
+        case .drive: "externaldrive"
         case .drafts: "bookmark"
         case .people: "person.2"
         case .later: "clock"
@@ -49,6 +51,7 @@ enum DestinationCommand: Hashable {
         switch self {
         case .newAgent: ["⇧", "⌘", "N"]
         case .connections: ["⌘", "4"]
+        case .drive: ["⌘", "9"]
         case .drafts: ["⌘", "5"]
         case .newsletters: ["⌘", "7"]
         case .updates: ["⌘", "8"]
@@ -63,6 +66,7 @@ enum DestinationCommand: Hashable {
     }
     var aliases: String {
         switch self {
+        case .drive: "google docs sheets spreadsheet files"
         case .newMessage: "compose write email"
         case .go: "open view"
         case .settings: "preferences configure"
@@ -206,7 +210,7 @@ struct LookupRow: Identifiable {
         if scope == .commands || scope == .all {
             let commands: [DestinationCommand] = [
                 .newMessage, .go(.inbox), .go(.stream), .go(.archive), .newAgent,
-                .drafts, .people, .later, .requests, .newsletters, .updates, .settings, .connections, .sidebar,
+                .drafts, .drive, .people, .later, .requests, .newsletters, .updates, .settings, .connections, .sidebar,
             ]
             let words = key.query.split(whereSeparator: \.isWhitespace)
             for cmd in commands {
@@ -233,7 +237,7 @@ extension Model {
                 choices.append(.reply)
             }
             if !conversation.members.isEmpty && !conversation.internalOnly { choices.append(.team) }
-        } else if !item.isNotification {
+        } else if !item.isNotification && canReply(item) {
             choices.append(.reply)
         }
         if item.inInbox { choices.append(item.pinned == true ? .unpin : .pin) }
@@ -252,6 +256,7 @@ extension Model {
             case .go(let tab): switchTab(tab)
             case .settings: showSettings(.general)
             case .sidebar: toggleSidebar += 1
+            case .drive: showDrive = true
             case .drafts: showMailboxPage(.workspace)
             case .people: navigate(Route(page: .people))
             case .later: navigate(Route(page: .later))

@@ -5,6 +5,7 @@ import SwiftUI
 struct MessageBody: View, Equatable {
     let post: Post
     var speaker: String?
+    @Environment(Model.self) private var model: Model?
     @State private var original = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -21,6 +22,9 @@ struct MessageBody: View, Equatable {
             .font(.system(size: 15)).lineSpacing(styled ? 3 : 1)
             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(speaker.map { "\($0), \(compact)" } ?? compact, isEnabled: speaker != nil)
+            if compact.localizedCaseInsensitiveContains(".google.com/"), let model, model.db.driveAccount != nil {
+                DriveLinks(m: model, text: compact)
+            }
             if post.messageText != compact {
                 let title = "Show original with signature and quoted text"
                 Button {

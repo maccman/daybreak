@@ -26,6 +26,9 @@ struct ThreadView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 17) {
                         metadata
+                        if case .drive(let file, _, _) = item.destination {
+                            DriveThreadFile(m: m, item: item, file: file)
+                        }
                         if !item.requests.isEmpty { ThreadRequests(m: m, item: item, requests: item.requests) }
                         ForEach(item.posts) { post in
                             if m.boundary(for: item) == post.id { UnreadDivider() }
@@ -92,7 +95,7 @@ struct ThreadView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if item.source.agent && !item.isNotification {
                         agentBar
-                    } else if !item.source.agent && m.db.replyDraft(for: item) == nil {
+                    } else if !item.source.agent && m.canReply(item) && m.db.replyDraft(for: item) == nil {
                         composer
                     }
                 }
@@ -108,8 +111,15 @@ struct ThreadView: View {
         .sheet(item: $pending) { frozen in
             VStack(alignment: .leading, spacing: 15) {
                 Label("Send via \(frozen.source.rawValue)?", systemImage: "paperplane").font(.title3.weight(.semibold))
-                Text("To \(frozen.destinationName)").textSelection(.enabled)
-                Text(frozen.title).foregroundStyle(Color.dim).lineLimit(2)
+                if frozen.source == .drive, let account = m.db.driveAccount {
+                    Text(verbatim: frozen.destinationName).textSelection(.enabled).lineLimit(2)
+                    Text(verbatim: frozen.posts.first?.text ?? "").lineLimit(3).foregroundStyle(.secondary)
+                    Text("Reply as \(account.email). People with access to the file may see this comment.")
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text("To \(frozen.destinationName)").textSelection(.enabled)
+                    Text(frozen.title).foregroundStyle(Color.dim).lineLimit(2)
+                }
                 ScrollView {
                     Text(frozen.draft).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(12).background(Color.shell, in: .rect(cornerRadius: 10)).frame(height: 170)
@@ -161,7 +171,7 @@ struct ThreadView: View {
                 Label(category.rawValue, systemImage: "tag").help("Category assigned by automatic triage")
             }
             Text(item.reason).fontWeight(.medium)
-            if let link = item.link, link.scheme == "https" {
+            if item.source != .drive, let link = item.link, link.scheme == "https" {
                 Link(destination: link) { Image(systemName: "arrow.up.right.square") }.help("Open original")
             }
         }.font(.system(size: 12.5)).foregroundStyle(Color.dim)
@@ -261,6 +271,7 @@ struct ThreadView: View {
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule) }
     }
     private var replyTitle: String {
+        if item.source == .drive { return "Reply to comment" }
         guard item.source == .gmail else { return "Reply in thread" }
         guard !item.sample, let reply = try? MailDraft(reply: item, from: item.mailAccount ?? "", all: true)
         else { return "Reply to \(item.sender)" }
@@ -386,6 +397,7 @@ struct DocumentEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var content = ""
     @State private var discarding = false
+    @State private var creatingDoc = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -394,6 +406,9 @@ struct DocumentEditor: View {
                 Spacer()
                 ShareLink(item: content) { Label("Share", systemImage: "square.and.arrow.up") }.disabled(
                     content.trimmed.isEmpty)
+                if m.db.driveAccount?.canCreate == true {
+                    Button("Google Docs…") { creatingDoc = true }.disabled(content.trimmed.isEmpty)
+                }
                 Button("Export…") { m.export(item, content: content) }.disabled(content.trimmed.isEmpty)
             }
             Text(item.title).foregroundStyle(Color.dim).lineLimit(1)
@@ -414,6 +429,9 @@ struct DocumentEditor: View {
             }
         }.padding(22).frame(width: 620, height: 500)
             .onAppear { content = item.document ?? "# \(item.title)\n\n" }
+            .sheet(isPresented: $creatingDoc) {
+                NewDriveFile(m: m, kind: .doc, title: item.title, content: content)
+            }
             .alert("Remove this document from your workspace?", isPresented: $discarding) {
                 Button("Remove", role: .destructive) {
                     m.edit(item.id) { $0.document = nil }

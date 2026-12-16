@@ -152,8 +152,18 @@ extension Model {
             incoming = []
         } else {
             connection = Connection.service(source)
-            incoming = try await service.sync(source, slackQuery: slackQuery ?? db.preferences.slackSearch)
-            updated = db
+            if source == .drive {
+                let scopes = credential.scopes ?? []
+                let purpose: GoogleAccess.Purpose = scopes.contains(GoogleAccess.drive) ? .driveReplies : .drive
+                try purpose.validate(scopes)
+                let account = try await service.driveUser(previous: db.driveAccount, scopes: scopes)
+                incoming = try await service.driveThreads(account: account)
+                updated = db
+                updated.driveAccount = account
+            } else {
+                incoming = try await service.sync(source, slackQuery: slackQuery ?? db.preferences.slackSearch)
+                updated = db
+            }
             if !updated.services.contains(source) { updated.services.append(source) }
             if source == .slack, let slackQuery { updated.preferences.slackSearch = slackQuery }
         }
@@ -370,6 +380,11 @@ extension Model {
 
     func collect(_ connection: Connection, token: String, older: Bool = false) async throws -> ([Item], MailBatch?) {
         let service = Service(token: token, transport: access.transport)
+        if connection.source == .drive {
+            guard let previous = db.driveAccount else { throw SyncFailure.signIn }
+            let account = try await service.driveUser(previous: previous)
+            return (try await service.driveThreads(account: account), nil)
+        }
         guard connection.source == .gmail else {
             return (try await service.sync(connection.source, slackQuery: db.preferences.slackSearch), nil)
         }
@@ -383,6 +398,14 @@ extension Model {
             })
         let batch = try await service.syncMail(previous: box, known: ids, quickStart: true, older: older)
         return (batch.items, batch)
+    }
+
+    func refreshComment(_ item: Item) async throws {
+        guard let account = db.driveAccount else { throw SyncFailure.signIn }
+        let service = try await driveService()
+        let thread = try await service.driveThread(item, account: account)
+        guard db.driveAccount == account, lookup(item.id) != nil else { return }
+        merge([thread])
     }
 
     func integrate(_ incoming: [Item], batch: MailBatch?) {
@@ -453,7 +476,9 @@ extension Model {
         guard arrivals == nil, db.preferences.autoDraft else { return }
         var remaining = 3
         for item in db.items where roots.contains(item.id) && item.bucket == .needs && item.draft.isEmpty {
-            guard db.mailbox(for: item.mailAccount)?.localAutomationOnly != true, db.replyDraft(for: item) == nil else {
+            guard item.source != .drive, db.mailbox(for: item.mailAccount)?.localAutomationOnly != true,
+                db.replyDraft(for: item) == nil
+            else {
                 continue
             }
             if item.usesTimeline {

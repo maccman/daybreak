@@ -63,6 +63,7 @@ package struct Transport: Sendable {
         case 400 where request.url?.host == "oauth2.googleapis.com": throw SyncFailure.signIn
         case 403 where String(decoding: data, as: UTF8.self).lowercased().contains("ratelimitexceeded"):
             throw SyncFailure.throttle(60)
+        case 403...404 where Service.driveHosts.contains(request.url?.host ?? ""): throw DriveError.unavailable
         case 401, 403: throw SyncFailure.signIn
         case 404 where request.url?.host == "gmail.googleapis.com": throw MailError.missing
         case 429:
@@ -107,6 +108,7 @@ extension String {
 }
 
 package struct Service: Sendable {
+    fileprivate static let driveHosts = ["www.googleapis.com", "docs.googleapis.com", "sheets.googleapis.com"]
     let token: String
     let transport: Transport
     package init(token: String, transport: Transport = .live) {
@@ -121,12 +123,15 @@ package struct Service: Sendable {
         -> JSON
     {
         guard var url = URLComponents(string: endpoint), url.scheme == "https", let host = url.host,
-            ["gmail.googleapis.com", "people.googleapis.com", "api.github.com", "slack.com", "api.linear.app"].contains(
-                host),
+            Self.driveHosts.contains(host)
+                || ["gmail.googleapis.com", "people.googleapis.com", "api.github.com", "slack.com", "api.linear.app"]
+                    .contains(host),
+            host != "www.googleapis.com" || url.path.hasPrefix("/drive/v3/"),
             !token.isEmpty, !token.contains(where: \.isNewline)
         else { throw Problem("Invalid service or credential.") }
         if !parameters.isEmpty || !additionalQuery.isEmpty {
             url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) } + additionalQuery
+            url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }
         guard let address = url.url else { throw Problem("Invalid service address.") }
         var req = URLRequest(url: address, timeoutInterval: 30)
@@ -150,6 +155,7 @@ package struct Service: Sendable {
     package func sync(_ source: Source, slackQuery: String = "to:me") async throws -> [Item] {
         switch source {
         case .gmail: return try await gmail()
+        case .drive: return try await driveThreads(account: driveUser())
         case .github: return try await github()
         case .slack: return try await slack(slackQuery)
         case .linear: return try await linear()
@@ -165,6 +171,8 @@ package struct Service: Sendable {
             draft.thread = thread
             let sender = try await mailSender(account: item.mailAccount)
             _ = try await deliver(draft.prepared(people: [], account: sender.email), senderName: sender.name)
+        case (.drive, .drive(let file, let comment, false)):
+            try await replyToDrive(file: file, comment: comment, revision: item.revision, text: text)
         case (.github, .github(let repo, let number)):
             guard Self.validRepo(repo), number > 0 else { throw Problem("Invalid issue.") }
             let result = try await request(

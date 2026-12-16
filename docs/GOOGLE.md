@@ -2,6 +2,20 @@
 
 Configured builds offer **Sign In with Google** under **Settings → Connections → Gmail**. To use a different OAuth project, select the custom client option. An unconfigured build supports **Import Desktop Client** directly.
 
+## Google Drive, Docs and Sheets
+
+Drive uses a separate desktop sign-in and Keychain entry. To use your own project, follow the desktop client and test audience steps below. Enable the [Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com), [Docs API](https://console.cloud.google.com/apis/library/docs.googleapis.com) and [Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com). Drive alone needs no Gmail, People or Gemini permissions.
+
+Under **Google Auth Platform → Data Access**, configure the [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) used by the modes you offer.
+
+| OAuth scope | Use in Daybreak |
+| --- | --- |
+| `https://www.googleapis.com/auth/drive.readonly` | Required in the default mode to find and preview existing files and read comments. Covers all accessible Drive files. |
+| `https://www.googleapis.com/auth/drive.file` | Requested alongside read access. Allows creating Docs and Sheets and commenting on files authorized for this app. Decline it for read-only use. |
+| `https://www.googleapis.com/auth/drive` | Requested on its own only when **Allow replies on existing Drive files** is on. This grants full Drive access, including edits and deletions. Daybreak uses the extra access for [comment replies](https://developers.google.com/workspace/drive/api/reference/rest/v3/replies/create). |
+
+In **Settings → Connections → Google Drive**, use **Import Desktop Client…** or the configured client and sign in. Test read-only access, file creation and replies separately with disposable test files. Check [Google’s review requirements](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) for the restricted read and full Drive scopes before public distribution.
+
 ## Gemini Decision 2
 
 New inboxes start with **Settings → Triage → Gemini Decision 2 → Google sign-in** selected and all sources off. Gemini sign-in is independent of Gmail. The [Google Cloud Decisions API](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions/developer-guide) uses a billed Cloud project. A Gemini app subscription alone does not provide this access.

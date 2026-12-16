@@ -1,3 +1,4 @@
+import DaybreakCore
 import Foundation
 import SwiftUI
 
@@ -10,6 +11,18 @@ enum MailTypography {
     )
     private static let links = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     private static let numbered = try! NSRegularExpression(pattern: #"^\d{1,3}[.)]\s"#)
+
+    static func driveLinks(_ text: String) -> [URL] {
+        guard text.utf8.count <= 120_000, text.localizedCaseInsensitiveContains(".google.com/") else { return [] }
+        var seen = Set<String>()
+        var results: [URL] = []
+        for match in links.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let url = match.url, let id = DriveFile.linkedID(url), seen.insert(id).inserted else { continue }
+            results.append(url)
+            if results.count == 5 { break }
+        }
+        return results
+    }
 
     static func styled(_ body: String) -> AttributedString {
         let text = reflow(body)

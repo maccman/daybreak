@@ -72,6 +72,7 @@ import SwiftUI
     var error: String?
     var reversal: Reversal?
     var showKeys = false
+    var showDrive = false
     var newAgent: Source?
     var composing: MailDraft? {
         didSet { if composing != nil { previewSendID = nil } }

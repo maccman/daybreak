@@ -22,11 +22,13 @@ package struct DesktopClient: Decodable, Sendable {
 
 package enum GoogleAccess {
     package enum Purpose: Sendable {
-        case gmail, gemini
+        case gmail, gemini, drive, driveReplies
 
         package var scopes: String {
             switch self {
             case .gmail: GoogleAccess.requestedScopes
+            case .drive: [GoogleAccess.driveRead, GoogleAccess.driveFile].joined(separator: " ")
+            case .driveReplies: GoogleAccess.drive
             case .gemini: GoogleAccess.cloud
             }
         }
@@ -37,6 +39,16 @@ package enum GoogleAccess {
                 guard granted?.contains(GoogleAccess.mail) == true else {
                     throw Problem("Gmail access was declined. Sign in again and allow reading and sending mail.")
                 }
+            case .drive:
+                guard granted?.contains(GoogleAccess.driveRead) == true, granted?.contains(GoogleAccess.drive) != true
+                else {
+                    throw Problem("Allow read access to Drive to browse files and sync comments.")
+                }
+            case .driveReplies:
+                guard granted?.contains(GoogleAccess.drive) == true else {
+                    throw Problem(
+                        "Drive access was declined. Turn off replies on existing files to use limited access.")
+                }
             case .gemini:
                 guard granted?.contains(GoogleAccess.cloud) == true else {
                     throw Problem("Google Cloud access was declined. Sign in again to use Gemini.")
@@ -45,6 +57,9 @@ package enum GoogleAccess {
         }
     }
 
+    package static let drive = "https://www.googleapis.com/auth/drive"
+    package static let driveRead = "https://www.googleapis.com/auth/drive.readonly"
+    package static let driveFile = "https://www.googleapis.com/auth/drive.file"
     package static let cloud = "https://www.googleapis.com/auth/cloud-platform"
     package static func validProject(_ id: String) -> Bool {
         (6...30).contains(id.utf8.count) && id.wholeMatch(of: /[a-z][a-z0-9-]*[a-z0-9]/) != nil
@@ -67,7 +82,7 @@ package enum GoogleAccess {
             "client_id": clientID, "redirect_uri": "http://127.0.0.1:\(port)/", "response_type": "code",
             "scope": purpose.scopes, "code_challenge_method": "S256",
             "code_challenge": challenge, "state": state, "access_type": "offline",
-            "prompt": purpose == .gmail ? "select_account consent" : "consent",
+            "prompt": purpose == .gemini ? "consent" : "select_account consent",
         ]
         url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let result = url.url else { throw Problem("Invalid sign-in URL.") }

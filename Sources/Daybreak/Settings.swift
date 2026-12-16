@@ -9,6 +9,8 @@ extension Source {
         switch self {
         case .gmail:
             "Start with recent conversations, requests and alerts. Daybreak sorts 30 days of Inbox and Sent on this Mac. You can load older mail in Search and choose AI triage separately."
+        case .drive:
+            "Browse Google Drive, preview Docs and Sheets, and sync recent comments. Daybreak asks to read your Drive and create files. You can decline creation and still browse."
         case .slack:
             "Paste a Slack user OAuth token (xoxp) with search:read. Add chat:write to reply. The search query controls which messages you import."
         case .github:
@@ -20,7 +22,7 @@ extension Source {
     }
     var setup: String {
         switch self {
-        case .gmail: "https://console.cloud.google.com/apis/credentials"
+        case .gmail, .drive: "https://console.cloud.google.com/apis/credentials"
         case .slack: "https://api.slack.com/apps"
         case .github: "https://github.com/settings/tokens"
         case .linear: "https://linear.app/settings/account/security"
@@ -32,6 +34,7 @@ extension Source {
     var scope: String {
         switch self {
         case .gmail: "Inbox and Sent · recent 30 days, then incremental"
+        case .drive: "Google Docs, Sheets and comments on recent files"
         case .github: "Issue and pull request notifications"
         case .slack: "Direct messages or a custom Slack search"
         case .linear: "Open issues assigned to you"
@@ -67,6 +70,7 @@ struct Connections: View {
         let linked = m.db.connections.contains(connection)
         let mailbox = m.db.mailbox(for: connection)
         let account = mailbox?.email
+        let drive = source == .drive ? m.db.driveAccount : nil
         let book = account.flatMap { m.photos.google[$0] }
         return HStack(spacing: 12) {
             if let account {
@@ -77,7 +81,7 @@ struct Connections: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(source.rawValue).fontWeight(.medium)
-                    if let account {
+                    if let account = account ?? drive?.email {
                         Text(verbatim: account).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(
                             account)
                     }
@@ -95,6 +99,14 @@ struct Connections: View {
                 } else {
                     Text(m.db.synced[connection].map { "Synced \($0.formatted())" } ?? source.scope)
                         .foregroundStyle(.secondary).font(.callout)
+                }
+                if let drive {
+                    Text(
+                        drive.allFiles
+                            ? "Replies on all files you can comment on"
+                            : drive.canCreate ? "Read Drive and create files" : "Read-only"
+                    )
+                    .foregroundStyle(.secondary).font(.caption)
                 }
                 if let issue = book?.issue {
                     Text(issue).foregroundStyle(.secondary).font(.callout)
@@ -268,11 +280,12 @@ struct AccountSheet: View {
     @State private var issue: String?
     @State private var advanced = false
     private let desktop = Credential.desktopClient
-    private var google: Bool { source == .gmail && oauth }
-    private var builtIn: Bool { source == .gmail && !advanced && desktop != nil }
+    @State private var driveReplies = false
+    private var google: Bool { (source == .gmail && oauth) || source == .drive }
+    private var builtIn: Bool { google && !advanced && desktop != nil }
     private var credentialLabel: String {
         switch source {
-        case .gmail where google: "Client secret"
+        case .gmail, .drive: google ? "Client secret" : "Access token"
         case .linear: "API key"
         case .slack: "User token"
         default: "Access token"
@@ -306,8 +319,22 @@ struct AccountSheet: View {
                     )
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if source == .drive {
+                Toggle("Allow replies on existing Drive files", isOn: $driveReplies).disabled(task != nil)
+                Text(
+                    "Google requires full Drive access for replies on arbitrary files, including permission to edit and delete files. Daybreak only creates new files and posts replies you confirm. With this off, replies are limited to files authorized for this app."
+                )
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .onAppear { driveReplies = m.db.driveAccount?.allFiles == true }
+            }
+            if source == .gmail || source == .drive {
                 if desktop != nil {
-                    Button(advanced ? "Use Daybreak sign-in" : "Use a custom client or token…") {
+                    Button(
+                        advanced
+                            ? "Use Daybreak sign-in"
+                            : source == .drive ? "Use a custom client…" : "Use a custom client or token…"
+                    ) {
                         advanced.toggle()
                         secret = ""
                         oauth = true
@@ -328,25 +355,25 @@ struct AccountSheet: View {
                                 issue = nil
                             }
                         }
-                        if google {
-                            GridRow {
-                                Color.clear.frame(width: 1, height: 1)
-                                Button("Import Desktop Client…") {
-                                    let panel = NSOpenPanel()
-                                    panel.allowedContentTypes = [.json]
-                                    guard panel.runModal() == .OK, let file = panel.url else { return }
-                                    do {
-                                        let imported = try DesktopClient.read(Data(contentsOf: file))
-                                        client = imported.id
-                                        secret = imported.secret
-                                        issue = nil
-                                    } catch { issue = error.localizedDescription }
-                                }
+                    }
+                    if google {
+                        GridRow {
+                            Color.clear.frame(width: 1, height: 1)
+                            Button("Import Desktop Client…") {
+                                let panel = NSOpenPanel()
+                                panel.allowedContentTypes = [.json]
+                                guard panel.runModal() == .OK, let file = panel.url else { return }
+                                do {
+                                    let imported = try DesktopClient.read(Data(contentsOf: file))
+                                    client = imported.id
+                                    secret = imported.secret
+                                    issue = nil
+                                } catch { issue = error.localizedDescription }
                             }
-                            GridRow {
-                                Text("Client ID")
-                                TextField("Desktop client ID", text: $client).labelsHidden()
-                            }
+                        }
+                        GridRow {
+                            Text("Client ID")
+                            TextField("Desktop client ID", text: $client).labelsHidden()
                         }
                     }
                     GridRow {
@@ -391,7 +418,8 @@ struct AccountSheet: View {
                                 let selectedClient = builtIn ? desktop : nil
                                 credential = try await auth.signIn(
                                     id: selectedClient?.id ?? client.trimmed,
-                                    secret: selectedClient?.secret ?? secret.trimmed)
+                                    secret: selectedClient?.secret ?? secret.trimmed,
+                                    purpose: source == .drive ? (driveReplies ? .driveReplies : .drive) : .gmail)
                             }
                             try Task.checkCancellation()
                             try await m.connect(
@@ -581,7 +609,7 @@ struct KeysView: View {
         ("Navigate", "↑ ↓  or  K J"),
         ("Open", "↵"), ("Inbox, Stream, Archive", "⌘1, ⌘2, ⌘3"), ("Drafts & saved", "⌘5"), ("Connections", "⌘4"),
         ("Follow-ups", "⌘6"),
-        ("Newsletters", "⌘7"), ("Updates", "⌘8"),
+        ("Newsletters", "⌘7"), ("Updates", "⌘8"), ("Google Drive", "⌘9"),
         ("Clear filters or go back", "Esc"), ("Reply to latest", "R"), ("Team chat", "T"),
         ("Send focused email", "⌘↵"), ("Save thread", "S"),
         ("Later until tomorrow", "L"),

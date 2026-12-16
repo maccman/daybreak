@@ -143,6 +143,7 @@ struct Sidebar: View {
                 ConversationLayoutMenu()
                 Divider()
                 Button("Drafts & Saved") { m.showMailboxPage(.workspace) }
+                Button("Google Drive…") { m.showDrive = true }
                 Button("People") { m.navigate(Route(page: .people)) }
                 Button("Connections…") { m.showSettings(.connections) }
                 Button("Sync Now") { m.refresh(manual: true) }
