@@ -319,17 +319,6 @@ struct TriageSettings: View {
                 .disabled(
                     test != nil || replacing || (!enabled.contains(source) && !ready))
                 if source == .gmail, enabled.contains(.gmail), !m.db.mailboxes.isEmpty {
-                    Toggle(
-                        isOn: Binding(
-                            get: { m.db.preferences.hideColdOutreach != false },
-                            set: { m.db.preferences.hideColdOutreach = $0 }
-                        )
-                    ) {
-                        Text("Hide cold outreach")
-                        Text(
-                            "Move clear pitches from unfamiliar senders to Hidden in Daybreak. Apple Intelligence can check earlier classifications on this Mac."
-                        )
-                    }
                     ExistingMailTriage(m: m)
                         .disabled(
                             m.decisions.existingMail?.running != true
@@ -366,14 +355,19 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine.runsOnMac {
                     Text(
-                        "For Gmail, \(engine.localModelName) reviews new mail and the last 30 days on this Mac, including messages older filters hid automatically. It can bring relevant mail back into your inbox."
+                        "For Gmail, \(engine.localModelName) reviews new mail and the last 30 days on this Mac. It can move clear pitches to Hidden and restore relevant mail hidden by older filters."
                     )
                 } else {
                     if m.db.preferences.needsGmailConsent {
                         Text("Gmail triage is paused because more mail now qualifies. Turn Gmail on again to resume.")
                     }
                     Text(
-                        "When Gmail is on, Daybreak sends excerpts of new mail automatically, including replies and mail from contacts. It skips recognized passcodes and never sends attachment contents for triage. Older mail requires confirmation."
+                        "When Gmail is on, Daybreak sends excerpts of new mail automatically, including replies and mail from contacts. It skips recognized passcodes and never sends attachment contents for triage. Sending older mail requires confirmation."
+                    )
+                }
+                if engine != .appleIntelligence {
+                    Text(
+                        "Apple Intelligence can check earlier Gmail classifications for unsolicited pitches on this Mac."
                     )
                 }
                 Link(

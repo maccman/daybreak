@@ -9,7 +9,7 @@ import Testing
         let account = "me@example.org"
         model.db.mailboxes = [Mailbox(email: account, cursor: "1")]
         model.db.preferences.selectTriage(.api)
-        model.db.preferences.triageSources = [.gmail]
+        model.db.preferences.triageSources = [.local]
         var post = Post("Chris", "We are raising a seed round. Interested in a demo?")
         post.mail = Envelope(
             from: "chris@example.org", to: [account], cc: [], replyTo: [], messageID: "", references: [],
@@ -22,9 +22,9 @@ import Testing
         mail.mailAccount = account
         mail.mailSignals = MailSignals(request: 0.9, response: 0)
         model.db.merge([mail])
-        model.db.preferences.hideColdOutreach = false
         #expect(model.outreachScan == nil)
-        model.db.preferences.hideColdOutreach = true
+        model.db.preferences.triageSources = [.local, .gmail]
+        #expect(model.outreachScan != nil)
         await model.reviewOutreach(available: false) { _ in
             Issue.record("Model unavailable")
             return true

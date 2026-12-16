@@ -912,15 +912,27 @@ private func unsolicited(_ confidence: Double = 0.96) -> InboxDecision {
     }
 }
 
-@Test func firstContactAndUncertainOrDisabledOutreachRemainVisible() throws {
+@Test func previousOutreachOptOutNoLongerOverridesGmailTriage() throws {
+    var db = sorted(try incoming("Introduction", body: "We're raising a seed round. Are you free for a call?"))
+    let data = try JSONEncoder().encode(db.preferences)
+    var old = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    old["hideColdOutreach"] = false
+    db.preferences = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: old))
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(unsolicited(), for: input) == true)
+    #expect(db.items[0].bucket == .hidden)
+    let saved = try JSONEncoder().encode(db.preferences)
+    #expect(!String(decoding: saved, as: UTF8.self).contains("hideColdOutreach"))
+}
+
+@Test func firstContactAndUncertainOutreachRemainVisible() throws {
     let mail = try incoming("Interested in a license", body: "Could you send us a quote?")
     var customer = unsolicited()
     customer.signals?.kind = .other
     var answer = unsolicited()
     answer.signals = .init(request: 0.97, response: 0.97, kind: .outreach, kindConfidence: 0.99)
-    for (decision, enabled) in [(customer, true), (unsolicited(0.84), true), (unsolicited(), false), (answer, true)] {
+    for decision in [customer, unsolicited(0.84), answer] {
         var db = sorted(mail)
-        db.preferences.hideColdOutreach = enabled
         let input = try #require(db.candidate(db.items[0]))
         #expect(db.apply(decision, for: input) == true)
         #expect(db.items[0].awaitingMe)
@@ -1012,7 +1024,7 @@ private func pitchWithAttachment() throws -> Inbox {
     let inputs = await db.outreachCandidates(since: .distantPast, contacts: [])
     let input = try #require(inputs.first)
     let changes: [(inout Inbox) -> Void] = [
-        { $0.preferences.hideColdOutreach = false }, { $0.preferences.triageSources = [] },
+        { $0.preferences.triageSources = [] },
         { $0.setPaused(true, for: $0.mailboxes[0].id) }, { $0.preferences.selectTriage(.local) },
         { $0.items[0].draft = "Sure!" }, { $0.items[0].revision = "new" },
         { $0.items[0].reason = Triage.moved }, { $0.items[0].bucket = .later },

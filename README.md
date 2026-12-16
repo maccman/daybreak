@@ -83,7 +83,7 @@ Click an attachment or focus it and press **Space** for Quick Look. Drag it to F
 
 Daybreak keeps new Gmail in **Stream** during AI review. You can find mail hidden by your rules or by AI in **Go → Hidden**. Search includes hidden messages. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.
 
-**Hide cold outreach** is on by default with Gmail AI triage. Clear sales, recruiting and fundraising pitches from unfamiliar senders go to Hidden, even when they ask for a reply. Daybreak checks contacts and sent mail available on this Mac. An unfamiliar sender alone is never enough. Turn it off in **Settings → Triage**.
+Gmail AI triage moves clear sales, recruiting and fundraising pitches from unfamiliar senders to **Hidden**, even when they ask for a reply. Daybreak checks contacts and sent mail available on this Mac. An unfamiliar sender alone is never enough.
 
 New installs offer **Gemini Decision 2** under **Settings → Triage**. Daybreak keeps sorting locally until you connect a provider and enable individual sources. With [Google sign-in](docs/GOOGLE.md#gemini-decision-2), your Google Cloud project pays for decisions. You can also select **API key** and enter a [Google AI Studio key](https://aistudio.google.com/apikey). Use a paid project for private messages. Switching from d3 unloads the model and turns off all sources.
 

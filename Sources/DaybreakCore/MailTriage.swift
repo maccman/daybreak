@@ -205,7 +205,7 @@ package struct MailProtection {
 
 extension Inbox {
     /// No remote fetch. Cloud and CLI submissions still require the reviewed snapshot.
-    var canTriageExistingMail: Bool {
+    package var canTriageExistingMail: Bool {
         !activeMailboxes.isEmpty
             && preferences.triage != .local && preferences.triageSources?.contains(.gmail) == true
     }

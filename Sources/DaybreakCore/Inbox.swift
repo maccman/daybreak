@@ -194,7 +194,6 @@ package struct Preferences: Codable, Sendable {
     package var useMacPhotos: Bool?
     // Inboxes from before automatic summaries default to the on-device experience.
     package var automaticSummaries: Bool?
-    package var hideColdOutreach: Bool?
     package var useBrandLogos: Bool?
     var pausedConnections: Set<Connection> = []
     package var preferAll = false
