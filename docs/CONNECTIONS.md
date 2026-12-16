@@ -41,11 +41,13 @@ See Google’s [desktop flow](https://developers.google.com/identity/protocols/o
 
 ## Google Drive, Docs and Sheets
 
+[See the screenshot walkthrough](google-drive/README.md)
+
 Connect one account under **Google Drive**. It can differ from your Gmail address. Reconnect checks the Drive account identity before replacing the credential. To switch accounts, disconnect the old one first. [Set up Google sign-in and choose permissions](GOOGLE.md#google-drive-docs-and-sheets).
 
 - Press **⌘9** or choose **Go → Google Drive**. Search sends the file name query to Google. Filter by type, browse folders, or switch to **Starred** or **Shared with me**. Choose **Load More** for the next page. The ordinary sidebar search and Quick Lookup search imported conversations locally.
 - Double-click a Doc or Sheet to preview it. Docs shows text and table values across tabs. Sheets shows formatted values in up to A1–Z100 of a visible grid tab. Open the original in your browser for editing, other file types or the complete layout. A preview button under a recognized file link fetches the file only when clicked.
-- Choose **New** to create a Doc from plain text or a Sheet from tab-separated rows. Sheets treats every value as text. You can also choose **Google Docs…** in a workspace document or **Export to Google Sheets…** in Tracked Requests. Review the destination account and contents before choosing **Create**. These actions create separate files in My Drive. Future edits in Daybreak stay local. If creation is interrupted, check Drive before trying again.
+- Choose **New** to create a Doc from plain text or a Sheet from tab-separated rows. Choose **Preview table** to check the rows or **Edit table** to change them. Sheets treats every value as text. You can also choose **Google Docs…** in a workspace document or **Export to Google Sheets…** in Tracked Requests. Review the destination account and contents before choosing **Create**. These actions create separate files in My Drive. Future edits in Daybreak stay local. If creation is interrupted, check Drive before trying again.
 - Use **Insert Google Drive Link…** in the new message or full reply menu, or the link button in an inline reply. This appends a URL to the draft. Check sharing in Google before sending.
 
 Each sync checks up to 20 recently modified files and one page of up to 50 [comment threads](https://developers.google.com/workspace/drive/api/reference/rest/v3/comments/list) per file modified in the last 30 days. Each open comment becomes a conversation with its replies and up to 500 characters of quoted context. A resolved comment moves to Archive when seen again. Archiving in Daybreak leaves the original open. Older, inaccessible and deleted threads can remain in local history. **Refresh Comment** checks a specific thread even outside the recent window.

@@ -71,7 +71,7 @@ For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its ru
 
 Connect **Google Drive** separately in **Settings → Connections**. Press **⌘9** to browse recent, starred and shared files or search by name. Choose **Preview** to read a Google Doc or switch between tabs in a Google Sheet. Use **New** to create either file type. The **+** menu in a new message and the link button in an inline reply insert a Drive link without changing who can open it.
 
-Recent Drive comments appear as conversations. Open the original comment, preview the file, or review and send a reply when authorized. A workspace document can become a new Google Doc. In **Go → Tracked Requests**, export the filtered list to a new Sheet after reviewing the rows. [Permissions and import limits](docs/CONNECTIONS.md#google-drive-docs-and-sheets)
+Recent Drive comments appear as conversations. Open the original comment, preview the file, or review and send a reply when authorized. A workspace document can become a new Google Doc. In **Go → Tracked Requests**, export the filtered list to a new Sheet after reviewing the rows. [Screenshot walkthrough](docs/google-drive/README.md) · [Permissions and import limits](docs/CONNECTIONS.md#google-drive-docs-and-sheets)
 
 ### Reading email
 
