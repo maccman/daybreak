@@ -54,13 +54,17 @@ package struct CLITriage: Sendable {
         return login.loggedIn && login.authMethod == "claude.ai"
     }
 
-    func classify(_ evidence: DecisionInput.Evidence) async throws -> InboxDecision {
+    @MainActor func classify(_ evidence: DecisionInput.Evidence, current: () -> Bool = { true }) async throws
+        -> InboxDecision
+    {
         guard let binary = Agent.executable(agent, path: path) else {
             throw Problem("Install \(agent.rawValue) or check its path in Settings → Agents.")
         }
         // Check before every message. The user can switch accounts or sign out between imports.
         let login = try? await Agent.invoke(agent, path: binary, prompt: "", timeout: 10, mode: .loginStatus)
         try Task.checkCancellation()
+        // A refetch can reveal an OTP header while the CLI is checking its login.
+        guard current() else { throw CancellationError() }
         guard let login, signedIn(login) else {
             throw Problem(
                 agent == .codex

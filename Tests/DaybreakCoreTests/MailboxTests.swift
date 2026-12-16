@@ -386,6 +386,65 @@ private actor DelayedSent {
     #expect(batch.arrivals == [batch.mailbox.threadID("new")])
 }
 
+@Test func incrementalHistoryConfirmsOnlyDeliveredRevisionsAcrossPagesAndCheckpoints() async throws {
+    let added = (0...Service.mailBatchSize).map { index in
+        #"{"message":{"threadId":"t\#(index)","id":"mt\#(index)","labelIds":["INBOX"]}}"#
+    }.joined(separator: ",")
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"12"}"#
+        case "history":
+            if query["startHistoryId"] == "11" { return #"{"historyId":"12"}"# }
+            if query["pageToken"] == "second" {
+                return #"{"historyId":"11","history":[{"messagesAdded":[\#(added)]}]}"#
+            }
+            return """
+                {"historyId":"10","nextPageToken":"second","history":[{
+                  "labelsAdded":[{"message":{"threadId":"added","id":"madded"},"labelIds":["INBOX"]}],
+                  "labelsRemoved":[{"message":{"threadId":"removed","id":"mremoved"},"labelIds":["STARRED"]}],
+                  "messagesAdded":[{"message":{"threadId":"changed","id":"previous","labelIds":["INBOX"]}}]
+                }]}
+                """
+        default: return fixture(path)
+        }
+    }
+    let box = Mailbox(email: mailboxUser, cursor: "9")
+    let first = try await api.syncMail(previous: box, known: ["removed"])
+    #expect(!first.initial && first.mailbox.remaining > 0)
+    let checkpoint = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(first.mailbox))
+    let rest = try await api.syncMail(previous: checkpoint, known: [])
+    let all = first.items + rest.items
+    #expect(all.count == Service.mailBatchSize + 4)
+    #expect(all.contains { $0.id == box.threadID("removed") })
+    #expect(first.arrivals.isDisjoint(with: rest.arrivals))
+    #expect(first.arrivals.union(rest.arrivals) == Set((0...Service.mailBatchSize).map { box.threadID("t\($0)") }))
+}
+
+@Test func historyConfirmationAfterListingIsOncePerMailboxAndRevision() throws {
+    let boxes = [Mailbox(email: mailboxUser, cursor: "10"), Mailbox(email: "work@example.org", cursor: "10")]
+    var db = Inbox()
+    db.mailboxes = boxes
+    db.preferences.selectTriage(.api)
+    db.preferences.triageSources = [.gmail]
+    let items = try boxes.map { box in
+        try box.localItem(
+            #require(Service.parseThread(JSON(data: Data(fixture("same").utf8)), id: "same", account: box.email)))
+    }
+    db.merge(items)
+    for item in items {
+        db = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
+        #expect(db.merge([item], arrivals: [item.id]) == [item.id])
+        #expect(db.items.filter { $0.id == item.id }.compactMap(db.candidate).count == 1)
+        db = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
+        #expect(db.merge([item], arrivals: [item.id]).isEmpty)
+    }
+    var next = items[0]
+    next.revision = "next"
+    next.posts[0].id = "next"
+    #expect(db.merge([next]) == [next.id])
+    #expect(db.merge([next], arrivals: [next.id]) == [next.id])
+}
+
 @Test func primaryPageResumesWithFullListingAndLiveArrivals() async throws {
     let api = service { path, query in
         switch path {

@@ -77,6 +77,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var mailAccount: String?
     package var mailSignals: MailSignals?
     var knownCorrespondent: Bool?
+    // Set only when Gmail history confirms delivery of this revision.
+    var confirmedArrival: Bool?
     var outreachCheckedRevision: String?
     var mailRoute: MailRoute?
     // Older mail requested from Search should not count as a new inbox arrival.
@@ -357,7 +359,8 @@ package struct Inbox: Codable, Sendable {
 
     /// Local triage survives polling. Only a new provider revision can reopen an item.
     @discardableResult
-    package mutating func merge(_ incoming: [Item], contacts: Set<String> = []) -> [String] {
+    package mutating func merge(_ incoming: [Item], contacts: Set<String> = [], arrivals: Set<String> = []) -> [String]
+    {
         var changed: [String] = []
         guard !incoming.isEmpty else { return [] }
         var positions = itemPositions
@@ -367,6 +370,7 @@ package struct Inbox: Codable, Sendable {
         for var item in incoming {
             if item.source == .gmail, !item.sample, let owner = mailbox(for: item.mailAccount) {
                 item = owner.localItem(item)
+                item.confirmedArrival = arrivals.contains(item.id) && item.posts.last?.mine == false ? true : nil
             }
             let protected = protection?.contains(item) == true
             if let i = positions[item.id] {
@@ -379,17 +383,18 @@ package struct Inbox: Codable, Sendable {
                         items[i].link = item.link
                         continue
                     }
-                    guard item.source == .gmail, let mail = item.posts.last?.mail else { continue }
-                    // A header-only backfill must preserve all local state.
+                    guard item.source == .gmail, item.posts.last?.mail != nil else { continue }
                     if old.posts.last?.mail == nil {
                         items[i].posts = item.posts
                         items[i].destination = item.destination
                         items[i].mailAccount = item.mailAccount
-                    } else if mail.hasPasscodeHeader == true, let last = old.posts.indices.last,
-                        old.posts[last].id == item.posts.last?.id, old.posts[last].mail?.hasPasscodeHeader != true
-                    {
-                        // A normal refetch can reveal a header older builds discarded.
-                        items[i].posts[last].mail?.hasPasscodeHeader = true
+                    } else {
+                        items[i].refreshMailMetadata(from: item)
+                    }
+                    // A listing can return new mail before its history event.
+                    if item.confirmedArrival == true, old.confirmedArrival != true {
+                        items[i].confirmedArrival = true
+                        if old.decision == nil && old.mailSignals == nil { changed.append(item.id) }
                     }
                     continue
                 }

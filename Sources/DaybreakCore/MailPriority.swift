@@ -10,7 +10,7 @@ extension Item {
         saved || hasConversationDraft || !draft.isEmpty || reason == Triage.moved
             || reason == "Team reply" || reason == "Snooze ended" || reason.hasPrefix("Your rule for ")
             || reason == "Request for you" || reason == "Reply ready for review"
-            || posts.last?.mail?.hints?.starred == true
+            || hasGmailStar
     }
 
     // Use the full model score for ordering. Explicit choices outrank

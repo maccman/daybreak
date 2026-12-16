@@ -125,6 +125,7 @@ struct RootView: View {
             ScrollView {
                 ChatBubble(
                     post: first.post, name: "You", agent: false,
+                    mentions: Mention.sentHandles(in: first.post, people: model.db.people),
                     outgoingStatus: OutgoingStatus(m: model, outgoing: first)
                 )
                 .frame(maxWidth: 750).padding(26).frame(maxWidth: .infinity)
@@ -379,25 +380,28 @@ struct RootView: View {
 
 /// A separate Settings window can be key while the inbox remains onscreen.
 /// Single-key inbox actions belong exclusively to the window hosting this view.
-private struct InboxKeyMonitor: NSViewRepresentable {
+struct InboxKeyMonitor: NSViewRepresentable {
     let handle: (NSEvent) -> Bool
 
     final class Coordinator {
         var monitor: Any?
+        var handle: ((NSEvent) -> Bool)?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
+        let coordinator = context.coordinator
+        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+            [weak view, weak coordinator] event in
             guard let window = view?.window, event.window === window else { return event }
-            return handle(event) ? nil : event
+            return coordinator?.handle?(event) == true ? nil : event
         }
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func updateNSView(_ view: NSView, context: Context) { context.coordinator.handle = handle }
 
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
         if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }

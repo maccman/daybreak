@@ -1,5 +1,6 @@
 import DaybreakCore
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import Daybreak
@@ -42,4 +43,38 @@ import Testing
     let copy = MailTypography.styled("Pay *$24 *per year.\n\nYour **next invoice** arrives on Monday.")
     #expect(String(copy.characters) == "Pay $24 per year.\n\nYour next invoice arrives on Monday.")
     #expect(copy.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }.count == 2)
+}
+
+@Test func sentMentionsStayBlueWithoutChangingEmailLinksOrEmphasis() throws {
+    var draft = MailDraft()
+    draft.from = "me@studio.example"
+    draft.to = "maya@studio.example"
+    draft.cc = "anna@pine.example"
+    draft.text = "👋 **Thanks @maya** and @anna. @other maya@studio.example https://example.org/@anna"
+    let post = try draft.outgoingPost()
+    let handles = Mention.sentHandles(in: post, people: Samples.members)
+    let rendered = MailTypography.message(post.readableText, mentions: handles)
+    #expect(String(rendered.characters) == draft.text.replacingOccurrences(of: "**", with: ""))
+    let blue = rendered.runs.filter { $0.foregroundColor == Color.letterBlue }
+    #expect(blue.map { String(rendered[$0.range].characters) } == ["@maya", "@anna"])
+    #expect(blue.first?.inlinePresentationIntent == .stronglyEmphasized)
+    #expect(rendered.runs.compactMap { $0.link?.absoluteString } == ["https://example.org/@anna"])
+    #expect(post.text == draft.text)
+    var incoming = post
+    incoming.mine = false
+    #expect(Mention.sentHandles(in: incoming, people: Samples.members).isEmpty)
+}
+
+@Test func sentChatMentionsKeepVerbatimTextAndContrastWithTheBubble() throws {
+    var draft = MailDraft()
+    draft.from = "me@example.org"
+    draft.to = "cfo@example.org"
+    draft.text = "Hi @cfo,\n\n*keep this text*"
+    let post = try draft.outgoingPost()
+    let handles = Mention.sentHandles(in: post, people: Samples.members)
+    let bubble = MailTypography.message(post.readableText, mentions: handles, bubble: true)
+    #expect(String(bubble.characters) == draft.text)
+    let highlighted = try #require(bubble.runs.first { $0.backgroundColor != nil })
+    #expect(highlighted.foregroundColor != nil)
+    #expect(String(bubble[highlighted.range].characters) == "@cfo")
 }

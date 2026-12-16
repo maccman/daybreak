@@ -114,7 +114,7 @@ import SwiftUI
                 guard !conversation.members.isEmpty else { return }
                 audience = .team
             } else {
-                audience = conversation.latestReply ?? (conversation.internalOnly ? .team : nil)
+                audience = conversation.replyAudience ?? (conversation.internalOnly ? .team : nil)
                 guard audience != nil else { return }
             }
         } else if team {

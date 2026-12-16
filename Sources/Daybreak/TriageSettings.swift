@@ -327,7 +327,7 @@ struct TriageSettings: View {
                     ) {
                         Text("Hide cold outreach")
                         Text(
-                            "Move clear pitches from unfamiliar senders to Hidden in Daybreak. Apple Intelligence can check recent mail locally, including messages with attachments."
+                            "Move clear pitches from unfamiliar senders to Hidden in Daybreak. Apple Intelligence can check earlier classifications on this Mac."
                         )
                     }
                     ExistingMailTriage(m: m)
@@ -373,7 +373,7 @@ struct TriageSettings: View {
                         Text("Gmail triage is paused because more mail now qualifies. Turn Gmail on again to resume.")
                     }
                     Text(
-                        "Enabling Gmail sends excerpts of eligible new mail automatically, including alerts and promotions. Known contacts, existing exchanges and recognized passcodes stay local. Sending older mail for review requires confirmation."
+                        "When Gmail is on, Daybreak sends excerpts of new mail automatically, including replies and mail from contacts. It skips recognized passcodes and never sends attachment contents for triage. Older mail requires confirmation."
                     )
                 }
                 Link(

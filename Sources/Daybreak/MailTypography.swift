@@ -24,6 +24,28 @@ enum MailTypography {
         return results
     }
 
+    /// Match against the final display string because mail reflow and emphasis
+    /// can move a handle. Chat bubbles keep the original text and line breaks.
+    static func message(_ body: String, mentions: Set<String>, bubble: Bool = false) -> AttributedString {
+        var result = bubble ? AttributedString(body) : styled(body)
+        guard !mentions.isEmpty else { return result }
+        let text = String(result.characters)
+        for range in Mention.ranges(in: text, handles: mentions) {
+            guard let span = Range(range, in: text),
+                let start = AttributedString.Index(span.lowerBound, within: result),
+                let end = AttributedString.Index(span.upperBound, within: result)
+            else { continue }
+            if bubble {
+                // Outgoing bubbles already have a saturated blue background.
+                result[start..<end].foregroundColor = Color(red: 0.02, green: 0.23, blue: 0.58)
+                result[start..<end].backgroundColor = Color(red: 0.87, green: 0.94, blue: 1)
+            } else {
+                result[start..<end].foregroundColor = Color.letterBlue
+            }
+        }
+        return result
+    }
+
     static func styled(_ body: String) -> AttributedString {
         let text = reflow(body)
         guard text.utf8.count <= 120_000 else { return AttributedString(text) }

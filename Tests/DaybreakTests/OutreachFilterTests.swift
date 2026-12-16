@@ -20,6 +20,7 @@ import Testing
             destination: .gmail(thread: "pitch", to: "chris@example.org", messageID: "", subject: "Introduction"),
             revision: post.id)
         mail.mailAccount = account
+        mail.mailSignals = MailSignals(request: 0.9, response: 0)
         model.db.merge([mail])
         model.db.preferences.hideColdOutreach = false
         #expect(model.outreachScan == nil)

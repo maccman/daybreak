@@ -152,7 +152,7 @@ private actor Generator {
     }
     let incoming = message("new")
     let backfill = message("historical")
-    model.merge([incoming, backfill], importing: [incoming.id])
+    model.merge([incoming, backfill], arrivals: [incoming.id], initial: true)
     try await waitFor { await generator.requests.count == 1 }
     let request = try #require(model.previewInput(for: incoming, last: incoming.posts.last))
     let job = queue.request(request)

@@ -69,6 +69,10 @@ extension Service {
                         arrivals[try message.required("threadId"), default: []].insert(messageID)
                     }
                 }
+                for change in event["labelsRemoved"].items {
+                    let id = try change["message"].required("threadId")
+                    if known.contains(id) { ids.insert(id) }
+                }
                 for change in added + event["labelsAdded"].items {
                     let entry = change["message"]
                     let labels = (entry["labelIds"].items + change["labelIds"].items).map(\.text)
@@ -177,7 +181,7 @@ extension Service {
             do {
                 let (changed, cursor, added) = try await changes(previous.cursor, known: known)
                 mailbox.cursor = cursor
-                if initial { arrivals.merge(added) { $0.union($1) } }
+                arrivals.merge(added) { $0.union($1) }
                 // A new arrival should not wait behind a large historical import.
                 queue = changed.sorted()
             } catch MailError.missing {
@@ -206,8 +210,8 @@ extension Service {
         let batch = Set(queue.prefix(limit))
         let started = Date.now
         var items = try await fetchThreads(ids: batch, mailbox: mailbox)
-        // During backfill only an exact new INBOX message from history can opt
-        // into cloud triage. A label change on an old message never qualifies.
+        // Require the exact new INBOX message even after initial import. Label
+        // changes and fetching a different revision of a thread are not deliveries.
         let fresh = items.filter { item in
             guard case .gmail(let thread, _, _, _) = item.destination else { return false }
             return arrivals[thread]?.contains(item.revision) == true && item.posts.last?.mine == false
@@ -349,8 +353,13 @@ extension Service {
                 let body = p["body"]
                 let type = p["mimeType"].text.lowercased()
                 let remote = body["attachmentId"].text
-                if !p["filename"].text.isEmpty || (!remote.isEmpty && type.hasPrefix("image/")) {
-                    let filename = (p["filename"].text as NSString).lastPathComponent.fallback("Image")
+                let attachment = p["headers"].items.contains {
+                    $0["name"].text.lowercased() == "content-disposition"
+                        && $0["value"].text.components(separatedBy: ";").first?.trimmed.lowercased() == "attachment"
+                }
+                if attachment || !p["filename"].text.isEmpty || (!remote.isEmpty && type.hasPrefix("image/")) {
+                    let filename = (p["filename"].text as NSString).lastPathComponent.fallback(
+                        type.hasPrefix("image/") ? "Image" : "Attachment")
                     if type.hasPrefix("image/"),
                         let header = p["headers"].items.first(where: { $0["name"].text.lowercased() == "content-id" })
                     {
@@ -363,7 +372,7 @@ extension Service {
                                 && header["value"].text.lowercased().hasPrefix("inline"))
                     }
                     let decoration =
-                        type.hasPrefix("image/") && inline
+                        !attachment && type.hasPrefix("image/") && inline
                         && (filename.lowercased().matches(
                             #"(^|[-_. ])(?:logo|pixel|spacer|tracking|signature|beacon)[\d._ -]"#)
                             || (body["size"].int > 0 && body["size"].int <= 160))
@@ -383,8 +392,9 @@ extension Service {
                 for part in p["parts"].items { read(part) }
             }
             read(payload)
+            // A Gmail snippet can echo text from an attachment-only message.
             let body = plain.joined(separator: "\n").fallback(Self.htmlText(html.first ?? "")).fallback(
-                message["snippet"].text)
+                files.isEmpty ? message["snippet"].text : "")
             let unquoted = (plain.isEmpty || !inlineIDs.isEmpty) ? html.first.flatMap(MailBody.withoutContainers) : nil
             if let unquoted, let markup = html.first {
                 for (index, reference) in inlineIDs where markup.contains(reference) && !unquoted.contains(reference) {

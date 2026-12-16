@@ -65,7 +65,12 @@ private func appleInbox() -> Inbox {
     #expect(moved.apply(result, for: input) == false)
     db.preferences.selectTriage(.geminiOAuth)
     db.preferences.triageSources = [.gmail]
-    #expect(db.candidate(db.items[0]) == nil && !db.isCurrent(input))
+    let cloud = try #require(db.candidate(db.items[0]))
+    #expect(
+        cloud.evidence
+            == DecisionInput.Evidence(
+                source: "Gmail", subject: "Proof", message: "Could you review the attached proof?"))
+    #expect(!db.isCurrent(input))
     #expect(db.apply(result, for: input) == false)
 }
 

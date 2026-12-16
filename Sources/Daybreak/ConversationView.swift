@@ -11,7 +11,9 @@ struct ConversationView: View {
     @Bindable var m: Model
     let item: Item
     @State private var selection = ComposerSelection()
+    @State private var caret: TextSelection?
     @State private var restoring: Audience?
+    @State private var insertionOffset: Int?
     @State private var showingRecipients = false
     @State private var document = false
     @State private var reviewingAgent = false
@@ -163,6 +165,7 @@ struct ConversationView: View {
                             ChatBubble(
                                 post: post, name: person?.name ?? post.author, agent: person?.kind == .agent,
                                 brandDomain: item.brandDomain(for: post), first: first, last: last,
+                                mentions: Mention.sentHandles(in: post, people: c.members),
                                 outgoingStatus: preview ? status : nil
                             )
                             .padding(.top, first ? 16 : 3)
@@ -178,6 +181,9 @@ struct ConversationView: View {
                                     && c.customer(for: target) != nil,
                                 changedAudience: !preview && c.audienceChanged(at: i),
                                 forward: searching || preview ? nil : c.repeatedForward(at: i, startingAt: start),
+                                mentions: Mention.sentHandles(
+                                    in: post, people: item.sample ? Samples.members : m.db.people,
+                                    teamCopies: preview ? outgoing?.message.bcc ?? [] : c.teamRecipients),
                                 outgoingStatus: preview ? status : nil
                             ) {
                                 switchTo(target)
@@ -243,6 +249,8 @@ struct ConversationView: View {
 
     private func switchTo(_ next: Audience) {
         issue = nil
+        caret = nil
+        insertionOffset = nil
         showingRecipients = false
         restoring = initialText(for: next).isEmpty ? nil : next
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.18)) { selection.select(next) }
@@ -255,7 +263,7 @@ struct ConversationView: View {
         {
             return proposal.text
         }
-        return item.text(for: mode)
+        return m.lookup(item.id)?.text(for: mode) ?? ""
     }
 
     // AppKit selects all on programmatic focus. Collapse only that first selection,
@@ -267,7 +275,9 @@ struct ConversationView: View {
             editor.selectedRange() == NSRange(location: 0, length: saved.utf16.count)
         else { return }
         restoring = nil
-        editor.setSelectedRange(NSRange(location: saved.utf16.count, length: 0))
+        editor.setSelectedRange(
+            NSRange(location: min(insertionOffset ?? saved.utf16.count, saved.utf16.count), length: 0))
+        insertionOffset = nil
     }
 
     @ViewBuilder
@@ -336,36 +346,64 @@ struct ConversationView: View {
                     Spacer()
                     Button("View delivery") { m.navigate(Route(page: .workspace)) }
                 }
-            } else if recipients == nil {
-                HStack {
-                    Text("Check the reply address and original message in Gmail.").foregroundStyle(.secondary)
-                    if let link = item.link { Link("Open in Gmail", destination: link) }
-                }.font(.callout)
-            } else {
+            } else if let recipients {
                 if changed {
                     Button("Recipients changed. Check recipients…") { showingRecipients = true }
                         .buttonStyle(.link).font(.callout)
+                } else if writing == mode {
+                    MentionPicker(
+                        m: m, account: c.account, recipients: recipients.to + recipients.cc + recipients.bcc,
+                        conversation: c, teamOnly: team, text: value.wrappedValue, selection: caret
+                    ) { person, text, insertion in
+                        do {
+                            guard let current = m.lookup(item.id), current == item else {
+                                throw Problem("The conversation changed. Check the recipients and try again.")
+                            }
+                            let live = m.db.conversation(for: current)
+                            let result = try live.mentioning(person, in: mode, text: text)
+                            m.edit(item.id) { $0 = result.item }
+                            issue = nil
+                            if result.mode != mode {
+                                restoring = result.mode
+                                insertionOffset = insertion.utf16Offset(in: text)
+                            }
+                            selection.select(result.mode)
+                            writing = result.mode
+                            caret = TextSelection(insertionPoint: insertion)
+                        } catch { issue = error.localizedDescription }
+                    }
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     if m.db.driveAccount != nil {
                         InsertDriveLink(m: m, text: value).id(mode.key)
                     }
-                    TextField(c.placeholder(for: mode, names: m.photos), text: value, axis: .vertical)
-                        .id(mode.key).focused($writing, equals: mode).textFieldStyle(.plain)
-                        .font(.system(size: 15)).lineLimit(1...6).lineSpacing(3)
-                        .padding(.horizontal, 4).padding(.vertical, 6)
-                        .task(id: mode.key) {
-                            guard restoring == mode else { return }
-                            do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
-                            guard restoring == mode else { return }
-                            if writing == mode, let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
-                                restoreCaret(in: editor, for: mode)
-                            }
-                            restoring = nil
+                    TextField(
+                        c.placeholder(for: mode, names: m.photos), text: value, selection: $caret, axis: .vertical
+                    )
+                    .id(mode.key).focused($writing, equals: mode).textFieldStyle(.plain)
+                    .mentionColors(
+                        text: value.wrappedValue, recipients: recipients.to + recipients.cc + recipients.bcc,
+                        people: item.sample ? Samples.members : m.db.people, focused: writing == mode
+                    )
+                    .font(.system(size: 15)).lineLimit(1...6).lineSpacing(3)
+                    .padding(.horizontal, 4).padding(.vertical, 6)
+                    .task(id: mode.key) {
+                        guard restoring == mode else { return }
+                        do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+                        guard restoring == mode else { return }
+                        if writing == mode, let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                            restoreCaret(in: editor, for: mode)
                         }
+                        restoring = nil
+                    }
                     submitButton(
                         c, mode: mode, proposal: proposal, empty: value.wrappedValue.trimmed.isEmpty, changed: changed)
                 }
+            } else {
+                HStack {
+                    Text("Check the reply address and original message in Gmail.").foregroundStyle(.secondary)
+                    if let link = item.link { Link("Open in Gmail", destination: link) }
+                }.font(.callout)
             }
         }
         .padding(.horizontal, 13).padding(.vertical, 10)

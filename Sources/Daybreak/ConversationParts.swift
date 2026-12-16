@@ -8,6 +8,7 @@ struct EmailMessage: View {
     let canReply: Bool
     let changedAudience: Bool
     let forward: RepeatedForward?
+    let mentions: Set<String>
     var outgoingStatus: OutgoingStatus?
     let reply: () -> Void
     @State private var details = false
@@ -58,7 +59,7 @@ struct EmailMessage: View {
                 }
                 if let forward {
                     if !expanded && !forward.introduction.isEmpty {
-                        Text(MailTypography.styled(forward.introduction)).font(.system(size: 15))
+                        Text(MailTypography.message(forward.introduction, mentions: mentions)).font(.system(size: 15))
                             .lineSpacing(3).textSelection(.enabled)
                     }
                     Button {
@@ -76,7 +77,8 @@ struct EmailMessage: View {
                     }.buttonStyle(.plain).help("Show or hide the forwarded email and its attachments")
                 }
                 if forward == nil || expanded {
-                    MessageBody(post: post).equatable().frame(maxWidth: .infinity, alignment: .leading)
+                    MessageBody(post: post, mentions: mentions).equatable().frame(
+                        maxWidth: .infinity, alignment: .leading)
                 }
                 if let outgoingStatus {
                     outgoingStatus
@@ -169,7 +171,7 @@ struct TeamMessage: View {
                         Text(verbatim: name).fontWeight(.semibold)
                         Text(post.date, style: .time).foregroundStyle(.secondary)
                     }.font(.callout)
-                    MessageBody(post: post).equatable()
+                    MessageBody(post: post, mentions: Mention.sentHandles(in: post, people: c.members)).equatable()
                     if let status { status }
                     if let mail = post.mail, !mail.attachments.isEmpty {
                         MailAttachments(m: m, account: c.account, mail: mail, post: post.id)

@@ -10,12 +10,6 @@ struct ExistingMailTriage: View {
     @State private var review: [DecisionInput]?
     @State private var problem: String?
 
-    private struct Scan: Equatable {
-        let inbox: Int
-        let photos: Int
-        let loading: Bool
-    }
-
     private var running: Bool { m.decisions.existingMail?.running == true }
     private var provider: String {
         let engine = m.db.preferences.triage
@@ -26,7 +20,7 @@ struct ExistingMailTriage: View {
         Group {
             if compact {
                 Button(checking ? "Checking…" : "Triage Mail…") { checking = true }
-                    .disabled(checking || running || !m.writable || m.db.activeMailboxes.isEmpty || m.photos.loading)
+                    .disabled(checking || running || !m.writable || m.db.activeMailboxes.isEmpty)
             } else {
                 settingsRow
             }
@@ -34,7 +28,7 @@ struct ExistingMailTriage: View {
         .task(id: checking) {
             guard checking else { return }
             defer { checking = false }
-            let inputs = await m.db.existingMail(contacts: Set(m.photos.contacts.map(\.email)))
+            let inputs = await m.db.existingMail(contacts: [])
             guard !Task.isCancelled else { return }
             if inputs.isEmpty { m.notify("No existing mail needs triage.") } else { review = inputs }
         }
@@ -99,10 +93,10 @@ struct ExistingMailTriage: View {
                 Text("Checking existing Gmail…").foregroundStyle(.secondary)
             }
         }
-        .task(id: running ? nil : Scan(inbox: m.dbGeneration, photos: m.photos.revision, loading: m.photos.loading)) {
+        .task(id: running ? nil : m.dbGeneration) {
             candidates = nil
-            guard !running, !m.photos.loading, !m.db.activeMailboxes.isEmpty else { return }
-            let inputs = await m.db.existingMail(contacts: Set(m.photos.contacts.map(\.email)))
+            guard !running, !m.db.activeMailboxes.isEmpty else { return }
+            let inputs = await m.db.existingMail(contacts: [])
             guard !Task.isCancelled else { return }
             candidates = inputs
         }
