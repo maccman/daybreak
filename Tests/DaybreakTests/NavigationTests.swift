@@ -1,8 +1,8 @@
-import DaybreakCore
 import Foundation
 import Testing
 
 @testable import Daybreak
+@testable import DaybreakCore
 
 @MainActor func withInbox(_ run: (Model) async throws -> Void) async rethrows {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -134,7 +134,7 @@ import Testing
             item.mailAccount = "me@example.org"
             return item
         }
-        model.merge(items, importing: [])
+        model.merge(items, arrivals: [], initial: true)
         #expect(model.inboxScope == .priority)
         #expect(model.rows.count == 12 && model.priorityRemainder == 3)
         model.selection = try #require(model.rows.last?.id)
@@ -148,6 +148,45 @@ import Testing
         model.chooseScope(.priority)
         #expect(model.db.preferences.preferAll == false)
         #expect(model.rows.count == 12)
+    }
+}
+
+@Test @MainActor func onlyConfirmedArrivalsQueueCloudReviewAndSentCopiesNeverDraft() async {
+    await withInbox { model in
+        let mailbox = Mailbox(email: "me@example.org", cursor: "12")
+        model.db.mailboxes = [mailbox]
+        model.db.preferences.selectTriage(.api)
+        model.db.preferences.triageSources = [.gmail]
+        var post = Post("Sam", "Please review the proposed dates.", id: "message")
+        post.mail = Envelope(
+            from: "sam@example.org", to: [mailbox.email], cc: [], replyTo: [], messageID: "", references: [],
+            attachments: [])
+        var mail = Item(
+            id: mailbox.threadID("thread"), source: .gmail, sender: "Sam", title: "Meeting",
+            posts: [post], destination: .gmail(thread: "thread", to: "sam@example.org", messageID: "", subject: ""),
+            revision: post.id)
+        mail.mailAccount = mailbox.email
+        model.merge([mail], arrivals: [], initial: true)
+        model.merge([mail], arrivals: [])
+        #expect(model.decisions.count == 0)
+        model.merge([mail], arrivals: [mail.id])
+        #expect(model.decisions.count == 1)
+        // Cancel synchronously on the main actor before the credential task can run.
+        model.decisions.cancel()
+        model.merge([mail], arrivals: [mail.id])
+        #expect(model.decisions.count == 0)
+        model.db.preferences.autoDraft = true
+        model.db.rules = [Rule(.gmail, sender: "sam@example.org", bucket: .needs, mailAccount: mailbox.email)]
+        for inline in [true, false] {
+            post.mine = true
+            post.id = inline ? "inline" : "other"
+            if !inline { post.mail = nil }
+            mail.revision = post.id
+            mail.posts = [post]
+            model.merge([mail])
+            #expect(model.lookup(mail.id)?.bucket == .needs)
+            #expect(model.jobs.isEmpty && model.decisions.count == 0)
+        }
     }
 }
 

@@ -250,7 +250,7 @@ import Observation
             } else if let agent = first.input.engine.agent {
                 work = [first]
                 let cli = CLITriage(agent: agent, path: first.input.path)
-                results = [.decision(try await cli.classify(first.input.evidence))]
+                results = [.decision(try await cli.classify(first.input.evidence) { live(first) })]
             } else {
                 guard let api = first.input.engine.decisionAPI else { return }
                 let credential = try await self.credential(api)

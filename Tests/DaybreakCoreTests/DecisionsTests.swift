@@ -97,6 +97,41 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
     #expect(try JSONDecoder().decode(Inbox.self, from: saved).items[0].decision == result)
 }
 
+@Test func unnamedAttachmentsNeverEnterCloudRequests() async throws {
+    for text in ["Please review the proposal.", ""] {
+        let secret = "private-attachment"
+        let message: [String: Any] = [
+            "id": "m1", "labelIds": ["INBOX"], "snippet": secret,
+            "payload": [
+                "headers": [["name": "Subject", "value": "Proposal"]],
+                "parts": [
+                    ["mimeType": "text/plain", "body": ["data": Data(text.utf8).base64URL]],
+                    [
+                        "mimeType": "text/plain", "body": ["data": Data(secret.utf8).base64URL],
+                        "headers": [["name": "Content-Disposition", "value": " Attachment ; size=18"]],
+                    ],
+                ],
+            ],
+        ]
+        let json = try JSON(data: JSONSerialization.data(withJSONObject: ["messages": [message]]))
+        let item = try #require(Service.parseThread(json, id: "proposal", account: "me@example.org"))
+        #expect(item.posts.last?.mail?.attachments.first?.bytes == Data(secret.utf8))
+        var db = testInbox()
+        db.merge([item])
+        let input = try #require(db.candidate(db.items[1]))
+        let client = Decisions(
+            transport: Transport { request in
+                let bytes = try #require(request.httpBody)
+                #expect(!String(decoding: bytes, as: UTF8.self).contains(secret))
+                let body = try JSON(data: bytes)
+                let evidence = body["input"].items[0]["content"].items[0]["data"]
+                #expect(evidence["subject"].text == "Proposal" && evidence["message"].text == text)
+                return Data(mailSuccess.utf8)
+            })
+        _ = try await client.classify(input, credential: .key("fixture"))
+    }
+}
+
 @Test func failClosedOnInvalidAnswers() throws {
     for (original, replacement) in [
         ("urgent", "delete"), ("Blocker", "invalid"), ("0.91", "1.1"), ("0.98", "-1"),
@@ -444,6 +479,52 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
     queue.submit(inputs, current: { _ in true }, deliver: { _, _ in Issue.record("Delivered after disconnect") })
     queue.cancel(source: .gmail)
     #expect(queue.count == 0)
+}
+
+@Test @MainActor func groupedMailAndSingleRetryRecheckPasscodesAfterCredentialLookup() async throws {
+    @MainActor final class Fixture {
+        var db = testInbox()
+        var credentials = 0
+        var sent = 0
+
+        func authorize() -> DecisionCredential {
+            credentials += 1
+            // The first refetch excludes one member of the group. The second
+            // excludes the message about to be retried individually.
+            var refreshed = db.items[credentials == 1 ? 0 : 2]
+            refreshed.posts[1].mail?.hasPasscodeHeader = true
+            #expect(db.merge([refreshed]).isEmpty)
+            return .key("fixture")
+        }
+
+        func respond(_ request: URLRequest) throws -> Data {
+            sent += 1
+            let data = try #require(request.httpBody)
+            let text = String(decoding: data, as: UTF8.self)
+            #expect(!text.contains("withheld") && text.contains("approved") && text.contains("incomplete"))
+            #expect(try JSON(data: data)["questions"].items.count == Decisions.mailQuestionCount * 2)
+            return groupedAnswers([0])
+        }
+    }
+    let fixture = Fixture()
+    fixture.db.items = []
+    for title in ["withheld", "approved", "incomplete"] {
+        var item = mail(title)
+        item.title = title
+        item.posts[1].mail = Envelope(
+            from: "person@example.org", to: [], cc: [], replyTo: [], messageID: "", references: [], attachments: [])
+        fixture.db.merge([item], contacts: ["person@example.org"])
+    }
+    let queue = DecisionQueue(client: Decisions(transport: Transport { try await fixture.respond($0) })) { _ in
+        await fixture.authorize()
+    }
+    let inputs = fixture.db.items.compactMap(fixture.db.candidate)
+    try #require(inputs.count == 3)
+    var delivered = [String]()
+    queue.submit(inputs, current: { fixture.db.isCurrent($0) }, deliver: { input, _ in delivered.append(input.id) })
+    try await drain(queue)
+    #expect(fixture.credentials == 2 && fixture.sent == 1)
+    #expect(delivered == ["approved"] && queue.issue == nil && queue.skippedCount == 0)
 }
 
 @Test @MainActor func groupedQuotaErrorsDoNotCauseSingleRequestRetries() async throws {

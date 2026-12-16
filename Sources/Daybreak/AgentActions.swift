@@ -21,7 +21,6 @@ extension Model {
         guard writable else { throw Problem("The inbox must be writable to start triage.") }
         // Reuse the same protection index for all checks against one inbox snapshot.
         var generation = -1
-        var photosRevision = -1
         var protection: MailProtection?
         try decisions.submitExistingMail(
             inputs, automatic: automatic,
@@ -32,11 +31,9 @@ extension Model {
                     return self.db.isCurrent(input) && self.conversations.discussions[input.id] == nil
                         && self.conversations.parent[input.id] == nil
                 }
-                guard !self.photos.loading else { return false }
-                if generation != self.dbGeneration || photosRevision != self.photos.revision {
-                    protection = MailProtection(self.db, contacts: Set(self.photos.contacts.map(\.email)))
+                if generation != self.dbGeneration {
+                    protection = MailProtection(conversationsIn: self.db)
                     generation = self.dbGeneration
-                    photosRevision = self.photos.revision
                 }
                 guard let protection else { return false }
                 return self.db.canStillTriage(input, protectedBy: protection)

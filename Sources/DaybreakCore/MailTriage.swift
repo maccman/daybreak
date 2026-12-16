@@ -19,7 +19,7 @@ enum MailRoute: String, Codable, Sendable {
 
     private static func classify(_ item: Item, protected: Bool) -> Self {
         if item.posts.last?.mail?.hints?.important == true { return .important }
-        if protected || item.keepMailLocal { return .correspondence }
+        if protected || item.hasCorrespondenceHints { return .correspondence }
         return item.hasAutomationHints ? .mixed : .uncertain
     }
 
@@ -45,7 +45,7 @@ enum MailRoute: String, Codable, Sendable {
 
     private static let links = pattern(#"\b(?:https?://|www\.|mailto:)[^\s<>]+"#)
     static let accessCode = pattern(
-        #"\b(?:one[\p{Pd} ]time (?:pass[\p{Pd} ]?code|code|password)|(?:verification|login|sign[\p{Pd} ]?in) code|passcode)\b"#
+        #"\b(?:one[\p{Pd} ]time (?:code|password)|(?:verification|login|sign[\p{Pd} ]?in) code|pass[\p{Pd} ]?code|OTP)\b"#
     )
     // Tracking links often have opaque URLs and wrap the label in styled spans.
     static let unsubscribe = pattern(
@@ -66,6 +66,32 @@ extension NSRegularExpression {
 }
 
 extension Item {
+    // A label-only refresh can also reveal a previously missing OTP header.
+    // Match by message ID because Gmail can omit trashed posts from a refetch.
+    mutating func refreshMailMetadata(from incoming: Item) {
+        let latest = Dictionary(incoming.posts.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        for i in posts.indices {
+            guard let post = latest[posts[i].id], let mail = post.mail else { continue }
+            // A parser upgrade can separate an attachment from cached body text
+            // or uncover a passcode. Never clear a previously detected header.
+            if i == posts.indices.last, !post.mine, post.id == incoming.posts.last?.id {
+                let hadHeader = posts[i].mail?.hasPasscodeHeader == true
+                posts[i].text = post.text
+                posts[i].mail = mail
+                if hadHeader { posts[i].mail?.hasPasscodeHeader = true }
+                title = incoming.title
+                continue
+            }
+            if let hints = mail.hints { posts[i].mail?.hints = hints }
+            if mail.hasPasscodeHeader == true { posts[i].mail?.hasPasscodeHeader = true }
+        }
+        if hasGmailStar && automaticallyHidden {
+            bucket = .seeing
+            priority = 2
+            reason = "Starred in Gmail"
+        }
+    }
+
     var automaticallyHidden: Bool {
         guard bucket == .hidden else { return false }
         return reason == Triage.automated || reason == Triage.coldOutreach
@@ -91,11 +117,18 @@ extension Item {
         return MailRoute.unsubscribe.matches(String(decoding: post.text.utf8.suffix(4000), as: UTF8.self))
     }
 
-    // Keep correspondence and Gmail importance out of cloud review, including
-    // older items whose stored route predates the current delivery hints.
-    var keepMailLocal: Bool {
-        hasMailActivity || posts.last?.mail?.hints?.important == true
-            || posts.last?.mail?.references.isEmpty == false || title.lowercased().hasPrefix("re:")
+    fileprivate var hasCorrespondenceHints: Bool {
+        hasMailActivity || posts.last?.mail?.references.isEmpty == false || title.lowercased().hasPrefix("re:")
+    }
+
+    // Delivery hints protect placement, including on older imports with a stale route.
+    var canHideAsRoutine: Bool {
+        source == .gmail && mailRoute?.unresolved == true && knownCorrespondent != true
+            && posts.last?.mail?.hints?.important != true && !hasGmailStar && !hasCorrespondenceHints
+    }
+
+    var hasGmailStar: Bool {
+        posts.contains { $0.mail?.hints?.starred == true }
     }
 
     /// An earlier build could hide a message before d3 saw it. Only an untouched
@@ -118,7 +151,11 @@ extension Item {
     }
 
     var hasMailEdits: Bool {
-        saved || !draft.isEmpty || hasConversationDraft || !notes.isEmpty
+        saved || hasMailWorkInProgress
+    }
+
+    var hasMailWorkInProgress: Bool {
+        !draft.isEmpty || hasConversationDraft || !notes.isEmpty
             || privateAsks?.isEmpty == false || teamTo?.isEmpty == false || linkedResponses?.isEmpty == false
             || document != nil
     }
@@ -126,10 +163,24 @@ extension Item {
 
 /// Build once per Gmail batch, including outbound messages in the same batch.
 package struct MailProtection {
-    private var senders: Set<String>
+    private var senders = Set<String>()
     private var conversations: Set<String>
 
+    // Rechecking queued mail only needs drafts and linked team discussions.
+    package init(conversationsIn db: Inbox) {
+        conversations = Set(
+            db.drafts.compactMap { draft in
+                draft.intent?.root ?? db.threadID(for: draft)
+            })
+        if !db.team.isEmpty {
+            let index = ConversationIndex(items: db.items, team: db.team)
+            conversations.formUnion(index.discussions.keys)
+            conversations.formUnion(index.parent.keys)
+        }
+    }
+
     package init(_ db: Inbox, incoming: [Item] = [], contacts: Set<String>) {
+        self.init(conversationsIn: db)
         senders = Set(contacts.map { $0.lowercased() })
         senders.formUnion(db.people.map { $0.email.lowercased() })
         for batch in [db.items, incoming] {
@@ -142,15 +193,6 @@ package struct MailProtection {
             }
         }
         senders.remove("")
-        conversations = Set(
-            db.drafts.compactMap { draft in
-                draft.intent?.root ?? db.threadID(for: draft)
-            })
-        if !db.team.isEmpty {
-            let index = ConversationIndex(items: db.items, team: db.team)
-            conversations.formUnion(index.discussions.keys)
-            conversations.formUnion(index.parent.keys)
-        }
     }
 
     func hasConversation(_ item: Item) -> Bool { conversations.contains(item.id) }
@@ -178,10 +220,8 @@ extension Inbox {
             guard item.mailSignals?.priority == nil,
                 (item.decision == nil && item.mailSignals == nil) || item.bucket == .needs
             else { return nil }
-        } else {
-            guard item.decision == nil, item.mailSignals == nil,
-                item.mailRoute?.unresolved == true, !protection.contains(item)
-            else { return nil }
+        } else if item.decision != nil || item.mailSignals != nil {
+            return nil
         }
         return candidate(item)
     }

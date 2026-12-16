@@ -26,7 +26,8 @@ extension Item {
     var canBeColdOutreach: Bool {
         guard source == .gmail, !sample, inInbox, bucket != .active,
             knownCorrespondent != true, !hasMailEdits, !posts.contains(where: \.mine),
-            let mail = posts.last?.mail, !mail.from.isEmpty, mail.hints?.starred != true,
+            let mail = posts.last?.mail, !mail.from.isEmpty, !hasGmailStar, pinned != true,
+            lastReadPostID != posts.last?.id,
             mail.teamReference == nil, mail.record == nil, mail.hasPasscodeHeader != true,
             reason != Triage.moved, !reason.hasPrefix("Your rule for "),
             reason != "Team reply", reason != "Snooze ended", ignoredSuggestion != revision,
@@ -52,23 +53,13 @@ package struct OutreachInput: Equatable, Sendable {
     let engine: TriageEngine
 
     init?(_ item: Item, inbox: Inbox, protection: MailProtection) {
-        let preferences = inbox.preferences
+        // Only backfill older predictions. A local check must not hide mail awaiting cloud triage.
         guard inbox.canReviewOutreach,
             let account = item.mailAccount, let owner = inbox.mailbox(for: account), !inbox.paused(owner.id),
             !owner.importing,
             item.outreachCheckedRevision != item.revision, item.mailSignals?.kind == nil,
-            item.source == .gmail, item.inInbox, let post = item.posts.last, let mail = post.mail
-        else { return nil }
-
-        // Normal triage covers new eligible messages. Fill gaps for prior
-        // predictions and mail that can't go to a cloud provider (e.g. PDFs).
-        let reviewed = item.mailSignals != nil || item.decision != nil
-        let localOnly =
-            mail.attachments.contains(where: { $0.decoration != true }) || mail.hints?.important == true
-            || (!mail.references.isEmpty || item.posts.count > 1) && !item.hasAutomationHints
-        guard
-            (reviewed && (item.bucket == .needs || !item.hasAutomationHints))
-                || (!preferences.triage.runsOnMac && localOnly),
+            item.mailSignals != nil || item.decision != nil,
+            item.bucket == .needs || !item.hasAutomationHints, let post = item.posts.last,
             item.canBeColdOutreach, !protection.contains(item),
             !inbox.rules.contains(where: { $0.matches(item) })
         else { return nil }
@@ -83,7 +74,7 @@ package struct OutreachInput: Equatable, Sendable {
         self.account = account
         id = item.id
         revision = item.revision
-        engine = preferences.triage
+        engine = inbox.preferences.triage
         text = subject + "\n\n" + body
     }
 }

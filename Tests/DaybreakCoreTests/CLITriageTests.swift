@@ -132,6 +132,52 @@ func triageUsesCLIWithoutAccessingAPI(engine: TriageEngine) async throws {
     #expect(!FileManager.default.fileExists(atPath: marker.path))
 }
 
+@Test(arguments: [TriageEngine.codex, .claude]) @MainActor
+func passcodeDiscoveredDuringLoginNeverReachesCLI(engine: TriageEngine) async throws {
+    let agent = try #require(engine.agent)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let script = try executable(
+        """
+        cd '\(folder.path)' || exit 1
+        case "$*" in
+          "login status"|*"auth status --json")
+            touch waiting
+            while [ ! -e proceed ]; do sleep 0.01; done
+            echo 'Logged in using ChatGPT' >&2
+            echo '{"loggedIn":true,"authMethod":"claude.ai"}'
+            ;;
+          *) cat > leaked; exit 1 ;;
+        esac
+        """)
+    defer { try? FileManager.default.removeItem(at: script) }
+    var db = Inbox()
+    db.preferences.selectTriage(engine)
+    db.preferences.setPath(script.path, for: agent)
+    db.preferences.triageSources = [.gmail]
+    var mail = message()
+    mail.posts[1].mail = Envelope(
+        from: "sender@example.org", to: ["me@example.org"], cc: [], replyTo: [], messageID: "",
+        references: [], attachments: [])
+    db.merge([mail])
+    let input = try #require(db.candidate(db.items[0]))
+    let queue = DecisionQueue { _ in throw DecisionError.noKey }
+    defer { queue.cancel() }
+    queue.submit(input, current: { db.isCurrent(input) }, deliver: { _ in Issue.record("Stale decision") })
+    let waiting = folder.appendingPathComponent("waiting")
+    for _ in 0..<300 where !FileManager.default.fileExists(atPath: waiting.path) {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(FileManager.default.fileExists(atPath: waiting.path))
+    mail.posts[1].mail?.hasPasscodeHeader = true
+    #expect(db.merge([mail]).isEmpty)
+    try Data().write(to: folder.appendingPathComponent("proceed"))
+    for _ in 0..<300 where queue.count > 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(queue.count == 0 && queue.issue == nil && queue.skippedCount == 0)
+    #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("leaked").path))
+}
+
 @Test func validatesStructuredCLIResponses() throws {
     let codex = CLITriage(agent: .codex, path: "")
     let claude = CLITriage(agent: .claude, path: "")

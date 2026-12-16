@@ -159,10 +159,12 @@ package struct DecisionInput: Equatable, Sendable {
         var excerpted = Evidence(
             source: item.isNotification ? "Agent notification" : item.source.rawValue,
             subject: excerpt(subject, limit: 320), message: excerpt(message, limit: 1600))
-        // Check the outgoing text and the longer input in case a description
-        // like "your one-time code" falls just beyond the excerpt.
+        // Check both the excerpts and the full incoming message. The code and
+        // the words that identify it can be far apart, even across a signature.
         if source == .gmail, !engine.runsOnMac {
-            for value in [excerpted.subject, excerpted.message, subject, message] {
+            for value in [
+                excerpted.subject, excerpted.message, MailRoute.cleaned(item.title), MailRoute.cleaned(post.text),
+            ] {
                 if MailRoute.accessCode.matches(value.singleLine) { return nil }
             }
         }
@@ -217,19 +219,12 @@ extension Inbox {
                 else { return nil }
             }
             guard item.historyOnly != true, item.inInbox || (device && item.legacyAutomaticHide),
-                item.requestRouting == nil, !item.hasMailEdits, !item.reason.hasPrefix("Your rule for "),
+                item.requestRouting == nil, !item.hasMailWorkInProgress, !(device && item.saved),
+                !item.reason.hasPrefix("Your rule for "),
                 item.reason != "Team reply", item.reason != "Snooze ended", replyDraft(for: item) == nil,
-                !drafts.contains(where: { $0.intent?.root == item.id })
+                !drafts.contains(where: { $0.intent?.root == item.id }),
+                item.posts.last?.mail?.teamReference == nil, item.ignoredSuggestion != item.revision
             else { return nil }
-            if device {
-                // On-device review can include contacts, attachments and prior replies.
-                guard item.posts.last?.mail?.teamReference == nil,
-                    item.ignoredSuggestion != item.revision
-                else { return nil }
-            } else {
-                guard !item.keepMailLocal, item.mailRoute?.unresolved != false
-                else { return nil }
-            }
         }
         return DecisionInput(item, rules: rules, preferences: preferences)
     }
@@ -250,6 +245,11 @@ extension Inbox {
         // Category and attention have independent confidence estimates.
         if item.source == .gmail { item.mailSignals = result.signals }
         item.decision = result.categoryConfidence >= 0.7 ? result : nil
+        if item.source == .gmail && (item.saved || item.pinned == true) {
+            // A bookmark or pin protects placement without canceling a cloud classification.
+            items[index] = item
+            return true
+        }
         if result.signals?.kind == .outreach, (result.signals?.kindConfidence ?? 0) >= 0.85,
             preferences.hideColdOutreach != false, item.canBeColdOutreach,
             !MailRoute.protectFromOutreach(subject: input.evidence.subject, message: input.evidence.message),
@@ -285,7 +285,13 @@ extension Inbox {
                 item.bucket = .needs
                 item.priority = result.attention == .urgent ? 4 : 3
             case .information, .routine:
-                item.bucket = item.source == .gmail && result.canHide ? .hidden : .seeing
+                if result.canHide, item.canHideAsRoutine, let contacts = contacts(),
+                    !MailProtection(self, contacts: contacts).contains(item)
+                {
+                    item.bucket = .hidden
+                } else {
+                    item.bucket = .seeing
+                }
                 item.priority = result.attention == .information ? 2 : 1
             }
             item.reason =
