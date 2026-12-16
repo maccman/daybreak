@@ -32,6 +32,9 @@ package struct MailSignals: Codable, Equatable, Sendable {
     var important: Double?
     // A separate, local-only score for inclusion in Priority, independent of category confidence.
     var priority: Double?
+    // Older classifications predate the separate Gmail kind question.
+    var kind: MailKind?
+    var kindConfidence: Double?
 
     var lowRisk: Bool {
         guard let automated, let important else { return false }
@@ -73,7 +76,7 @@ package struct InboxDecision: Codable, Equatable, Sendable {
     static let deviceThreshold = 0.80
     var actionable: Bool { attention == .urgent || attention == .action }
     var canHide: Bool {
-        guard actionProbability == nil else { return false }
+        guard actionProbability == nil, signals?.kind != .outreach else { return false }
         return attention == .routine && confidence >= 0.95 && signals?.lowRisk == true
             && categoryConfidence >= 0.7 && [.update, .finance, .other].contains(category)
     }
@@ -170,6 +173,7 @@ package struct DecisionInput: Equatable, Sendable {
                 if mail.list { hints.append("mailing list header") }
             }
             if item.hasUnsubscribeLink { hints.append("unsubscribe link") }
+            if item.knownCorrespondent == true { hints.append("known correspondent") }
             if item.posts.contains(where: \.mine) { hints.append("recipient has replied in this thread") }
             if post.mail != nil {
                 hints.append("received " + post.date.formatted(.iso8601.year().month().day()))
@@ -231,7 +235,9 @@ extension Inbox {
     }
 
     /// Never let a response move a snoozed or manually sorted item, or a later revision.
-    @discardableResult package mutating func apply(_ result: InboxDecision, for input: DecisionInput) -> Bool {
+    @discardableResult package mutating func apply(
+        _ result: InboxDecision, for input: DecisionInput, contacts: @autoclosure () -> Set<String>? = []
+    ) -> Bool {
         guard let index = items.firstIndex(where: { $0.id == input.id }),
             candidate(items[index]) == input
         else { return false }
@@ -239,7 +245,14 @@ extension Inbox {
         // Category and attention have independent confidence estimates.
         if item.source == .gmail { item.mailSignals = result.signals }
         item.decision = result.categoryConfidence >= 0.7 ? result : nil
-        if input.engine == .onDevice {
+        if result.signals?.kind == .outreach, (result.signals?.kindConfidence ?? 0) >= 0.85,
+            preferences.hideColdOutreach != false, item.canBeColdOutreach,
+            !MailRoute.protectFromOutreach(subject: input.evidence.subject, message: input.evidence.message),
+            let contacts = contacts(),
+            !MailProtection(self, contacts: contacts).contains(item)
+        {
+            item.hideAsColdOutreach()
+        } else if input.engine == .onDevice {
             if item.source == .gmail, let score = result.signals?.priority, let action = result.actionProbability {
                 // The model already saw delivery hints. Do not penalize the same
                 // alert again because the sender supplied an unsubscribe link.
@@ -395,7 +408,7 @@ package struct Decisions: Sendable {
     }
 
     static func decode(_ answers: [Answer], mail: Bool) throws -> InboxDecision {
-        guard answers.count == (mail ? 6 : 2),
+        guard answers.count == (mail ? mailQuestionCount : 2),
             let route = answers.first(where: { $0.name == "attention" && $0.type == "choice" }),
             let topic = answers.first(where: { $0.name == "category" && $0.type == "choice" }),
             let confidence = route.confidence, (0...1).contains(confidence),
@@ -406,13 +419,17 @@ package struct Decisions: Sendable {
         var result = InboxDecision(
             attention: attention, category: category, confidence: confidence, categoryConfidence: categoryConfidence)
         if mail {
-            guard let request = answers.first(where: { $0.name == "request" })?.validProbability,
+            guard let type = answers.first(where: { $0.name == "kind" && $0.type == "choice" }),
+                let kind = MailKind(rawValue: type.choice ?? ""),
+                let kindConfidence = type.confidence, (0...1).contains(kindConfidence),
+                let request = answers.first(where: { $0.name == "request" })?.validProbability,
                 let automated = answers.first(where: { $0.name == "automated" })?.validProbability,
                 let important = answers.first(where: { $0.name == "important" })?.validProbability,
                 let response = answers.first(where: { $0.name == "response" })?.validProbability
             else { throw DecisionError.invalid }
             result.signals = MailSignals(
-                request: request, response: response, automated: automated, important: important)
+                request: request, response: response, automated: automated, important: important,
+                kind: kind, kindConfidence: kindConfidence)
         }
         return result
     }
@@ -497,6 +514,9 @@ package struct Decisions: Sendable {
         let mail = evidence.source == Source.gmail.rawValue
         if mail {
             payload.questions += [
+                .init(
+                    name: "kind", instructions: MailKind.question,
+                    choices: MailKind.allCases.map { ["value": $0.rawValue, "description": $0.instruction] }),
                 .init(name: "automated", instructions: MailSignals.automationQuestion),
                 .init(name: "important", instructions: MailSignals.importanceQuestion),
                 .init(
@@ -531,7 +551,9 @@ package struct Decisions: Sendable {
         }
     }
 
-    static let groupSize = 10
+    // Keep grouped requests within the previous budget of 60 questions.
+    static let mailQuestionCount = 7
+    static let groupSize = 60 / mailQuestionCount
     enum Outcome: Sendable {
         case decision(InboxDecision)
         case retry, refused

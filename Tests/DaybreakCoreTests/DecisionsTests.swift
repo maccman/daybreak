@@ -15,6 +15,7 @@ private let mailSuccess = success.replacingOccurrences(
     of: #""answers":["#,
     with: """
         "answers":[
+          {"type":"choice","name":"kind","choice":"other","confidence":0.96},
           {"type":"predicate","name":"request","probability":0.92},
           {"type":"predicate","name":"response","probability":0.03},
           {"type":"predicate","name":"automated","probability":0.12},
@@ -71,15 +72,19 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
             #expect(parts[0]["data"]["source"].text == "Gmail")
             #expect(
                 body["questions"].items.map { $0["name"].text } == [
-                    "attention", "category", "automated", "important", "request", "response",
+                    "attention", "category", "kind", "automated", "important", "request", "response",
                 ])
-            #expect(body["questions"].items.prefix(2).allSatisfy { $0["type"].text == "choice" })
+            #expect(body["questions"].items.prefix(3).allSatisfy { $0["type"].text == "choice" })
             #expect(
                 body["questions"].items.suffix(4).allSatisfy {
                     $0["type"].text == "predicate" && $0["choices"].items.isEmpty
                 })
             let choices = body["questions"].items[1]["choices"].items.map { $0["value"].text }
             #expect(choices == InboxCategory.allCases.map(\.rawValue))
+            #expect(
+                body["questions"].items[2]["choices"].items.map { $0["value"].text } == [
+                    "newsletter", "update", "other", "outreach",
+                ])
             return Data(mailSuccess.utf8)
         })
     let result = try await api.classify(input, credential: .key("synthetic-key"))
@@ -280,7 +285,7 @@ private actor Traffic {
         transport: Transport { request in
             try await Task.sleep(for: .milliseconds(10))
             let body = try JSON(data: #require(request.httpBody))
-            return Data((body["questions"].items.count == 6 ? mailSuccess : success).utf8)
+            return Data((body["questions"].items.count == Decisions.mailQuestionCount ? mailSuccess : success).utf8)
         })
     let queue = DecisionQueue(client: api) { _ in .key("test") }
     var started = [String]()
@@ -313,6 +318,7 @@ private actor Traffic {
             {"type":"predicate","name":"important","probability":0.75},
             {"type":"predicate","name":"automated","probability":0.01},
             {"name":"category","type":"choice","choice":"Update","confidence":0.25},
+            {"name":"kind","type":"choice","choice":"other","confidence":0.92},
             {"type":"predicate","name":"request","probability":0.85},
             {"name":"attention","type":"choice","choice":"action","confidence":0.5}
         ]}
@@ -366,13 +372,13 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
             #expect(!String(decoding: body, as: UTF8.self).contains("private-thread"))
             #expect(!json["input"].text.contains("Isolated"))
             let questions = json["questions"].items
-            #expect(questions.count == 18)
+            #expect(questions.count == 3 * Decisions.mailQuestionCount)
             for (i, q) in questions.enumerated() {
-                #expect(q["name"].text.hasPrefix("m\(i/6)_"))
+                #expect(q["name"].text.hasPrefix("m\(i / Decisions.mailQuestionCount)_"))
                 let parts = q["instructions"].items
                 #expect(parts.count == 2 && parts.allSatisfy { $0["type"].text == "input_text" })
                 let evidence = try JSON(data: Data(parts[1]["text"].text.utf8))
-                #expect(evidence["message"].text == "Isolated evidence \(i/6)")
+                #expect(evidence["message"].text == "Isolated evidence \(i / Decisions.mailQuestionCount)")
             }
             return groupedAnswers([2, 0], extra: #",{"name":"m1_important","type":"refusal"}"#)
         })
@@ -390,7 +396,7 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
     var beforeGroupResponse: () -> Void = {}
     func respond(_ request: URLRequest) throws -> Data {
         let body = try JSON(data: #require(request.httpBody))
-        let size = body["questions"].items.count / 6
+        let size = body["questions"].items.count / Decisions.mailQuestionCount
         sizes.append(size)
         if size == 1 {
             #expect(body["input"].items[0]["content"].items[0]["data"]["subject"].text == "Case 2")
@@ -424,7 +430,7 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
     let api = Decisions(
         transport: Transport { request in
             let json = try JSON(data: #require(request.httpBody))
-            #expect(json["questions"].items.count == 12)
+            #expect(json["questions"].items.count == 2 * Decisions.mailQuestionCount)
             return groupedAnswers([0, 1])
         })
     let queue = DecisionQueue(client: api) { _ in .key("fixture") }
@@ -444,7 +450,7 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
         client: Decisions(
             transport: Transport { request in
                 let body = try JSON(data: #require(request.httpBody))
-                #expect([24, 60].contains(body["questions"].items.count))
+                #expect(body["questions"].items.count == 56)
                 throw DecisionError.http(429)
             })
     ) { _ in .key("fixture") }
@@ -476,7 +482,7 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
         client: Decisions(
             transport: Transport { request in
                 let body = try JSON(data: #require(request.httpBody))
-                let size = body["questions"].items.count / 6
+                let size = body["questions"].items.count / Decisions.mailQuestionCount
                 return size == 1 ? Data(mailSuccess.utf8) : groupedAnswers(Array(0..<size))
             })
     ) { _ in .key("fixture") }

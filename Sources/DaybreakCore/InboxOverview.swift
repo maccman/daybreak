@@ -5,14 +5,23 @@ package struct InboxOverview {
     package private(set) var unread = 0
     package private(set) var priorityUnread = 0
     package private(set) var awaitingMe = 0
+    package private(set) var newslettersUnread = 0
+    package private(set) var updatesUnread = 0
     package private(set) var trackedEntries: [TrackedEntry] = []
 
     package init(inbox: Inbox, index: ConversationIndex, now: Date = .now) {
         for item in inbox.items where inbox.isVisible(item, index: index) {
             if item.historyOnly == true { continue }
-            if item.inInbox && item.unread {
-                unread += 1
-                if item.isPriority(at: now) { priorityUnread += 1 }
+            if item.unread {
+                if item.inInbox {
+                    unread += 1
+                    if item.isPriority(at: now) { priorityUnread += 1 }
+                }
+                switch item.mailKind {
+                case .newsletter: newslettersUnread += 1
+                case .update: updatesUnread += 1
+                case .other, .outreach: break
+                }
             }
             if item.awaitingMe { awaitingMe += 1 }
             trackedEntries.append(contentsOf: item.trackedEntries)

@@ -8,6 +8,7 @@ import Observation
         let input: DecisionInput
         var group: UUID?
         var existing = false
+        var isHidden: (@MainActor (DecisionInput) -> Bool)?
         let current: @MainActor () -> Bool
         let deliver: @MainActor (InboxDecision) -> Void
     }
@@ -90,7 +91,8 @@ import Observation
     /// Live jobs stay ahead of history. Only the on-device engine can append
     /// automatic batches. Cloud passes stay limited to the confirmed snapshot.
     package func submitExistingMail(
-        _ inputs: [DecisionInput], automatic: Bool = false, current: @escaping @MainActor (DecisionInput) -> Bool,
+        _ inputs: [DecisionInput], automatic: Bool = false, isHidden: (@MainActor (DecisionInput) -> Bool)? = nil,
+        current: @escaping @MainActor (DecisionInput) -> Bool,
         deliver: @escaping @MainActor (DecisionInput, InboxDecision) -> Void
     ) throws {
         if automatic {
@@ -107,7 +109,7 @@ import Observation
             skipped[input.id] = nil
             pending.append(
                 Job(
-                    input: input, group: input.engine == .api ? group : nil, existing: true,
+                    input: input, group: input.engine == .api ? group : nil, existing: true, isHidden: isHidden,
                     current: { current(input) }, deliver: { deliver(input, $0) }))
         }
         let total = pending.count - start
@@ -264,7 +266,7 @@ import Observation
                     job.deliver(decision)
                     if job.existing {
                         existingMail?.sorted += 1
-                        if decision.canHide { existingMail?.hidden += 1 }
+                        if job.isHidden?(job.input) ?? decision.canHide { existingMail?.hidden += 1 }
                     }
                 case .retry:
                     var single = job

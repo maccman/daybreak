@@ -63,7 +63,7 @@ struct Listing: View {
                         }
                         Button("Show All") {
                             m.route.filters = .init()
-                            m.chooseScope(.all)
+                            if m.route.page == .inbox { m.chooseScope(.all) }
                         }
                     } else if m.route.page == .followUps && !triageEnabled {
                         Button(m.db.mailbox == nil ? "Connect Gmail…" : "Set Up AI Triage…") {
@@ -83,7 +83,7 @@ struct Listing: View {
                                     let last = index.latest(in: item)
                                     ConversationRow(
                                         m: m, item: item, last: last, layout: layout, showPreviews: showPreviews,
-                                        input: [.inbox, .followUps].contains(m.route.page)
+                                        input: showsOverview
                                             ? m.previewInput(for: item, last: last) : nil)
                                     if m.route.page == .followUps {
                                         Tool("checkmark.circle", "Remove from Follow-ups without archiving") {
@@ -130,7 +130,7 @@ struct Listing: View {
                     Button("Sync now", systemImage: "arrow.clockwise") { m.refresh(manual: true) }.help("Sync now  ⌘R")
                 }
                 Menu {
-                    if (m.route.page == .inbox || m.route.page == .followUps) && m.priorityRemainder == 0 {
+                    if showsOverview && m.priorityRemainder == 0 {
                         let unread = list.count(where: \.unread)
                         Text("\(list.count) \(list.count == 1 ? "conversation" : "conversations") · \(unread) unread")
                         Divider()
@@ -138,10 +138,12 @@ struct Listing: View {
                     ConversationLayoutMenu()
                     Divider()
                     ConversationFilterMenu(m: m)
-                    Divider()
-                    Picker("Sort", selection: $m.newest) {
-                        Text("Importance").tag(false)
-                        Text("Most recent").tag(true)
+                    if !m.route.page.isMailSection {
+                        Divider()
+                        Picker("Sort", selection: $m.newest) {
+                            Text("Importance").tag(false)
+                            Text("Most recent").tag(true)
+                        }
                     }
                     Divider()
                     Button("Following") { m.navigate(Route(page: .seeing)) }
@@ -178,6 +180,9 @@ struct Listing: View {
     }
 
     private var filtered: Bool { m.route.filters != .init() }
+    private var showsOverview: Bool {
+        m.route.page == .inbox || m.route.page == .followUps || m.route.page.isMailSection
+    }
 
     private var emptyTitle: String {
         if filtered { return "No matching conversations" }
@@ -190,6 +195,8 @@ struct Listing: View {
                 ? (m.decisions.count > 0 ? "Checking for follow-ups…" : "No emails waiting on you")
                 : "Find emails waiting on you"
         case .search: "No results"
+        case .newsletters: "No newsletters yet"
+        case .updates: "No updates yet"
         case .workspace: "No drafts or saved threads"
         case .inbox: "You’re all caught up"
         default: "Nothing here yet"
@@ -207,6 +214,8 @@ struct Listing: View {
                 ? "Emails that AI flags for your reply or action appear here."
                 : "Enable AI triage for Gmail to find emails that still need your reply or action."
         case .search: "Try a different name or phrase."
+        case .newsletters: "Newsletters, digests and promotional mail from Gmail appear here."
+        case .updates: "Receipts, delivery notices and account updates from Gmail appear here."
         case .workspace: "Bookmark a thread or write a draft to keep it here."
         case .hidden: "Automated updates and threads you hide appear here."
         case .later: "Press L on a thread to bring it back tomorrow at 9 AM."
@@ -223,14 +232,16 @@ struct ConversationFilterMenu: View {
             Button("Clear Filters", systemImage: "xmark.circle") { m.route.filters = .init() }
             Divider()
         }
-        if m.route.page == .inbox {
+        if m.route.page == .inbox || m.route.page.isMailSection {
             Toggle("Unread only", isOn: $m.route.filters.unreadOnly)
-            Toggle("Agent reports only", isOn: $m.route.filters.reportsOnly)
+            if m.route.page == .inbox { Toggle("Agent reports only", isOn: $m.route.filters.reportsOnly) }
             Divider()
         }
-        Picker("Source", selection: $m.route.filters.source) {
-            Text("All sources").tag(nil as Source?)
-            ForEach(Source.allCases) { src in Text(src.rawValue).tag(Optional(src)) }
+        if !m.route.page.isMailSection {
+            Picker("Source", selection: $m.route.filters.source) {
+                Text("All sources").tag(nil as Source?)
+                ForEach(Source.allCases) { src in Text(src.rawValue).tag(Optional(src)) }
+            }
         }
         Picker("Category", selection: $m.route.filters.category) {
             Text("All categories").tag(nil as InboxCategory?)
@@ -245,6 +256,9 @@ struct MoveOptions: View {
     var m: Model
     let item: Item
     var body: some View {
+        if m.route.page.isMailSection && item.bucket == .seeing {
+            Button("Move to Inbox") { m.move(item, to: .seeing) }
+        }
         ForEach(Bucket.allCases.filter { $0 != item.bucket && $0 != .later }, id: \.self) { bucket in
             Button(item.bucket == .hidden && bucket == .seeing ? "Move to Inbox" : "Move to \(bucket.label)") {
                 m.move(item, to: bucket)

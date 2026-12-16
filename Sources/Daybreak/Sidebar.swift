@@ -41,6 +41,8 @@ struct Sidebar: View {
                 count: m.db.mailbox != nil && m.db.mailbox?.preferAll != true
                     ? overview.priorityUnread : overview.unread)
             row(.followUps, .followUps, count: overview.awaitingMe)
+            row(.newsletters, .newsletters, count: overview.newslettersUnread)
+            row(.updates, .updates, count: overview.updatesUnread)
             row(.people, .people)
             row(.workspace, .bookmark)
             row(.later, .later)
@@ -71,7 +73,7 @@ struct Sidebar: View {
 
     private func row(_ page: Page, _ glyph: SidebarIcon, count: Int = 0) -> some View {
         let selected = m.route.page == page
-        let detail = page == .inbox ? "\(count) unread" : "\(count) awaiting you"
+        let detail = page == .followUps ? "\(count) awaiting you" : "\(count) unread"
         let title = count > 0 ? "\(page.rawValue), \(detail)" : page.rawValue
         return HStack(spacing: 9) {
             glyph.image

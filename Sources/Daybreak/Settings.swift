@@ -484,6 +484,7 @@ struct KeysView: View {
         ("Search", "⌘K"), ("Sync", "⌘R"), ("New message", "⌘N"), ("New agent conversation", "⇧⌘N"),
         ("Navigate", "↑ ↓  or  K J"),
         ("Open", "↵"), ("Connections", "⌘4"), ("Follow-ups", "⌘6"),
+        ("Newsletters", "⌘7"), ("Updates", "⌘8"),
         ("Clear filters or go back", "Esc"), ("Reply to latest", "R"), ("Team chat", "T"),
         ("Send focused email", "⌘↵"), ("Save thread", "S"),
         ("Later until tomorrow", "L"),

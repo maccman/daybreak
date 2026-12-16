@@ -9,6 +9,8 @@ extension Decisions {
         let invalid = Problem("The on-device model returned invalid scores.")
         var attention: InboxDecision.Attention?
         var category: InboxCategory?
+        var kind: MailKind?
+        var kindConfidence = 0.0
         var confidence = 0.0
         var categoryConfidence = 0.0
         var actionProbability = 0.0
@@ -62,6 +64,9 @@ extension Decisions {
             case "category":
                 categoryConfidence = certainty
                 category = InboxCategory(rawValue: value)
+            case "kind":
+                kindConfidence = certainty
+                kind = MailKind(rawValue: value)
             default: throw invalid
             }
         }
@@ -70,10 +75,11 @@ extension Decisions {
             attention: attention, category: category, confidence: confidence,
             categoryConfidence: categoryConfidence, actionProbability: actionProbability)
         if mail {
-            guard let request = signals["request"], let response = signals["response"],
+            guard let kind, let request = signals["request"], let response = signals["response"],
                 let priority = signals["priority"]
             else { throw invalid }
-            result.signals = MailSignals(request: request, response: response, priority: priority)
+            result.signals = MailSignals(
+                request: request, response: response, priority: priority, kind: kind, kindConfidence: kindConfidence)
         }
         return result
     }

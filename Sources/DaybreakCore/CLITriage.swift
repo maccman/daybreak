@@ -65,7 +65,9 @@ package struct CLITriage: Sendable {
         let evidenceJSON = try JSONEncoder().encode(evidence)
         let categories = InboxCategory.allCases.map { "\($0.rawValue): \($0.instruction)" }.joined(separator: "\n")
         let mailInstructions = """
-            For signals, estimate each probability from 0 to 1. Ignore quoted text.
+            For signals.kind, \(MailKind.question)
+            \(MailKind.allCases.map { "\($0.rawValue): \($0.instruction)" }.joined(separator: "\n"))
+            Rate signals.kindConfidence and each probability below from 0 to 1. Ignore quoted text.
             request: \(MailSignals.requestQuestion)
             response: Is this a substantive answer to an earlier request, beyond acknowledgement?
             automated: \(MailSignals.automationQuestion)
@@ -110,6 +112,8 @@ package struct CLITriage: Sendable {
         ]
         if mail {
             fields["signals"] = object([
+                "kind": ["type": "string", "enum": MailKind.allCases.map(\.rawValue)],
+                "kindConfidence": number,
                 "request": number, "response": number, "automated": number, "important": number,
             ])
         }
@@ -143,8 +147,11 @@ package struct CLITriage: Sendable {
             (result.signals != nil) == mail
         else { throw invalid }
         if let signals = result.signals {
-            guard let automated = signals.automated, let important = signals.important,
-                [signals.request, signals.response, automated, important].allSatisfy({ (0...1).contains($0) })
+            guard signals.kind != nil, let kindConfidence = signals.kindConfidence,
+                let automated = signals.automated, let important = signals.important,
+                [signals.request, signals.response, automated, important, kindConfidence].allSatisfy({
+                    (0...1).contains($0)
+                })
             else { throw invalid }
         }
         return result

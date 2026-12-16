@@ -10,13 +10,27 @@ New mail starts in **Following** unless a rule, a tracked request or your own ac
 
 With **Local Rules Only**, Daybreak uses this initial view. Enable AI to identify requests, alerts and substantive answers from message content. If AI fails, new mail keeps its initial placement.
 
+**Newsletters** (⌘7) collects publications, digests and promotions. **Updates** (⌘8) collects automated notices such as receipts and delivery confirmations. Both show unread counts and include routine notices Daybreak hid automatically. Reading a message clears its unread count. Choose **Move to Inbox** to remove it from the list. Your rules, manual moves, snoozes and archived mail stay separate. Messages in Needs you stay there.
+
+With Gmail triage enabled, the model identifies newsletters, updates, cold outreach and other mail independently of topic and priority. At 70% confidence or higher, that choice takes precedence over delivery hints. A receipt can appear in Updates even if it has an unsubscribe link, and you can still filter for Finance. Until a confident answer arrives, Daybreak checks existing predictions and delivery hints on this Mac. Automated notices and Gmail’s Updates or Social labels point to Updates. Otherwise list headers, unsubscribe links and Promotions point to Newsletters. Daybreak never opens unsubscribe links to sort mail. These views use existing mail without sending it for a new cloud review.
+
 **Follow-ups** (⌘6) lists only email where AI identifies a specific action still waiting on you in the current message. Reading it leaves it there. Reply, archive or choose **Done** to clear it. Use **Go → Tracked Requests** for explicitly tracked work and its history.
 
 A Gmail star keeps a conversation in Priority. Gmail’s Important label alone cannot flag a task. The app uses available contacts and recipients of past messages to identify known senders. Known senders, existing exchanges, attachments, stars and Gmail importance flags protect mail from cloud review. Daybreak also checks for recognizable passcodes before sharing an excerpt.
 
-When Gmail supplies an [`OTP-Token` header](https://datatracker.ietf.org/doc/draft-goto-otp-token/) or the earlier [`One-Time-Code` header](https://datatracker.ietf.org/doc/html/draft-wells-origin-bound-one-time-codes-00), Daybreak skips cloud triage for that message. It saves only a flag for the header. The header has no effect on urgency, sender trust or on-device triage. The original subject and body may still contain the code. Mail without a header and older imports still get a text check, which can miss sensitive messages.
+When Gmail supplies an [`OTP-Token` header](https://datatracker.ietf.org/doc/draft-goto-otp-token/) or the earlier [`One-Time-Code` header](https://datatracker.ietf.org/doc/html/draft-wells-origin-bound-one-time-codes-00), Daybreak skips cloud triage for that message. It saves only a flag for the header. The header also prevents automatic cold outreach filtering. The original subject and body may still contain the code. Mail without a header and older imports still get a text check, which can miss sensitive messages.
 
-When you enable Gmail for a cloud provider, more new messages can qualify than in older builds, including alerts, promotions and requests that previously matched a keyword. **If you previously used cloud triage for Gmail, turn Gmail on again in Settings → Triage to resume.** Other sources and on-device permissions stay as they were. Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions.
+When you enable Gmail for a cloud provider, more new messages can qualify than in older builds, including alerts, promotions and requests that previously matched a keyword. **If you previously used cloud triage for Gmail, turn Gmail on again in Settings → Triage to resume.** Other sources and on-device permissions stay as they were. Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, kind of email, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions.
+
+### Cold outreach
+
+**Settings → Triage → Hide cold outreach** is on by default when Gmail AI triage is enabled. Daybreak looks for unsolicited sales, recruiting or fundraising pitches. A shared background, a personal greeting or a question about scheduling an introduction can all be part of a pitch. The model is instructed to keep referrals, requested proposals, customer inquiries and uncertain cases visible.
+
+The selected provider must identify outreach with at least 85% confidence. Daybreak checks available contacts, the local directory and addresses in To and Cc on synced messages you sent. A first message alone never triggers a hide. Daybreak also protects common signs of a prospective customer, such as asking for a demo of your product. Starred mail, threads you replied to, drafts, team discussions and manual choices stay protected. Correspondence outside the synced history may be missing.
+
+When Apple Intelligence is available, Daybreak can also check eligible inbox messages from the last 30 days on this Mac. This covers earlier predictions without a mail kind and some mail excluded from cloud review, including attached proposals. It uses the subject and latest message excerpt. Attachment contents stay out of classification. This local check requires a clear pitch without signs of a referral, invitation or customer inquiry. Unavailable or refused results leave mail in place.
+
+Filtered pitches stay out of Inbox, Follow-ups, Newsletters and Updates. Disabling the setting stops new outreach filtering and preserves earlier moves.
 
 **Hidden** is a local view. Sorting leaves Gmail labels and unread status alone. Open **View options → Hidden** or use search. Choose **Move to Inbox** on a hidden conversation to restore it. To apply the correction to future messages, choose **Always sort** for that sender and select **Following** or **Needs you**.
 
@@ -38,7 +52,7 @@ For an [AI Studio key](https://aistudio.google.com/apikey), choose **API key** a
 
 Daybreak calls llama.cpp through Metal in the app. After setup, classification works offline. There is no API key, server or provider fallback. Gmail synchronization and optional drafting are separate. Leave automatic drafting off if you want to avoid sharing mail with a writing assistant.
 
-For Gmail, d3 scores attention, category, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. The model never moves visible mail to Hidden.
+For Gmail, d3 scores attention, category, kind of email, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. Only the cold outreach setting allows d3 to move visible mail to Hidden.
 
 In Priority, your explicit choices and tracked work come first. For reviewed mail, the full d3 relevance score contributes up to six points. Action needed adds one point and time-sensitive work adds two. A prior reply from you adds one. Recency adds up to one point, declining over seven days. The most recent conversation wins a tie. Choose **Most recent** to sort by date instead.
 
@@ -90,8 +104,8 @@ For [local reports](AGENT-NOTIFICATIONS.md), `--attention fyi` selects Following
 Each eligible new or changed thread gets a priority and category. With Gmail, the classifier also estimates whether a message asks for work or provides a substantive answer. Daybreak shows a hint at 85% or higher. These hints never assign an owner, link a reply or resolve a request. Explicit [email requests](REQUESTS.md), matching replies and authenticated observer updates keep their local routing.
 
 - The CLI queue runs one classification at a time. [Codex exec](https://learn.chatgpt.com/docs/non-interactive-mode) and [Claude print mode](https://code.claude.com/docs/en/headless) return structured JSON. Confidence values are model estimates. Starting a fresh process per message can take several seconds.
-- [Gemini Decisions](https://aistudio.google.com/docs/decisions-api) uses `gemini-decision-2`. [Jev](https://docs.typesafe.ai/api/system-one) uses TypeSafe AI’s System One API with `jev-latest`. Each provider handles up to four concurrent requests. Each request contains a single message excerpt, even when sorting existing Gmail. Daybreak uses the selected choice’s confidence for attention and category. For Gmail, four yes/no questions return the probability of “yes” for each additional signal.
-- The optional [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions) uses `gpt-6-luna` with up to four concurrent requests. A single arrival is sent immediately. When several eligible Gmail messages arrive in the same import, Daybreak groups up to ten in a synchronous request. Each gets six named questions. Each question contains only its own message excerpt alongside instructions. The common input contains no email text. This reduces request count and repeats some text, so token use and cost can increase. It does not use the asynchronous Batch API.
+- [Gemini Decisions](https://aistudio.google.com/docs/decisions-api) uses `gemini-decision-2`. [Jev](https://docs.typesafe.ai/api/system-one) uses TypeSafe AI’s System One API with `jev-latest`. Each provider handles up to four concurrent requests. Each request contains a single message excerpt, even when sorting existing Gmail. Daybreak uses the selected choice’s confidence for attention, category and the kind of email. For Gmail, four yes/no questions return the probability of “yes” for each additional signal.
+- The optional [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions) uses `gpt-6-luna` with up to four concurrent requests. A single arrival is sent immediately. When several eligible Gmail messages arrive in the same import, Daybreak groups up to eight in a synchronous request. Each gets seven named questions. Each question contains only its own message excerpt alongside instructions. The common input contains no email text. This reduces request count and repeats some text, so token use and cost can increase. It does not use the asynchronous Batch API.
 - In either queue, new local notifications go ahead of waiting account imports.
 
 | Attention | Priority | Account messages | Agent notifications |
@@ -101,7 +115,7 @@ Each eligible new or changed thread gets a priority and category. With Gmail, th
 | For information | 2 | Following | Following |
 | Routine update | 1 | Following, or Hidden for low-risk Gmail | Following |
 
-Daybreak uses a category at 70% confidence or higher. For cloud providers it applies priority and routing at 80% confidence or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. Only a cloud provider can move Gmail to Hidden based on these scores. All of these checks must pass.
+Daybreak uses a category at 70% confidence or higher. For cloud providers it applies priority and routing at 80% confidence or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. Separately from cold outreach, cloud providers can hide routine mail when all of these checks pass.
 
 - Routine and automated each score at least 95%.
 - A consequential miss scores at most 5%. A direct request and a substantive answer each score at most 10%.
@@ -114,7 +128,7 @@ Matching rules, snoozes, sample threads, private agent conversations and your ow
 
 ## Data and failures
 
-- Each cloud classification uses the source type, up to 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Daybreak folds recognizable signatures and quotes first. Daybreak strips web links from the Gmail body excerpt. It does not send list headers, contact lists, agent names or account identifiers as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
+- Each cloud classification uses the source type, up to 320 UTF-8 bytes of the subject and 1,600 bytes of the latest incoming message. Daybreak folds recognizable signatures and quotes first. Daybreak strips web and `mailto:` links from Gmail excerpts. It does not send list headers, contact lists, agent names or account identifiers as separate fields. The excerpt itself can contain private information, including quoted text. Review your chosen provider’s data policies before enabling sensitive sources.
 - Turning on a source by itself does not send existing items to a cloud provider. During the initial import Gmail history stays on this Mac, including any on-device review. New inbox arrivals confirmed by message ID during that import can still receive AI triage. Subsequent new imports, including pending agent reports, are eligible. Existing classifications stay visible after switching off a source.
 - Turn a source off to cancel pending work. Changing providers, switching connection methods or editing the active CLI path turns off all sources. Gemini OAuth, Gemini API keys, OpenAI and Jev have separate Keychain entries and source permissions. Switching providers keeps saved credentials. Select the relevant connection and click **Remove** or **Disconnect** to delete its local credential. Replacing a credential also resets source selection. To revoke access, use the provider’s console.
 - API requests time out after five seconds. CLI login checks allow ten seconds and classifications allow 45 seconds. Daybreak retries missing or malformed grouped OpenAI results once individually. A refusal keeps local sorting. Transport, quota and authentication failures pause the queue for a minute without automatically retrying each message. Daybreak remembers up to 50 skipped automatic inputs in memory. For an interrupted manual pass, use **Triage Existing Mail** again after the cooldown. **Settings → Triage → Retry skipped classifications** submits only unchanged messages still allowed for the same provider and source. Quitting drops this retry list.
@@ -145,7 +159,7 @@ swiftc -parse-as-library -O -swift-version 6 -package-name daybreak \
 "$work/triage"
 ```
 
-For a billed comparison using the same synthetic inputs, set `OPENAI_API_KEY` in your shell and run `"$work/triage" --live`. This makes 40 individual and four grouped requests, plus possible fallback requests. Neither mode reads your inbox or Keychain. Review the results on representative messages before interpreting any speedup.
+For a billed comparison using the same synthetic inputs, set `OPENAI_API_KEY` in your shell and run `"$work/triage" --live`. This makes 40 individual and five grouped requests, plus possible fallback requests. Neither mode reads your inbox or Keychain. Review the results on representative messages before interpreting any speedup.
 
 ## Benchmark the native model
 

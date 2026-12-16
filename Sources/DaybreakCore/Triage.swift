@@ -23,6 +23,7 @@ package struct Rule: Codable, Sendable, Identifiable, Equatable {
 package enum Triage {
     package static let moved = "Moved by you"
     static let automated = "Looks like an automated update"
+    static let coldOutreach = "Unsolicited outreach"
     private static let urgent = [
         "urgent", "asap", "by today", "blocked", "deadline", "today?", "before ", "review requested",
     ].map(FoldedText.init)

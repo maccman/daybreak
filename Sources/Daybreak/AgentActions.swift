@@ -9,7 +9,12 @@ extension Model {
         }
         decisions.submit(
             inputs, current: { [weak self] input in self?.db.isCurrent(input) == true },
-            deliver: { [weak self] input, result in self?.db.apply(result, for: input) })
+            deliver: { [weak self] input, result in self?.applyDecision(result, for: input) })
+    }
+
+    private func applyDecision(_ result: InboxDecision, for input: DecisionInput) {
+        let photos = self.photos
+        db.apply(result, for: input, contacts: photos.loading ? nil : Set(photos.contacts.map(\.email)))
     }
 
     func triageExistingMail(_ inputs: [DecisionInput], automatic: Bool = false) throws {
@@ -20,6 +25,7 @@ extension Model {
         var protection: MailProtection?
         try decisions.submitExistingMail(
             inputs, automatic: automatic,
+            isHidden: { [weak self] in self?.lookup($0.id)?.bucket == .hidden },
             current: { [weak self] input in
                 guard let self, self.writable else { return false }
                 if self.db.preferences.triage == .onDevice {
@@ -35,7 +41,7 @@ extension Model {
                 guard let protection else { return false }
                 return self.db.canStillTriage(input, protectedBy: protection)
             },
-            deliver: { [weak self] input, result in self?.db.apply(result, for: input) })
+            deliver: { [weak self] input, result in self?.applyDecision(result, for: input) })
     }
 
     func chat(_ source: Source, text: String) {

@@ -1,15 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// The nine glyphs share one transparent source sheet and a common stroke width.
+/// The original nine glyphs share one transparent source sheet and a common stroke width.
 /// These optical centers are in the source image's top-left pixel coordinates.
 enum SidebarIcon: CaseIterable {
-    case inbox, followUps, people, bookmark, later, archive, search, connections, settings
+    case inbox, followUps, newsletters, updates, people, bookmark, later, archive, search, connections, settings
 
-    private var center: (Int, Int) {
+    private var center: (Int, Int)? {
         switch self {
         case .inbox: (222, 249)
         case .followUps: (627, 235)
+        case .newsletters, .updates: nil
         case .people: (1030, 240)
         case .bookmark: (222, 641)
         case .later: (626, 642)
@@ -30,7 +31,7 @@ enum SidebarIcon: CaseIterable {
         }
         var result: [Self: NSImage] = [:]
         for icon in allCases {
-            let (x, y) = icon.center
+            guard let (x, y) = icon.center else { continue }
             let tile = CGRect(x: x - 164, y: y - 164, width: 328, height: 328)
             guard let glyph = sheet.cropping(to: tile) else { continue }
             // Cache the two display scales. Directly sampling a large mask at 16 pt
@@ -57,9 +58,16 @@ enum SidebarIcon: CaseIterable {
     }()
 
     @MainActor var image: some View {
-        Image(nsImage: Self.templates[self] ?? NSImage())
-            .renderingMode(.template)
-            .frame(width: 16, height: 16)
-            .accessibilityHidden(true)
+        Group {
+            switch self {
+            case .newsletters: Image(systemName: "newspaper")
+            case .updates: Image(systemName: "bell")
+            default: Image(nsImage: Self.templates[self] ?? NSImage()).renderingMode(.template)
+            }
+        }
+        .font(.system(size: 14))
+        .symbolVariant(.none)
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
     }
 }
