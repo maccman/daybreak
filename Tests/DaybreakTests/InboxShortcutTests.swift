@@ -274,3 +274,48 @@ extension Model {
         #expect(m.item?.text(for: audience) == "Sample reply")
     }
 }
+
+@Test @MainActor func priorityShortcutUpdatesReaderListBadgesAndUndoesOnlyTheFeedback() async throws {
+    try await withInbox { m in
+        let box = Mailbox(email: "me@example.org", cursor: "1")
+        m.db.mailboxes = [box]
+        var post = Post("Sam", "Revised figures", id: "m1")
+        post.mail = Envelope(
+            from: "sam@example.org", to: [box.email], cc: [], replyTo: [],
+            messageID: "m1", references: [], attachments: [])
+        var mail = Item(
+            id: box.threadID("1"), source: .gmail, sender: "Sam", title: "Revised figures",
+            posts: [post], destination: .gmail(thread: "1", to: "sam@example.org", messageID: "m1", subject: ""),
+            revision: post.id)
+        mail.mailAccount = box.email
+        m.db.items = [mail]
+        m.selection = mail.id
+        #expect(m.rows == [mail] && m.overview.priorityUnread == 1)
+        #expect(m.press("p", flags: .shift))
+        #expect(m.rows.isEmpty && m.overview.priorityUnread == 0 && m.overview.unread == 1)
+        #expect(m.db.priorityCorrections?.count == 1)
+        m.db.emphasizePriority(mail)
+        m.edit(mail.id) { $0.reason = "Late AI review" }
+        #expect(m.press("z"))
+        #expect(m.rows.first?.reason == "Late AI review" && m.overview.priorityUnread == 1)
+        #expect(m.db.priorityCorrections == nil)
+        m.open(mail.id)
+        #expect(m.press("p", flags: .shift))
+        #expect(m.item == nil && m.rows.isEmpty)
+        m.chooseScope(.all)
+        let restored = try #require(m.rows.first)
+        #expect(restored.id == mail.id && m.priorityAction(restored) == .priority)
+        m.selection = mail.id
+        #expect(m.press("p", flags: .shift))
+        #expect(m.db.priorityCorrections?.count == 1 && m.overview.priorityUnread == 0)
+        #expect(m.press("z"))
+        #expect(m.db.priorityCorrections?.last?.priority == false)
+        m.press("p")
+        #expect(m.priorityAction(m.rows[0]) == nil)
+        #expect(!m.press("p", flags: .shift))
+        m.press("p")
+        m.press("e")
+        m.press("z")
+        #expect(m.lookup(mail.id)?.priorityOverride == false && m.db.priorityCorrections?.count == 1)
+    }
+}

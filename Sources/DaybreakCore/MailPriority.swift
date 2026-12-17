@@ -11,7 +11,7 @@ extension Item {
             || reason == "Snooze ended" || hasGmailStar
     }
 
-    private var keepInPriority: Bool {
+    fileprivate var keepInPriority: Bool {
         userPriority || reason == "Team reply" || reason.hasPrefix("Your rule for ")
             || reason == "Request for you" || reason == "Reply ready for review"
     }
@@ -21,7 +21,7 @@ extension Item {
     package func priorityRank(at now: Date) -> Double {
         if pinned == true { return 12 }
         guard source == .gmail, !sample else { return Double(priority * 2) }
-        if keepInPriority { return 11 }
+        if priorityOverride == true || keepInPriority { return 11 }
         let freshness = 1 - min(1, max(0, now.timeIntervalSince(date) / (7 * 86400)))
         let exchange = posts.contains(where: \.mine)
         if let score = mailSignals?.priority {
@@ -41,6 +41,7 @@ extension Item {
         if pinned == true { return true }
         if isNotification, reportAttention == .fyi, bucket == .seeing { return keepInPriority }
         guard source == .gmail, !sample else { return true }
+        if let priorityOverride { return priorityOverride }
         if initialGmailImport == true { return userPriority }
         if keepInPriority { return true }
         if let mail = posts.last?.mail, mail.authenticated == true,
@@ -69,14 +70,80 @@ package enum AgentVisibility: String, Codable, CaseIterable, Sendable {
 
 package struct InboxFocus: Equatable, Sendable {
     private let agents: AgentVisibility
-    private let team: Set<String>
+    let team: Set<String>
+    let learning: PriorityLearning
 
     package init(_ inbox: Inbox) {
+        learning = PriorityLearning(inbox.priorityCorrections)
         agents = inbox.preferences.agentVisibility ?? .decisions
         team = inbox.preferences.includeRecentTeam == false ? [] : Set(inbox.team.map(\.email))
     }
 
     package func includes(_ item: Item, at now: Date) -> Bool {
+        assess(item, at: now).included
+    }
+
+    package struct Assessment {
+        package var included: Bool
+        var adjustment: Double = 0
+        package var reason: String?
+    }
+
+    package func assess(_ item: Item, at now: Date) -> Assessment {
+        let original = Assessment(included: baseline(item, at: now))
+        guard item.canCorrectPriority else { return original }
+        if let choice = item.priorityOverride {
+            return Assessment(
+                included: choice, reason: choice ? "Marked as Priority by you" : "Removed from Priority by you")
+        }
+        guard !learning.isEmpty, item.initialGmailImport != true, !item.keepInPriority, item.bucket == .seeing,
+            now.timeIntervalSince(item.date) <= 7 * 86400, let mail = item.posts.last?.mail,
+            !team.contains(mail.from)
+        else { return original }
+        let match = learning.match(item, at: now)
+        guard match.score != 0, !item.hasMailWorkInProgress, item.requestRouting == nil else { return original }
+
+        if match.score > 0 {
+            let include = original.included || match.score >= 3
+            guard include else { return original }
+            return Assessment(
+                included: true, adjustment: min(1.5, match.score * 0.5),
+                reason: "You’ve prioritized similar mail from this sender")
+        }
+
+        // A sender preference can lower rank slightly. Only a repeated subject pattern
+        // on a reviewed notice can remove it from Priority. Never demote conversations,
+        // consequential mail, or a possible request or answer.
+        let signals = item.mailSignals
+        guard original.included, item.posts.count == 1, mail.references.isEmpty,
+            mail.hints?.important != true, item.priority <= 2,
+            item.decision?.actionable != true, item.decision?.category != .blocker,
+            (signals?.important ?? 0) < 0.3, (signals?.request ?? 0) < 0.3, (signals?.response ?? 0) < 0.3
+        else { return original }
+        let recurring =
+            match.pattern <= -3 && signals?.kind == item.mailKind
+            && (signals?.kindConfidence ?? 0) >= 0.7 && [.update, .newsletter].contains(item.mailKind)
+        return Assessment(
+            included: !recurring, adjustment: max(match.pattern < 0 ? -1.5 : -0.3, match.score * 0.5),
+            reason: "You’ve removed similar mail from Priority")
+    }
+
+    // Compare membership before the display limit, without counting manual choices as predictions.
+    package func impact(in inbox: Inbox, index: ConversationIndex, at now: Date) -> (added: Int, removed: Int) {
+        var added = 0
+        var removed = 0
+        for item in inbox.items
+        where item.canCorrectPriority && item.priorityOverride == nil
+            && inbox.isVisible(item, index: index)
+        {
+            let result = assess(item, at: now)
+            guard result.reason != nil, result.included != baseline(item, at: now) else { continue }
+            if result.included { added += 1 } else { removed += 1 }
+        }
+        return (added, removed)
+    }
+
+    private func baseline(_ item: Item, at now: Date) -> Bool {
         guard item.inInbox else { return false }
         if item.pinned == true { return true }
         if item.isNotification {

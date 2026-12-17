@@ -1097,3 +1097,18 @@ private func pitchWithAttachment() throws -> Inbox {
     #expect(
         !MailRoute.protectFromOutreach(subject: "Quick question", message: "Can I give you a demo of our software?"))
 }
+
+@Test func lateAIResultsRespectBothPriorityCorrectionsWithoutHidingOrChangingProviderEvidence() throws {
+    for result in [routine(), unsolicited()] {
+        for priority in [true, false] {
+            let item = try incoming(list: priority)
+            var db = sorted(item)
+            let input = try #require(db.candidate(db.items[0]))
+            #expect(db.correctPriority(db.items[0], to: priority, at: item.date) == true)
+            #expect(db.candidate(db.items[0]) == input)
+            #expect(db.apply(result, for: input) == true)
+            #expect(db.items[0].inInbox && db.items[0].unread)
+            #expect(InboxFocus(db).includes(db.items[0], at: item.date) == priority)
+        }
+    }
+}

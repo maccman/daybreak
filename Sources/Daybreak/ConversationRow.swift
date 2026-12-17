@@ -48,6 +48,20 @@ struct ConversationAvatar: View {
 
 }
 
+struct PriorityButton: View {
+    let m: Model
+    let item: Item
+
+    var body: some View {
+        if let action = m.priorityAction(item) {
+            Button(action.rawValue, systemImage: action.symbol) {
+                m.correctPriority(item, to: action == .priority)
+            }
+            .help(action.rawValue + "  ⇧P")
+        }
+    }
+}
+
 struct ConversationRow: View {
     let avatarsOnly: Bool
     let m: Model
@@ -135,6 +149,7 @@ struct ConversationRow: View {
         .contextMenu {
             Button("Open") { m.open(item.id) }
             if !previewOnly {
+                PriorityButton(m: m, item: item)
                 if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
                 FollowUpMenu(m: m, item: item)
                 Button(readLabel) { m.toggleRead(item) }
@@ -162,7 +177,7 @@ struct ConversationRow: View {
 
     private var details: String {
         if previewOnly { return "Open from Gmail and keep in local search" }
-        var lines = [item.source.rawValue, "Priority \(item.priority) of 4"]
+        var lines = [item.source.rawValue, "Attention \(item.priority) of 4"]
         if m.db.mailboxes.count > 1, let account = item.mailAccount { lines.append(account) }
         if let decision = item.decision {
             if decision.categorical == true {
@@ -174,6 +189,7 @@ struct ConversationRow: View {
         }
         if let tags = item.tags { lines.append(tags.joined(separator: ", ")) }
         if !item.reason.isEmpty { lines.append(item.reason) }
+        if let reason = m.inboxFocus.assess(item, at: m.clock).reason { lines.append(reason) }
         return lines.joined(separator: "\n")
     }
 
@@ -219,6 +235,11 @@ struct ConversationRow: View {
 
     private var actions: some View {
         HStack(spacing: 0) {
+            if let choice = m.priorityAction(item) {
+                action(choice.rawValue, key: "⇧P", icon: choice.symbol) {
+                    m.correctPriority(item, to: choice == .priority)
+                }
+            }
             action(readLabel, key: "U", icon: item.unread ? "envelope.open" : "envelope") { m.toggleRead(item) }
             if item.inInbox || m.route.page.isMailSection || item.bucket == .later {
                 SnoozeMenu(m: m, item: item)

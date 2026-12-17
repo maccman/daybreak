@@ -40,6 +40,7 @@ struct ConversationView: View {
                         Button("Done", systemImage: "checkmark.circle") { m.dismissFollowUp(item) }
                             .help("Remove from Follow-ups without archiving")
                     }
+                    PriorityButton(m: m, item: item)
                     SnoozeMenu(m: m, item: item)
                     Button(
                         item.bucket == .closed ? "Reopen" : "Archive",
@@ -49,6 +50,9 @@ struct ConversationView: View {
                     }.help(item.bucket == .closed ? "Reopen  E" : "Archive in Daybreak  E")
                     Menu {
                         Button(item.unread ? "Mark as Read" : "Mark as Unread") { m.toggleRead(item) }
+                        if let reason = m.inboxFocus.assess(item, at: m.clock).reason {
+                            Text(reason)
+                        }
                         if item.inInbox {
                             Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) }
                         }

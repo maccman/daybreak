@@ -61,6 +61,7 @@ struct Reversal {
     var readFlagOnly = false
     var pinOnly = false
     var followUpOnly = false
+    var priorityHistory: [PriorityCorrection]?
 }
 
 /// The selected thread and keyboard focus do not change the list behind a conversation.
@@ -79,10 +80,10 @@ struct ListRequest: Equatable {
         self.newest = newest || route.page != .inbox || scope == .all
     }
 
-    func includes(_ item: Item, focus: InboxFocus) -> Bool {
+    func includes(_ item: Item) -> Bool {
         if item.historyOnly == true && page != .search && page != .workspace { return false }
         return switch page {
-        case .inbox: scope == .priority ? focus.includes(item, at: now) : item.inInbox
+        case .inbox: item.inInbox  // Inbox.filtered applies Priority membership and ranking together.
         case .workspace: item.hasConversationDraft || item.saved || !item.draft.isEmpty || item.document != nil
         case .newsletters: item.mailKind == .newsletter
         case .updates: item.mailKind == .update
@@ -214,6 +215,21 @@ extension Model {
         notify(current.unread ? "Marked as read" : "Marked as unread", undo: undo)
     }
 
+    func correctPriority(_ item: Item, to priority: Bool) {
+        guard let current = visibleItem(item.id), current.revision == item.revision else { return }
+        let undo = Reversal(item: current, route: route, priorityHistory: db.priorityCorrections ?? [])
+        let position = rows.firstIndex { $0.id == current.id }
+        guard db.correctPriority(current, to: priority, at: clock) else { return }
+        if !priority, inboxScope == .priority {
+            if route.thread == current.id { back() }
+            if let position, route.thread == nil {
+                let remaining = rows
+                selection = remaining.isEmpty ? nil : remaining[min(position, remaining.count - 1)].id
+            }
+        }
+        notify(priority ? "Marked as Priority" : "Removed from Priority", undo: undo)
+    }
+
     func togglePin(_ item: Item) {
         guard let current = visibleItem(item.id), current.inInbox else { return }
         let undo = Reversal(item: current, route: route, pinOnly: true)
@@ -283,12 +299,23 @@ extension Model {
     }
     func undo() {
         guard let previous = reversal else { return }
+        if let history = previous.priorityHistory {
+            db.priorityCorrections = history.isEmpty ? nil : history
+            guard lookup(previous.item.id)?.revision == previous.item.revision else {
+                notify("Feedback undone. New mail kept in place.")
+                return
+            }
+        }
         guard lookup(previous.item.id)?.revision == previous.item.revision else {
             notify("This conversation changed. Review the latest message.")
             return
         }
         if let id = previous.rule { db.rules.removeAll { $0.id == id } }
         edit(previous.item.id) {
+            if previous.priorityHistory != nil {
+                $0.priorityOverride = previous.item.priorityOverride
+                return
+            }
             if previous.followUpOnly {
                 $0.manualFollowUp = previous.item.manualFollowUp
                 $0.ignoredSuggestion = previous.item.ignoredSuggestion
@@ -304,6 +331,7 @@ extension Model {
             $0.pinned = previous.item.pinned
             $0.ignoredSuggestion = previous.item.ignoredSuggestion
             $0.historyOnly = previous.item.historyOnly
+            $0.priorityOverride = previous.item.priorityOverride
             $0.priority = previous.item.priority
             $0.bucket = previous.item.bucket
             $0.reason = previous.item.reason

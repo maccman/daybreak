@@ -602,7 +602,8 @@ struct KeysView: View {
                         [
                             ("Archive or reopen", "E"), ("Undo send or move", "Z"),
                             ("Toggle read status", "U"), ("Mark read / unread", "⇧I / ⇧U"),
-                            ("Pin or unpin in Priority", "P"), ("Toggle bookmark", "S"),
+                            ("Mark or remove Priority", "⇧P"), ("Pin or unpin in Priority", "P"),
+                            ("Toggle bookmark", "S"),
                             ("Snooze until 9 AM tomorrow", "L"), ("Pick a snooze date and time", "⇧L"),
                             ("Hide", "H"), ("Move to Inbox", "I"),
                         ])
