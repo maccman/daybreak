@@ -7,17 +7,45 @@ extension Model {
             && db.activeMailboxes.contains { !keychainRequired.contains($0.id) }
     }
 
-    var shouldReviewMail: Bool {
-        canPrepareMail && db.preferences.triage.runsOnMac
-            && db.preferences.triageSources?.contains(.gmail) == true
+    struct MailReview: Equatable {
+        let engine: TriageEngine
+        let accounts: Set<String>
+
+        func includes(_ item: Item, in window: ClosedRange<Date>) -> Bool {
+            guard let account = item.mailAccount else { return false }
+            return accounts.contains(account) && window.contains(item.date)
+        }
+    }
+
+    // A full scan is needed on launch, enable, resume or recovery, even if Gmail
+    // has no changes. Ordinary imports append just their new rows below.
+    var mailReview: MailReview? {
+        guard canPrepareMail, db.preferences.triage.runsOnMac, db.canTriageExistingMail,
+            decisions.retryAfter <= clock
+        else { return nil }
+        let ready = db.activeMailboxes.filter { !keychainRequired.contains($0.id) }
+        return MailReview(engine: db.preferences.triage, accounts: Set(ready.map(\.email)))
+    }
+
+    // A batch can arrive between UI clock ticks. Capture the actual end once
+    // per scan so newly downloaded threads qualify, but future timestamps don't.
+    private var reviewWindow: ClosedRange<Date> {
+        let end = Date.now
+        return end.addingTimeInterval(-30 * 86400)...end
     }
 
     func prepareMail() async {
-        // Resume only on this Mac. A stopped pass stays stopped for this session.
-        guard shouldReviewMail, decisions.existingMail?.stopped != true else { return }
-        let inputs = await db.existingMail(contacts: [], automaticSince: clock.addingTimeInterval(-30 * 86400))
-        guard !Task.isCancelled, shouldReviewMail, !inputs.isEmpty else { return }
-        try? triageExistingMail(inputs, automatic: true)
+        // Stop must survive a new sync. Starting a manual subset must not
+        // change the task identity and enqueue the rest of the inbox.
+        guard let review = mailReview, decisions.existingMail?.stopped != true else { return }
+        let window = reviewWindow
+        let inputs = await db.existingMail(contacts: [], automaticSince: window.lowerBound)
+        guard !Task.isCancelled, review == mailReview else { return }
+        let eligible = inputs.filter { input in
+            guard let item = lookup(input.id) else { return false }
+            return review.includes(item, in: window)
+        }
+        if !eligible.isEmpty { try? triageExistingMail(eligible, automatic: true) }
     }
 
     // Render the local inbox before attempting any Keychain or network access.
@@ -519,12 +547,14 @@ extension Model {
         let delivered = arrivals.map { roots.intersection($0) } ?? roots
         let eligible = roots.filter { index.discussions[$0] == nil }
         classify(eligible.intersection(delivered))
-        if initial, db.preferences.triage.runsOnMac,
-            db.preferences.triageSources?.contains(.gmail) == true
-        {
-            let since = clock.addingTimeInterval(-30 * 86400)
-            let history = eligible.subtracting(delivered).compactMap(lookup).filter { $0.date >= since }
-                .sorted { $0.date > $1.date }
+        if let review = mailReview, decisions.existingMail?.stopped != true {
+            // The 30-day download mixes imported threads with live arrivals.
+            // Only the first page of the connection has batch.initial set.
+            let window = reviewWindow
+            let history = eligible.subtracting(delivered).compactMap(lookup).filter {
+                $0.initialGmailImport == true && review.includes($0, in: window)
+            }
+            .sorted { $0.date > $1.date }
             let inputs = history.compactMap { db.candidate($0) }
             if !inputs.isEmpty { try? triageExistingMail(inputs, automatic: true) }
         }
