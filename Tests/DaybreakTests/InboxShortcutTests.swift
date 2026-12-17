@@ -644,3 +644,18 @@ extension Model {
         #expect(m.db.priorityCorrections == nil && m.lookup(mail.id)?.priorityOverride == priority)
     }
 }
+
+@Test @MainActor func commandZRestoresBookmarksFromTheWorkspace() async throws {
+    try await withInbox { m in
+        let row = try #require(m.rows.first { !$0.saved })
+        m.selection = row.id
+        #expect(m.press("s"))
+        m.showMailboxPage(.workspace)
+        let saved = try #require(m.rows.first { $0.id == row.id && $0.saved })
+        m.toggleBookmark(saved)
+        #expect(m.press("z", flags: .command))
+        #expect(m.route.page == .workspace && m.lookup(row.id) == saved)
+        #expect(m.press("z", flags: .command))
+        #expect(m.route.page == .inbox && m.lookup(row.id) == row)
+    }
+}

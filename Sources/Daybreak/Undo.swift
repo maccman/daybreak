@@ -80,6 +80,10 @@ extension Model {
         notify(notice, undo: undo)
     }
 
+    func toggleBookmark(_ item: Item) {
+        change(item, \.saved, to: !item.saved, notice: item.saved ? "Bookmark removed" : "Saved to Workspace")
+    }
+
     func setDocument(_ item: Item, to content: String?) {
         change(item, \.document, to: content, notice: content == nil ? "Document removed" : "Document saved")
     }

@@ -118,7 +118,7 @@ extension Model {
             move(item, to: item.bucket.isFiltered || route.page.isMailSection ? .seeing : .needs)
         case "u":
             if !shift || !item.unread { toggleRead(item) }
-        case "s": edit(item.id) { $0.saved.toggle() }
+        case "s": toggleBookmark(item)
         case "p" where shift:
             guard let action = priorityAction(item) else { return false }
             correctPriority(item, to: action == .priority)
