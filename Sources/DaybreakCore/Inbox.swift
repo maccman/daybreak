@@ -2,9 +2,7 @@ import Foundation
 
 package enum Source: String, Codable, Sendable, CaseIterable, Identifiable {
     case gmail = "Gmail"
-    case slack = "Slack"
     case github = "GitHub"
-    case linear = "Linear"
     case claude = "Claude"
     case codex = "Codex"
     case local = "Local"
@@ -55,9 +53,7 @@ package struct Post: Identifiable, Codable, Sendable, Equatable {
 /// Destination metadata is supplied by the connector, never parsed from a model response.
 package enum Destination: Codable, Equatable, Sendable {
     case gmail(thread: String, to: String, messageID: String, subject: String)
-    case slack(channel: String, timestamp: String)
     case github(repo: String, number: Int)
-    case linear(issue: String)
     case sample, agent
 }
 
@@ -147,9 +143,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var destinationName: String {
         switch destination {
         case .gmail(_, let email, _, _): return email
-        case .slack: return context
         case .github(let repo, let number): return "\(repo) #\(number)"
-        case .linear: return context
         case .agent, .sample: return sender
         }
     }
@@ -237,7 +231,8 @@ package struct Preferences: Codable, Sendable {
         }
     }
     package var showSample = true
-    package var slackSearch = "to:me"
+    // Older builds require this string to open the inbox. Discard the old query on load.
+    var slackSearch: String? = ""
     package var appearance = "System"
     // Optional for inboxes written before 0.4. Local represents all notification producers.
     package var decisionSources: Set<Source>?

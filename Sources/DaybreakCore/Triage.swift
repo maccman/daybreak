@@ -78,13 +78,10 @@ package enum Triage {
             item.bucket = .hidden
             item.priority = 1
             item.reason = automated
-        } else if requests.contains(where: text.contains) || item.source.agent || item.source == .linear
-            || item.source == .slack || item.priority == 4
-        {
+        } else if requests.contains(where: text.contains) || item.source.agent || item.priority == 4 {
             item.bucket = .needs
             item.priority = max(3, item.priority)
-            item.reason =
-                item.source == .linear ? "Assigned to you" : (item.source.agent ? "Waiting for you" : "Asks you")
+            item.reason = item.source.agent ? "Waiting for you" : "Asks you"
         } else {
             item.bucket = .seeing
             item.reason = "No direct request detected"

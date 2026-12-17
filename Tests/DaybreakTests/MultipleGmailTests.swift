@@ -97,8 +97,8 @@ private final class FakeGmail: Sendable {
         try? FileManager.default.removeItem(at: folder)
     }
     model.db = Inbox()
-    try await model.connect(.gmail, credential: Credential(token: home), slackQuery: nil)
-    try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil)
+    try await model.connect(.gmail, credential: Credential(token: home))
+    try await model.connect(.gmail, credential: Credential(token: work))
     try await waitForSync(model)
     #expect(model.db.mailboxes.allSatisfy { $0.loadingRecent })
     #expect(model.nextRefresh != nil)
@@ -167,7 +167,7 @@ private final class FakeGmail: Sendable {
     let model = Model(folder: folder, access: server.access)
     defer { model.stop() }
     try #require(model.writable && model.db.connections.isEmpty)
-    try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil)
+    try await model.connect(.gmail, credential: Credential(token: work))
     try await waitForSync(model)
     model.save()
     let saved = try model.store.load()
@@ -182,11 +182,11 @@ private final class FakeGmail: Sendable {
         let original = server.credentials.withLock { $0 }
         #expect(original == [first.id.key: home, second.id.key: work])
         await #expect(throws: Problem.self) {
-            try await model.connect(.gmail, credential: Credential(token: home), slackQuery: nil)
+            try await model.connect(.gmail, credential: Credential(token: home))
         }
         await #expect(throws: Problem.self) {
             try await model.connect(
-                .gmail, credential: Credential(token: work), slackQuery: nil, reconnecting: first.id)
+                .gmail, credential: Credential(token: work), reconnecting: first.id)
         }
         #expect(server.credentials.withLock { $0 } == original)
         #expect(model.db.mailboxes == [first, second])
@@ -197,7 +197,7 @@ private final class FakeGmail: Sendable {
         try await waitForSync(model)
         #expect(model.db.mailbox(for: first.id) == first)
         #expect(model.db.mailbox(for: second.id)?.importing == false)
-        try await model.connect(.gmail, credential: Credential(token: home), slackQuery: nil, reconnecting: first.id)
+        try await model.connect(.gmail, credential: Credential(token: home), reconnecting: first.id)
         try await waitForSync(model)
         #expect(model.db.mailbox(for: home)?.id == first.id)
         #expect(model.db.mailbox(for: home)?.importing == false)
@@ -611,12 +611,12 @@ private final class FakeGmail: Sendable {
     m.db.preferences.selectTriage(.api)
     m.db.preferences.triageSources = [.gmail, .local]
     m.db.preferences.reviewSentMail = true
-    try await m.connect(.gmail, credential: Credential(token: home), slackQuery: nil)
+    try await m.connect(.gmail, credential: Credential(token: home))
     try await waitForSync(m)
     #expect(m.db.preferences.triageSources == [.local])
     #expect(!m.db.preferences.reviewSentMail)
     m.db.preferences.triageSources = [.gmail, .local]
-    try await m.connect(.gmail, credential: Credential(token: work), slackQuery: nil)
+    try await m.connect(.gmail, credential: Credential(token: work))
     try await waitForSync(m)
     #expect(m.db.preferences.triageSources == [.gmail, .local])
     #expect(m.db.mailbox(for: work)?.localAutomationOnly == true)

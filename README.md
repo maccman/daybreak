@@ -4,7 +4,7 @@
 
 [![Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml/badge.svg)](https://github.com/maccman/daybreak/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/maccman/daybreak)](https://github.com/maccman/daybreak/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Follow-ups shows what you owe people and what they owe you. Daybreak also collects local agent notifications, Slack, GitHub and Linear.
+A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Follow-ups shows what you owe people and what they owe you. Daybreak also collects notifications from GitHub and local agents.
 
 [Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Agent notifications](docs/AGENT-NOTIFICATIONS.md) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
@@ -49,7 +49,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
 - **Talk to an agent.** Press **⇧⌘N** to start a conversation with Claude Code or Codex in Inbox. The CLI may use a cloud service.
-- **Sync.** By default, Daybreak checks Gmail every 10 seconds while active, every minute in the background and as soon as you return or wake your Mac. Other services refresh every 10 minutes. Use **⌘R** to refresh immediately. Temporary failures retry with increasing delays. Open **Settings → Connections → Manage** to reconnect or pause a provider without losing local work. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
+- **Sync.** By default, Daybreak checks Gmail every 10 seconds while active, every minute in the background and as soon as you return or wake your Mac. GitHub refreshes every 10 minutes. Use **⌘R** to refresh immediately. Temporary failures retry with increasing delays. Open **Settings → Connections → Manage** to reconnect or pause a provider without losing local work. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
 
 ### Mail and people
 
@@ -175,7 +175,7 @@ Archive and read shortcuts only affect Daybreak. To change read status in Gmail,
 
 ## Scope of this release
 
-Daybreak supports multiple Gmail accounts and one account each for Slack, GitHub and Linear. Sync imports bounded recent results and keeps a local history. It does not mirror every change in a remote mailbox. See [the exact import and reply behavior](docs/CONNECTIONS.md). There is no shared team server or hosted co-editing. Shared requests use Gmail for delivery. Each Mac rebuilds its own view from the messages that reached its mailbox. It does not train a personal model.
+Daybreak supports multiple Gmail accounts and one GitHub account. Sync imports bounded recent results and keeps a local history. It does not mirror every change in a remote mailbox. See [the exact import and reply behavior](docs/CONNECTIONS.md). There is no shared team server or hosted co-editing. Shared requests use Gmail for delivery. Each Mac rebuilds its own view from the messages that reached its mailbox. It does not train a personal model.
 
 ## Development
 

@@ -247,7 +247,7 @@ private final class SearchFixture: Sendable {
             URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "q" }?.value
                 == m.route.query)
         #expect(m.rows.count == 2)
-        m.route.filters.source = .slack
+        m.route.filters.source = .github
         #expect(m.gmailSearch == nil && m.gmailQuery() == nil)
         m.filterMailbox(personal.email)
         #expect(m.gmailQuery() == nil)

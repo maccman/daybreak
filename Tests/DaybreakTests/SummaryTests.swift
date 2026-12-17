@@ -8,8 +8,8 @@ private func message(
     _ id: String, body: String = "Please review the amended agreement and confirm the new price by Friday."
 ) -> Item {
     Item(
-        id: id, source: .slack, sender: "Lee", title: "Agreement",
-        posts: [Post("Lee", body, id: id)], destination: .slack(channel: "D1", timestamp: id), revision: id)
+        id: id, source: .github, sender: "Lee", title: "Agreement",
+        posts: [Post("Lee", body, id: id)], destination: .github(repo: "example/web", number: 1), revision: id)
 }
 
 private func input(_ item: Item) -> SummaryInput? {
@@ -54,7 +54,7 @@ private struct SummaryPayload: Decodable {
 }
 
 @Test func summariesBoundInputAndIgnoreEditsOutsideMessages() throws {
-    var item = message("slack")
+    var item = message("github")
     item.posts = (0..<14).map { Post("user@example.org", "Body \($0)", at: Date(timeIntervalSince1970: Double($0))) }
     let original = try #require(input(item))
     let payload = try JSONDecoder().decode(SummaryPayload.self, from: Data(original.text.utf8))
@@ -141,7 +141,7 @@ private actor Generator {
     release.continuation.finish()
     try await waitFor { updated.state == .ready("Summary") }
     #expect(job.state == .cancelled)
-    queue.clear(source: .slack)
+    queue.clear(source: .github)
     #expect(updated.state == .cancelled)
 
     let failing = SummaryQueue(available: { true }, generate: { _ in throw Problem("Unavailable") })

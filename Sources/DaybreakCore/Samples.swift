@@ -19,7 +19,7 @@ package enum Samples {
             item.priority = score
             item.reason =
                 switch bucket {
-                case .needs: source.agent ? "Needs your approval" : (source == .linear ? "Assigned to you" : "Asks you")
+                case .needs: source.agent ? "Needs your approval" : "Asks you"
                 case .active: "Waiting for a response"
                 case .closed: "Completed"
                 case .hidden: "Automated update"
@@ -59,10 +59,6 @@ package enum Samples {
         items[items.count - 1].decision = InboxDecision(
             attention: .action, category: .review, confidence: 0.96, categoryConfidence: 0.95)
         add(
-            .slack, "Sam Ortiz", "Launch email for Thursday",
-            "Can you read it before 3? It goes out to 4,000 people tomorrow.", 14, 4, "#launch",
-            "Yes, I’ll take a look and leave notes in the doc before 3.")
-        add(
             .gmail, "Dana Ruiz", "Larkspur’s annual plan",
             "We can sign this week if you can do 20% off. Is there room on price?", 25, 3, "",
             "Hi Dana, happy to talk through the annual plan. How many seats are you planning for this year?")
@@ -77,26 +73,16 @@ package enum Samples {
             61, 3, "Web #318",
             "I’d go with the shorter version. It’ll be easier to scan on mobile.", read: true)
         add(
-            .linear, "Leo Park", "Search is slow on big inboxes",
-            "It takes four seconds to get results. Can you investigate?", 125, 2, "APP-322",
-            "I’ll start by profiling the search on a large mailbox and post the timings here.", read: true)
-        add(
             .github, "jo-wilson", "Update the dependencies", "All nine packages are up to date. Ready to merge?", 182,
             2, "Web #326", read: true)
         add(
-            .slack, "Maya Chen", "Offsite dates", "Does the week of the 14th work for you?", 302, 2, "#team",
-            "The week of the 14th works for me. Let’s hold those dates.", read: true)
-        add(
-            .linear, "Maya Chen", "Write the launch brief", "We’re collecting a few more customer quotes.", 18, 2,
-            "MKT-42", bucket: .active, read: true)
+            .github, "maya-chen", "Write the launch brief", "We’re collecting a few more customer quotes.", 18, 2,
+            "Web #342", bucket: .active, read: true)
         add(
             .claude, "Claude", "Compare customer interviews",
             "Here are the recurring themes so far. Speed, setup time, and control over notifications came up in all three interviews.",
             42, 2, bucket: .active, read: true)
         items.append(teamExample(now: now))
-        add(
-            .slack, "Ben Liu", "Office moves next week", "Our new address is in the team handbook.", 68, 2, "#general",
-            bucket: .seeing)
         add(
             .github, "ci-bot", "Deploy finished", "Successfully deployed the web app.", 100, 1, "Web #312",
             bucket: .hidden, read: true)
@@ -104,8 +90,8 @@ package enum Samples {
             .gmail, "Figma", "Receipt for your subscription", "Your monthly invoice is ready.", 200, 1, bucket: .hidden,
             read: true)
         add(
-            .slack, "Alex Lee", "Design review", "Thanks for the detailed notes. We shipped the change!", 1440, 1,
-            "#design", bucket: .closed, read: true)
+            .github, "alex-lee", "Design review", "Thanks for the detailed notes. We shipped the change!", 1440, 1,
+            "Web #301", bucket: .closed, read: true)
         add(
             .gmail, "The Type Foundry", "Studio notes · A new family of book faces",
             "This week we visit the print shop that tested our first proofs.", 96, 1,
@@ -120,7 +106,7 @@ package enum Samples {
             .gmail, "Paper House", "Save 25% on custom stationery",
             "Order by Friday for a discount on your next print run.", 120, 1,
             bucket: .promotions, email: "offers@paperhouse.example")
-        if let i = items.firstIndex(where: { $0.context == "MKT-42" }) {
+        if let i = items.firstIndex(where: { $0.context == "Web #342" }) {
             items[i].document = """
                 # Launch brief
 

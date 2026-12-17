@@ -23,7 +23,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: folder) }
     let model = Model(folder: folder)
     model.db.preferences.useMacPhotos = true
-    model.db.services = [.slack]
+    model.db.services = [.github]
     model.appActive = true
     await model.refreshContactPhotos()
     #expect(!model.useMacPhotos && model.photos.localAccess == nil)
@@ -59,7 +59,7 @@ import Testing
     model.appActive = true
     await model.refreshContactPhotos()
     #expect(requests == 1 && model.photos.localAccess == .authorized)
-    model.db.services = [.slack]
+    model.db.services = [.github]
     await model.refreshContactPhotos()
     #expect(requests == 1)
     let revision = model.photos.revision

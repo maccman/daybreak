@@ -156,7 +156,7 @@ extension Model {
         if db.items.contains(where: { ($0.wake ?? .distantFuture) <= clock }) { db.wakeDue(clock) }
     }
 
-    func connect(_ source: Source, credential: Credential, slackQuery: String?, reconnecting: Connection? = nil)
+    func connect(_ source: Source, credential: Credential, reconnecting: Connection? = nil)
         async throws
     {
         guard writable else { throw Problem("The local inbox must be writable to connect an account.") }
@@ -191,10 +191,9 @@ extension Model {
             incoming = []
         } else {
             connection = Connection.service(source)
-            incoming = try await service.sync(source, slackQuery: slackQuery ?? db.preferences.slackSearch)
+            incoming = try await service.sync(source)
             updated = db
             if !updated.services.contains(source) { updated.services.append(source) }
-            if source == .slack, let slackQuery { updated.preferences.slackSearch = slackQuery }
         }
         try Task.checkCancellation()
         try access.save(connection.key, credential)
@@ -461,7 +460,7 @@ extension Model {
     ) {
         let service = Service(token: token, transport: access.transport)
         guard connection.source == .gmail else {
-            return (try await service.sync(connection.source, slackQuery: db.preferences.slackSearch), nil)
+            return (try await service.sync(connection.source), nil)
         }
         guard let box = db.mailbox(for: connection) else { throw Problem("Account disconnected.") }
         if poll {

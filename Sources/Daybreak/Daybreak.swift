@@ -462,12 +462,12 @@ struct Mark: View {
     var body: some View {
         Group {
             if let image = Self.images[source] {
-                Image(nsImage: image).renderingMode([.gmail, .slack].contains(source) ? .original : .template)
+                Image(nsImage: image).renderingMode(source == .gmail ? .original : .template)
                     .resizable().scaledToFit()
                     .foregroundStyle(
                         source == .claude
                             ? Color(red: 0.83, green: 0.44, blue: 0.32)
-                            : source == .linear ? Color.paired(0x5e64ca, 0x989cfb) : Color.ink)
+                            : Color.ink)
             } else {
                 Image(systemName: source.agent ? "sparkles" : "tray")
             }
