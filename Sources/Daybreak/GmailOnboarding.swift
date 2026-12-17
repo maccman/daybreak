@@ -75,27 +75,6 @@ struct MailActivity: View {
     }
 }
 
-struct GmailWelcome: View {
-    let m: Model
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text("Priority starts with starred Gmail threads. Choose All to see the rest.").foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-            if m.db.preferences.triage != .local && m.db.preferences.triageSources?.contains(.gmail) == true {
-                if m.decisions.existingMail?.running != true {
-                    ExistingMailTriage(m: m, compact: true)
-                }
-            } else {
-                Button("Set Up AI Triage…") { m.showSettings(.triage) }
-            }
-            Button("Dismiss", systemImage: "xmark.circle.fill") { m.db.preferences.welcomeDismissed = true }
-                .buttonStyle(.plain).labelStyle(.iconOnly).foregroundStyle(.tertiary).help("Dismiss introduction")
-        }
-        .font(.callout).padding(.horizontal, 22).padding(.vertical, 6)
-    }
-}
-
 struct MailHistoryBar: View {
     let m: Model
     let mailbox: Mailbox

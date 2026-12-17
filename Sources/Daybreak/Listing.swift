@@ -4,11 +4,6 @@ import SwiftUI
 struct InboxNotices: View {
     let m: Model
     var body: some View {
-        if m.route.page == .inbox, let mailbox = m.db.mailboxes.first, m.inboxScope == .priority,
-            !mailbox.preparing, !m.db.preferences.welcomeDismissed, m.syncWarning == nil, m.route.filters == .init()
-        {
-            GmailWelcome(m: m)
-        }
         if m.route.page == .inbox, let source = m.syncWarning {
             HStack {
                 Label(m.syncStatus(source), systemImage: "exclamationmark.triangle")

@@ -443,11 +443,10 @@ import Testing
     }
 }
 
-@Test @MainActor func sidebarProgressTracksImportsIndependentlyOfTheWelcomeMessage() async {
+@Test @MainActor func sidebarProgressTracksActiveGmailImports() async {
     await withInbox { model in
         model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "")]
         let connection = model.db.mailboxes[0].id
-        model.db.preferences.welcomeDismissed = true
         model.db.preferences.refreshMinutes = 0
         #expect(model.activeImport != nil)
         model.restoringGmail = true

@@ -195,7 +195,8 @@ package struct Preferences: Codable, Sendable {
     package var useBrandLogos: Bool?
     var pausedConnections: Set<Connection> = []
     package var preferAll = false
-    package var welcomeDismissed = false
+    // Older builds require this key to decode preferences.
+    private var welcomeDismissed = true
     package var voice = ""
     package var autoDraft = false
     package var agentVisibility: AgentVisibility?
