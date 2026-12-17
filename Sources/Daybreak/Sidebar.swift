@@ -67,37 +67,47 @@ struct ReaderTitle: View {
     }
 }
 
-struct Sidebar: View {
+struct ViewOptionsMenu: View {
     @Bindable var m: Model
+
+    var body: some View {
+        Menu {
+            if m.route.page.supportsAccountFilter {
+                ConversationFilterMenu(m: m)
+                Divider()
+                if m.inboxScope == .priority {
+                    Picker("Sort", selection: $m.newest) {
+                        Text("Importance").tag(false)
+                        Text("Most recent").tag(true)
+                    }
+                }
+            }
+            ConversationLayoutMenu()
+            Divider()
+            Button("Connections…") { m.showSettings(.connections) }
+            Button("Sync Now") { m.refresh(manual: true) }
+            Button("Keyboard Shortcuts") { m.showKeys = true }
+        } label: {
+            Label(
+                "View options",
+                systemImage: m.route.filters == .init()
+                    ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+        .accessibilityLabel("View options")
+        .help("View options")
+    }
+}
+
+struct Sidebar: View {
+    let m: Model
     var compact = false
     @AppStorage(ConversationLayout.preference) private var layout: ConversationLayout = .sender
     @AppStorage(ConversationLayout.previews) private var showPreviews = true
-    @FocusState private var searching: Bool
-
-    private var query: Binding<String> {
-        Binding(
-            get: { m.route.page == .search ? m.route.query : "" },
-            set: { value in
-                // AppKit commits text again on blur. Don't reopen the results over a selected chat.
-                guard value != m.route.query else { return }
-                if value.isEmpty, m.route.page == .search {
-                    m.closeSearch()
-                } else if m.route.page == .search {
-                    m.leaveNewMessage()
-                    m.route.thread = nil
-                    m.route.query = value
-                    m.selection = nil
-                } else if !value.isEmpty {
-                    m.showMailboxPage(.search, query: value)
-                }
-            })
-    }
 
     var body: some View {
         VStack(spacing: 0) {
             if !compact {
                 mailboxHeader
-                searchBar
                 if let search = m.gmailSearch {
                     GmailSearchStatus(m: m, search: search, count: search.rows(in: m).count)
                         .padding(.horizontal, 20).padding(.bottom, 8)
@@ -119,25 +129,13 @@ struct Sidebar: View {
             conversations
             MailActivity(m: m, compact: compact)
         }
-        .onChange(of: m.focusSearch) { searching = true }
-        .task {
-            if !compact && m.route.page == .search && m.route.thread == nil {
-                await Task.yield()
-                searching = true
-            }
-        }
-        .onChange(of: m.route.thread) { if m.route.thread != nil { searching = false } }
     }
 
     private var mailboxHeader: some View {
         HStack(spacing: 8) {
             if m.route.page == .search {
-                Text("Search").font(.system(size: 19, weight: .bold))
+                Text("Search Results").font(.system(size: 19, weight: .bold))
                 Spacer()
-                Button("Done") {
-                    searching = false
-                    m.closeSearch()
-                }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
             } else {
                 Menu {
                     destination(.inbox, "tray")
@@ -178,55 +176,6 @@ struct Sidebar: View {
     private func destination(_ page: Page, _ symbol: String) -> some View {
         Button(page.rawValue, systemImage: symbol) { m.showMailboxPage(page) }
             .disabled(m.route.page == page)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 6) {
-            Menu {
-                if m.route.page.supportsAccountFilter {
-                    ConversationFilterMenu(m: m)
-                    Divider()
-                    if m.inboxScope == .priority {
-                        Picker("Sort", selection: $m.newest) {
-                            Text("Importance").tag(false)
-                            Text("Most recent").tag(true)
-                        }
-                    }
-                }
-                ConversationLayoutMenu()
-                Divider()
-                Button("Connections…") { m.showSettings(.connections) }
-                Button("Sync Now") { m.refresh(manual: true) }
-                Button("Keyboard Shortcuts") { m.showKeys = true }
-            } label: {
-                Image(
-                    systemName: m.route.filters == .init()
-                        ? "magnifyingglass" : "line.3.horizontal.decrease.circle.fill")
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
-                .help("View options").accessibilityLabel("View options")
-            TextField(
-                m.route.filters.mailAccount == nil ? "Search all conversations" : "Search this account", text: query
-            )
-            .textFieldStyle(.plain).focused($searching)
-            .onExitCommand {
-                m.closeSearch()
-                searching = false
-            }
-            .onSubmit { if let item = m.active { m.open(item.id) } }
-            if !query.wrappedValue.isEmpty {
-                Button("Clear Search", systemImage: "xmark.circle.fill") { m.closeSearch() }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-            } else {
-                Button {
-                    m.toggleLookup()
-                } label: {
-                    Text("⌘K").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 5))
-                }.buttonStyle(.plain).help("Quick Lookup  ⌘K").accessibilityLabel("Quick Lookup")
-            }
-        }.padding(.horizontal, 10).frame(height: 29).background(.primary.opacity(0.055), in: .capsule)
-            .padding(.horizontal, 15).padding(.bottom, 8)
     }
 
     // A thread may have requests in both sections. Show it once, at
