@@ -211,7 +211,7 @@ struct ThreadView: View {
 
     @ViewBuilder
     private func postView(_ post: Post, agent: Bool, current: MessageMatch.ID?) -> some View {
-        if (item.source == .slack || item.source.agent) && !item.isNotification && post.subject == nil {
+        if item.source.agent && !item.isNotification && post.subject == nil {
             ChatBubble(
                 post: post, showDate: !Calendar.current.isDateInToday(post.date), name: post.author, agent: agent
             )

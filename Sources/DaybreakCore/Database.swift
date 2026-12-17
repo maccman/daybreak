@@ -6,6 +6,7 @@ import SQLite3
 package final class Persistence {
     package let url: URL
     private var previous: [String: Item] = [:]
+    private var retiredIDs: [String] = []
     private var hasBaseline = false
 
     package init(url: URL) {
@@ -20,15 +21,33 @@ package final class Persistence {
                 throw Problem("Missing inbox database state. The original database has been preserved.")
             }
             let decoder = JSONDecoder()
-            var state = try decoder.decode(Inbox.self, from: packed)
+            var state: Inbox
+            do { state = try decoder.decode(Inbox.self, from: packed) } catch DecodingError.dataCorrupted {
+                state = try decoder.decode(Inbox.self, from: RetiredServices.migrate(packed))
+            }
             state.preferences.autoDraft = false
-            state.items = try db.query("SELECT data FROM threads ORDER BY rowid").map {
-                try decoder.decode(Item.self, from: $0)
+            state.preferences.slackSearch = ""
+            for name in RetiredServices.names {
+                state.preferences.paths[name] = nil
+                state.preferences.messageHooks?[name] = nil
+                if state.preferences.mcpAccess?[name] != nil { state.preferences.mcpAccess?[name] = nil }
+            }
+            var retired: [String] = []
+            state.items = try db.query("SELECT data FROM threads ORDER BY rowid").compactMap { data in
+                do { return try decoder.decode(Item.self, from: data) } catch {
+                    guard let row = try? decoder.decode(RetiredServices.Thread.self, from: data),
+                        RetiredServices.names.contains(row.source),
+                        try !db.query("SELECT id FROM threads WHERE id=? AND data=?", [row.id], blob: data).isEmpty
+                    else { throw error }
+                    retired.append(row.id)
+                    return nil
+                }
             }
             for box in state.mailboxes where box.hasAutomaticHistory {
                 state.updateMailbox(box.withoutAutomaticHistory(known: state.gmailThreadIDs(for: box)))
             }
             previous = try index(state.items)
+            retiredIDs = retired
             for i in state.items.indices where state.items[i].bucket == .hidden {
                 state.items[i].updateFilteredMailbox()
             }
@@ -67,11 +86,20 @@ package final class Persistence {
             throw Problem("Couldn’t initialize a private database.")
         }
         if !fresh && !hasBaseline { _ = try load() }
-        let changes = try Changes(items: state.items, previous: fresh ? [:] : previous)
+        var changes = try Changes(items: state.items, previous: fresh ? [:] : previous)
         let db = try Database(target)
         try db.write("PRAGMA secure_delete=ON")
         try db.transaction {
             if fresh { try db.createSchema() }
+            if !fresh && !retiredIDs.isEmpty {
+                // Keep local drafts and notes recoverable, outside the active inbox and both indexes.
+                try db.write("CREATE TABLE IF NOT EXISTS retired_threads(id TEXT NOT NULL, data BLOB NOT NULL)")
+                for id in retiredIDs {
+                    try db.write("INSERT INTO retired_threads SELECT id, data FROM threads WHERE id=?", [id])
+                }
+                changes.removed += retiredIDs
+                changes.obsoleteIDs += retiredIDs
+            }
             var meta = state
             meta.items = []
             let encoder = JSONEncoder()
@@ -84,6 +112,7 @@ package final class Persistence {
         }
         // Publish the in-memory baseline only after the whole transaction succeeds.
         hasBaseline = true
+        retiredIDs = []
         for id in changes.removed { previous[id] = nil }
         previous.reserveCapacity(state.items.count)
         for offset in changes.updated {
@@ -113,7 +142,54 @@ package final class Persistence {
         guard !tokens.isEmpty else { return [] }
         let query = tokens.prefix(32).map { "\"\($0)\"*" }.joined(separator: " AND ")
         let rows = try Database(url).query("SELECT id FROM search WHERE search MATCH ?", [query])
-        return Set(rows.map { String(decoding: $0, as: UTF8.self) })
+        return Set(rows.map { String(decoding: $0, as: UTF8.self) }).subtracting(retiredIDs)
+    }
+}
+
+// Keep legacy source names at the persistence boundary. Never reinterpret a retired
+// connection as another account, or discard unrelated data on a decoding error.
+private enum RetiredServices {
+    static let names: Set<String> = ["Slack", "Linear"]
+
+    struct Thread: Decodable {
+        let id: String
+        let source: String
+    }
+
+    static func migrate(_ data: Data) throws -> Data {
+        guard var state = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            var prefs = state["preferences"] as? [String: Any]
+        else { return data }
+
+        func retired(_ connection: Any) -> Bool {
+            names.contains(JSON(connection)["service"]["_0"].text)
+        }
+        if let services = state["services"] as? [String] {
+            state["services"] = services.filter { !names.contains($0) }
+        }
+        if let rules = state["rules"] as? [[String: Any]] {
+            state["rules"] = rules.filter { !names.contains(JSON($0)["source"].text) }
+        }
+        // Codable stores dictionaries with Connection keys as alternating keys and values.
+        if var synced = state["synced"] as? [Any], synced.count.isMultiple(of: 2) {
+            for i in stride(from: 0, to: synced.count, by: 2).reversed() where retired(synced[i]) {
+                synced.removeSubrange(i...i + 1)
+            }
+            state["synced"] = synced
+        }
+        if let paused = prefs["pausedConnections"] as? [Any] {
+            prefs["pausedConnections"] = paused.filter { !retired($0) }
+        }
+        for key in [
+            "decisionSources", "cliSources", "deviceSources", "appleIntelligenceSources",
+            "jevSources", "geminiSources", "geminiOAuthSources",
+        ] {
+            if let sources = prefs[key] as? [String] {
+                prefs[key] = sources.filter { !names.contains($0) }
+            }
+        }
+        state["preferences"] = prefs
+        return try JSONSerialization.data(withJSONObject: state)
     }
 }
 
@@ -214,7 +290,7 @@ final class VectorCache {
     }
 }
 
-private final class Database {
+final class Database {
     private let handle: OpaquePointer
     private var statements: [String: OpaquePointer] = [:]
     init(_ url: URL) throws {

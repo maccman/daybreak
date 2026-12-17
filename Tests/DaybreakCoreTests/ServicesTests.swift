@@ -8,9 +8,7 @@ private func mock(_ reply: @escaping @Sendable (URLRequest) throws -> String) ->
         token: "test-only",
         transport: Transport { request in
             #expect(request.url?.scheme == "https")
-            #expect(
-                request.value(forHTTPHeaderField: "Authorization")
-                    == (request.url?.host == "api.linear.app" ? "test-only" : "Bearer test-only"))
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-only")
             return try Data(reply(request).utf8)
         })
 }
@@ -107,33 +105,6 @@ private func payload(_ request: URLRequest) throws -> JSON {
     }
 }
 
-@Test func slackThreadAndReply() async throws {
-    let service = mock { request in
-        if request.url?.lastPathComponent == "search.messages" {
-            return #"""
-                {"ok":true,"messages":{"matches":[
-                 {"username":"Sam","channel":{"id":"C1","name":"team"},"ts":"102.2","thread_ts":"101.0","text":"Later"},
-                 {"username":"Jo","channel":{"id":"C1","name":"team"},"ts":"101.0","text":"First"}]}}
-                """#
-        }
-        let body = try payload(request)
-        #expect(body["thread_ts"].text == "101.0")
-        #expect(body["channel"].text == "C1")
-        #expect(body["text"].text == "ok")
-        return #"{"ok":true,"ts":"103.0"}"#
-    }
-    let items = try await service.sync(.slack)
-    #expect(items.count == 1)
-    let item = try #require(items.first)
-    #expect(item.posts.map(\.text) == ["First", "Later"])
-    try await service.reply(to: item, text: "ok")
-}
-
-@Test func slackLogicalError() async {
-    let service = mock { _ in #"{"ok":false,"error":"missing_scope"}"# }
-    await #expect(throws: Problem.self) { try await service.sync(.slack) }
-}
-
 @Test func githubReviewAndComment() async throws {
     let service = mock { request in
         switch request.url?.lastPathComponent {
@@ -158,38 +129,14 @@ private func payload(_ request: URLRequest) throws -> JSON {
     try await service.reply(to: item, text: "exact reply")
 }
 
-@Test func linearIssuesAndComment() async throws {
-    let service = mock { request in
-        let body = try payload(request)
-        if body["query"].text.contains("mutation") {
-            #expect(body["variables"]["id"].text == "abc")
-            #expect(body["variables"]["body"].text == "plain text")
-            return #"{"data":{"commentCreate":{"success":true}}}"#
-        }
-        return #"""
-            {"data":{"viewer":{"id":"me","assignedIssues":{"nodes":[
-              {"id":"abc","identifier":"A-1","title":"Design review","creator":{"name":"Lee"},"state":{"type":"started"}},
-              {"id":"other","state":{"type":"completed"}}]}}}}
-            """#
-    }
-    let list = try await service.sync(.linear)
-    #expect(list.count == 1)
-    let item = try #require(list.first)
-    #expect(item.context == "A-1")
-    try await service.reply(to: item, text: "plain text")
-}
-
-@Test func linearPartialError() async {
-    let service = mock { _ in #"{"errors":[{"message":"unauthorized"}],"data":{}}"# }
-    await #expect(throws: Problem.self) { try await service.sync(.linear) }
-}
-
 @Test func wrongProviderOrBlankRejected() async {
     let service = mock { _ in
         Issue.record("Invalid request escaped")
         return "{}"
     }
-    let item = Item(id: "1", source: .github, sender: "Sam", title: "PR", posts: [], destination: .linear(issue: "1"))
+    let item = Item(
+        id: "1", source: .gmail, sender: "Sam", title: "PR", posts: [],
+        destination: .github(repo: "example/web", number: 1))
     await #expect(throws: Problem.self) { try await service.reply(to: item, text: "Hi") }
     await #expect(throws: Problem.self) { try await service.reply(to: item, text: "  ") }
 }

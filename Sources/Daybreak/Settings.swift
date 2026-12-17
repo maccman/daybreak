@@ -9,21 +9,15 @@ extension Source {
         switch self {
         case .gmail:
             "Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It syncs the last 30 days of Inbox and Sent in the background. For more history, choose Load Earlier Mail in Search. AI triage is optional."
-        case .slack:
-            "Paste a Slack user OAuth token (xoxp) with search:read. Add chat:write to reply. The search query controls which messages you import."
         case .github:
             "Use a classic personal access token with notifications. Access to private issues and comments requires repo. For public repositories, use public_repo to comment."
-        case .linear:
-            "Create a personal API key in Linear’s Security & access settings. Allow read access for issues and comment access for replies."
         default: "Install and sign in from Terminal, then check the path in Settings."
         }
     }
     var setup: String {
         switch self {
         case .gmail: "https://console.cloud.google.com/apis/credentials"
-        case .slack: "https://api.slack.com/apps"
         case .github: "https://github.com/settings/tokens"
-        case .linear: "https://linear.app/settings/account/security"
         case .claude: "https://code.claude.com/docs/en/quickstart"
         case .codex: "https://developers.openai.com/codex/cli/"
         case .local: "https://github.com/maccman/daybreak"
@@ -33,8 +27,6 @@ extension Source {
         switch self {
         case .gmail: "30 days of Inbox and Sent, plus starred Inbox mail"
         case .github: "Issue and pull request notifications"
-        case .slack: "Direct messages or a custom Slack search"
-        case .linear: "Open issues assigned to you"
         default: "Local CLI"
         }
     }
@@ -213,14 +205,6 @@ struct Connections: View {
                 }
             }
 
-            if m.db.services.contains(.slack) {
-                Section {
-                    TextField("Slack search", text: $m.db.preferences.slackSearch, prompt: Text("to:me"))
-                        .textFieldStyle(.roundedBorder)
-                } footer: {
-                    Text("This query controls which Slack messages appear in your inbox.")
-                }
-            }
             if m.db.preferences.showSample {
                 Section {
                     LabeledContent("Sample inbox") {
@@ -237,8 +221,7 @@ struct Connections: View {
                 openingInbox = false
             }
         ) { setup in
-            AccountSheet(
-                m: m, source: setup.source, reconnecting: setup.reconnecting, slackSearch: m.db.preferences.slackSearch)
+            AccountSheet(m: m, source: setup.source, reconnecting: setup.reconnecting)
         }
         .alert(
             "Disconnect \(removing.map { m.db.mailbox(for: $0)?.email ?? $0.source.rawValue } ?? "account")?",
@@ -259,7 +242,6 @@ struct AccountSheet: View {
     var source: Source
     var reconnecting: Connection?
     @Environment(\.dismiss) var dismiss
-    @State var slackSearch: String
     @State private var secret = ""
     @State private var client = ""
     @State private var oauth = true
@@ -270,14 +252,7 @@ struct AccountSheet: View {
     private let desktop = Credential.desktopClient
     private var google: Bool { source == .gmail && oauth }
     private var builtIn: Bool { source == .gmail && !advanced && desktop != nil }
-    private var credentialLabel: String {
-        switch source {
-        case .gmail where google: "Client secret"
-        case .linear: "API key"
-        case .slack: "User token"
-        default: "Access token"
-        }
-    }
+    private var credentialLabel: String { google ? "Client secret" : "Access token" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -360,12 +335,6 @@ struct AccountSheet: View {
                             prompt: Text(google ? "Desktop client secret" : credentialLabel)
                         ).labelsHidden()
                     }
-                    if source == .slack {
-                        GridRow {
-                            Text("Search query")
-                            TextField("Search query", text: $slackSearch, prompt: Text("to:me")).labelsHidden()
-                        }
-                    }
                 }.disabled(task != nil).textFieldStyle(.roundedBorder)
             }
             if let issue {
@@ -406,9 +375,7 @@ struct AccountSheet: View {
                                     secret: selectedClient?.secret ?? secret.trimmed)
                             }
                             try Task.checkCancellation()
-                            try await m.connect(
-                                source, credential: credential, slackQuery: source == .slack ? slackSearch : nil,
-                                reconnecting: reconnecting)
+                            try await m.connect(source, credential: credential, reconnecting: reconnecting)
                             dismiss()
                         } catch { issue = error }
                     }
@@ -473,7 +440,7 @@ private struct GeneralSettings: View {
                 }
                 if m.db.preferences.refreshSchedule == .automatic {
                     Text(
-                        "Daybreak checks Gmail every 10 seconds while active and every minute in the background. Other services refresh every 10 minutes."
+                        "Daybreak checks Gmail every 10 seconds while active and every minute in the background. GitHub refreshes every 10 minutes."
                     )
                     .font(.callout).foregroundStyle(.secondary)
                 }

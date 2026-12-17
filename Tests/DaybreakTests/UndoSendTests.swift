@@ -504,7 +504,7 @@ func delayedTeamSendArchivesOnlyTheReviewedConversation(newerReply: Bool) async 
         root.posts = [root.posts[0]]
         root.revision = root.posts[0].id
         root.write("Checking with the team", for: .team)
-        let other = try #require(model.db.items.first { $0.source == .slack })
+        let other = try #require(model.db.items.first { $0.source == .github })
         model.db.items = [root, other]
         model.open(root.id)
         let draft = try model.db.conversation(for: root).draft(for: .team)

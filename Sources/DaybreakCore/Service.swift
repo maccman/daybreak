@@ -138,8 +138,7 @@ package struct Service: Sendable {
         -> JSON
     {
         guard var url = URLComponents(string: endpoint), url.scheme == "https", let host = url.host,
-            ["gmail.googleapis.com", "people.googleapis.com", "api.github.com", "slack.com", "api.linear.app"].contains(
-                host),
+            ["gmail.googleapis.com", "people.googleapis.com", "api.github.com"].contains(host),
             !token.isEmpty, !token.contains(where: \.isNewline)
         else { throw Problem("Invalid service or credential.") }
         if !parameters.isEmpty || !additionalQuery.isEmpty {
@@ -151,29 +150,20 @@ package struct Service: Sendable {
         }
         guard let address = url.url else { throw Problem("Invalid service address.") }
         var req = URLRequest(url: address, timeoutInterval: 30)
-        req.setValue(host == "api.linear.app" ? token : "Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("Daybreak-macOS", forHTTPHeaderField: "User-Agent")
         if let body {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let result = try JSON(data: await transport.fetch(req))
-        if host == "slack.com" && !result["ok"].bool {
-            throw Problem("Slack declined the request (\(result["error"].text)). Check your user token and scopes.")
-        }
-        if host == "api.linear.app" && !result["errors"].items.isEmpty {
-            throw Problem("Linear couldn’t complete this request. Check the API key and team access.")
-        }
-        return result
+        return try JSON(data: await transport.fetch(req))
     }
 
-    package func sync(_ source: Source, slackQuery: String = "to:me") async throws -> [Item] {
+    package func sync(_ source: Source) async throws -> [Item] {
         switch source {
         case .gmail: return try await syncMail(previous: nil, known: []).items
         case .github: return try await github()
-        case .slack: return try await slack(slackQuery)
-        case .linear: return try await linear()
         default: throw Problem("Agents use the local CLI.")
         }
     }
@@ -191,18 +181,6 @@ package struct Service: Sendable {
             let result = try await request(
                 "https://api.github.com/repos/\(repo)/issues/\(number)/comments", body: ["body": text])
             guard result["id"].int > 0 else { throw Problem("No comment ID returned. Check GitHub before retrying.") }
-        case (.slack, .slack(let channel, let parent)):
-            _ = try await request(
-                "https://slack.com/api/chat.postMessage",
-                body: [
-                    "channel": channel, "thread_ts": parent, "text": text, "unfurl_links": false, "unfurl_media": false,
-                ])
-        case (.linear, .linear(let issue)):
-            let query =
-                "mutation Post($id: String!, $body: String!) { commentCreate(input: { issueId: $id, body: $body }) { success } }"
-            let result = try await request(
-                "https://api.linear.app/graphql", body: ["query": query, "variables": ["id": issue, "body": text]])
-            guard result["data"]["commentCreate"]["success"].bool else { throw Problem("Couldn’t add comment.") }
         default: throw Problem("This item has no valid reply destination.")
         }
     }
@@ -253,73 +231,5 @@ package struct Service: Sendable {
             items.append(item)
         }
         return items
-    }
-
-    private func slack(_ query: String) async throws -> [Item] {
-        let data = try await request(
-            "https://slack.com/api/search.messages",
-            parameters: [
-                "query": query.trimmed.fallback("to:me"), "sort": "timestamp", "sort_dir": "desc", "count": "40",
-            ])
-        var grouped = [String: Item]()
-        for m in data["messages"]["matches"].items.reversed() {
-            let channel = try m["channel"].required("id")
-            let ts = try m.required("ts")
-            let link = URL(string: m["permalink"].text)
-            let thread = URLComponents(string: m["permalink"].text)?.queryItems?.first { $0.name == "thread_ts" }?.value
-            let parent = m["thread_ts"].text.fallback(thread ?? ts)
-            let id = "slack:\(channel):\(parent)"
-            let name = m["username"].text.fallback(m["user"].text).fallback("Slack")
-            let text = m["text"].text.replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(
-                of: "&gt;", with: ">"
-            ).replacingOccurrences(of: "&amp;", with: "&")
-            let channelName = m["channel"]["name"].text
-            let context = channel.hasPrefix("D") ? "DM · \(name)" : "#\(channelName.fallback(channel))"
-            let post = Post(name, text, at: Date(timeIntervalSince1970: Double(ts) ?? 0), id: ts)
-            let title =
-                grouped[id]?.title
-                ?? String((text.components(separatedBy: "\n").first ?? "").prefix(65)).fallback(context)
-            grouped[id] = Item(
-                id: id, source: .slack, sender: name, title: title, context: context,
-                posts: (grouped[id]?.posts ?? []) + [post], destination: .slack(channel: channel, timestamp: parent),
-                link: link, revision: ts)
-        }
-        return Array(grouped.values)
-    }
-
-    private func linear() async throws -> [Item] {
-        let query = """
-            query Inbox {
-              viewer { id assignedIssues(first: 40, orderBy: updatedAt) {
-                nodes { id identifier title url description priority updatedAt createdAt
-                  creator { name } state { type }
-                  comments(last: 8) { nodes { id body createdAt user { id name } } }
-                }
-              } }
-            }
-            """
-        let data = try await request("https://api.linear.app/graphql", body: ["query": query])
-        let viewer = data["data"]["viewer"]
-        let me = try viewer.required("id")
-        return try viewer["assignedIssues"]["nodes"].items.compactMap { issue in
-            guard !["completed", "canceled"].contains(issue["state"]["type"].text) else { return nil }
-            let id = try issue.required("id")
-            let title = try issue.required("title")
-            let sender = issue["creator"]["name"].text.fallback("Linear")
-            var posts = [Post(sender, issue["description"].text.fallback(title), at: issue["createdAt"].date)]
-            for c in issue["comments"]["nodes"].items.sorted(by: { $0["createdAt"].date < $1["createdAt"].date }) {
-                let mine = c["user"]["id"].text == me
-                posts.append(
-                    Post(
-                        mine ? "You" : c["user"]["name"].text.fallback(sender), c["body"].text,
-                        at: c["createdAt"].date, mine: mine, id: c["id"].text))
-            }
-            var item = Item(
-                id: "linear:\(id)", source: .linear, sender: sender, title: title, context: issue["identifier"].text,
-                posts: posts, destination: .linear(issue: id), link: URL(string: issue["url"].text),
-                revision: issue["updatedAt"].text)
-            if issue["priority"].int == 1 { item.priority = 4 }
-            return item
-        }
     }
 }

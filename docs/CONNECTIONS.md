@@ -1,6 +1,6 @@
 # Connecting your accounts
 
-Open **Settings → Connections** with ⌘4. The Settings window opens alongside the inbox. Daybreak verifies Gmail against the mailbox profile and other services by importing recent results. It saves credentials in Keychain after validation. A successful import does not establish write access. If a send fails, check the original conversation before retrying.
+Open **Settings → Connections** with ⌘4. The Settings window opens alongside the inbox. Daybreak verifies Gmail against the mailbox profile and GitHub by importing recent notifications. It saves credentials in Keychain after validation. A successful import does not establish write access. If a send fails, check the original conversation before retrying.
 
 The multi-account version starts with a fresh local inbox. Reconnect your accounts in **Settings → Connections**. Earlier inbox files remain on disk. Local drafts, notes and settings from those files are not imported.
 
@@ -12,7 +12,7 @@ The multi-account version starts with a fresh local inbox. Reconnect your accoun
 
 Choose **Add Gmail Account** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
 
-With **Settings → General → Check for messages → Automatically**, Daybreak checks Gmail every 10 seconds while active and every minute while running in the background. It also checks when you open Daybreak, return to it or wake your Mac. Other services refresh every 10 minutes. A paused account, a retry delay or a scheduled import batch keeps its own timing.
+With **Settings → General → Check for messages → Automatically**, Daybreak checks Gmail every 10 seconds while active and every minute while running in the background. It also checks when you open Daybreak, return to it or wake your Mac. GitHub refreshes every 10 minutes. A paused account, a retry delay or a scheduled import batch keeps its own timing.
 
 You can choose **Manually** or a fixed interval for all accounts. On upgrade, the previous 10-minute setting becomes **Automatically**. Choose **Every 10 minutes** again to keep that interval. Other existing settings stay the same.
 
@@ -61,23 +61,11 @@ If a delivery is uncertain, use **Drafts & Documents → Check Sent**. Daybreak 
 
 See Google’s [desktop flow](https://developers.google.com/identity/protocols/oauth2/native-app) and [thread guide](https://developers.google.com/workspace/gmail/api/guides/threads).
 
-## Slack
-
-Install a [Slack app](https://api.slack.com/apps) in your workspace with **user token** scopes `search:read` and, to reply, `chat:write`. Reinstall after changing scopes. Paste the user token in Connections. A bot token won’t work for user search.
-
-The default query is `to:me`. Edit it when connecting or under **Settings → Connections → Slack search** after connecting. Use a Slack search such as `in:launch` to change the imported messages. The app groups up to 40 recent matching messages by channel and parent timestamp. Results may show only part of a conversation. Replies use `chat.postMessage` with the original channel and thread timestamp. See [Slack search](https://docs.slack.dev/reference/methods/search.messages/) and [threaded replies](https://docs.slack.dev/reference/methods/chat.postMessage/).
-
 ## GitHub
 
 Create a [classic personal access token](https://github.com/settings/tokens) with `notifications`. Grant only the repository access you need for content and commenting. Use `public_repo` for public repositories or `repo` where access to private repositories is required. Your organization may require separate SSO authorization.
 
 Daybreak checks up to 25 unread notifications and imports issue and pull request subjects. It fetches the issue body and up to eight comments from the final page when accessible. Otherwise it shows the notification summary. A reply adds an issue conversation comment, including on pull requests. It never approves or merges the PR. See [notifications](https://docs.github.com/en/rest/activity/notifications) and [comments](https://docs.github.com/en/rest/issues/comments).
-
-## Linear
-
-Create a personal API key in [Linear’s security settings](https://linear.app/settings/account/security). Allow read access to the relevant teams and comment access if needed. Paste the key without a Bearer prefix.
-
-Daybreak queries the 40 most recently updated assignments, skips completed or canceled issues, and imports up to eight recent comments per issue. Reply adds a comment. Closing a local thread leaves the Linear issue unchanged. See the [Linear GraphQL guide](https://linear.app/developers/graphql).
 
 ## Claude Code and Codex
 
