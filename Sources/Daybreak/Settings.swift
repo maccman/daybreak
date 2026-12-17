@@ -589,21 +589,76 @@ struct NewChat: View {
 
 struct KeysView: View {
     @Environment(\.dismiss) var dismiss
-    let keys = [
-        ("Quick Lookup", "⌘K"), ("Search", "⌘F"), ("Toggle avatars", "⌃⌘S"), ("Sync", "⌘R"), ("New message", "⌘N"),
-        ("New agent conversation", "⇧⌘N"),
-        ("Navigate", "↑ ↓  or  K J"),
-        ("Open", "↵"), ("Priority, All, Archive", "⌘1, ⌘2, ⌘3"), ("Drafts & saved", "⌘5"), ("Connections", "⌘4"),
-        ("Follow-ups", "⌘6"),
-        ("Newsletters", "⌘7"), ("Updates", "⌘8"),
-        ("Clear filters or go back", "Esc"), ("Reply to latest", "R"), ("Team chat", "T"),
-        ("Send focused email", "⌘↵"), ("Save thread", "S"),
-        ("Later until tomorrow", "L"),
-        ("Archive or reopen", "E"), ("Undo send or last move", "Z"), ("Settings", "⌘,"),
-    ]
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Keyboard shortcuts").font(.title2.weight(.medium)).padding(.bottom, 6)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Keyboard shortcuts").font(.title2.weight(.medium))
+            Text("Select a conversation or open it. Press Esc to leave a text field before using single keys.")
+                .foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 20) {
+                VStack(spacing: 18) {
+                    section(
+                        "Organize in Daybreak",
+                        [
+                            ("Archive or reopen", "E"), ("Undo send or move", "Z"),
+                            ("Toggle read status", "U"), ("Mark read / unread", "⇧I / ⇧U"),
+                            ("Pin or unpin in Priority", "P"), ("Toggle bookmark", "S"),
+                            ("Snooze until 9 AM tomorrow", "L"), ("Hide", "H"), ("Move to Inbox", "I"),
+                        ])
+                    section(
+                        "Follow-ups",
+                        [
+                            ("Your turn", "Y"), ("Waiting on others", "W"), ("Done", "D"),
+                        ])
+                }
+                Divider()
+                VStack(spacing: 18) {
+                    section(
+                        "Write",
+                        [
+                            ("New message", "C  or  ⌘N"), ("Reply", "R"),
+                            ("Reply All or Sender Only…", "A"), ("Forward latest email as text", "F"),
+                            ("Full email editor", "V"), ("Team chat", "T"),
+                            ("Attach files in editor", "⇧⌘A"), ("Focus Cc in editor", "⇧⌘C"),
+                            ("Send", "⌘↵"),
+                        ])
+                    section(
+                        "Daybreak",
+                        [
+                            ("Sync now", "⌘R"), ("New agent conversation", "⇧⌘N"),
+                            ("Settings", "⌘,"), ("Keyboard shortcuts", "?  or  ⌘/"),
+                        ])
+                }
+                Divider()
+                VStack(spacing: 18) {
+                    section(
+                        "Navigate",
+                        [
+                            ("Previous / next", "↑ ↓  or  K J"), ("Open", "O  or  ↵"),
+                            ("Clear filters or go back", "Esc"), ("Back / forward", "⌘[ / ⌘]"),
+                            ("Search", "/  or  ⌘F"), ("Quick Lookup / actions", "⌘K / Tab"),
+                            ("Toggle avatar sidebar", "⌃⌘S"),
+                        ])
+                    section(
+                        "Mailboxes",
+                        [
+                            ("Priority / All", "⌘1 / ⌘2"), ("Archive", "⌘3"),
+                            ("Connections", "⌘4"), ("Drafts & saved", "⌘5"),
+                            ("Follow-ups", "⌘6"), ("Newsletters / Updates", "⌘7 / ⌘8"),
+                        ])
+                }
+            }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
+            HStack {
+                Text("Archive and read changes stay in Daybreak.").font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }.frame(width: 776).padding(24)
+    }
+
+    private func section(_ name: String, _ keys: [(String, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).font(.headline).padding(.bottom, 2)
             ForEach(keys, id: \.0) { title, shortcut in
                 HStack {
                     Text(title)
@@ -611,10 +666,6 @@ struct KeysView: View {
                     Key(shortcut)
                 }
             }
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-        }.frame(width: 320).padding(26)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

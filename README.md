@@ -121,22 +121,34 @@ Open **All** and use **View options → Agent reports only** to see every active
 
 ### Keyboard shortcuts
 
+Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a conversation, or open one. Press **Esc** to leave a text field before using single keys. These actions work in search results too.
+
 | Keys | Action |
 | --- | --- |
-| ⌘K / Tab | Open Quick Lookup / show actions for a conversation |
-| ⌘F / ⌘R | Search local conversations / sync |
-| ⌃⌘S | Toggle the avatar sidebar |
-| ↑ ↓ or K J | Move through the current list |
-| Return / Esc | Open / leave a thread or field, or clear list filters |
-| R / T | Reply to the latest incoming email / focus team chat when available |
+| E | Archive a conversation in Daybreak or reopen an archived one |
+| Z | Undo a pending send, otherwise undo the last move, read, pin or follow-up change |
+| U / ⇧I / ⇧U | Toggle read status / mark read / mark unread in Daybreak |
+| L / H / I | Snooze until tomorrow at 9 AM / hide / move back to Inbox |
+| S / P | Toggle a bookmark / pin or unpin in Priority |
+| Y / W / D | Set a conversation follow-up to Your turn / Waiting on others / Done |
+| C or ⌘N | New message |
+| R / A / T | Reply / review Reply All or Sender Only for the latest incoming email / focus team chat |
+| F | Forward the latest external email as text in a new, unaddressed draft. Attach files separately. |
+| V | Open the full Gmail reply editor or continue a saved reply |
+| ⇧⌘A / ⇧⌘C | Attach files / focus Cc in New Message or the full reply editor |
 | ⌘Return | Send email or simulate a sample reply |
-| E / L / Z | Close or reopen / snooze / undo pending send or last move |
-| S | Toggle saved status |
+| ↑ ↓ or K J | Move through the current list |
+| O or Return / Esc | Open / leave a thread or field, or clear list filters |
+| ⌘[ / ⌘] | Back / forward |
+| ⌘K / Tab | Open Quick Lookup / show actions for a conversation |
+| / or ⌘F | Search local conversations |
+| ⌃⌘S / ⌘R | Toggle the avatar sidebar / sync |
 | ⌘1 / ⌘2 / ⌘3 | Priority / All / Archive |
 | ⌘4 / ⌘5 / ⌘6 | Connections / Drafts & saved / Follow-ups |
 | ⌘7 / ⌘8 | Newsletters / Updates |
-| ⌘N / ⇧⌘N | New message / New agent conversation |
-| ⌘, / ⌘/ | Settings / Keyboard shortcuts |
+| ⇧⌘N / ⌘, | New agent conversation / Settings |
+
+Archive and read shortcuts only affect Daybreak. To change read status in Gmail, use **More actions → Gmail Read Status**. Follow-up keys apply to conversations and leave assigned requests alone.
 
 ## Scope of this release
 

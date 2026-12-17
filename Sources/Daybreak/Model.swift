@@ -54,6 +54,7 @@ import SwiftUI
     var openingUnread: UnreadRange?
     var route = Route() {
         didSet {
+            if oldValue.thread != route.thread { recipientReview = nil }
             // Back and Forward restore routes without calling open again.
             if let openingUnread, openingUnread.thread != route.thread { self.openingUnread = nil }
         }
@@ -80,7 +81,12 @@ import SwiftUI
     var showKeys = false
     var newAgent: Source?
     var composing: MailDraft? {
-        didSet { if composing != nil { previewSendID = nil } }
+        didSet {
+            if composing != nil {
+                previewSendID = nil
+                recipientReview = nil
+            }
+        }
     }
     var previewSendID: UUID?
     var firstMessage: OutgoingMessage? {
@@ -105,17 +111,26 @@ import SwiftUI
     var delivering: OutgoingMessage?
     var posting: UUID? { pendingSend?.message.id ?? delivering?.message.id }
     var checking: UUID?
+    struct RecipientReview: Identifiable {
+        let id: Audience
+    }
+    var recipientReview: RecipientReview?
     struct ComposeFocus: Equatable {
         let thread: String
         let audience: Audience?
+        var reviewRecipients = false
     }
     var focusCompose: ComposeFocus?
 
-    func focusComposer(for item: Item, team: Bool) {
+    func focusComposer(for item: Item, team: Bool, reviewRecipients: Bool = false) {
         var audience: Audience?
         if item.usesTimeline {
             let conversation = Conversation(item: item, linked: conversations.discussions[item.id] ?? [], team: db.team)
-            if team {
+            if reviewRecipients {
+                guard let latest = conversation.latestReply, outgoing(in: item)?.message.intent?.audience != latest
+                else { return }
+                audience = latest
+            } else if team {
                 guard !conversation.members.isEmpty else { return }
                 audience = .team
             } else {
@@ -126,7 +141,7 @@ import SwiftUI
             return
         }
         if route.thread == nil { open(item.id) }
-        focusCompose = ComposeFocus(thread: item.id, audience: audience)
+        focusCompose = ComposeFocus(thread: item.id, audience: audience, reviewRecipients: reviewRecipients)
     }
     var focusSearch = 0
     var restoringGmail = false

@@ -111,6 +111,18 @@ extension Model {
         }
     }
 
+    func forwardEmail(_ item: Item) {
+        guard composing == nil, let current = visibleItem(item.id), current.revision == item.revision,
+            db.mailbox(for: current.mailAccount) != nil,
+            let draft = Conversation(item: current, linked: [], team: db.team).forwardDraft()
+        else {
+            notify("Open an external email to forward it.")
+            return
+        }
+        composing = draft
+        notify("Forwarding message text only. Attach files separately.")
+    }
+
     func compose(reply: Item? = nil, all: Bool = true, address: String = "") {
         quickLookup = nil
         do {

@@ -199,27 +199,31 @@ struct ConversationRow: View {
 
     private var actions: some View {
         HStack(spacing: 0) {
-            action(readLabel, icon: item.unread ? "envelope.open" : "envelope") { m.toggleRead(item) }
+            action(readLabel, key: "U", icon: item.unread ? "envelope.open" : "envelope") { m.toggleRead(item) }
             if item.inInbox || m.route.page.isMailSection {
-                action("Later · Tomorrow at 9 AM", icon: "clock") { m.move(item, to: .later, until: m.tomorrow()) }
-                action("Archive", icon: "archivebox") { m.move(item, to: .closed) }
+                action("Later · Tomorrow at 9 AM", key: "L", icon: "clock") {
+                    m.move(item, to: .later, until: m.tomorrow())
+                }
+                action("Archive", key: "E", icon: "archivebox") { m.move(item, to: .closed) }
             } else {
                 action(
-                    item.saved ? "Remove Bookmark" : "Save to Workspace",
+                    item.saved ? "Remove Bookmark" : "Save to Workspace", key: "S",
                     icon: item.saved ? "bookmark.fill" : "bookmark"
                 ) {
                     m.edit(item.id) { $0.saved.toggle() }
                 }
-                action("Move to Inbox", icon: "tray") { m.move(item, to: item.bucket == .hidden ? .seeing : .needs) }
+                action("Move to Inbox", key: "I", icon: "tray") {
+                    m.move(item, to: item.bucket == .hidden ? .seeing : .needs)
+                }
             }
         }.padding(2).glassEffect(.regular.interactive(), in: .capsule)
     }
 
-    private func action(_ title: String, icon: String, perform: @escaping () -> Void) -> some View {
+    private func action(_ title: String, key: String, icon: String, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             Image(systemName: icon).font(.system(size: 12.5, weight: .medium))
                 .frame(width: 29, height: 26).contentShape(Rectangle())
-        }.buttonStyle(.plain).help(title).accessibilityLabel(title)
+        }.buttonStyle(.plain).help(title + "  " + key).accessibilityLabel(title)
     }
 
     private var age: String {

@@ -1,0 +1,216 @@
+import AppKit
+import Testing
+
+@testable import Daybreak
+@testable import DaybreakCore
+
+extension Model {
+    @discardableResult fileprivate func press(
+        _ key: String, flags: NSEvent.ModifierFlags = [], repeating: Bool = false, editor: NSText? = nil
+    ) -> Bool {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+            context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: repeating,
+            keyCode: key == "\r" ? 36 : key == "\u{1b}" ? 53 : 0)!
+        return handleInboxKey(event, editor: editor)
+    }
+}
+
+@Test @MainActor func shortcutsArchiveOnlyTheSelectedConversationAndUndoInPlace() async throws {
+    try await withInbox { m in
+        let original = try #require(m.rows.first)
+        #expect(!m.press("e"))
+        m.selection = "gone"
+        #expect(!m.press("e"))
+        #expect(m.lookup(original.id) == original)
+        m.selection = original.id
+        #expect(m.press("e"))
+        #expect(m.lookup(original.id)?.bucket == .closed)
+        let next = try #require(m.selection)
+        #expect(next != original.id)
+        #expect(!m.press("e", repeating: true))
+        #expect(m.lookup(next)?.inInbox == true)
+        m.press("z")
+        #expect(m.lookup(original.id) == original && m.selection == original.id)
+        m.press("o")
+        m.press("e")
+        #expect(m.item == nil && m.lookup(original.id)?.bucket == .closed)
+        m.showMailboxPage(.archive)
+        m.open(original.id)
+        m.press("e")
+        #expect(m.lookup(original.id)?.inInbox == true)
+        m.press("z")
+        #expect(m.item?.id == original.id && m.item?.bucket == .closed)
+    }
+}
+
+@Test @MainActor func shortcutsLeaveEditingLookupAndModifiedKeysAlone() async throws {
+    try await withInbox { m in
+        let row = try #require(m.rows.first)
+        m.open(row.id)
+        let original = m.item
+        let editor = NSTextView()
+        editor.isEditable = true
+        for key in "eiuspc/ohlywdratfvz?" {
+            #expect(!m.press(String(key), editor: editor))
+        }
+        for flag in [NSEvent.ModifierFlags.command, .control, .option] {
+            #expect(!m.press("e", flags: flag))
+        }
+        m.toggleLookup()
+        #expect(!m.press("e"))
+        m.toggleLookup()
+        m.press("?")
+        #expect(m.showKeys && !m.press("e"))
+        m.showKeys = false
+        m.press("c")
+        #expect(m.newMessage != nil && !m.press("e"))
+        m.leaveNewMessage()
+        #expect(m.item == original)
+        editor.isEditable = false
+        #expect(m.press("e", editor: editor))
+        #expect(m.lookup(row.id)?.bucket == .closed)
+    }
+}
+
+@Test @MainActor func selectedSearchResultsAcceptThreadKeysAfterLeavingSearch() async throws {
+    try await withInbox { m in
+        m.press("/")
+        #expect(m.route.page == .search && m.focusSearch == 1)
+        m.route.query = "November invoice"
+        await m.runSearch()
+        let result = try #require(m.rows.first)
+        let editor = NSTextView()
+        editor.isEditable = true
+        #expect(!m.press("e", editor: editor))
+        #expect(m.press("\u{1b}", editor: editor))
+        m.press("j")
+        #expect(m.selection == result.id)
+        m.press("e")
+        #expect(m.lookup(result.id)?.bucket == .closed)
+        m.press("z")
+        #expect(m.lookup(result.id) == result && m.route.page == .search)
+        await m.runSearch()
+        #expect(m.press("\r", editor: editor))
+        #expect(m.item?.id == result.id)
+    }
+}
+
+@Test @MainActor func shortcutsOrganizeLocallyWithoutOpeningMail() async throws {
+    try await withInbox { m in
+        let row = try #require(m.rows.first { $0.unread })
+        m.selection = row.id
+        m.press("I", flags: .shift)
+        m.press("I", flags: .shift)
+        #expect(m.lookup(row.id)?.unread == false)
+        m.press("U", flags: .shift)
+        m.press("U", flags: .shift)
+        #expect(m.lookup(row.id)?.unread == true)
+        m.press("u")
+        #expect(m.lookup(row.id)?.unread == false)
+        m.press("p")
+        m.press("s")
+        #expect(m.item == nil && m.lookup(row.id)?.pinned == true && m.lookup(row.id)?.saved == true)
+        m.press("l")
+        #expect(m.lookup(row.id)?.bucket == .later && m.lookup(row.id)?.wake == m.tomorrow())
+        m.press("z")
+        m.press("h")
+        #expect(m.lookup(row.id)?.bucket == .hidden)
+        m.showMailboxPage(.hidden)
+        m.selection = row.id
+        m.press("i")
+        #expect(m.lookup(row.id)?.bucket == .seeing)
+        m.db.items = []
+        #expect(!m.press("e"))
+    }
+}
+
+@Test @MainActor func replyKeysPreserveSenderOnlyAndFocusTheCorrectAudience() async throws {
+    try await withInbox { m in
+        var item = Samples.support()
+        let customer = Audience.customer(postID: item.posts[3].id)
+        let recipients = try #require(m.db.conversation(for: item).recipients(for: customer, senderOnly: true))
+        item.write("Personal", for: customer, recipients: recipients)
+        m.db.items = [item]
+        m.selection = item.id
+        m.press("t")
+        #expect(m.focusCompose?.audience == .team)
+        m.press("a")
+        #expect(m.focusCompose == .init(thread: item.id, audience: customer, reviewRecipients: true))
+        m.recipientReview = .init(id: customer)
+        #expect(!m.press("e") && !m.press("c") && !m.press("\u{1b}"))
+        #expect(m.item?.id == item.id)
+        m.recipientReview = nil
+        m.press("r")
+        #expect(m.focusCompose == .init(thread: item.id, audience: customer))
+        #expect(m.item?.draftRecipients?[customer.key] == recipients)
+        #expect(!m.press("f") && !m.press("v"))
+        #expect(m.composing == nil && m.pendingSend == nil)
+    }
+}
+
+@Test @MainActor func forwardAndFollowUpKeysRespectTheOriginalMailboxAndPrivateMessages() async throws {
+    try await withInbox { m in
+        var mail = Samples.support()
+        let account = try #require(mail.mailAccount)
+        let mailbox = Mailbox(email: account, cursor: "1")
+        m.db.mailboxes = [Mailbox(email: "other@example.org", cursor: "2"), mailbox]
+        m.db.directory = Samples.members
+        m.db.teammates = Set(Samples.members.map(\.email))
+        mail.destination = .gmail(
+            thread: "test", to: "anna@pine.example", messageID: "<one@pine.example>", subject: mail.title)
+        mail.id = mailbox.threadID("test")
+        mail.write("Internal draft", for: .team)
+        m.db.items = [mail]
+        m.chooseScope(.all)
+        m.selection = mail.id
+        m.press("y")
+        #expect(m.lookup(mail.id)?.conversationFollowUp == .yourTurn)
+        m.press("w")
+        #expect(m.lookup(mail.id)?.conversationFollowUp == .waiting)
+        m.press("d")
+        #expect(m.lookup(mail.id)?.conversationFollowUp == nil)
+        m.press("z")
+        #expect(m.lookup(mail.id)?.conversationFollowUp == .waiting)
+        m.press("v")
+        #expect(m.composing?.thread == "test" && m.composing?.from == account)
+        #expect(!m.press("e"))
+        m.composing = nil
+        m.press("f")
+        let draft = try #require(m.newMessage)
+        #expect(draft.from == account && draft.to.isEmpty && draft.cc.isEmpty && draft.bcc.isEmpty)
+        #expect(draft.subject == "Fwd: November invoice" && draft.text.hasSuffix(mail.posts[3].messageText))
+        #expect(draft.files.isEmpty && draft.references.isEmpty && draft.intent == nil)
+        #expect(!draft.text.contains("Internal draft"))
+        for post in mail.notes + mail.posts where post.id != mail.posts[3].id {
+            #expect(!draft.text.contains(post.text))
+        }
+        #expect(m.pendingSend == nil)
+        m.leaveNewMessage()
+        mail.posts = [try #require(mail.posts.last)]
+        #expect(m.db.conversation(for: mail).forwardDraft() == nil)
+        mail.posts[0].mail?.teamReference = "linked"
+        #expect(Conversation(item: mail, linked: [], team: []).forwardDraft() == nil)
+    }
+}
+
+@Test @MainActor func undoShortcutCancelsThePendingSendBeforeUndoingAMove() async throws {
+    try await withInbox { m in
+        let item = Samples.support()
+        let audience = Audience.customer(postID: item.posts[3].id)
+        m.open(item.id)
+        let original = try #require(m.item)
+        m.edit(original.id) { $0.write("Sample reply", for: audience) }
+        let current = try #require(m.item)
+        try m.queueSend(m.db.conversation(for: current).draft(for: audience), delay: .seconds(60))
+        #expect(m.pendingSend != nil)
+        m.press("a")
+        #expect(m.focusCompose == nil)
+        m.press("e")
+        #expect(m.lookup(item.id)?.bucket == .closed)
+        m.press("z")
+        #expect(m.pendingSend == nil && m.item?.bucket == .closed)
+        #expect(m.focusCompose?.audience == audience)
+        #expect(m.item?.text(for: audience) == "Sample reply")
+    }
+}
