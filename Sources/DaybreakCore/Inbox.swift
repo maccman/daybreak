@@ -195,7 +195,8 @@ package struct Preferences: Codable, Sendable {
     package var useBrandLogos: Bool?
     var pausedConnections: Set<Connection> = []
     package var preferAll = false
-    package var welcomeDismissed = false
+    // Older builds require this key to decode preferences.
+    private var welcomeDismissed = true
     package var voice = ""
     package var autoDraft = false
     package var agentVisibility: AgentVisibility?
@@ -450,6 +451,11 @@ package struct Inbox: Codable, Sendable {
             matches.append((position, rank, index?.latestDate(in: item) ?? item.date))
         }
         matches.sort {
+            if bucket == .later {
+                let lhs = items[$0.position].wake ?? .distantFuture
+                let rhs = items[$1.position].wake ?? .distantFuture
+                if lhs != rhs { return lhs < rhs }
+            }
             if priorityAt != nil {
                 let pinned = items[$0.position].pinned == true
                 if pinned != (items[$1.position].pinned == true) { return pinned }

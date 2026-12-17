@@ -4,11 +4,6 @@ import SwiftUI
 struct InboxNotices: View {
     let m: Model
     var body: some View {
-        if m.route.page == .inbox, let mailbox = m.db.mailboxes.first, m.inboxScope == .priority,
-            !mailbox.preparing, !m.db.preferences.welcomeDismissed, m.syncWarning == nil, m.route.filters == .init()
-        {
-            GmailWelcome(m: m)
-        }
         if m.route.page == .inbox, let source = m.syncWarning {
             HStack {
                 Label(m.syncStatus(source), systemImage: "exclamationmark.triangle")
@@ -111,7 +106,7 @@ struct Listing: View {
         case .workspace: "Bookmark a thread or write a draft to keep it here."
         case .archive: "Conversations you archive in Daybreak appear here."
         case .hidden: "Automated updates and threads you hide appear here."
-        case .later: "Press L on a thread to bring it back tomorrow at 9 AM."
+        case .later: "Use the clock to snooze a conversation. Press L for tomorrow at 9 AM or ⇧L to pick a time."
         default: "New threads will appear here."
         }
     }
@@ -176,7 +171,7 @@ struct MoveOptions: View {
                 m.move(item, to: bucket)
             }
         }
-        Button("Later · Tomorrow at 9 AM") { m.move(item, to: .later, until: m.tomorrow()) }
+        SnoozeMenu(m: m, item: item)
         if item.isNotification && item.reportStatus != nil {
             Toggle(
                 "Only alert on changes",

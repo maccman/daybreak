@@ -111,8 +111,11 @@ extension Model {
         m.press("p")
         m.press("s")
         #expect(m.item == nil && m.lookup(row.id)?.pinned == true && m.lookup(row.id)?.saved == true)
+        m.press("L", flags: .shift)
+        #expect(m.customSnooze?.id == row.id && !m.press("e"))
+        m.customSnooze = nil
         m.press("l")
-        #expect(m.lookup(row.id)?.bucket == .later && m.lookup(row.id)?.wake == m.tomorrow())
+        #expect(m.lookup(row.id)?.bucket == .later && m.lookup(row.id)?.wake == Snooze.tomorrow())
         m.press("z")
         m.press("h")
         #expect(m.lookup(row.id)?.bucket == .hidden)

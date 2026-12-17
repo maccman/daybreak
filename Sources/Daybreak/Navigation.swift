@@ -114,6 +114,7 @@ extension Model {
     // The main window can still be showing a sample when Settings hides or resets it.
     func clearSampleNavigation() {
         if pendingSend?.sample == true { cancelPendingSend() }
+        if customSnooze?.sample == true { customSnooze = nil }
         let ids = Set(db.items.lazy.filter(\.sample).map(\.id))
         if let thread = route.thread, ids.contains(thread) { route.thread = nil }
         if let selection, ids.contains(selection) { self.selection = nil }
@@ -234,6 +235,19 @@ extension Model {
         setFollowUp(item, to: nil)
     }
 
+    func snooze(_ item: Item, until date: Date?) {
+        guard let date, date > .now else {
+            notify("Choose a future time to snooze.")
+            return
+        }
+        // The picker can stay open across a refresh or the end of a previous snooze.
+        guard let current = visibleItem(item.id), current.revision == item.revision, current.wake == item.wake else {
+            notify("This conversation changed. Review it before snoozing.")
+            return
+        }
+        move(current, to: .later, until: date)
+    }
+
     func move(_ item: Item, to bucket: Bucket, until: Date? = nil, rule: Rule? = nil) {
         decisions.cancel(id: item.id)
         let undo = Reversal(item: item, route: route, rule: rule?.id)
@@ -241,11 +255,14 @@ extension Model {
         let pos = list.firstIndex { $0.id == item.id } ?? 0
         if let rule { db.rules.append(rule) }
         edit(item.id) { $0.move(to: bucket, until: until) }
-        if route.thread == item.id { back() }
-        let remaining = rows
-        selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id
-        let inbox = bucket == .seeing && (item.bucket == .hidden || undo.route.page.isMailSection) && rule == nil
-        let destination = inbox ? "Inbox" : bucket.label
+        if bucket != .later || item.bucket != .later {
+            if route.thread == item.id { back() }
+            let remaining = rows
+            selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id
+        }
+        let restored = bucket == .seeing && (item.bucket == .hidden || undo.route.page.isMailSection) && rule == nil
+        let unsnoozed = item.bucket == .later && bucket == .needs
+        let destination = restored || unsnoozed ? "Inbox" : bucket.label
         notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(destination)", undo: undo)
     }
     func undo() {
@@ -280,9 +297,5 @@ extension Model {
         selection = previous.item.id
         reversal = nil
         message = nil
-    }
-    func tomorrow() -> Date {
-        let date = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
-        return Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: date)!
     }
 }

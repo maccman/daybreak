@@ -40,6 +40,7 @@ struct ConversationView: View {
                         Button("Done", systemImage: "checkmark.circle") { m.dismissFollowUp(item) }
                             .help("Remove from Follow-ups without archiving")
                     }
+                    SnoozeMenu(m: m, item: item)
                     Button(
                         item.bucket == .closed ? "Reopen" : "Archive",
                         systemImage: item.bucket == .closed ? "arrow.uturn.backward" : "archivebox"

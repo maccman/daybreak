@@ -245,6 +245,7 @@ struct RootView: View {
                 }
             }
             .sheet(item: replySheet) { draft in ComposeView(m: model, draft: draft) }
+            .sheet(item: $model.customSnooze) { item in SnoozeSheet(m: model, item: item) }
             .sheet(item: $model.newAgent) { source in NewChat(m: model, agent: source) }
             .sheet(isPresented: $model.showKeys) { KeysView() }
             .alert("Daybreak", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } }))

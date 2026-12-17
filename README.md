@@ -44,6 +44,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 - **Newsletters and Updates.** Press **⌘7** for newsletters, digests and promotions or **⌘8** for receipts, deliveries and account notices. Both lists show the newest mail first. They use [AI triage and local delivery hints](docs/TRIAGE.md#how-daybreak-sorts-gmail) and include routine mail Daybreak hid automatically. Choose **Move to Inbox** to take a conversation out of either list.
 - **Triage.** Gmail starts in Following unless a rule, a tracked request or your own activity takes precedence. AI can flag work and important updates. Gmail labels, list headers and unsubscribe links help sort the initial view. Open a thread to see the reason. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in **Settings → Triage**.
 - **Summaries.** When Apple Intelligence is available, Daybreak automatically summarizes longer messages and conversations on this Mac. Generated previews appear in italics. Hover over one to see the original preview or open the conversation to check the messages. Turn off **Summarize messages automatically** in **Settings → General**.
+- **Snooze.** Click the clock on a conversation or in the reader. Choose a preset or **Pick Date & Time…**. In **Go → Later**, the conversations due back soonest appear first. Use the clock again to change the time or choose **Unsnooze**. When the snooze ends, the conversation returns to your inbox unread.
 - **Draft.** Select a signed-in Claude Code or Codex CLI in **Settings → Agents**. Use the writing menu to draft, shorten or revise. Automatic drafting and style matching are separate opt-ins. Review live replies before sending.
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
@@ -96,7 +97,7 @@ To sort with the system model, choose **Settings → Triage → Sort with → Ap
 
 For private sorting with d3 on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews eligible Gmail conversations from the last 30 days already on this Mac for Inbox, Follow-ups, Newsletters and Updates when Gmail is enabled. No API key or separate app is needed.
 
-Daybreak shows incoming items immediately. With cloud triage enabled for Gmail, Daybreak sends excerpts of new mail, including replies, mail from contacts and starred messages. It skips recognized passcodes and excludes attachment contents. If you used cloud Gmail triage before the keyword filters were removed, turn Gmail on again in Settings → Triage to allow the wider scope. To have a cloud provider sort older mail, click **Triage Mail** in the Inbox introduction or choose [Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
+Daybreak shows incoming items immediately. With cloud triage enabled for Gmail, Daybreak sends excerpts of new mail, including replies, mail from contacts and starred messages. It skips recognized passcodes and excludes attachment contents. If you used cloud Gmail triage before the keyword filters were removed, turn Gmail on again in Settings → Triage to allow the wider scope. To have a cloud provider sort older mail, choose [Settings → Triage → Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
 ### Local agents over MCP
 
@@ -128,7 +129,8 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | E | Archive a conversation in Daybreak or reopen an archived one |
 | Z | Undo a pending send, otherwise undo the last move, read, pin or follow-up change |
 | U / ⇧I / ⇧U | Toggle read status / mark read / mark unread in Daybreak |
-| L / H / I | Snooze until tomorrow at 9 AM / hide / move back to Inbox |
+| L / ⇧L | Snooze until tomorrow at 9 AM / pick a date and time |
+| H / I | Hide / move back to Inbox |
 | S / P | Toggle a bookmark / pin or unpin in Priority |
 | Y / W / D | Set a conversation follow-up to Your turn / Waiting on others / Done |
 | C or ⌘N | New message |

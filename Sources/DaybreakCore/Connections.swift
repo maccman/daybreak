@@ -114,9 +114,6 @@ extension Inbox {
         items.removeAll { !$0.sample && $0.source == .gmail && $0.mailAccount == previous.email }
         rules.removeAll { $0.source == .gmail && $0.mailAccount == previous.email }
         outbox?.removeAll { $0.from == previous.email }
-        if mailboxes.isEmpty {
-            preferences.preferAll = false
-            preferences.welcomeDismissed = false
-        }
+        if mailboxes.isEmpty { preferences.preferAll = false }
     }
 }

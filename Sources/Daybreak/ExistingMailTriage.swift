@@ -4,8 +4,6 @@ import SwiftUI
 /// Turning on automatic triage never retroactively shares the user's inbox.
 struct ExistingMailTriage: View {
     let m: Model
-    var compact = false
-    @State private var checking = false
     @State private var candidates: [DecisionInput]?
     @State private var review: [DecisionInput]?
     @State private var problem: String?
@@ -17,22 +15,7 @@ struct ExistingMailTriage: View {
     }
 
     var body: some View {
-        Group {
-            if compact {
-                Button(checking ? "Checking…" : "Triage Mail…") { checking = true }
-                    .disabled(checking || running || !m.writable || m.db.activeMailboxes.isEmpty)
-            } else {
-                settingsRow
-            }
-        }
-        .task(id: checking) {
-            guard checking else { return }
-            defer { checking = false }
-            let inputs = await m.db.existingMail(contacts: [])
-            guard !Task.isCancelled else { return }
-            if inputs.isEmpty { m.notify("No existing mail needs triage.") } else { review = inputs }
-        }
-        .alert(
+        settingsRow.alert(
             "Triage existing Gmail?",
             isPresented: Binding(
                 get: { review != nil }, set: { if !$0 { review = nil } }),
@@ -109,7 +92,7 @@ struct ExistingMailTriage: View {
         do {
             try m.triageExistingMail(inputs)
         } catch {
-            if compact { m.error = error.localizedDescription } else { problem = error.localizedDescription }
+            problem = error.localizedDescription
         }
     }
 }

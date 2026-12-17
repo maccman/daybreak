@@ -4,7 +4,8 @@ import DaybreakCore
 extension Model {
     // Keep single keys local to the inbox. A menu key equivalent would also fire while typing.
     func handleInboxKey(_ event: NSEvent, editor: NSText?) -> Bool {
-        guard quickLookup == nil, composing == nil, recipientReview == nil, newAgent == nil, !showKeys, error == nil,
+        guard quickLookup == nil, composing == nil, recipientReview == nil, customSnooze == nil, newAgent == nil,
+            !showKeys, error == nil,
             event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         else { return false }
 
@@ -79,7 +80,8 @@ extension Model {
     private func performThreadKey(_ key: String, shift: Bool, on item: Item) -> Bool {
         switch key {
         case "e": move(item, to: item.bucket == .closed ? .needs : .closed)
-        case "l": move(item, to: .later, until: tomorrow())
+        case "l" where shift: customSnooze = item
+        case "l": snooze(item, until: Snooze.tomorrow())
         case "h" where item.bucket != .hidden: move(item, to: .hidden)
         case "i" where shift:
             if item.unread { toggleRead(item) }
