@@ -37,6 +37,55 @@ struct InboxNotices: View {
     }
 }
 
+struct ConversationSearchBar: View {
+    let m: Model
+    @FocusState private var focused: Bool
+
+    private var query: Binding<String> {
+        Binding(
+            get: { m.route.query },
+            set: { value in
+                // AppKit can commit the same text again when a result opens.
+                guard m.route.page == .search, value != m.route.query else { return }
+                if value.isEmpty {
+                    m.closeSearch()
+                } else {
+                    m.leaveNewMessage()
+                    m.route.thread = nil
+                    m.route.query = value
+                    m.selection = nil
+                }
+            })
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField(
+                    m.route.filters.mailAccount == nil ? "Search all conversations" : "Search this account", text: query
+                )
+                .textFieldStyle(.plain).focused($focused)
+                .onExitCommand { m.closeSearch() }
+                .onSubmit { if let item = m.active { m.open(item.id) } }
+                if !m.route.query.isEmpty {
+                    Button("Clear Search", systemImage: "xmark.circle.fill") { m.closeSearch() }
+                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                }
+            }.padding(.horizontal, 10).frame(height: 29).background(.primary.opacity(0.055), in: .capsule)
+            Button("Done") { m.closeSearch() }.buttonStyle(.link)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 8)
+        .task(id: m.focusSearch) {
+            if m.route.thread == nil {
+                await Task.yield()
+                focused = true
+            }
+        }
+        .onChange(of: m.route.thread) { if m.route.thread != nil { focused = false } }
+    }
+}
+
 struct Listing: View {
     let m: Model
 

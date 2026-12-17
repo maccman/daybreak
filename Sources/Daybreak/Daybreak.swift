@@ -156,6 +156,9 @@ struct RootView: View {
                             .help(name + "  ⌃⌘S")
                     }
                     ToolbarItem(placement: .primaryAction) {
+                        ViewOptionsMenu(m: model)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
                         Button("New Message", systemImage: "square.and.pencil") { model.compose() }
                             .help("New message  ⌘N")
                     }
@@ -171,6 +174,9 @@ struct RootView: View {
                 VStack(spacing: 0) {
                     if model.route.page == .inbox && model.newMessage == nil {
                         InboxNotices(m: model)
+                    }
+                    if model.route.page == .search {
+                        ConversationSearchBar(m: model)
                     }
                     reader.frame(maxWidth: .infinity, maxHeight: .infinity)
                     if let pending = model.pendingSend, model.firstMessage == nil,
