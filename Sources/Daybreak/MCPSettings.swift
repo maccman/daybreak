@@ -1,0 +1,382 @@
+import AppKit
+import DaybreakCore
+import SwiftUI
+
+private enum MCPClient: String, Identifiable, CaseIterable {
+    case desktop = "Claude Desktop"
+    case codex = "ChatGPT Desktop"
+    case claude = "Claude Code"
+    case cursor = "Cursor"
+    case code = "Visual Studio Code"
+    case manual = "Manual setup"
+
+    var id: Self { self }
+    var app: URL? {
+        let id: String
+        switch self {
+        case .desktop: id = "com.anthropic.claudefordesktop"
+        case .codex: id = "com.openai.codex"
+        case .cursor: id = "com.todesktop.230313mzl4w4u92"
+        case .code: id = "com.microsoft.VSCode"
+        case .claude, .manual: return nil
+        }
+        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+    }
+
+    var title: String { self == .codex && app == nil ? "Codex" : rawValue }
+
+    var detail: String {
+        switch self {
+        case .desktop: "Install the Daybreak extension in Claude."
+        case .codex: "Shared by ChatGPT Desktop and Codex on this Mac."
+        case .claude: "Available in all your projects on this Mac."
+        case .cursor, .code: "Review the server in \(title)."
+        case .manual: "Copy the command, JSON or TOML."
+        }
+    }
+
+    @MainActor func cli(_ m: Model) -> MCPInstaller.CLI? {
+        let source: Source
+        switch self {
+        case .codex: source = .codex
+        case .claude: source = .claude
+        default: return nil
+        }
+        guard let path = Agent.executable(source, path: m.db.preferences.paths[source.rawValue] ?? "") else {
+            return nil
+        }
+        return self == .codex ? .codex(path) : .claude(path)
+    }
+
+    @MainActor @ViewBuilder func icon(size: CGFloat) -> some View {
+        if let app {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: size, height: size)
+        } else if self == .manual {
+            Image(systemName: "ellipsis.circle").font(.title2).frame(width: size, height: size)
+        } else {
+            Mark(source: self == .claude ? .claude : .codex, size: size * 0.74).frame(width: size, height: size)
+        }
+    }
+}
+
+struct MCPSettings: View {
+    var m: Model
+    @State private var selection: MCPClient?
+    @State private var testing = false
+    @State private var result: String?
+    @State private var checked = [MCPClient: MCPConfiguration.Registration]()
+
+    var body: some View {
+        if let installer = MCPInstaller.bundled {
+            Section {
+                ForEach(MCPClient.allCases) { client in
+                    if client == .manual || client.app != nil || client.cli(m) != nil {
+                        HStack(spacing: 10) {
+                            client.icon(size: 33).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(client.title).fontWeight(.medium)
+                                Text(client.detail).font(.callout).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if checked[client] == .current {
+                                Label("Added", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            }
+                            Button(actionTitle(client)) { selection = client }
+                                .accessibilityLabel(client == .manual ? "Show manual setup" : "Set up \(client.title)")
+                        }
+                    }
+                }
+            } header: {
+                Text("Use Daybreak in other apps")
+            } footer: {
+                Text("Ask about email or get a draft. Only you can send. Keep the inbox window open.")
+            }
+            .sheet(item: $selection) { client in
+                MCPSetupSheet(m: m, installer: installer, client: client, tool: client.cli(m), status: $checked[client])
+            }
+        }
+        Section {
+            if m.db.preferences.showSample {
+                access("Samples", account: Inbox.sampleAccount)
+            }
+            ForEach(m.db.mailboxes) { box in
+                access(box.email, account: box.id.key, available: !m.db.paused(box.id) && !box.localAutomationOnly)
+            }
+            if m.db.mailboxes.contains(where: { m.db.paused($0.id) || $0.localAutomationOnly }) {
+                Text("Paused accounts and accounts with external AI automation off are unavailable.")
+                    .foregroundStyle(.secondary)
+            }
+            if let installer = MCPInstaller.bundled {
+                HStack {
+                    Text(result ?? (m.db.mcpAccounts.isEmpty ? "All mailboxes are off" : "Check access on this Mac"))
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(testing ? "Testing…" : "Test Server") {
+                        let accounts = m.db.mcpAccounts
+                        testing = true
+                        result = nil
+                        Task {
+                            defer { testing = false }
+                            do {
+                                try await installer.test(accounts: accounts)
+                                if accounts == m.db.mcpAccounts { result = "Daybreak confirmed mailbox access." }
+                            } catch { result = error.localizedDescription }
+                        }
+                    }.disabled(testing || m.db.mcpAccounts.isEmpty)
+                }
+            } else {
+                Text("Open the packaged Daybreak app to set up a local MCP server.")
+            }
+        } header: {
+            Text("Mailbox access · Local MCP")
+        } footer: {
+            Text(
+                "Any process running as you can use enabled mailboxes while the inbox window is open. Apps may share messages with their AI providers. Updates allow tags, local archive, private notes and suggested replies."
+            )
+        }
+        .onChange(of: m.db.mcpAccounts) { result = nil }
+        .onChange(of: m.db.preferences.paths) { checked.removeAll() }
+    }
+
+    private func actionTitle(_ client: MCPClient) -> String {
+        if client == .manual { return "Show…" }
+        if client == .desktop || client == .code || client == .cursor { return "Set Up…" }
+        switch checked[client] {
+        case .current, .conflict: return "Manage…"
+        case .moved: return "Repair…"
+        default: return "Add…"
+        }
+    }
+
+    private func access(_ label: String, account: String, available: Bool = true) -> some View {
+        Picker(
+            label,
+            selection: Binding(
+                get: { m.db.preferences.mcpAccess?[account] ?? .off },
+                set: { value in
+                    var grants = m.db.preferences.mcpAccess ?? [:]
+                    grants[account] = value == .off ? nil : value
+                    m.db.preferences.mcpAccess = grants.isEmpty ? nil : grants
+                    m.save()
+                }
+            )
+        ) {
+            ForEach(MCPAccess.allCases, id: \.self) { level in
+                Text(level.rawValue).tag(level).disabled(!available && level != .off)
+            }
+        }
+    }
+}
+
+private struct MCPSetupSheet: View {
+    var m: Model
+    let installer: MCPInstaller
+    let client: MCPClient
+    let tool: MCPInstaller.CLI?
+    @Binding var status: MCPConfiguration.Registration?
+    @Environment(\.dismiss) private var dismiss
+    @State private var working = false
+    @State private var handedOff = false
+    @State private var feedback: String?
+    @State private var failure: String?
+    @State private var confirmingRemoval = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                client.icon(size: 48).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(client.title).font(.title2.bold())
+                    Text(client.detail).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if working { ProgressView().controlSize(.small) }
+            }
+            if client == .manual {
+                manual
+            } else if let tool {
+                registration(tool)
+            } else if client == .codex || client == .claude {
+                Text("Check your executable path under Command-line tools or use manual setup.")
+                manual
+            } else {
+                handoff
+            }
+
+            Divider()
+            sample
+            if let failure {
+                Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            } else if let feedback {
+                Label(feedback, systemImage: "checkmark.circle").foregroundStyle(.secondary)
+            }
+            HStack {
+                if let tool {
+                    Button("Check Again") { check(tool) }
+                }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(24).frame(width: 510)
+        .disabled(working).interactiveDismissDisabled(working)
+        .onAppear { if let tool { check(tool) } }
+        .alert("Remove Daybreak from \(client.title)?", isPresented: $confirmingRemoval) {
+            Button("Remove", role: .destructive) {
+                if let tool, let status { change(tool, from: status, remove: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the user registration. Turn off mailbox access in Daybreak to revoke local permissions.")
+        }
+    }
+
+    @ViewBuilder private func registration(_ tool: MCPInstaller.CLI) -> some View {
+        switch status {
+        case .current:
+            HStack {
+                Label("Added · Start a new session to use Daybreak.", systemImage: "checkmark.circle.fill")
+                Spacer()
+                Button("Remove…") { confirmingRemoval = true }
+            }
+        case .missing:
+            Text(
+                "Add the local Daybreak server to your user settings. Restart the server in \(client.title) if prompted."
+            )
+            Button("Add to \(client.title)") { change(tool, from: .missing) }.buttonStyle(.borderedProminent)
+        case .moved(let path):
+            Text("The server points to another copy. Repair switches it to this app.")
+            Text(verbatim: path).font(.callout.monospaced()).textSelection(.enabled)
+            Button("Repair Registration") { change(tool, from: .moved(path)) }
+        case .conflict:
+            Text(
+                "An existing or customized server uses the name daybreak. Review it in \(client.title). Daybreak will leave it unchanged."
+            )
+        case nil:
+            Text(working ? "Checking your user settings…" : "Couldn’t verify this registration. Try manual setup.")
+        }
+    }
+
+    @ViewBuilder private var handoff: some View {
+        if client == .desktop {
+            Text(
+                "Approve the extension in Claude, then start a new chat. Manage or remove it in Claude’s extension settings."
+            )
+        } else {
+            Text("Confirm installation in \(client.title). Use its MCP settings to check or remove Daybreak.")
+        }
+        Button(handedOff ? "Open Again" : "Open \(client.title)") {
+            perform {
+                guard let app = client.app else { throw Problem("Check the installation or use manual setup.") }
+                let url: URL
+                if client == .desktop {
+                    url = try await installer.claudeExtension(
+                        in: LocalPaths.support.appendingPathComponent("Extensions"))
+                } else {
+                    url = try installer.config.installURL(for: client == .cursor ? .cursor : .vsCode)
+                }
+                _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init())
+                handedOff = true
+                feedback = "Finish installation in \(client.title)."
+            }
+        }.buttonStyle(.borderedProminent)
+    }
+
+    @ViewBuilder private var manual: some View {
+        Text("Choose a local server (stdio) named daybreak. Use the command below with the single argument mcp.")
+        Text(verbatim: installer.config.command).font(.callout.monospaced()).textSelection(.enabled)
+        HStack {
+            Button("Copy Command") { copy { installer.config.command } }
+            Button("Copy JSON") { copy { try installer.config.json() } }
+            Button("Copy TOML") { copy { try installer.config.toml() } }
+        }
+        Text("Claude and ChatGPT on the web require a separate remote connection.").font(.callout).foregroundStyle(
+            .secondary)
+    }
+
+    @ViewBuilder private var sample: some View {
+        let accounts = m.db.mcpAccounts
+        if accounts.isEmpty {
+            Text("Try it with fictional email").font(.headline)
+            Text(
+                "Show the sample inbox and allow read-only access to samples. Your other mailbox settings won’t change."
+            )
+            Button("Try with Samples") {
+                perform { try m.enableMCPSamples() }
+            }.disabled(!m.writable)
+        } else if accounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
+            let prompt =
+                "In Daybreak’s sample inbox, what should change on Anna’s November invoice and what should stay the same?"
+            Text("Try in a new chat").font(.headline)
+            Text(prompt).textSelection(.enabled)
+            HStack {
+                Text("Look for Pine Studio LLC and the original invoice number.").foregroundStyle(.secondary)
+                Spacer()
+                Button("Copy Prompt") { copy { prompt } }
+            }
+        } else {
+            Text(
+                "This app can use the mailboxes already enabled under Mailbox access. Turn them off there to try samples only."
+            ).fontWeight(.medium)
+        }
+        Text(
+            "Any process running as you can use enabled mailboxes while your inbox window is open. Apps may share messages with their AI providers."
+        )
+        .font(.callout).foregroundStyle(.secondary)
+    }
+
+    private func copy(_ text: () throws -> String) {
+        do {
+            let value = try text()
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.setString(value, forType: .string) else {
+                throw Problem("Couldn’t copy to the clipboard.")
+            }
+            failure = nil
+            feedback = "Copied"
+        } catch { failure = error.localizedDescription }
+    }
+
+    private func perform(_ action: @escaping @MainActor () async throws -> Void) {
+        working = true
+        feedback = nil
+        failure = nil
+        Task {
+            defer { working = false }
+            do { try await action() } catch { failure = error.localizedDescription }
+        }
+    }
+
+    private func check(_ tool: MCPInstaller.CLI) {
+        perform {
+            status = nil
+            status = try await installer.status(tool)
+        }
+    }
+
+    private func change(_ tool: MCPInstaller.CLI, from previous: MCPConfiguration.Registration, remove: Bool = false) {
+        perform {
+            status = nil
+            try await installer.change(tool, from: previous, remove: remove)
+            status = remove ? .missing : .current
+            if remove { feedback = "Removed. Restart the client to finish." }
+        }
+    }
+}
+
+extension Model {
+    func enableMCPSamples() throws {
+        guard writable, db.mcpAccounts.isEmpty else { throw Problem("Check mailbox access before enabling samples.") }
+        guard lookup("sample-support")?.sample == true else {
+            throw Problem("Use Reset Samples in Settings → General to restore the November invoice first.")
+        }
+        var updated = db
+        updated.preferences.showSample = true
+        var grants = updated.preferences.mcpAccess ?? [:]
+        grants[Inbox.sampleAccount] = .read
+        updated.preferences.mcpAccess = grants
+        try writer.save(updated)
+        db = updated
+    }
+}

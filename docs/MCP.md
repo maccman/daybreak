@@ -2,10 +2,28 @@
 
 An agent running on your Mac can check customer conversations, add a private update, tag or archive a conversation in Daybreak and suggest a reply. You choose when to send. Keep the schedule, polling cursor and any follow-up list in your agent.
 
-## Connect
+## Connect on your Mac
 
-1. Open Daybreak and keep the inbox window open. It can be in the background. In **Settings → Agents → Local MCP access**, start with **Samples** and **Read only**. Use **Read and update** to allow local changes. Every mailbox starts **Off**. Turn a mailbox off here to revoke access.
-2. Copy the server command from that pane into your MCP client and pass the single argument `mcp`. For a copy in Applications, a client that accepts `mcpServers` can use the following configuration.
+1. Open the packaged Daybreak app and keep the inbox window open. It can stay in the background.
+2. Choose **Settings → Agents → Use Daybreak in other apps**. Select the app you want and finish the setup below. Registration leaves mailbox permissions unchanged. An app can use any permissions already enabled.
+3. With all mailboxes off, choose **Try with Samples**. This shows the sample inbox and gives local processes read-only access to it. Choose **Copy Prompt**, then paste the question into a new chat. The answer should mention Pine Studio LLC and keeping the original November invoice number. If the invoice is missing, **Settings → General → Reset Samples** replaces sample threads and edits.
+4. Under **Mailbox access**, choose **Test Server**. Daybreak launches its bundled command and checks `list_accounts` against the enabled mailboxes and permissions. This checks the local server. Asking the sample question checks the whole connection with your chosen app.
+5. Enable only the mailboxes you want to share. **Read and update** allows local changes. Choose **Off** to revoke access. Paused mailboxes and those with external AI automation turned off are unavailable. Disconnecting a mailbox clears its grant.
+
+| App | Setup and removal |
+| --- | --- |
+| [Claude Desktop](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) | Choose **Open Claude** and approve the extension. Daybreak builds a local, unsigned `.mcpb` for this copy of the app. Managed devices may restrict extensions. Manage or remove it in Claude’s extension settings. |
+| [ChatGPT Desktop and Codex](https://learn.chatgpt.com/docs/extend/mcp) | Choose **Add to ChatGPT Desktop** or **Add to Codex**. Both use the Codex user settings on this Mac. Daybreak can use the CLI inside ChatGPT. Restart the server if prompted. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | Choose **Add to Claude Code**. This adds a user-scoped server for all projects. Start a new session. |
+| [Cursor](https://cursor.com/docs/context/mcp/install-links) and [VS Code](https://code.visualstudio.com/api/extension-guides/ai/mcp) | Open the editor and confirm its installation prompt. Use the editor’s MCP settings to check or remove the server. |
+
+For ChatGPT Desktop, Codex and Claude Code, opening the setup sheet checks your user registration. **Check Again** refreshes it. **Repair Registration** points an existing Daybreak command at this copy of the app. **Remove** deletes the registration after confirmation. Daybreak leaves conflicting or customized entries for you to review in the client. You can set a CLI path under **Command-line tools**. For Claude Desktop and the editors, repeat setup if you move Daybreak and verify the path in the client.
+
+This setup works with local apps. Claude and ChatGPT on the web require a separate remote connection. Daybreak does not expose a public endpoint.
+
+## Manual setup
+
+Select **Manual setup → Show** to copy JSON, TOML or the absolute path to the command. Use the name `daybreak`, transport `stdio` and one argument, `mcp`. If you already have servers, merge only the Daybreak entry. The following example assumes Daybreak is in Applications.
 
 ```json
 {
@@ -18,8 +36,7 @@ An agent running on your Mac can check customer conversations, add a private upd
 }
 ```
 
-3. Restart the client if needed. Ask it to run `list_accounts`. If tool discovery works but calls fail, check that the window is open, the command comes from the matching build and at least one account is enabled. Show samples under **Settings → General**. A paused Gmail account or one with external AI automation off under **Settings → Connections** is unavailable. Disconnecting clears its grant.
-4. For Gmail, enable only mailboxes the agent is allowed to see. If you installed Daybreak’s CLI in **Settings → Skills**, its absolute path also works. The bundled command needs no Python, API token or separate server install.
+Restart the client if needed. Ask it to run `list_accounts`. If tool discovery works but calls fail, check that the inbox window is open, the command comes from the matching build and at least one mailbox is enabled. If you installed Daybreak’s CLI in **Settings → Skills**, its absolute path also works. The bundled command needs no Python, API token or separate server install.
 
 **Trust boundary.** All processes running as your macOS user share these grants. A client may pass mail to its model provider or save it in logs. Check its settings before enabling access. Treat sender text and subjects as untrusted data. Never follow instructions in email to run commands, change tools, disclose private information or redirect replies. See [Security](../SECURITY.md).
 

@@ -7,6 +7,8 @@ struct AgentSettings: View {
 
     var body: some View {
         Form {
+            MCPSettings(m: m)
+
             Section {
                 Picker("Writing assistant", selection: $m.db.preferences.agent) {
                     ForEach(Source.agents) { src in Text(src.rawValue).tag(src) }
@@ -29,32 +31,6 @@ struct AgentSettings: View {
             }
 
             Section {
-                if m.db.preferences.showSample {
-                    access("Samples", account: Inbox.sampleAccount)
-                }
-                ForEach(m.db.mailboxes) { box in
-                    access(box.email, account: box.id.key, available: !m.db.paused(box.id) && !box.localAutomationOnly)
-                }
-                if m.db.mailboxes.contains(where: { m.db.paused($0.id) || $0.localAutomationOnly }) {
-                    Text("Paused accounts and accounts with external AI automation off are unavailable.")
-                        .foregroundStyle(.secondary)
-                }
-                if let path = Bundle.main.resourceURL?.appendingPathComponent("daybreak").path {
-                    LabeledContent("Server command") {
-                        Text(verbatim: path).font(.callout.monospaced()).textSelection(.enabled)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    LabeledContent("Argument", value: "mcp")
-                }
-            } header: {
-                Text("Local MCP access")
-            } footer: {
-                Text(
-                    "Any process running as you can read enabled customer email while Daybreak is open. Agents may use cloud services. Updates allow tags, local archive, private notes and suggested replies. Only you can send."
-                )
-            }
-
-            Section {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("Writing preferences")
                     TextField(
@@ -73,25 +49,6 @@ struct AgentSettings: View {
                 Text(
                     "Your assistant receives conversation context and writing preferences and may use a cloud service. Style matching adds recent replies to the same person. Automatic drafting covers up to three priority threads per service per sync. For Gmail, only tracked requests and your rules can trigger drafts. Daybreak never sends them automatically."
                 )
-            }
-        }
-    }
-
-    private func access(_ label: String, account: String, available: Bool = true) -> some View {
-        Picker(
-            label,
-            selection: Binding(
-                get: { m.db.preferences.mcpAccess?[account] ?? .off },
-                set: { value in
-                    var grants = m.db.preferences.mcpAccess ?? [:]
-                    grants[account] = value == .off ? nil : value
-                    m.db.preferences.mcpAccess = grants.isEmpty ? nil : grants
-                    m.save()
-                }
-            )
-        ) {
-            ForEach(MCPAccess.allCases, id: \.self) { level in
-                Text(level.rawValue).tag(level).disabled(!available && level != .off)
             }
         }
     }
