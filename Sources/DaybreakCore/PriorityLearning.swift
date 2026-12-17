@@ -106,15 +106,17 @@ extension Inbox {
             let account = current.mailAccount, current.canCorrectPriority
         else { return false }
         let focus = InboxFocus(self)
-        let prediction = focus.includes(current, at: now)
-        guard prediction != priority else { return false }
+        guard focus.includes(current, at: now) != priority else { return false }
+        // A manual placement can outlast the example after reset, expiry or eviction.
+        var uncorrected = current
+        uncorrected.priorityOverride = nil
         var history = priorityCorrections ?? []
         let old = history.last { $0.thread == current.id && $0.account == account && $0.revision == current.revision }
         let sender = current.learningSender
         let example = PriorityCorrection(
             account: account, thread: current.id, revision: current.revision, date: now, priority: priority,
-            baseline: old?.baseline ?? current.isPriority(at: now, team: focus.team),
-            personalized: old?.personalized ?? prediction,
+            baseline: old?.baseline ?? uncorrected.isPriority(at: now, team: focus.team),
+            personalized: old?.personalized ?? focus.includes(uncorrected, at: now),
             repeated: old?.repeated ?? focus.learning.match(current, at: now).repeated,
             sender: sender, kind: current.mailKind, pattern: sender == nil ? nil : current.subjectPattern)
         history.removeAll { $0 == old || $0.weight(at: now) == 0 }

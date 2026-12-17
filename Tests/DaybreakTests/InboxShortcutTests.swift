@@ -317,5 +317,37 @@ extension Model {
         m.press("e")
         m.press("z")
         #expect(m.lookup(mail.id)?.priorityOverride == false && m.db.priorityCorrections?.count == 1)
+        // Linked team discussions update the parent without changing its Gmail revision.
+        m.correctPriority(mail, to: true)
+        m.edit(mail.id) { $0.receiveTeamReply() }
+        m.undo()
+        let reply = try #require(m.lookup(mail.id))
+        #expect(reply.priorityOverride == nil && m.inboxFocus.includes(reply, at: m.clock))
+        #expect(m.db.priorityCorrections?.last?.priority == false)
+    }
+}
+
+@Test @MainActor func priorityHoverKeepsKeyboardSelectionOnTheUnaffectedRow() async throws {
+    try await withInbox { m in
+        let box = Mailbox(email: "me@example.org", cursor: "1")
+        m.db.mailboxes = [box]
+        m.db.items = (1...3).map { n in
+            var mail = Item(
+                id: box.threadID("\(n)"), source: .gmail, sender: "Updates", title: "News",
+                posts: [Post("Updates", "Report \(n)", id: "m\(n)")],
+                destination: .gmail(thread: "\(n)", to: "team@example.org", messageID: "m\(n)", subject: ""),
+                revision: "m\(n)")
+            mail.mailAccount = box.email
+            return mail
+        }
+        let first = try #require(m.rows.first)
+        let last = try #require(m.rows.last)
+        m.selection = first.id
+        m.correctPriority(last, to: false)
+        #expect(m.selection == first.id)
+        m.undo()
+        #expect(m.selection == first.id)
+        #expect(m.press("u"))
+        #expect(m.lookup(first.id)?.unread == false && m.lookup(last.id)?.unread == true)
     }
 }

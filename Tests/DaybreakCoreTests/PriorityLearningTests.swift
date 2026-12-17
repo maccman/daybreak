@@ -161,3 +161,15 @@ private func notice(
     #expect(db.correctPriority(mail, to: false, at: now) == false)
     #expect(InboxFocus(db).learning.match(next, at: now).score == 0)
 }
+
+@Test func newHistoryMeasuresPredictionsWithoutAnOlderManualChoice() throws {
+    var db = Inbox()
+    let mail = notice(1)
+    db.items = [mail]
+    db.correctPriority(mail, to: false, at: now)
+    db.priorityCorrections = nil
+    #expect(db.items[0].priorityOverride == false)
+    db.correctPriority(mail, to: true, at: now)
+    let event = try #require(db.priorityCorrections?.last)
+    #expect(event.baseline && event.personalized)
+}

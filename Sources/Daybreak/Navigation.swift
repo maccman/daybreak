@@ -62,6 +62,7 @@ struct Reversal {
     var pinOnly = false
     var followUpOnly = false
     var priorityHistory: [PriorityCorrection]?
+    var prioritySelection: String?
 }
 
 /// The selected thread and keyboard focus do not change the list behind a conversation.
@@ -217,10 +218,13 @@ extension Model {
 
     func correctPriority(_ item: Item, to priority: Bool) {
         guard let current = visibleItem(item.id), current.revision == item.revision else { return }
-        let undo = Reversal(item: current, route: route, priorityHistory: db.priorityCorrections ?? [])
-        let position = rows.firstIndex { $0.id == current.id }
+        let undo = Reversal(
+            item: current, route: route, priorityHistory: db.priorityCorrections ?? [],
+            prioritySelection: selection)
+        let advance = !priority && inboxScope == .priority && (route.thread ?? selection) == current.id
+        let position = advance ? rows.firstIndex { $0.id == current.id } : nil
         guard db.correctPriority(current, to: priority, at: clock) else { return }
-        if !priority, inboxScope == .priority {
+        if advance {
             if route.thread == current.id { back() }
             if let position, route.thread == nil {
                 let remaining = rows
@@ -299,14 +303,15 @@ extension Model {
     }
     func undo() {
         guard let previous = reversal else { return }
+        let current = lookup(previous.item.id)
         if let history = previous.priorityHistory {
             db.priorityCorrections = history.isEmpty ? nil : history
-            guard lookup(previous.item.id)?.revision == previous.item.revision else {
+            // A linked team reply clears the override without changing the parent Gmail ID.
+            guard current?.revision == previous.item.revision, current?.priorityOverride != nil else {
                 notify("Feedback undone. New mail kept in place.")
                 return
             }
-        }
-        guard lookup(previous.item.id)?.revision == previous.item.revision else {
+        } else if current?.revision != previous.item.revision {
             notify("This conversation changed. Review the latest message.")
             return
         }
@@ -338,7 +343,7 @@ extension Model {
             $0.wake = previous.item.wake
         }
         route = previous.route
-        selection = previous.item.id
+        selection = previous.priorityHistory == nil ? previous.item.id : previous.prioritySelection
         reversal = nil
         message = nil
     }
