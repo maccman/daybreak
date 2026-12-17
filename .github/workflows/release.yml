@@ -15,7 +15,7 @@ env:
 
 jobs:
   build:
-    name: Test and build without signing credentials
+    name: Prepare the app without signing credentials
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: macos-26
     timeout-minutes: 25
@@ -24,6 +24,7 @@ jobs:
       actions: read
     outputs:
       archive: unsigned-${{ github.run_attempt }}
+      ci_number: ${{ steps.ci.outputs.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,21 +35,23 @@ jobs:
           test "$(uname -m)" = arm64
           git merge-base --is-ancestor HEAD origin/main
           ./scripts/version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
-      - name: Require passing main CI and a newer version
+      - name: Require a newer version and fetch the passing main build
+        id: ci
         if: github.repository == 'maccman/daybreak'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
-          test "$ci" = success
           latest=$(gh release view --json tagName --jq .tagName)
           previous=$(./scripts/version.sh "$latest")
           (( BUILD_NUMBER > ${previous##*=} ))
           git merge-base --is-ancestor "$latest" HEAD
-      - name: Test
+          number=$(./scripts/fetch-ci-build.sh)
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - name: Test from source
+        if: steps.ci.outputs.number == ''
         run: swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
-      - name: Build the official app
-        if: github.repository == 'maccman/daybreak'
+      - name: Rebuild the official app from source
+        if: github.repository == 'maccman/daybreak' && steps.ci.outputs.number == ''
         run: |
           ./scripts/build-app.sh release --version "$VERSION" --build-number "$BUILD_NUMBER"
           ditto -c -k --norsrc --keepParent build/Daybreak.app build/input.zip
@@ -79,8 +82,10 @@ jobs:
         with:
           name: ${{ needs.build.outputs.archive }}
           path: incoming
-      - name: Validate the app and stamp the source revision
+      - name: Validate the app and stamp the release settings and source revision
         if: github.repository == 'maccman/daybreak'
+        env:
+          CI_BUILD_NUMBER: ${{ needs.build.outputs.ci_number }}
         run: ./scripts/prepare-signing.sh
       - name: Sign and package
         env:

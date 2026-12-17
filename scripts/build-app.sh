@@ -30,11 +30,11 @@ if ((preview)); then
     echo "--preview is for local development only. Distribution and update options are unavailable." >&2
     exit 2
   fi
-  BUNDLE_ID=org.daybreak.preview
+  export BUNDLE_ID=org.daybreak.preview
 fi
 if [[ -n "${NOTARY_PROFILE:-}" && "$identity" == '-' ]]; then echo "Signing identity is required for notarization" >&2; exit 2; fi
-swift build --disable-keychain -c "$config" -Xswiftc -warnings-as-errors
-bin="$(swift build --disable-keychain -c "$config" --show-bin-path)"
+swift build --disable-keychain --force-resolved-versions -c "$config" -Xswiftc -warnings-as-errors
+bin="$(swift build --disable-keychain --force-resolved-versions -c "$config" --show-bin-path)"
 app=build/Daybreak.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -61,24 +61,8 @@ fi
 cp scripts/daybreak-report scripts/daybreak "$app/Contents/Resources/"
 cp -R Resources/Skills "$app/Contents/Resources/"
 cp LICENSE THIRD_PARTY.md "$app/Contents/Resources/"
+./scripts/write-info-plist.sh "$version" "$build"
 plist="$app/Contents/Info.plist"
-cp Resources/Info.plist "$plist"
-plutil -replace CFBundleShortVersionString -string "$version" "$plist"
-plutil -replace CFBundleVersion -string "$build" "$plist"
-plutil -replace DaybreakRepository -string "${GITHUB_REPOSITORY:-}" "$plist"
-plutil -replace CFBundleIdentifier -string "${BUNDLE_ID:-org.daybreak.inbox}" "$plist"
-if [[ -n "${UPDATE_REPOSITORY:-}" ]]; then
-  [[ "$UPDATE_REPOSITORY" =~ ^[a-zA-Z0-9_-]+/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || exit 2
-  public_key=$(tr -d '[:space:]' < Resources/UpdatePublicKey.txt)
-  [[ $(printf '%s' "$public_key" | base64 -D | wc -c) -eq 32 ]] || exit 2
-  plutil -replace DaybreakRepository -string "$UPDATE_REPOSITORY" "$plist"
-  plutil -insert SUPublicEDKey -string "$public_key" "$plist"
-  plutil -insert SUFeedURL -string "https://github.com/$UPDATE_REPOSITORY/releases/latest/download/appcast.xml" "$plist"
-  plutil -insert SUScheduledCheckInterval -integer 43200 "$plist"
-  for option in SUEnableAutomaticChecks SUAutomaticallyUpdate SURequireSignedFeed SURequireFeedBundleIdentifier SUVerifyUpdateBeforeExtraction; do
-    plutil -insert "$option" -bool YES "$plist"
-  done
-fi
 swift scripts/icon.swift
 iconutil --convert icns build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 if ((preview)); then
