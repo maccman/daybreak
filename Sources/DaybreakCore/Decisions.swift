@@ -36,6 +36,7 @@ package struct MailSignals: Codable, Equatable, Sendable {
     var kind: MailKind?
     var kindConfidence: Double?
     var distinguishesPromotions: Bool?
+    var applePriorityChecked: Bool?
 
     var lowRisk: Bool {
         guard let automated, let important else { return false }
@@ -109,6 +110,8 @@ package struct DecisionInput: Equatable, Sendable {
         var requestQuestion: String { sent ? MailSignals.sentRequestQuestion : MailSignals.requestQuestion }
         package var gmailContext: String?
         package var previousMessage: String?
+        // Only the on-device Apple review can reuse a previous classification.
+        var unverifiedAppleDecision: InboxDecision?
         private enum CodingKeys: String, CodingKey { case source, subject, message }
 
         package init(source: String, subject: String, message: String) {
@@ -190,6 +193,7 @@ package struct DecisionInput: Equatable, Sendable {
         // The classifiers already judge the recipient's obligation. On sent
         // mail the recipient is someone else. Omit inbox-specific context.
         if source == .gmail && engine.runsOnMac && !sent {
+            if engine == .appleIntelligence { excerpted.unverifiedAppleDecision = item.unverifiedAppleDecision }
             var hints = [String]()
             if let mail = post.mail?.hints {
                 if mail.promoted { hints.append("Gmail promotions") }
