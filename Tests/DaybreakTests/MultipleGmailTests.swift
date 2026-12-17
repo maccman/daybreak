@@ -80,7 +80,7 @@ private final class FakeGmail: Sendable {
     }
 }
 
-@MainActor private func waitForSync(_ model: Model) async throws {
+@MainActor func waitForSync(_ model: Model) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(5))
     while !model.syncing.isEmpty && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(5))
@@ -101,7 +101,7 @@ private final class FakeGmail: Sendable {
     try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil)
     try await waitForSync(model)
     #expect(model.db.mailboxes.allSatisfy { $0.loadingRecent })
-    #expect(model.nextImport != nil)
+    #expect(model.nextRefresh != nil)
     model.refresh(manual: true)
     try await waitForSync(model)
     let first = try #require(model.db.mailbox(for: home))
@@ -109,7 +109,8 @@ private final class FakeGmail: Sendable {
     try #require(model.issues.isEmpty && model.db.items.count == 2)
     #expect(first.cursor == "101" && second.cursor == "202")
     #expect(first.id != second.id && model.db.connections == [first.id, second.id])
-    #expect(!first.importing && !second.importing && model.nextImport == nil)
+    #expect(!first.importing && !second.importing)
+    #expect(model.nextRefresh == model.db.synced.values.min()?.addingTimeInterval(60))
     #expect(model.db.items[0].id != model.db.items[1].id)
     #expect(model.db.items.allSatisfy { $0.revision == "in" })
     #expect(model.db.synced.count == 2)
@@ -152,7 +153,8 @@ private final class FakeGmail: Sendable {
         #expect(server.credentials.withLock { $0 } == original)
         #expect(model.db.mailboxes == [first, second])
         model.toggleSync(first.id)
-        #expect(model.nextImport == nil)
+        #expect(model.nextSync(first.id) == nil)
+        #expect(model.nextRefresh == model.nextSync(second.id))
         model.refresh(manual: true)
         try await waitForSync(model)
         #expect(model.db.mailbox(for: first.id) == first)
@@ -176,9 +178,9 @@ private final class FakeGmail: Sendable {
         model.db.updateMailbox(first)
         model.db.updateMailbox(second)
         model.retries[first.id, default: SyncRetry()].failed(SyncFailure.throttle(120), now: .now)
-        #expect(model.nextImport == second.nextBatch)
+        #expect(model.nextRefresh == second.nextBatch)
         model.syncing.insert(second.id)
-        #expect(model.nextImport == nil)
+        #expect(model.nextRefresh == model.retries[first.id]?.retryAt)
         model.syncing.remove(second.id)
         model.save()
         let restored = Model(folder: model.store.url.deletingLastPathComponent(), access: server.access)
@@ -186,7 +188,7 @@ private final class FakeGmail: Sendable {
         server.locked.withLock { $0 = [first.id.key] }
         await restored.restoreGmail()
         #expect(restored.keychainRequired == [first.id])
-        #expect(restored.nextImport == second.nextBatch)
+        #expect(restored.nextRefresh == second.nextBatch)
         #expect(restored.syncStatus(first.id).contains(home))
         #expect(restored.db.mailboxes == [first, second])
         restored.refresh(manual: true, only: second.id)
@@ -448,5 +450,87 @@ private final class FakeGmail: Sendable {
         #expect(model.rows.isEmpty && model.draftRow == draft)
         await model.runSearch()
         #expect(model.rows.map(\.id) == [row.id])
+    }
+}
+
+@Test @MainActor func automaticGmailChecksFollowActivityWithoutAdvancingOtherAccounts() async throws {
+    try await withMailboxes { model, server, first, second in
+        model.db.services = [.github]
+        let github = Connection.service(.github)
+        let now = Date.now
+        model.db.synced = [first.id: now, second.id: now.addingTimeInterval(-2), github: now]
+        #expect(model.nextRefresh == now.addingTimeInterval(58))
+        #expect(model.nextSync(github) == now.addingTimeInterval(600))
+        model.appActive = true
+        #expect(model.nextRefresh == now.addingTimeInterval(8))
+        model.refresh(manual: false)
+        #expect(model.syncing.isEmpty)
+        model.appActive = false
+
+        let generation = model.dbGeneration
+        server.requests.withLock { $0.removeAll() }
+        model.becameActive()
+        #expect(model.syncing == [first.id, second.id])
+        model.wake()
+        try await waitForSync(model)
+        #expect(server.requests.withLock { $0.sorted() } == [home + "/profile", work + "/profile"])
+        #expect(model.dbGeneration == generation)
+        let checked = try #require(model.lastSync(first.id))
+        #expect(checked >= now && model.nextSync(first.id) == checked.addingTimeInterval(10))
+        #expect(model.nextSync(github) == now.addingTimeInterval(600))
+
+        model.appActive = false
+        #expect(model.nextSync(first.id) == checked.addingTimeInterval(60))
+        model.db.setPaused(true, for: second.id)
+        server.requests.withLock { $0.removeAll() }
+        model.wake()
+        try await waitForSync(model)
+        #expect(server.requests.withLock { $0 } == [home + "/profile"])
+        #expect(model.nextSync(second.id) == nil)
+        model.db.preferences.refreshSchedule = .minutes(10)
+        model.becameActive()
+        model.wake()
+        #expect(model.syncing.isEmpty)
+        #expect(model.nextSync(first.id) == model.lastSync(first.id)?.addingTimeInterval(600))
+    }
+}
+
+@Test @MainActor func activationAndWakeRespectManualModeKeychainAndMailboxDeadlines() async throws {
+    try await withMailboxes { model, server, first, second in
+        server.requests.withLock { $0.removeAll() }
+        model.db.preferences.refreshSchedule = .minutes(0)
+        model.becameActive()
+        model.wake()
+        #expect(model.nextRefresh == nil && model.syncing.isEmpty)
+        model.db.preferences.refreshSchedule = .automatic
+        model.keychainRequired.insert(first.id)
+        model.retries[second.id, default: SyncRetry()].failed(SyncFailure.throttle(120), now: .now)
+        model.becameActive()
+        model.wake()
+        #expect(model.nextRefresh == model.retries[second.id]?.retryAt && model.syncing.isEmpty)
+        model.retries[second.id]?.failed(SyncFailure.signIn, now: .now)
+        model.wake()
+        #expect(model.nextRefresh == nil && model.syncing.isEmpty)
+
+        var pending = first
+        pending.pending = .init(ids: ["same"], initial: false, processed: 1, nextBatch: .now.addingTimeInterval(30))
+        model.db.updateMailbox(pending)
+        model.keychainRequired = []
+        model.becameActive()
+        model.wake()
+        #expect(model.nextRefresh == pending.nextBatch && model.syncing.isEmpty)
+        model.retries[first.id, default: SyncRetry()].failed(URLError(.notConnectedToInternet), now: .now)
+        model.wake(fromSleep: false)
+        #expect(model.nextRefresh == pending.nextBatch && model.syncing.isEmpty)
+        #expect(server.requests.withLock { $0.isEmpty })
+
+        // Once due, even an unchanged profile must continue the import.
+        pending.pending = .init(ids: ["same"], initial: false, processed: 1, nextBatch: .now)
+        model.db.updateMailbox(pending)
+        await model.waitForRefresh()
+        try await waitForSync(model)
+        #expect(server.requests.withLock { $0 } == [home + "/profile", home + "/history", home + "/same"])
+        #expect(model.db.mailbox(for: first.id)?.importing == false)
+        #expect(model.retries[first.id] == nil)
     }
 }

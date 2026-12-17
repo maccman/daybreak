@@ -188,6 +188,18 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
+package enum RefreshSchedule: Hashable, Sendable {
+    case automatic
+    case minutes(Int)
+
+    package func interval(for source: Source, active: Bool) -> TimeInterval {
+        switch self {
+        case .automatic: source == .gmail ? (active ? 10 : 60) : 600
+        case .minutes(let minutes): TimeInterval(minutes * 60)
+        }
+    }
+}
+
 package struct Preferences: Codable, Sendable {
     package var mcpAccess: [String: MCPAccess]?
     package var agent: Source = .claude
@@ -207,7 +219,23 @@ package struct Preferences: Codable, Sendable {
     package var includeRecentTeam: Bool?
     package var inboxLimit: Int?
     package var learnVoice = false
+    // Keep the legacy minutes for older builds. Only the old default is
+    // ambiguous, so remember an explicit ten-minute selection going forward.
     package var refreshMinutes = 10
+    private var fixedRefresh: Bool?
+    package var refreshSchedule: RefreshSchedule {
+        get { refreshMinutes == 10 && fixedRefresh != true ? .automatic : .minutes(refreshMinutes) }
+        set {
+            switch newValue {
+            case .automatic:
+                refreshMinutes = 10
+                fixedRefresh = nil
+            case .minutes(let minutes):
+                refreshMinutes = minutes
+                fixedRefresh = true
+            }
+        }
+    }
     package var showSample = true
     package var slackSearch = "to:me"
     package var appearance = "System"

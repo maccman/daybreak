@@ -125,7 +125,7 @@ New arrivals go ahead of waiting older mail. Progress appears in Settings and in
 
 ## Timing and routing
 
-The app imports new items immediately using its local rules. A running Daybreak receives a signal from the local command. If the app is closed, processing starts on its next launch. Connected accounts use their own sync interval. Set **Settings → General → Check for messages** to **Every minute** for faster polling, or press ⌘R. The default is ten minutes.
+The app imports new items immediately using its local rules. A running Daybreak receives a signal from the local command. If the app is closed, processing starts on its next launch. By default, Daybreak checks Gmail every 10 seconds while active and every minute in the background. Other services refresh every 10 minutes. Choose a fixed interval or manual sync in **Settings → General → Check for messages**, or press ⌘R to check now.
 
 For [local reports](AGENT-NOTIFICATIONS.md), `--attention fyi` selects Following and `--attention action` selects Needs you. Use `--status` instead for pass/fail checks. Both flags bypass AI classification, including category assignment, and respect your sorting rules. The **Skills → Test Delivery** check uses an FYI. Omit both flags to test AI triage.
 

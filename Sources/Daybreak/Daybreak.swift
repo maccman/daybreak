@@ -269,6 +269,7 @@ struct RootView: View {
                 }
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate(ignoringOtherApps: true)
+                model.appActive = NSApp.isActive
             }
             .background {
                 InboxKeyMonitor { event in
@@ -289,27 +290,31 @@ struct RootView: View {
                 model.wake()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                model.importReports()
+                model.becameActive()
                 model.photos.updateLocalAccess(enabled: model.useMacPhotos)
             }
-            .task(id: model.nextImport) { await model.continueImport() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                model.appActive = false
+            }
+            .task(id: model.nextRefresh) { await model.waitForRefresh() }
             .task(id: model.shouldReviewMail) { await model.prepareMail() }
             .task(id: model.outreachScan) { await model.reviewOutreach() }
             .task {
                 model.updates.start()
                 await model.restoreGmail()
+                model.refresh(manual: false, immediateGmail: true)
                 let network = NWPathMonitor()
                 network.pathUpdateHandler = { path in
                     guard path.status == .satisfied else { return }
                     Task { @MainActor in
-                        if model.retries.values.contains(where: \.offline) { model.wake() }
+                        if model.retries.values.contains(where: \.offline) { model.wake(fromSleep: false) }
                     }
                 }
                 network.start(queue: .main)
                 defer { network.cancel() }
                 while !Task.isCancelled {
                     model.tick()
-                    model.refresh(manual: false)
+                    model.importReports()
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 }
             }
