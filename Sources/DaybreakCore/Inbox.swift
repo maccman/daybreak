@@ -216,7 +216,8 @@ package struct Preferences: Codable, Sendable {
     // Older builds require this key to decode preferences.
     private var welcomeDismissed = true
     package var voice = ""
-    package var autoDraft = false
+    // Older builds require this key. It is cleared on load and never enables a hook.
+    var autoDraft: Bool? = false
     package var agentVisibility: AgentVisibility?
     package var includeRecentTeam: Bool?
     package var inboxLimit: Int?

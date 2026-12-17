@@ -19,7 +19,7 @@ If a grant expires or is revoked, choose **Change…** and sign in again. **Disc
 2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure the app name, support email, audience and developer email. Review the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy). For external testing, keep the audience in **Testing** and add each approved tester in [Audience](https://console.cloud.google.com/auth/audience).
 3. Configure the following scopes under [Data Access](https://console.cloud.google.com/auth/scopes). Use the exact values requested by [GoogleAccess](../Sources/DaybreakCore/Google.swift).
 4. In [Clients](https://console.cloud.google.com/auth/clients), create a **Desktop app** client. Download its JSON into a private location outside the checkout. Import it in Daybreak. A web client or service account cannot be substituted.
-5. Test granting and declining Contacts during Google consent. Verify that cancelling consent leaves prior credentials intact. Use a controlled mailbox to verify a send and a reversible Gmail read-status change before a pilot. For first sign-in, leave Gmail triage and automatic drafting off.
+5. Test granting and declining Contacts during Google consent. Verify that cancelling consent leaves prior credentials intact. Use a controlled mailbox to verify a send and a reversible Gmail read-status change before a pilot. For first sign-in, leave Gmail triage and **Run an agent on new mail** off.
 
 | OAuth scope | Use in Daybreak |
 | --- | --- |

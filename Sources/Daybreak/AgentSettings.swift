@@ -11,9 +11,29 @@ struct AgentSettings: View {
             MessageHookSettings(m: m)
 
             Section {
-                Picker("Writing assistant", selection: $m.db.preferences.agent) {
+                Picker("Assistant for manual drafts", selection: $m.db.preferences.agent) {
                     ForEach(Source.agents) { src in Text(src.rawValue).tag(src) }
                 }
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Writing preferences")
+                    TextField(
+                        "Writing preferences", text: $m.db.preferences.voice,
+                        prompt: Text("Keep replies brief and skip the sign-off"), axis: .vertical
+                    )
+                    .labelsHidden().lineLimit(2...5).textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
+                }.padding(.vertical, 3)
+                Toggle("Match my writing style", isOn: $m.db.preferences.learnVoice)
+                    .help("Use up to three recent replies to the same person as examples.")
+            } header: {
+                Text("Drafting")
+            } footer: {
+                Text(
+                    "Your writing preferences apply to both manual and automatic suggestions. Style matching shares up to three recent replies to the same person from the same account. Your agent may use a cloud service."
+                )
+            }
+
+            Section {
                 ForEach(MessageHook.Harness.allCases, id: \.self) { agent in
                     AgentExecutable(
                         agent: agent,
@@ -32,27 +52,6 @@ struct AgentSettings: View {
             } footer: {
                 Text(
                     "Install and sign in from Terminal. Changing a path turns off triage and new message runs that use that tool."
-                )
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Writing preferences")
-                    TextField(
-                        "Writing preferences", text: $m.db.preferences.voice,
-                        prompt: Text("Keep replies brief and skip the sign-off"), axis: .vertical
-                    )
-                    .labelsHidden().lineLimit(2...5).textFieldStyle(.roundedBorder)
-                    .multilineTextAlignment(.leading)
-                }.padding(.vertical, 3)
-                Toggle("Match my writing style", isOn: $m.db.preferences.learnVoice)
-                    .help("Use up to three recent replies to the same person as examples.")
-                Toggle("Draft priority replies automatically", isOn: $m.db.preferences.autoDraft)
-            } header: {
-                Text("Drafting")
-            } footer: {
-                Text(
-                    "Your assistant receives conversation context and writing preferences and may use a cloud service. Style matching adds recent replies to the same person. Automatic drafting covers up to three priority threads per service per sync. For Gmail, only tracked requests and your rules can trigger drafts. Daybreak never sends them automatically."
                 )
             }
         }
@@ -128,9 +127,11 @@ private struct MessageHookSettings: View {
         } header: {
             Text("Run an agent on new mail")
         } footer: {
-            Text(
-                "Choose Read and update above. Each sync groups up to 10 conversations from the same mailbox in one run. The agent can use skills, leave private notes and suggest replies in place of automatic priority drafts. Runs may share mail with the provider and incur charges. Only you can send."
-            ).font(.callout).foregroundStyle(.secondary)
+            if !m.db.mailboxes.isEmpty {
+                Text(
+                    "For automatic suggestions, grant Read and update access above. The agent can use skills, leave private notes and draft replies. Each run may share up to 10 conversations from one mailbox with the provider and incur charges. Only you can send."
+                ).font(.callout).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -164,7 +165,7 @@ private struct MessageHookSettings: View {
                     text: Binding(
                         get: { m.db.preferences.messageHooks?[account]?.instructions ?? "" },
                         set: { m.db.preferences.messageHooks?[account]?.instructions = $0 }
-                    ), prompt: Text("Optional instructions, e.g. use my support skill for billing questions"),
+                    ), prompt: Text("Suggest replies to billing questions and skip receipts"),
                     axis: .vertical
                 )
                 .labelsHidden().lineLimit(2...5).textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)

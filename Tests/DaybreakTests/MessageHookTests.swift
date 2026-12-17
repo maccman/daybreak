@@ -63,7 +63,8 @@ private let harness = #"""
         prompt = json.loads(prompt)["message"]["content"]
         server = json.load(open(".agents/mcp_config.json"))["mcpServers"]["daybreak_incoming"]
     assert "Use my billing skill." in prompt and "read_conversation" in prompt
-    assert not any(s in prompt + repr(args) for s in ["Invoice", "Anna", "example.org", "same-message", "check the invoice"])
+    assert "writing_preferences" in prompt and "style_examples" in prompt
+    assert not any(s in prompt + repr(args) for s in ["Invoice", "Anna", "example.org", "same-message", "check the invoice", "No sign-off."])
     assert server["args"][:2] == ["mcp", "--new-message"]
     with (home / "invocations").open("a") as log:
         print(server["args"][2], file=log)
@@ -95,6 +96,11 @@ private let harness = #"""
     for ref in refs:
         row = call("read_conversation", conversation=ref)["structuredContent"]
         assert row["can_suggest"] and row["messages"][-1]["text"] == "Please check the invoice."
+        if row["subject"] == "Invoice":
+            assert row["writing_preferences"] == "No sign-off."
+            assert row["style_examples"] == ["All sorted, Anna."]
+        else:
+            assert "style_examples" not in row and "writing_preferences" not in row
         rows.append(row)
     for forbidden in [{"archive":True}, {"add_tag":"bad"}, {"account":"samples"}, {"operation_id":"evil"}]:
         assert call("update_conversation", conversation="C1", version=rows[0]["version"], note="bad", **forbidden)["isError"]
@@ -121,6 +127,13 @@ private let harness = #"""
             let other = Mailbox(email: "private@example.org", cursor: "1")
             m.db.mailboxes.append(other)
             m.db.preferences.mcpAccess?[other.id.key] = .update
+            m.db.preferences.voice = "No sign-off."
+            m.db.preferences.learnVoice = true
+            var earlier = customer(box, thread: "earlier")
+            var draft = try MailDraft(reply: earlier, from: box.email, all: false)
+            draft.text = "All sorted, Anna."
+            earlier.posts.append(try draft.outgoingPost())
+            m.db.items = [earlier]
             let mail = customer(box)
             m.merge([mail], arrivals: [], initial: true)
             m.merge([mail], arrivals: [])
@@ -213,7 +226,6 @@ private let harness = #"""
             """
         let fixture = try HookFixture(m, agent: .claude, script: script)
         let box = fixture.box
-        m.db.preferences.autoDraft = true
         m.db.rules = [Rule(.gmail, sender: "anna@pine.example", bucket: .needs, mailAccount: box.email)]
         let first = customer(box)
         let peer = customer(box, thread: "peer", title: "Second invoice")

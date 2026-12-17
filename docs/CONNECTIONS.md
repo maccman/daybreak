@@ -16,7 +16,7 @@ With **Settings → General → Check for messages → Automatically**, Daybreak
 
 You can choose **Manually** or a fixed interval for all accounts. On upgrade, the previous 10-minute setting becomes **Automatically**. Choose **Every 10 minutes** again to keep that interval. Other existing settings stay the same.
 
-Additional mailboxes start with cloud and CLI triage and automatic drafting disabled. Turn these features on or off for each address under **Connections → External AI automation for Gmail**, even if only one mailbox remains. On-device sorting follows your Gmail triage preferences and continues when you turn off external automation.
+Additional mailboxes start with external AI automation disabled. Allow it for each address under **Connections → External AI automation for Gmail** before enabling cloud or CLI triage or setting up a [new mail agent](MCP.md#run-an-agent-on-new-mail). On-device sorting follows your Gmail triage preferences and continues when you turn off external automation.
 
 Daybreak opens the local inbox before reading credentials. If macOS requires Keychain approval, choose **Allow Access** in the inbox or press ⌘R for **Sync Now**. You can continue reading local conversations while sync waits.
 
@@ -81,9 +81,13 @@ Daybreak queries the 40 most recently updated assignments, skips completed or ca
 
 ## Claude Code and Codex
 
-Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/DaybreakCore/Agent.swift) are required. Choose the writing assistant in **Settings → Agents**. Expand a tool to choose its executable in Finder or enter an absolute path. Choose **Use Automatic Detection** to clear an override. Automatic detection prefers the copy of Codex inside ChatGPT when installed. Detection checks for a binary only. To use a signed-in CLI for priority and categories, choose it separately in [Settings → Triage](TRIAGE.md).
+Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/DaybreakCore/Agent.swift) are required. Choose **Assistant for manual drafts** in **Settings → Agents → Drafting**. Expand a tool to choose its executable in Finder or enter an absolute path. Choose **Use Automatic Detection** to clear an override. Automatic detection prefers the copy of Codex inside ChatGPT when installed. Detection checks for a binary only. To use a signed-in CLI for priority and categories, choose it separately in [Settings → Triage](TRIAGE.md).
 
-A request includes up to 20 recent messages and your writing preferences. Private notes from earlier versions stay out of the prompt. Drafting can include the current reply draft. Style matching may add up to three previous replies to the same correspondent in that account. Automatic drafting submits up to three changed priority threads per service per sync, excluding the initial Gmail sync. Gmail drafts require a tracked request or a user rule that assigns the incoming thread to Needs you. Both options default off. Your CLI may contact its model provider and use your plan or API quota.
+Manual requests include up to 20 recent messages and your writing preferences. The writing menu can include your current draft when revising it. Gmail’s **Suggest Reply** excludes drafts, team discussions and private notes.
+
+For automatic suggestions, [run an agent on new mail](MCP.md#run-an-agent-on-new-mail) for each Gmail mailbox you choose. Existing hooks keep their settings. The retired priority drafting switch grants no access and starts no agent.
+
+Both kinds of Gmail suggestions use **Writing preferences**. Turn on **Match my writing style** to include excerpts of up to three recent direct replies you sent to that person from the same mailbox. The agent can use them as examples of tone. Style matching and new mail agents start off. Your CLI may contact its model provider and use your plan or API quota.
 
 ## Disconnecting
 

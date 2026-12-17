@@ -1,5 +1,47 @@
 import Foundation
 
+package struct ReplyStyle {
+    package let preferences: String
+    package let examples: [String]
+}
+
+extension Inbox {
+    /// A thread's latest sender can differ from the recipient of any earlier reply.
+    /// Check each sent envelope against the actual customer we're replying to.
+    package func replyStyle(for conversation: Conversation) -> ReplyStyle {
+        let voice = preferences.voice.trimmed
+        guard preferences.learnVoice, !conversation.item.sample, conversation.item.usesTimeline,
+            let target = conversation.latestReply, let customer = conversation.customer(for: target),
+            let box = mailbox(for: conversation.account)
+        else { return ReplyStyle(preferences: voice, examples: []) }
+
+        let mailboxPrefix = box.threadID("")
+        var candidates = [Post]()
+        for thread in items where thread.source == .gmail && thread.mailAccount == box.email {
+            guard case .gmail(let id, _, _, _) = thread.destination, thread.id == mailboxPrefix + id,
+                thread.historyOnly != true
+            else { continue }
+            for post in thread.posts where post.mine {
+                guard let mail = post.mail, mail.from == box.email, mail.to == [customer], mail.cc.isEmpty,
+                    mail.references.contains(where: MailDraft.validID), mail.teamReference == nil,
+                    mail.uncertainAudience != true, mail.hasPasscodeHeader != true,
+                    !MailRoute.accessCode.matches(post.subject ?? thread.title)
+                else { continue }
+                candidates.append(post)
+            }
+        }
+        candidates.sort { $0.date > $1.date }
+        let examples = candidates.lazy.compactMap { post -> String? in
+            let text = post.readableText.trimmed
+            guard !text.isEmpty, !text.hasPrefix(">"), ForwardedEmail(text) == nil,
+                !MailRoute.accessCode.matches(text)
+            else { return nil }
+            return String(text.prefix(500))
+        }.prefix(3)
+        return ReplyStyle(preferences: voice, examples: Array(examples))
+    }
+}
+
 /// An agent proposes text. It cannot change an audience, write into the user's drafts, or send.
 /// Any change to the reviewed conversation or recipients retires the offer.
 package struct ReplyProposal: Codable, Equatable, Sendable {

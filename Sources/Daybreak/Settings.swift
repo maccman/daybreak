@@ -178,7 +178,7 @@ struct Connections: View {
                     Text("External AI automation for Gmail")
                 } footer: {
                     Text(
-                        "Allow cloud or CLI triage, automatic drafts and agents on new mail when enabled in Settings. These can send message text to a provider. On-device sorting works either way."
+                        "Allow cloud or CLI triage and agents on new mail when enabled in Settings. These can send message text to a provider. On-device sorting works either way."
                     )
                 }
             }
@@ -300,7 +300,7 @@ struct AccountSheet: View {
             if source == .gmail {
                 if reconnecting == nil, !m.db.mailboxes.isEmpty {
                     Text(
-                        "Choose another Google account. Its mail will appear in the same inbox. Cloud triage and automatic drafts are off for this account until you allow them in Connections."
+                        "Choose another Google account. Its mail will appear in the same inbox. Cloud triage and agents on new mail are off for this account until you allow them in Connections."
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 }
