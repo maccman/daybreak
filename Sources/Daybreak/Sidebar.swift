@@ -33,28 +33,37 @@ struct SidebarMaterial: NSViewRepresentable {
 
 struct ReaderTitle: View {
     let m: Model
+
     var body: some View {
+        title.padding(.leading, 12)
+    }
+
+    @ViewBuilder private var title: some View {
         if let first = m.firstMessage {
-            VStack(alignment: .leading) {
-                Text(verbatim: first.recipients).font(.headline)
-                Text(verbatim: first.message.subject).font(.callout).foregroundStyle(.secondary)
-            }.lineLimit(1).frame(maxWidth: 300, alignment: .leading).help(first.recipients)
+            conversation(first.recipients, subject: first.message.subject) { size in
+                ContactAvatar(name: first.message.to, email: first.post.avatarEmail, size: size)
+            }.help(first.recipients)
         } else if m.newMessage != nil {
-            Text("New Message").font(.system(size: 15, weight: .semibold)).padding(.leading, 12)
+            Text("New Message").font(.system(size: 15, weight: .semibold))
         } else if let item = m.item {
-            HStack(spacing: 9) {
-                ConversationAvatar(item: item, size: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: item.sender).font(.system(size: 14, weight: .semibold))
-                    let context = item.mailAccount ?? (item.context.isEmpty ? item.source.rawValue : item.context)
-                    Text(verbatim: (item.sample ? "Sample · " : "") + item.title)
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                        .help(item.title + "\n" + context)
-                }.lineLimit(1).truncationMode(.tail)
-            }.frame(maxWidth: 315, alignment: .leading)
+            let context = item.mailAccount ?? (item.context.isEmpty ? item.source.rawValue : item.context)
+            conversation(item.sender, subject: (item.sample ? "Sample · " : "") + item.title) { size in
+                ConversationAvatar(item: item, size: size)
+            }.help(item.title + "\n" + context)
         } else {
-            Text(m.route.page.rawValue).font(.headline).padding(.leading, 12)
+            Text(m.route.page.rawValue).font(.headline)
         }
+    }
+
+    private func conversation(_ name: String, subject: String, @ViewBuilder avatar: (CGFloat) -> some View) -> some View
+    {
+        HStack(spacing: 9) {
+            avatar(34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: name).font(.system(size: 14, weight: .semibold))
+                Text(verbatim: subject).font(.system(size: 12)).foregroundStyle(.secondary)
+            }.lineLimit(1).truncationMode(.tail)
+        }.frame(maxWidth: 315, alignment: .leading)
     }
 }
 
