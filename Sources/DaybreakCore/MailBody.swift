@@ -3,8 +3,13 @@ import Foundation
 extension Post {
     /// Display and classification only. Search, copying, and request parsing use the original.
     package var readableText: String {
+        readableText(includingForward: false)
+    }
+
+    package func readableText(includingForward: Bool) -> String {
         guard mail != nil else { return text }
-        return MailBody.visible(mail?.record == nil ? mail?.unquotedHTMLText ?? messageText : messageText)
+        let source = mail?.record == nil ? mail?.unquotedHTMLText ?? messageText : messageText
+        return MailBody.visible(source, includingForward: includingForward)
     }
 }
 
@@ -69,7 +74,15 @@ enum MailBody {
         return result + source.substring(from: cursor)
     }
 
-    static func visible(_ originalText: String) -> String {
+    static func visible(_ text: String, includingForward: Bool = false) -> String {
+        if let forward = ForwardedEmail(text) {
+            if includingForward || forward.introduction.isEmpty { return text }
+            return removingQuotesAndSignature(forward.introduction)
+        }
+        return removingQuotesAndSignature(text)
+    }
+
+    private static func removingQuotesAndSignature(_ originalText: String) -> String {
         guard originalText.contains(where: \.isNewline) else { return originalText }
         let lines = originalText.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
         let trimmed = lines.map(\.trimmed)

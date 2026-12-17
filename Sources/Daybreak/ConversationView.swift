@@ -186,7 +186,7 @@ struct ConversationView: View {
                                 canReply: outgoing?.message.intent?.audience != target
                                     && c.customer(for: target) != nil,
                                 changedAudience: !preview && c.audienceChanged(at: i),
-                                forward: searching || preview ? nil : c.repeatedForward(at: i, startingAt: start),
+                                forward: searching || preview ? nil : c.forwardDisclosure(at: i, startingAt: start),
                                 mentions: Mention.sentHandles(
                                     in: post, people: item.sample ? Samples.members : m.db.people,
                                     teamCopies: preview ? outgoing?.message.bcc ?? [] : c.teamRecipients),
