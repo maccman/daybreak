@@ -116,6 +116,10 @@ package enum Samples {
             "Your package should arrive at the studio by 4 PM today.", 38, 1,
             bucket: .seeing, email: "tracking@parcel.example",
             hints: MailHints(promoted: false, list: false, automated: true, important: false))
+        add(
+            .gmail, "Paper House", "Save 25% on custom stationery",
+            "Order by Friday for a discount on your next print run.", 120, 1,
+            bucket: .promotions, email: "offers@paperhouse.example")
         if let i = items.firstIndex(where: { $0.context == "MKT-42" }) {
             items[i].document = """
                 # Launch brief

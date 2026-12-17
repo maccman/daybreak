@@ -357,7 +357,7 @@ import Testing
             question in
             switch question.name {
             case "attention": [0.05, 0.9, 0.05, 0]
-            case "kind": [0, 0, 1, 0]
+            case "kind": [0, 0, 1, 0, 0]
             case "category": [0, 0, 1, 0, 0, 0, 0, 0]
             case "response": [1, 0]
             default: [0, 1]
@@ -471,13 +471,17 @@ import Testing
 @Test @MainActor func mailSectionsTrackReadStateFiltersAndMovesWithoutChangingInboxScope() async throws {
     try await withInbox { model in
         model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
-        for page in [Page.newsletters, .updates] {
+        for (page, kind, unread) in [
+            (Page.newsletters, MailKind.newsletter, \InboxOverview.newslettersUnread),
+            (.updates, .update, \.updatesUnread),
+            (.promotions, .promotion, \.promotionsUnread),
+        ] {
             model.navigate(Route(page: page))
             #expect(model.rows.count == 1)
             let row = try #require(model.rows.first)
-            #expect(row.mailKind == (page == .newsletters ? .newsletter : .update))
+            #expect(row.mailKind == kind)
             @MainActor func badge() -> Int {
-                page == .newsletters ? model.overview.newslettersUnread : model.overview.updatesUnread
+                model.overview[keyPath: unread]
             }
             #expect(badge() == 1)
             model.open(row.id)
@@ -500,7 +504,9 @@ import Testing
             #expect(model.inboxScope == .priority)
         }
         model.db.preferences.showSample = false
-        #expect(model.overview.newslettersUnread == 0 && model.overview.updatesUnread == 0)
+        #expect(
+            model.overview.newslettersUnread == 0 && model.overview.updatesUnread == 0
+                && model.overview.promotionsUnread == 0)
         model.navigate(Route(page: .newsletters))
         #expect(model.rows.isEmpty)
         model.db.items = Samples.make()
@@ -574,5 +580,42 @@ import Testing
         #expect(model.rows.map(\.id) == [item.id])
         #expect(DestinationCommand.followUps.keys == ["⌘", "6"])
         #expect(DestinationCommand.followUps.label(compact: true) == "Follow-ups")
+    }
+}
+
+@Test @MainActor func promotionsLookupKeepsAccountAndSeparatesHiddenMail() async throws {
+    try await withInbox { model in
+        let first = Mailbox(email: "first@example.org", cursor: "1")
+        let second = Mailbox(email: "second@example.org", cursor: "2")
+        model.db = Inbox()
+        model.db.mailboxes = [first, second]
+        for address in [first.email, second.email] {
+            var item = Item(
+                id: address, source: .gmail, sender: "Store", title: "Summer offers",
+                posts: [Post("Store", "Sale ends Friday")],
+                destination: .gmail(thread: "sale", to: "store@example.org", messageID: "id", subject: "Summer offers"))
+            item.mailAccount = address
+            model.db.merge([item])
+        }
+        let mail = model.db.items
+        for item in mail { model.move(item, to: .promotions) }
+        model.filterMailbox(first.email)
+        model.toggleLookup()
+        let lookup = try #require(model.quickLookup)
+        lookup.scope = .commands
+        lookup.query = "cold outreach"
+        let command = try #require(lookup.rows(in: model, compact: false).first)
+        #expect(command.title == "Promotions" && DestinationCommand.promotions.keys == ["⌘", "9"])
+        model.performLookup(command)
+        #expect(model.route.page == .promotions && model.route.filters.mailAccount == first.email)
+        #expect(model.rows.map(\.mailAccount) == [first.email])
+        let offer = try #require(model.rows.first)
+        model.showMailboxPage(.hidden)
+        #expect(model.rows.isEmpty)
+        model.openFromLookup(offer)
+        #expect(model.route.page == .promotions && model.item?.id == offer.id)
+        model.back()
+        model.filterMailbox(nil)
+        #expect(model.rows.count == 2)
     }
 }

@@ -12,7 +12,7 @@ package enum PitchFilter {
         var customer: Bool
         @Guide(
             description:
-                "Is the sender clearly making an unsolicited pitch offering their product, a demo, a job or a fundraising opportunity?"
+                "Is the sender clearly making or following up on an unsolicited pitch for a product, demo, job, partnership or fundraising opportunity?"
         )
         var unsolicitedPitch: Bool
     }

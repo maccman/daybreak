@@ -4,15 +4,17 @@ Daybreak can classify incoming agent notifications and messages from Gmail, Slac
 
 ## How Daybreak sorts Gmail
 
-The **Priority** view of Inbox opens by default when you connect Gmail. Daybreak starts with the 20 newest Inbox conversations and every starred Inbox conversation, regardless of age. It then fills in the last 30 days of Inbox and Sent. Only starred Inbox conversations appear in Priority automatically during import. Pin a conversation in **All** to add it to Priority. New mail and replies follow normal triage. The default shortlist shows up to 12 conversations and favors recent personal exchanges, direct requests and urgent alerts. Most Gmail threads drop out of Priority after seven days. Saved conversations, drafts, returned snoozes and manual choices can stay longer. Other connected sources keep their normal routing. Choose **All** to see every active conversation in time order. Search includes hidden and archived mail.
+The **Priority** view of Inbox opens by default when you connect Gmail. Daybreak starts with the 20 newest Inbox conversations and every starred Inbox conversation, regardless of age. It then fills in the last 30 days of Inbox and Sent. Only starred Inbox conversations appear in Priority automatically during import. Pin a conversation in **All** to add it to Priority. New mail and replies follow normal triage. The default shortlist shows up to 12 conversations and favors recent personal exchanges, direct requests and urgent alerts. Most Gmail threads drop out of Priority after seven days. Saved conversations, drafts, returned snoozes and manual choices can stay longer. Other connected sources keep their normal routing. Choose **All** to see every active conversation in time order. Search includes Promotions, Hidden and Archive.
 
 New mail starts in **Following** unless a rule, a tracked request or your own activity takes precedence. Before AI review, Gmail categories, list headers and unsubscribe links help keep automated messages out of Priority. You can find these active messages in **All**. Words in the subject or body cannot move mail to Hidden or flag it as urgent. Your own phrase rules still apply.
 
 With **Local Rules Only**, Daybreak uses this initial view. Enable AI to identify requests, alerts and substantive answers from message content. If AI fails, new mail keeps its initial placement.
 
-**Newsletters** (⌘7) collects publications, digests and promotions. **Updates** (⌘8) collects automated notices such as receipts and delivery confirmations. Both include routine notices Daybreak hid automatically. Reading a message clears its unread count. Choose **Move to Inbox** to remove it from the list. Your rules, manual moves, snoozes and archived mail stay separate. Messages in Needs you stay there.
+**Newsletters** (⌘7) collects editorial publications and digests. **Updates** (⌘8) collects receipts, delivery confirmations and other automated notices. **Promotions** (⌘9) collects cold pitches, offers and marketing campaigns. A newsletter that includes an ad still belongs in Newsletters when its main purpose is editorial.
 
-With Gmail triage enabled, the model identifies newsletters, updates, cold outreach and other mail independently of topic and priority. At 70% confidence or higher, that choice takes precedence over delivery hints. A receipt can appear in Updates even if it has an unsubscribe link, and you can still filter for Finance. Until a confident answer arrives, Daybreak checks existing predictions and delivery hints on this Mac. Automated notices and Gmail’s Updates or Social labels point to Updates. Otherwise list headers, unsubscribe links and Promotions point to Newsletters. Daybreak never opens unsubscribe links to sort mail. These views use existing mail without sending it for a new cloud review.
+These lists include active mail from **All** and mail Daybreak filtered automatically. Choose **Move to Inbox** to remove a conversation from a list. You can also use **Move to Promotions** for individual conversations or **Always sort** for future messages from a sender. Snoozes, archives and manual choices take precedence.
+
+With Gmail triage enabled, the model identifies the kind of mail independently of topic and priority. At 70% confidence or higher, that choice takes precedence over delivery hints. A receipt can appear in Updates even if it has an unsubscribe link, and you can still filter for Finance. Until a confident answer arrives, Daybreak checks existing predictions and delivery hints on this Mac. Automated notices and Gmail’s Updates or Social labels point to Updates. Gmail’s Promotions label points to Promotions, including for older classifications that grouped campaigns and newsletters together. List headers and unsubscribe links alone point to Newsletters. Daybreak never opens unsubscribe links to sort mail. These views use existing mail without sending it for a new cloud review.
 
 **Follow-ups** (⌘6) combines [assigned requests](REQUESTS.md) with automatic suggestions. **Your turn** shows incoming messages that need you to act. **Waiting on others** shows sent messages where you asked someone else for a reply, decision or action. Daybreak checks the latest message and clears the previous suggestion when a new message arrives. Reading leaves a suggestion in place. Choose **Done** to dismiss it, or use **••• → Follow-up** to add or move a conversation. These changes stay on your Mac.
 
@@ -26,15 +28,15 @@ If Settings → Triage shows that Gmail triage is paused after an upgrade from a
 
 ### Cold outreach
 
-Gmail AI triage moves clear unsolicited sales, recruiting or fundraising pitches to **Hidden**. A shared background, a personal greeting or a question about scheduling an introduction can all be part of a pitch. The model is instructed to keep referrals, requested proposals, customer inquiries and uncertain cases visible.
+Gmail AI triage moves clear unsolicited sales, recruiting, partnership or fundraising pitches to **Promotions**. Previously filtered pitches move there on upgrade without another model request. A shared background, a personal greeting or a question about scheduling an introduction can all be part of a pitch. The model is instructed to keep referrals, requested proposals, customer inquiries and uncertain cases visible.
 
-Providers with confidence scores must identify outreach with at least 85% confidence. Apple Intelligence requires agreement between the initial classification and a separate check for unsolicited pitches. Daybreak checks available contacts, the local directory and addresses in To and Cc on synced messages you sent. A first message alone never triggers a hide. Daybreak also protects common signs of a prospective customer, such as asking for a demo of your product. Starred mail, threads you replied to, drafts, team discussions and manual choices stay protected. Correspondence outside the synced history may be missing.
+Providers with confidence scores must identify outreach with at least 85% confidence. Apple Intelligence requires agreement between the initial classification and a separate check for unsolicited pitches. Daybreak checks available contacts, the local directory and addresses in To and Cc on synced messages you sent. An unfamiliar sender alone is never enough to filter a message. Someone asking for a demo of your product may be a prospective customer, so Daybreak protects those inquiries. Starred mail, threads you replied to, drafts, team discussions and manual choices stay protected. Correspondence outside the synced history may be missing.
 
 When Apple Intelligence is available, Daybreak can also check eligible inbox messages from the last 30 days on this Mac. This check covers older predictions that lack a mail kind. It uses the subject and latest message excerpt. Attachment contents stay out of classification. This local check requires a clear pitch without signs of a referral, invitation or customer inquiry. Unavailable or refused results leave mail in place.
 
 Filtered pitches stay out of Inbox, Follow-ups, Newsletters and Updates. Turning off Gmail in **Settings → Triage** stops new classifications and preserves earlier moves.
 
-**Hidden** is a local view. Sorting leaves Gmail labels and unread status alone. Open **Go → Hidden** or use search. Choose **Move to Inbox** on a hidden conversation to restore it. To apply the correction to future messages, choose **Always sort** for that sender and select **Following** or **Needs you**.
+**Hidden** keeps conversations you hide, messages hidden by rules and other automatically filtered updates. Open either mailbox from **Go** or use search. Choose **Move to Inbox** to restore a conversation. Sorting leaves Gmail labels and unread status alone. To apply the correction to future messages, choose **Always sort** for that sender and select **Following** or **Needs you**.
 
 ## Choose how to sort
 
@@ -52,7 +54,7 @@ For an [AI Studio key](https://aistudio.google.com/apikey), choose **API key** a
 2. Click **Test** to classify a fictional message. You can do this before enabling any sources.
 3. Enable the sources you want. Apple Intelligence uses the same local Gmail eligibility and history window as d3. It can see short excerpts from the latest and previous messages, plus delivery hints. Attachment contents stay out of classification.
 
-Apple Intelligence returns labels. Daybreak shows the category without a confidence percentage. Follow-ups requires both an outstanding request and an action or urgent label. Newsletter questions and cold pitches are excluded. Apple Intelligence may misclassify or decline a message. A refusal leaves the conversation in place and the queue continues. If the model becomes unavailable, Daybreak keeps local sorting and never sends the message to a different provider.
+Apple Intelligence returns labels. Daybreak shows the category without a confidence percentage. Follow-ups requires both an outstanding request and an action or urgent label. Newsletter questions, promotions and cold pitches are excluded. Apple Intelligence may misclassify or decline a message. A refusal leaves the conversation in place and the queue continues. If the model becomes unavailable, Daybreak keeps local sorting and never sends the message to a different provider.
 
 ### On-device AI
 
@@ -62,7 +64,7 @@ Apple Intelligence returns labels. Daybreak shows the category without a confide
 
 Daybreak calls llama.cpp through Metal in the app. After setup, classification works offline. There is no API key, server or provider fallback. Gmail synchronization and optional drafting are separate. Leave automatic drafting off if you want to avoid sharing mail with a writing assistant.
 
-For Gmail, d3 scores attention, category, kind of email, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. Only clear cold pitches can move from the inbox to Hidden with d3.
+For Gmail, d3 scores attention, category, kind of email, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. Only clear cold pitches leave the inbox for Promotions with d3.
 
 In Priority, your explicit choices and tracked work come first. For reviewed mail, the full d3 relevance score contributes up to six points. Action needed adds one point and time-sensitive work adds two. A prior reply from you adds one. Recency adds up to one point, declining over seven days. The most recent conversation wins a tie. Choose **Most recent** to sort by date instead.
 
@@ -123,7 +125,7 @@ Each eligible incoming thread gets a priority and category. With Gmail, the clas
 | Time-sensitive | 4 | Needs you | Needs you |
 | Action needed | 3 | Needs you | Needs you |
 | For information | 2 | Following | Following |
-| Routine update | 1 | Following, or Hidden for low-risk Gmail | Following |
+| Routine update | 1 | Following by default. Low-risk Gmail can go to Promotions or Hidden. | Following |
 
 For providers with numeric confidence scores, Daybreak uses a category at 70% confidence or higher. For cloud providers it applies priority and routing at 80% confidence or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. Separately from cold outreach, cloud providers can hide routine mail when all of these checks pass.
 

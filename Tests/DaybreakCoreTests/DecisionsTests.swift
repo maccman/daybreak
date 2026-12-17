@@ -83,7 +83,7 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
             #expect(choices == InboxCategory.allCases.map(\.rawValue))
             #expect(
                 body["questions"].items[2]["choices"].items.map { $0["value"].text } == [
-                    "newsletter", "update", "other", "outreach",
+                    "newsletter", "update", "other", "outreach", "promotion",
                 ])
             return Data(mailSuccess.utf8)
         })

@@ -88,17 +88,18 @@ extension Item {
             if let hints = mail.hints { posts[i].mail?.hints = hints }
             if mail.hasPasscodeHeader == true { posts[i].mail?.hasPasscodeHeader = true }
         }
-        if hasGmailStar && automaticallyHidden {
+        if hasGmailStar && automaticallyFiltered {
             bucket = .seeing
             priority = 2
             reason = "Starred in Gmail"
         }
+        updateFilteredMailbox()
     }
 
-    var automaticallyHidden: Bool {
-        guard bucket == .hidden else { return false }
+    var automaticallyFiltered: Bool {
+        guard bucket.isFiltered, reason != Triage.moved, !reason.hasPrefix("Your rule for ") else { return false }
         return reason == Triage.automated || reason == Triage.coldOutreach
-            || (decision?.canHide == true && mailRoute?.unresolved == true && reason != Triage.moved)
+            || (decision?.canHide == true && mailRoute?.unresolved == true)
     }
 
     /// A teammate can bring an automatically filtered conversation back.
@@ -107,7 +108,7 @@ extension Item {
         if isNew { initialGmailImport = nil }
         unread = true
         guard bucket != .later else { return }
-        guard bucket != .hidden || automaticallyHidden else { return }
+        guard !bucket.isFiltered || automaticallyFiltered else { return }
         bucket = .needs
         priority = max(priority, 3)
         reason = "Team reply"
@@ -143,7 +144,7 @@ extension Item {
     /// An earlier build could hide a message before d3 saw it. Only an untouched
     /// automatic hide can be reconsidered, and only on this Mac.
     var legacyAutomaticHide: Bool {
-        source == .gmail && bucket == .hidden && reason == Triage.automated
+        source == .gmail && bucket.isFiltered && reason == Triage.automated
             && (mailRoute == .bulk || mailRoute == nil) && decision == nil && mailSignals == nil
             && !hasLocalMailWork
     }

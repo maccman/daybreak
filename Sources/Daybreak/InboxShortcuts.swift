@@ -101,7 +101,7 @@ extension Model {
         case "i" where shift:
             if item.unread { toggleRead(item) }
         case "i" where !item.inInbox || route.page.isMailSection:
-            move(item, to: item.bucket == .hidden || route.page.isMailSection ? .seeing : .needs)
+            move(item, to: item.bucket.isFiltered || route.page.isMailSection ? .seeing : .needs)
         case "u":
             if !shift || !item.unread { toggleRead(item) }
         case "s": edit(item.id) { $0.saved.toggle() }

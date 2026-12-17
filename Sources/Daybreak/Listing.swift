@@ -89,6 +89,7 @@ struct Listing: View {
         case .search: "No results"
         case .newsletters: "No newsletters yet"
         case .updates: "No updates yet"
+        case .promotions: "No promotions yet"
         case .workspace: "No drafts or saved threads"
         case .inbox: "You’re all caught up"
         default: "Nothing here yet"
@@ -107,7 +108,8 @@ struct Listing: View {
         if m.inboxScope != .all { return "Choose All to see the rest of your inbox." }
         return switch m.route.page {
         case .search: "Try a different name or phrase."
-        case .newsletters: "Newsletters, digests and promotional mail from Gmail appear here."
+        case .newsletters: "Newsletters and editorial digests from Gmail appear here."
+        case .promotions: "Cold pitches, offers and marketing campaigns from Gmail appear here."
         case .updates: "Receipts, delivery notices and account updates from Gmail appear here."
         case .workspace: "Bookmark a thread or write a draft to keep it here."
         case .archive: "Conversations you archive in Daybreak appear here."
@@ -165,6 +167,12 @@ struct ConversationFilterMenu: View {
     }
 }
 
+extension Item {
+    var ruleBuckets: [Bucket] {
+        source == .gmail ? [.needs, .seeing, .promotions, .hidden] : [.needs, .seeing, .hidden]
+    }
+}
+
 struct MoveOptions: View {
     var m: Model
     let item: Item
@@ -172,8 +180,13 @@ struct MoveOptions: View {
         if m.route.page.isMailSection && item.bucket == .seeing {
             Button("Move to Inbox") { m.move(item, to: .seeing) }
         }
-        ForEach(Bucket.allCases.filter { $0 != item.bucket && $0 != .later }, id: \.self) { bucket in
-            Button(item.bucket == .hidden && bucket == .seeing ? "Move to Inbox" : "Move to \(bucket.label)") {
+        ForEach(
+            Bucket.allCases.filter {
+                $0 != item.bucket && $0 != .later
+                    && ($0 != .promotions || (item.source == .gmail && m.route.page != .promotions))
+            }, id: \.self
+        ) { bucket in
+            Button(item.bucket.isFiltered && bucket == .seeing ? "Move to Inbox" : "Move to \(bucket.label)") {
                 m.move(item, to: bucket)
             }
         }
@@ -187,7 +200,7 @@ struct MoveOptions: View {
         }
         if (!item.source.agent || item.isNotification) && !item.sample {
             Menu("Always sort \(item.correspondent) into") {
-                ForEach([Bucket.needs, .seeing, .hidden], id: \.self) { bucket in
+                ForEach(item.ruleBuckets, id: \.self) { bucket in
                     Button(bucket.label) {
                         m.move(
                             item, to: bucket,

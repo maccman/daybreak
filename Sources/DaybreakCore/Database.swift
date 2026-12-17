@@ -28,6 +28,9 @@ package final class Persistence {
                 state.updateMailbox(box.withoutAutomaticHistory(known: state.gmailThreadIDs(for: box)))
             }
             previous = try index(state.items)
+            for i in state.items.indices where state.items[i].bucket == .hidden {
+                state.items[i].updateFilteredMailbox()
+            }
             // Earlier builds saved the prefilled envelope when closing an untouched reply.
             if let outbox = state.outbox {
                 state.outbox = outbox.filter { draft in
