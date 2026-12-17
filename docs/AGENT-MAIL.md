@@ -7,7 +7,7 @@ For an agent reviewing your own Daybreak inbox, use [daybreak-inbox with local M
 ## Set up the agent
 
 1. Give the agent a dedicated mailbox such as `finance@example.org`. Configure its existing runner to check that mailbox through an authorized mail integration. Start with a small allowlist of teammates and draft-only replies. Keep access to financial systems and other tools separate.
-2. In Daybreak, go to **Settings → Skills**. Choose the agent’s local skills folder and sync **daybreak-mail**. For a runner on another machine, install [the same skill](../Resources/Skills/daybreak-mail/SKILL.md) there. Resync after an update. Installing a skill does not grant credentials or start a schedule.
+2. In Daybreak, go to **Settings → Agents → Manage Skills**. Choose the agent’s local skills folder and sync **daybreak-mail**. For a runner on another machine, install [the same skill](../Resources/Skills/daybreak-mail/SKILL.md) there. Resync after an update. Installing a skill does not grant credentials or start a schedule.
 3. Add the address to **People** as an Agent, for example `@cfo`. Add a teammate as `@cmo`. Both use the same To field. A role or group address can deliver a copy. Use a stable individual mailbox for each owner so their replies match.
 4. Start a test conversation with **⌘N**. Try the [two-owner example](REQUESTS.md). Use fictional numbers and mailboxes you control.
 

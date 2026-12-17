@@ -109,7 +109,7 @@ struct Listing: View {
                         Button("Connect Accounts") { m.showSettings(.connections) }
                     } else if filtered || m.inboxScope != .all {
                         if m.route.filters.reportsOnly && !m.db.items.contains(where: \.isNotification) {
-                            Button("Set Up Agents") { m.showSettings(.skills) }
+                            Button("Set Up Agents") { m.showSettings(.agents) }
                         }
                         Button(filtered ? "Clear Filters" : "Show All") {
                             if filtered { m.route.filters = .init() } else { m.chooseScope(.all) }

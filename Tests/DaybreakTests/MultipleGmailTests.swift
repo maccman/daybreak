@@ -599,3 +599,25 @@ private final class FakeGmail: Sendable {
         #expect(server.requests.withLock { $0 } == [work + "/profile", work + "/history"])
     }
 }
+
+@Test @MainActor func addingAFirstMailboxCannotActivateHiddenProviderConsent() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let server = FakeGmail()
+    let m = Model(folder: folder, access: server.access)
+    defer {
+        m.stop()
+        try? FileManager.default.removeItem(at: folder)
+    }
+    m.db.preferences.selectTriage(.api)
+    m.db.preferences.triageSources = [.gmail, .local]
+    m.db.preferences.reviewSentMail = true
+    try await m.connect(.gmail, credential: Credential(token: home))
+    try await waitForSync(m)
+    #expect(m.db.preferences.triageSources == [.local])
+    #expect(!m.db.preferences.reviewSentMail)
+    m.db.preferences.triageSources = [.gmail, .local]
+    try await m.connect(.gmail, credential: Credential(token: work))
+    try await waitForSync(m)
+    #expect(m.db.preferences.triageSources == [.gmail, .local])
+    #expect(m.db.mailbox(for: work)?.localAutomationOnly == true)
+}

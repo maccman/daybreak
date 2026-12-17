@@ -652,8 +652,8 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     #expect(draft.bcc == [finance, maya].sorted())
 }
 
-@Test func authenticatedTeamPreferenceOnlyAffectsTheFocusedList() throws {
-    var db = mailbox(linked: true)
+@Test func onlyAuthenticatedTeamMailQualifiesForTheFocusedList() throws {
+    let db = mailbox(linked: true)
     var item = db.items[1]
     item.posts = [item.posts[0]]
     item.bucket = .seeing
@@ -661,9 +661,7 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     item.mailRoute = .bulk
     #expect(!item.isPriority(at: .now))
     #expect(InboxFocus(db).includes(item, at: .now))
-    db.preferences.includeRecentTeam = false
-    #expect(!InboxFocus(db).includes(item, at: .now) && item.inInbox)
-    db.preferences.includeRecentTeam = true
+    #expect(item.inInbox)
     item.posts[0].mail?.authenticated = false
     #expect(!InboxFocus(db).includes(item, at: .now))
 }

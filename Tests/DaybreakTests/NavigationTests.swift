@@ -299,7 +299,6 @@ import Testing
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let existing = Model(folder: folder)
-    existing.useBrandLogos = true
     existing.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
     let mailbox = existing.db.mailboxes[0]
     existing.db.items = [
@@ -316,7 +315,7 @@ import Testing
     let model = Model(folder: folder)
     defer { model.stop() }
     #expect(model.restoringGmail && !model.canPrepareMail)
-    #expect(model.useBrandLogos && !model.photos.useBrandLogos)
+    #expect(!model.photos.useBrandLogos)
     #expect(model.rows.map(\.id) == [mailbox.threadID("cached")])
     await model.restoreGmail { source, interactive in
         #expect(source == mailbox.id && !interactive)
@@ -624,12 +623,13 @@ import Testing
     await withInbox { m in
         let box = Mailbox(email: "me@example.org", cursor: "1")
         m.db.mailboxes = [box]
-        m.db.preferences.inboxLimit = 1
-        let items = (1...3).map { n in
-            let title = n == 3 ? "Other alert" : "Review build \(n)"
+        // The group occupies the last slot on the first page, followed by one more notice.
+        let items = (1...14).map { n in
+            let sender = (12...13).contains(n) ? "builds@example.org" : "builds\(n)@example.org"
+            let title = "Review build \(n)"
             var post = Post("Builds", title, at: m.clock - Double(n), id: "m\(n)")
             post.mail = Envelope(
-                from: "builds@example.org", to: [box.email], cc: [], replyTo: [], messageID: post.id,
+                from: sender, to: [box.email], cc: [], replyTo: [], messageID: post.id,
                 references: [], attachments: [])
             post.mail?.authenticated = true
             var item = Item(
@@ -640,18 +640,18 @@ import Testing
             return item
         }
         m.db.items = items
-        #expect(m.rows == [items[0]] && m.priorityRemainder == 1)
-        #expect(m.priorityNotices[items[0].id] == [items[1]])
-        m.route.expandedNotices.insert(items[0].id)
-        #expect(m.rows == Array(items.prefix(2)) && m.priorityRemainder == 1)
-        m.selection = items[1].id
+        #expect(m.rows == Array(items.prefix(12)) && m.priorityRemainder == 1)
+        #expect(m.priorityNotices[items[11].id] == [items[12]])
+        m.route.expandedNotices.insert(items[11].id)
+        #expect(m.rows == Array(items.prefix(13)) && m.priorityRemainder == 1)
+        m.selection = items[12].id
         m.step(1)
-        #expect(m.rows == items && m.selection == items[2].id)
+        #expect(m.rows == items && m.selection == items[13].id)
         m.chooseScope(.all)
         #expect(m.rows == items && m.priorityNotices.isEmpty)
-        m.openFromLookup(items[1])
-        #expect(m.inboxScope == .priority && m.rows.contains { $0.id == items[1].id })
-        #expect(m.item?.id == items[1].id && m.item?.unread == false)
-        #expect(m.lookup(items[0].id)?.unread == true)
+        m.openFromLookup(items[12])
+        #expect(m.inboxScope == .priority && m.rows.contains { $0.id == items[12].id })
+        #expect(m.item?.id == items[12].id && m.item?.unread == false)
+        #expect(m.lookup(items[11].id)?.unread == true)
     }
 }

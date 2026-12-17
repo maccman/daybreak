@@ -43,8 +43,6 @@ mkdir -p "$app/Contents/Frameworks"
 framework="$app/Contents/Frameworks/Sparkle.framework"
 ditto "$bin/Sparkle.framework" "$framework"
 ditto "$bin/llama.framework" "$app/Contents/Frameworks/llama.framework"
-./scripts/search-model.sh
-install -m 644 .build/all-MiniLM-L6-v2-Q8_0.gguf "$app/Contents/Resources/"
 cp Resources/{llama-LICENSE,d3-LICENSE,d3-NOTICE} "$app/Contents/Resources/"
 cp .build/artifacts/sparkle/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
 cp -R Resources/Marks "$app/Contents/Resources/"

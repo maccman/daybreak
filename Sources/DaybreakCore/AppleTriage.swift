@@ -41,6 +41,7 @@ package enum AppleTriage {
                 categoryConfidence: initial.categoryConfidence,
                 signals: MailSignals(
                     request: action ? 1 : 0, response: relevant ? signals.response : 0,
+                    important: self == .importantAlert ? 1 : nil,
                     priority: relevant ? 1 : 0, kind: signals.kind, kindConfidence: signals.kindConfidence,
                     applePriorityChecked: true),
                 categorical: true, actionProbability: action ? 1 : 0)

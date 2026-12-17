@@ -121,11 +121,19 @@ func archiveAndSnoozeKeepReadingInOrderUntilTheListIsEmpty(_ key: String) async 
     }
 }
 
+func priorityFixtures() -> [Item] {
+    (0..<13).map { i in
+        Item(
+            id: "report:test-\(i)", source: .local, sender: "Local", title: "Action \(i)",
+            posts: [Post("Service", "Action needed \(i)")], destination: .agent)
+    }
+}
+
 @Test(arguments: ["e", "l"]) @MainActor
 func archiveAndSnoozeOpenTheNewRowAtThePriorityLimit(_ key: String) async throws {
     try await withInbox { m in
         m.chooseScope(.priority)
-        m.db.preferences.inboxLimit = 2
+        m.db.items += priorityFixtures()
         try #require(m.priorityRemainder > 0)
         let last = try #require(m.rows.last)
         m.open(last.id)

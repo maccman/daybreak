@@ -37,6 +37,7 @@ extension DecisionAPI {
 
 struct TriageSettings: View {
     let m: Model
+    @State private var rules = false
     @State private var key = ""
     @State private var project = ""
     @State private var desktop = Credential.desktopClient
@@ -68,7 +69,6 @@ struct TriageSettings: View {
             let active = m.decisions.processingCount
             return "\(active) in progress · \(m.decisions.count - active) waiting"
         }
-        if let elapsed = m.decisions.lastMilliseconds { return "Last decision · \(elapsed) ms" }
         return "Ready"
     }
 
@@ -153,8 +153,6 @@ struct TriageSettings: View {
                 } else if let testResult {
                     Label(testResult, systemImage: "checkmark.circle").foregroundStyle(.secondary)
                 }
-            } header: {
-                Text("Automatic triage")
             } footer: {
                 if let agent = engine.agent {
                     let command = agent == .codex ? "codex login" : "claude auth login"
@@ -188,16 +186,16 @@ struct TriageSettings: View {
                     }
                 } else {
                     Text(
-                        "Choose Gemini Decision 2 to sort messages with Google, or On-device AI to classify privately on this Mac."
+                        "Daybreak uses your rules and message details on this Mac."
                     )
                 }
-                if engine != .onDevice && !m.db.mailboxes.isEmpty {
+                if engine != .local && engine != .onDevice && !m.db.mailboxes.isEmpty {
                     Text(
                         "Find pitches and offers in Go → Promotions. Other filtered mail stays in Go → Hidden. Sorting leaves Gmail unchanged."
                     )
                 }
             }
-            if engine != .local { sources }
+            if engine != .local && (ready || !enabled.isEmpty || m.db.preferences.needsGmailConsent) { sources }
             if m.decisions.skippedCount > 0 {
                 Section {
                     Button("Retry skipped classifications (\(m.decisions.skippedCount))") {
@@ -210,29 +208,40 @@ struct TriageSettings: View {
                 }
             }
 
-            PriorityLearningSettings(m: m)
-            Section("Sorting rules") {
-                if m.db.rules.isEmpty {
-                    Text("Use the ••• menu in a conversation to create a rule for a sender or phrase.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(m.db.rules) { rule in
-                    HStack {
-                        Mark(source: rule.source)
-                        VStack(alignment: .leading) {
-                            Text(rule.subject).lineLimit(2).help(rule.subject)
-                            if m.db.mailboxes.count > 1, let account = rule.mailAccount {
-                                Text(account).font(.caption).foregroundStyle(.secondary)
+            Section {
+                LabeledContent("Sorting rules") { Button("Manage Rules…") { rules = true } }
+                PriorityLearningSettings(m: m)
+            } footer: {
+                Text("Mark a conversation as Priority or Not Priority to teach Daybreak what matters to you.")
+            }
+        }
+        .sheet(isPresented: $rules) {
+            SettingsSheet(title: "Sorting Rules") {
+                Form {
+                    Section {
+                        if m.db.rules.isEmpty {
+                            Text("Use the ••• menu in a conversation to create a rule for a sender or phrase.")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(m.db.rules) { rule in
+                            HStack {
+                                Mark(source: rule.source)
+                                VStack(alignment: .leading) {
+                                    Text(rule.subject).lineLimit(2).help(rule.subject)
+                                    if m.db.mailboxes.count > 1, let account = rule.mailAccount {
+                                        Text(account).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Text(rule.bucket.label).foregroundStyle(.secondary)
+                                Button("Remove") { m.db.rules.removeAll { $0.id == rule.id } }
+                                    .accessibilityLabel("Remove rule for \(rule.subject)")
                             }
                         }
-                        Spacer()
-                        Text(rule.bucket.label).foregroundStyle(.secondary)
-                        Button("Remove") { m.db.rules.removeAll { $0.id == rule.id } }
-                            .accessibilityLabel("Remove rule for \(rule.subject)")
                     }
+
                 }
             }
-
         }
         .onAppear {
             if let api = engine.decisionAPI { loadKeyStatus(api) }
@@ -307,9 +316,14 @@ struct TriageSettings: View {
         }
     }
 
+    private var gmailAvailable: Bool {
+        m.db.activeMailboxes.contains { engine.runsOnMac || !$0.localAutomationOnly }
+    }
+
     private var sources: some View {
-        Section {
-            ForEach([Source.local] + Source.services) { source in
+        let connected = Set(m.db.connections.map(\.source))
+        return Section {
+            ForEach(Source.services.filter { connected.contains($0) } + [.local]) { source in
                 Toggle(isOn: toggle(source)) {
                     HStack(spacing: 10) {
                         if source == .local {
@@ -321,8 +335,12 @@ struct TriageSettings: View {
                     }
                 }
                 .disabled(
-                    test != nil || replacing || (!enabled.contains(source) && !ready))
-                if source == .gmail, enabled.contains(.gmail), !m.db.mailboxes.isEmpty {
+                    test != nil || replacing
+                        || (!enabled.contains(source) && (!ready || (source == .gmail && !gmailAvailable))))
+                if source == .gmail && !gmailAvailable {
+                    Button("Manage mailboxes in Connections…") { m.settingsSection = .connections }
+                }
+                if source == .gmail, enabled.contains(.gmail), gmailAvailable || m.db.preferences.reviewSentMail {
                     if !engine.runsOnMac {
                         Toggle(
                             isOn: Binding(
@@ -336,37 +354,26 @@ struct TriageSettings: View {
                         ) {
                             Text("Find follow-ups in sent mail")
                             Text(
-                                "Share the subject and a short excerpt of new emails you send with \(recipient) to find replies you’re waiting for. Older mail requires confirmation."
+                                "Share subjects and excerpts of new sent mail with \(recipient). Older mail requires confirmation."
                             )
                         }
-                        .disabled(test != nil || replacing || (!m.db.preferences.reviewSentMail && !ready))
-                    }
-                    ExistingMailTriage(m: m)
                         .disabled(
-                            m.decisions.existingMail?.running != true
-                                && (test != nil || replacing || !m.writable || !ready))
+                            test != nil || replacing
+                                || (!m.db.preferences.reviewSentMail && (!ready || !gmailAvailable)))
+                    }
+                    if gmailAvailable {
+                        ExistingMailTriage(m: m)
+                            .disabled(
+                                m.decisions.existingMail?.running != true
+                                    && (test != nil || replacing || !m.writable || !ready))
+                    }
                 }
-            }
-            if enabled.contains(.local) {
-                Button("Send Test Report to Inbox") {
-                    do {
-                        let report = try AgentNotice.parse([
-                            "notify", "Backup completed", "Verification passed. No action needed.", "--agent",
-                            "Daybreak Test",
-                        ]) { Data() }
-                        try report.enqueue(in: LocalPaths.support)
-                        if m.importReports() {
-                            testResult = "Test report added to Inbox."
-                            m.navigate(Route(page: .inbox))
-                        }
-                    } catch { failure = error.localizedDescription }
-                }.disabled(test != nil || !m.writable)
             }
         } header: {
             Text("Messages to classify")
             if engine.runsOnMac {
                 Text(
-                    "For each enabled source, \(engine.localModelName) reads the subject and an excerpt of the latest message on this Mac. Changing providers turns these sources off."
+                    "\(engine.localModelName) reads subjects and excerpts on this Mac. Changing providers turns these sources off."
                 )
             } else {
                 Text(
@@ -375,22 +382,21 @@ struct TriageSettings: View {
             }
         } footer: {
             VStack(alignment: .leading, spacing: 5) {
-                if engine.runsOnMac {
-                    Text(
-                        "For Gmail, \(engine.localModelName) reviews incoming and sent mail and catches up on the last 30 days as mail syncs to this Mac. Look in All for imported inbox mail. Recent requests that still need your attention can appear in Priority. Clear pitches can move to Promotions."
-                    )
-                } else {
-                    if m.db.preferences.needsGmailConsent {
-                        Text("Gmail triage is paused because more mail now qualifies. Turn Gmail on again to resume.")
+                if !m.db.mailboxes.isEmpty {
+                    if engine.runsOnMac {
+                        Text(
+                            "For Gmail, \(engine.localModelName) reviews incoming and sent mail on this Mac, including the last 30 days as they sync."
+                        )
+                    } else {
+                        if m.db.preferences.needsGmailConsent {
+                            Text(
+                                "Gmail triage is paused because more mail now qualifies. Turn Gmail on again to resume."
+                            )
+                        }
+                        Text(
+                            "Gmail includes new replies and mail from contacts. Daybreak skips recognized passcodes and attachment contents. Sharing older mail requires confirmation."
+                        )
                     }
-                    Text(
-                        "When Gmail is on, Daybreak sends excerpts of new mail automatically, including replies and mail from contacts. It skips recognized passcodes and never sends attachment contents for triage. Sending older mail requires confirmation."
-                    )
-                }
-                if engine != .appleIntelligence {
-                    Text(
-                        "Apple Intelligence can check earlier Gmail classifications for unsolicited pitches on this Mac."
-                    )
                 }
                 Link(
                     "How Triage Works",
@@ -633,33 +639,9 @@ private struct PriorityLearningSettings: View {
     @State private var resetting = false
 
     var body: some View {
-        Section {
-            Text(
-                "Use Mark as Priority or Not Priority on Gmail conversations. Daybreak learns separately for each account on this Mac."
-            )
+        LabeledContent("Priority learning") {
             if m.db.priorityCorrections?.isEmpty == false {
-                let impact = m.inboxFocus.impact(in: m.db, index: m.conversations, at: m.clock)
-                let end = Date.now
-                let week: TimeInterval = 7 * 86400
-                let current = PriorityMetrics(m.db, from: end - week, until: end)
-                let previous = PriorityMetrics(m.db, from: end - 2 * week, until: end - week)
-                Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 6) {
-                    GridRow {
-                        Color.clear.frame(height: 0)
-                        Text("Last 7 days")
-                        Text("Prior 7 days")
-                    }.foregroundStyle(.secondary)
-                    metric("Removed from Priority", current.removed, previous.removed)
-                    metric("Marked as Priority", current.promoted, previous.promoted)
-                    metric("Repeat corrections", current.repeated, previous.repeated)
-                    metric("Learned removals you reversed", current.missedByLearning, previous.missedByLearning)
-                    metric("Learned additions you reversed", current.unwantedByLearning, previous.unwantedByLearning)
-                }.monospacedDigit()
-                Text(
-                    "Learning currently adds \(impact.added) to Priority and leaves \(impact.removed) in All. Weekly counts cover only messages you corrected."
-                )
-                .font(.callout).foregroundStyle(.secondary)
-                Button("Reset Priority Learning…", role: .destructive) { resetting = true }
+                Button("Reset Learning…", role: .destructive) { resetting = true }
                     .alert("Reset Priority learning for all accounts?", isPresented: $resetting) {
                         Button("Reset Learning", role: .destructive) {
                             m.db.priorityCorrections = nil
@@ -671,21 +653,9 @@ private struct PriorityLearningSettings: View {
                             "This clears learned preferences and correction history. Individual messages keep the priority you chose."
                         )
                     }
+            } else {
+                Text("No corrections yet").foregroundStyle(.secondary)
             }
-        } header: {
-            Text("Priority learning")
-        } footer: {
-            Text(
-                "Reading, archiving, pinning and completing follow-ups don’t teach Daybreak. Older feedback gradually loses influence."
-            )
-        }
-    }
-
-    private func metric(_ title: String, _ current: Int, _ previous: Int) -> some View {
-        GridRow {
-            Text(title).frame(maxWidth: .infinity, alignment: .leading)
-            Text("\(current)")
-            Text("\(previous)")
         }
     }
 }

@@ -8,6 +8,7 @@ package final class Persistence {
     private var previous: [String: Item] = [:]
     private var retiredIDs: [String] = []
     private var hasBaseline = false
+    private var discardLegacyEmbeddings = false
 
     package init(url: URL) {
         self.url = url
@@ -26,6 +27,7 @@ package final class Persistence {
                 state = try decoder.decode(Inbox.self, from: RetiredServices.migrate(packed))
             }
             state.preferences.autoDraft = false
+            if state.preferences.refreshMinutes != 0 { state.preferences.refreshSchedule = .automatic }
             state.preferences.slackSearch = ""
             for name in RetiredServices.names {
                 state.preferences.paths[name] = nil
@@ -57,6 +59,10 @@ package final class Persistence {
                     !draft.isBlankReply(to: state.threadID(for: draft).flatMap { previous[$0] })
                 }
             }
+            // Earlier versions indexed automatically. Clear those vectors atomically
+            // with the first save so a locked cache never blocks opening the inbox.
+            discardLegacyEmbeddings = state.preferences.semanticSearch == nil
+            if discardLegacyEmbeddings { state.preferences.semanticSearch = false }
             hasBaseline = true
             return state
         }
@@ -91,6 +97,7 @@ package final class Persistence {
         try db.write("PRAGMA secure_delete=ON")
         try db.transaction {
             if fresh { try db.createSchema() }
+            if discardLegacyEmbeddings { try db.write("DROP TABLE IF EXISTS embeddings") }
             if !fresh && !retiredIDs.isEmpty {
                 // Keep local drafts and notes recoverable, outside the active inbox and both indexes.
                 try db.write("CREATE TABLE IF NOT EXISTS retired_threads(id TEXT NOT NULL, data BLOB NOT NULL)")
@@ -110,6 +117,7 @@ package final class Persistence {
             try fm.moveItem(at: target, to: url)
             previous.removeAll(keepingCapacity: true)
         }
+        discardLegacyEmbeddings = false
         // Publish the in-memory baseline only after the whole transaction succeeds.
         hasBaseline = true
         retiredIDs = []
@@ -119,6 +127,20 @@ package final class Persistence {
             let item = state.items[offset]
             previous[item.id] = item
         }
+    }
+
+    package var hasEmbeddings: Bool {
+        guard let db = try? Database(url), let rows = try? db.query("SELECT id FROM embeddings LIMIT 1") else {
+            return false
+        }
+        return !rows.isEmpty
+    }
+
+    func clearEmbeddings() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let db = try Database(url)
+        try db.write("PRAGMA secure_delete=ON")
+        try db.write("DROP TABLE IF EXISTS embeddings")
     }
 
     // Indexing may finish after a disconnect or edit. Only write vectors for

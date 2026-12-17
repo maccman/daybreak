@@ -13,12 +13,22 @@ import SwiftUI
             invalidateGmailSearch()
             messageHooks.checkAccess(in: self)
             scheduleSave()
+            scheduleIndex()
         }
     }
     private(set) var dbGeneration = 0
     let finder = InboxSearch()
-    let semantic: SemanticSearch
+    let searchFile: ModelFile
+    var semantic: SemanticSearch?
+    var searchInstalled = false
+    var searchDownload: Double?
+    var searchFailure: String?
+    var searchRemovalFailure: String?
+    var removingSearch = false
+    @ObservationIgnored var searchTransfer: Task<Void, Never>?
+    @ObservationIgnored var indexJob: Task<Void, Never>?
     var searchRevision = 0
+    var searchReady = false
     var indexing: (done: Int, total: Int)?
     var related: [String: RelatedMessage] = [:] {
         didSet { cachedMatches.removeAll() }
@@ -131,6 +141,7 @@ import SwiftUI
     var reversal: Reversal?
     var undoHistory: [Reversal] = []
     var showKeys = false
+    var showSamples = false
     var customSnooze: Item?
     var newAgent: Source?
     var composing: MailDraft? {
@@ -232,11 +243,12 @@ import SwiftUI
     @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, list: PriorityList)?
 
     init(
-        folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init(),
+        folder: URL = LocalPaths.support,
+        contactPermission: ContactPhotoPermission? = ContactPhotoPermission.production(),
         summaries: SummaryQueue = SummaryQueue(), access: AccountAccess = AccountAccess(),
-        semantic: SemanticSearch = Model.bundledSearch(), decisions: DecisionQueue? = nil
+        semantic: SemanticSearch? = nil, decisions: DecisionQueue? = nil
     ) {
-        self.semantic = semantic
+        searchFile = .search(in: folder)
         self.summaries = summaries
         self.access = access
         attachments = AttachmentStore(access: access)
@@ -261,28 +273,26 @@ import SwiftUI
         photos.updateLocalAccess(enabled: useMacPhotos)
         restoringGmail = !db.activeMailboxes.isEmpty
         updateBrandAccess()
-    }
-
-    var useBrandLogos: Bool {
-        get { db.preferences.useBrandLogos == true }
-        set {
-            db.preferences.useBrandLogos = newValue
-            updateBrandAccess()
+        searchInstalled = searchFile.installed
+        if let semantic {
+            self.semantic = semantic
+        } else if db.preferences.semanticSearch == true {
+            setSemanticSearch(searchInstalled)
         }
     }
 
     func updateBrandAccess() {
         let blocked = db.mailboxes.contains { paused($0.id) || keychainRequired.contains($0.id) }
-        photos.useBrandLogos = useBrandLogos && !restoringGmail && !blocked
+        photos.useBrandLogos = !db.mailboxes.isEmpty && !restoringGmail && !blocked
     }
 
     var useMacPhotos: Bool {
-        get { db.preferences.useMacPhotos == true }
-        set {
-            db.preferences.useMacPhotos = newValue
-            photos.updateLocalAccess(enabled: newValue)
-            if newValue { Task { await photos.requestLocalPhotos() } }
-        }
+        photos.supportsAppleContacts && db.preferences.useMacPhotos != false && !db.connections.isEmpty
+    }
+
+    func refreshContactPhotos() async {
+        photos.updateLocalAccess(enabled: useMacPhotos)
+        if appActive { await photos.requestLocalPhotos() }
     }
 
     func scheduleSave() {
@@ -314,6 +324,8 @@ import SwiftUI
         attachments.clear()
         decisions.cancel()
         deviceModel.cancel()
+        searchTransfer?.cancel()
+        indexJob?.cancel()
         for job in jobs.values { job.cancel() }
         save()
     }
@@ -373,7 +385,7 @@ import SwiftUI
     }
 
     /// Give the first screen a clear end without changing routing, search or read state.
-    var priorityPageSize: Int { max(1, db.preferences.inboxLimit ?? 12) }
+    private let priorityPageSize = 12
     var priorityRemainder: Int {
         guard inboxScope == .priority, !route.expandedPriority, route.filters == .init() else { return 0 }
         return max(0, listing.rows.count - priorityPageSize)

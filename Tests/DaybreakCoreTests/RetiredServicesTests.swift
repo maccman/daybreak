@@ -16,7 +16,8 @@ import Testing
     }
 }
 
-@Test func upgradingMixedInboxRetainsOtherAccountsAndLocalWork() throws {
+@Test(arguments: [false, true])
+func upgradingMixedInboxRetainsOtherAccountsAndLocalWork(legacySearch: Bool) throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let file = folder.appendingPathComponent("inbox.sqlite")
@@ -28,6 +29,8 @@ import Testing
     expected.synced = [mailbox.id: Date(timeIntervalSince1970: 42), .service(.github): Date(timeIntervalSince1970: 81)]
     expected.preferences.selectTriage(.geminiOAuth)
     expected.preferences.triageSources = [.gmail, .github]
+    expected.preferences.semanticSearch = legacySearch ? nil : true
+    expected.preferences.refreshSchedule = .minutes(legacySearch ? 5 : 0)
     expected.preferences.mcpAccess = [mailbox.id.key: .read]
     expected.rules = [Rule(.github, phrase: "Linear", bucket: .needs)]
     expected.items = [
@@ -76,6 +79,8 @@ import Testing
         try db.write("INSERT INTO search VALUES(?,'retiredword')", [id])
         try db.write("INSERT INTO embeddings VALUES(?,?)", [id], blob: Data([1]))
     }
+    let keptID = expected.items[0].id
+    try db.write("INSERT INTO embeddings VALUES(?,?)", [keptID], blob: Data([2]))
 
     let store = Persistence(url: file)
     var inbox = try store.load()
@@ -84,13 +89,15 @@ import Testing
     #expect(inbox.preferences.pausedConnections == [mailbox.id])
     #expect(inbox.preferences.triage == .geminiOAuth && inbox.preferences.triageSources == [.gmail, .github])
     #expect(inbox.preferences.mcpAccess == expected.preferences.mcpAccess)
+    #expect(inbox.preferences.semanticSearch == !legacySearch)
+    #expect(inbox.preferences.refreshSchedule == (legacySearch ? .automatic : .minutes(0)))
     #expect(try store.search("retiredword").isEmpty)
 
     var invalid = inbox
     invalid.items[0].wake = Date(timeIntervalSince1970: .infinity)
     #expect(throws: EncodingError.self) { try store.save(invalid) }
     #expect(try db.query("SELECT id FROM threads").count == expected.items.count + rows.count)
-    #expect(try db.query("SELECT id FROM embeddings").count == rows.count)
+    #expect(try db.query("SELECT id FROM embeddings").count == rows.count + 1)
 
     // A reset can reuse a retired sample ID. The indexes must belong to the replacement only.
     inbox.items += Samples.make()
@@ -100,7 +107,9 @@ import Testing
     #expect(restored.items == inbox.items)
     #expect(try reopened.search("retiredword").isEmpty)
     #expect(try reopened.search("Slack") == [expected.items[0].id])
-    #expect(try db.query("SELECT id FROM embeddings").isEmpty)
+    // Pre-opt-in indexes are cleared in full. An opted-in inbox keeps its Gmail vectors.
+    let indexed = try db.query("SELECT id FROM embeddings")
+    #expect(indexed == (legacySearch ? [] : [Data(keptID.utf8)]))
     let saved = try #require(db.query("SELECT data FROM state").first)
     #expect(try JSON(data: saved)["preferences"]["slackSearch"].value as? String == "")
     try reopened.save(restored)

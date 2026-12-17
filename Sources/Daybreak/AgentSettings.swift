@@ -4,35 +4,60 @@ import SwiftUI
 
 struct AgentSettings: View {
     @Bindable var m: Model
+    private enum Panel: String, Identifiable {
+        case apps = "Connected Apps"
+        case skills = "Manage Skills"
+        case advanced = "Advanced"
+        var id: Self { self }
+    }
+    @State private var panel: Panel?
 
     var body: some View {
         Form {
-            MCPSettings(m: m)
-            MessageHookSettings(m: m)
+            MailboxSettings(m: m)
 
-            Section {
-                Picker("Assistant for manual drafts", selection: $m.db.preferences.agent) {
+            Section("Writing preferences") {
+                Picker("Default assistant", selection: $m.db.preferences.agent) {
                     ForEach(Source.agents) { src in Text(src.rawValue).tag(src) }
                 }
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Writing preferences")
-                    TextField(
-                        "Writing preferences", text: $m.db.preferences.voice,
-                        prompt: Text("Keep replies brief and skip the sign-off"), axis: .vertical
-                    )
-                    .labelsHidden().lineLimit(2...5).textFieldStyle(.roundedBorder)
-                    .multilineTextAlignment(.leading)
-                }.padding(.vertical, 3)
-                Toggle("Match my writing style", isOn: $m.db.preferences.learnVoice)
-                    .help("Use up to three recent replies to the same person as examples.")
-            } header: {
-                Text("Drafting")
-            } footer: {
-                Text(
-                    "Your writing preferences apply to both manual and automatic suggestions. Style matching shares up to three recent replies to the same person from the same account. Your agent may use a cloud service."
+                .help("Used for manual replies and new agent conversations.")
+                TextField(
+                    "Writing instructions", text: $m.db.preferences.voice,
+                    prompt: Text("Keep replies brief and skip the sign-off"), axis: .vertical
                 )
+                .labelsHidden().lineLimit(2...5).textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.leading).padding(.vertical, 3)
+                .help("These instructions apply to manual replies and agents on new mail.")
+                Toggle(isOn: $m.db.preferences.learnVoice) {
+                    Text("Match my writing style")
+                    Text("Share up to three recent replies to the same person with your provider.")
+                }
             }
 
+            Section {
+                HStack {
+                    Button("Connected Apps…") { panel = .apps }
+                    Button("Manage Skills…") { panel = .skills }
+                    Spacer()
+                    Button("Advanced…") { panel = .advanced }
+                }
+            }
+        }
+        .sheet(item: $panel) { panel in
+            SettingsSheet(title: panel.rawValue) {
+                switch panel {
+                case .apps: Form { MCPSettings(advanced: false, m: m) }
+                case .skills: SkillsView(m: m)
+                case .advanced: advanced
+                }
+            }
+        }
+    }
+
+    private var advanced: some View {
+        Form {
+            MCPSettings(advanced: true, m: m)
+            ReportDiagnostics(m: m)
             Section {
                 ForEach(MessageHook.Harness.allCases, id: \.self) { agent in
                     AgentExecutable(
@@ -113,70 +138,224 @@ private struct AgentExecutable: View {
     }
 }
 
-private struct MessageHookSettings: View {
-    var m: Model
-
+private struct MailboxSettings: View {
+    let m: Model
     var body: some View {
-        Section {
-            if m.db.mailboxes.isEmpty {
-                Text("Connect Gmail to run an agent when a new message arrives.").foregroundStyle(.secondary)
-            }
+        Section("MCP access") {
             ForEach(m.db.mailboxes) { box in
-                mailbox(box)
+                AgentMailbox(m: m, box: box)
             }
-        } header: {
-            Text("Run an agent on new mail")
-        } footer: {
-            if !m.db.mailboxes.isEmpty {
-                Text(
-                    "For automatic suggestions, grant Read and update access above. The agent can use skills, leave private notes and draft replies. Each run may share up to 10 conversations from one mailbox with the provider and incur charges. Only you can send."
-                ).font(.callout).foregroundStyle(.secondary)
+            if m.db.preferences.showSample {
+                AgentMailbox(m: m, box: nil)
+            }
+            if m.db.mailboxes.isEmpty {
+                Button("Connect Gmail…") { m.settingsSection = .connections }
             }
         }
     }
+}
 
-    @ViewBuilder private func mailbox(_ box: Mailbox) -> some View {
-        let account = box.id.key
-        let hook = m.db.preferences.messageHooks?[account]
+private struct AgentMailbox: View {
+    let m: Model
+    let box: Mailbox?
+    @State private var editing = false
+
+    private var name: String { box?.email ?? "Sample inbox" }
+    private var account: String { box?.id.key ?? Inbox.sampleAccount }
+    private var access: MCPAccess { m.db.preferences.mcpAccess?[account] ?? .off }
+    private var hook: MessageHook? { m.db.preferences.messageHooks?[account] }
+    private var restriction: String? {
+        guard let box else { return nil }
+        if m.db.paused(box.id) { return "Sync paused" }
+        return box.localAutomationOnly ? "Off in Connections" : nil
+    }
+    private var avatar: some View {
+        ContactAvatar(
+            name: m.photos.google[name]?.profile?.name ?? name, email: box?.email, agent: box == nil, size: 30)
+    }
+
+    var body: some View {
+        Button {
+            editing = true
+        } label: {
+            HStack(spacing: 12) {
+                avatar
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                    if restriction == nil, let hook {
+                        Text("\(hook.agent.rawValue) on new mail").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Text(restriction ?? (access == .off ? "No access" : access.rawValue))
+                    .foregroundStyle(.secondary).fixedSize()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 4).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help("Manage access for \(name)")
+        .sheet(isPresented: $editing) { editor }
+    }
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                avatar
+                Text(verbatim: name).font(.title3.weight(.semibold)).lineLimit(2).textSelection(.enabled)
+            }
+            Divider()
+            if let restriction, let box {
+                HStack {
+                    Text(restriction)
+                    Spacer()
+                    Button("Open Connections…") {
+                        editing = false
+                        m.settingsSection = .connections
+                    }
+                }
+                Text(
+                    m.db.paused(box.id)
+                        ? "Resume sync to allow access."
+                        : "Turn on MCP & cloud triage for this account to allow access."
+                )
+                .font(.callout).foregroundStyle(.secondary)
+            }
+            if restriction == nil || access != .off {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(restriction == nil ? "MCP access" : "Saved MCP access")
+                        Spacer()
+                        MailboxAccess(m: m, label: "MCP access", account: account, available: restriction == nil)
+                            .labelsHidden().fixedSize()
+                    }
+                    Text(
+                        access == .update
+                            ? "While your inbox is open, apps running as you can read, tag and archive mail locally, add notes and suggest replies. Only you can send."
+                            : "Any app running as you can use the access you grant while your inbox is open. Only you can send."
+                    )
+                    .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if box != nil && (restriction == nil || hook != nil) {
+                Divider()
+                newMail
+            }
+            HStack {
+                Spacer()
+                Button("Done") { editing = false }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22).frame(width: 440).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var newMail: some View {
         let enabled = m.db.mcpAccounts[account] == .update && m.writable && m.messageHooks.installer != nil
         VStack(alignment: .leading, spacing: 6) {
-            Picker(
-                box.email,
-                selection: Binding(
-                    get: { m.db.preferences.messageHooks?[account]?.agent },
-                    set: { agent in
-                        var hooks = m.db.preferences.messageHooks ?? [:]
-                        hooks[account] = agent.map { MessageHook(agent: $0, instructions: hook?.instructions ?? "") }
-                        m.db.preferences.messageHooks = hooks.isEmpty ? nil : hooks
-                        m.save()
-                    }
-                )
-            ) {
-                Text("Off").tag(nil as MessageHook.Harness?)
-                ForEach(MessageHook.Harness.allCases, id: \.self) { agent in
-                    let installed = agent.executable(in: m.db.preferences) != nil
-                    Text(installed ? agent.rawValue : "\(agent.rawValue) · Not found")
-                        .tag(Optional(agent)).disabled(!enabled || !installed)
+            HStack {
+                Text("On new mail")
+                Spacer()
+                if enabled || hook != nil {
+                    Picker(
+                        "On new mail",
+                        selection: Binding(
+                            get: { m.db.preferences.messageHooks?[account]?.agent },
+                            set: { agent in
+                                var hooks = m.db.preferences.messageHooks ?? [:]
+                                hooks[account] = agent.map {
+                                    MessageHook(agent: $0, instructions: hooks[account]?.instructions ?? "")
+                                }
+                                m.db.preferences.messageHooks = hooks.isEmpty ? nil : hooks
+                                m.save()
+                            }
+                        )
+                    ) {
+                        Text("Off").tag(nil as MessageHook.Harness?)
+                        ForEach(MessageHook.Harness.allCases, id: \.self) { agent in
+                            let installed = agent.executable(in: m.db.preferences) != nil
+                            Text(installed ? agent.rawValue : "\(agent.rawValue) · Not found")
+                                .tag(Optional(agent)).disabled(!enabled || !installed)
+                        }
+                    }.labelsHidden().fixedSize()
                 }
-            }.disabled(!enabled && hook == nil)
-            if let hook {
+            }
+            Group {
+                if access != .update {
+                    Text("Choose **Read and update** to run an agent when mail arrives.")
+                } else if m.messageHooks.installer == nil {
+                    Text("Open the packaged Daybreak app to run agents.")
+                } else if !m.writable {
+                    Text("Agents are unavailable while saving is paused.")
+                } else {
+                    Text("Each run may share up to 10 conversations with your provider and incur charges.")
+                }
+            }.font(.callout).foregroundStyle(.secondary)
+        }
+        if let hook {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Instructions for \(hook.agent.rawValue)")
                 TextField(
-                    "Instructions for \(box.email)",
+                    "Instructions",
                     text: Binding(
                         get: { m.db.preferences.messageHooks?[account]?.instructions ?? "" },
                         set: { m.db.preferences.messageHooks?[account]?.instructions = $0 }
-                    ), prompt: Text("Suggest replies to billing questions and skip receipts"),
-                    axis: .vertical
+                    ), prompt: Text("Suggest replies to billing questions and skip receipts"), axis: .vertical
                 )
-                .labelsHidden().lineLimit(2...5).textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
-                if m.db.paused(box.id) {
-                    Text("Paused with this mailbox.").foregroundStyle(.secondary)
-                } else if hook.agent.executable(in: m.db.preferences) == nil {
-                    Text("Check the executable path below.").foregroundStyle(.secondary)
+                .labelsHidden().lineLimit(3...6).textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                if hook.agent.executable(in: m.db.preferences) == nil {
+                    Text("Check the executable path in Advanced.").font(.callout).foregroundStyle(.secondary)
                 } else if let status = m.messageHooks.status[account] {
                     Text(status).font(.callout).foregroundStyle(.secondary)
                 }
             }
-        }.padding(.vertical, 3)
+        }
+    }
+}
+
+private struct ReportDiagnostics: View {
+    let m: Model
+    @State private var testing = false
+    @State private var result: String?
+
+    var body: some View {
+        let delivery = ReportCommand(
+            home: LocalPaths.home, command: SkillLibrary.resources.appendingPathComponent("daybreak"))
+        Section {
+            HStack {
+                Button(testing ? "Testing…" : "Test Delivery") {
+                    testing = true
+                    Task {
+                        defer { testing = false }
+                        do {
+                            try await m.testDelivery(using: delivery)
+                            result = "Test received in \(LocalPaths.folderName)"
+                        } catch { result = error.localizedDescription }
+                    }
+                }.disabled(testing || !m.writable || delivery.status != .installed)
+                if m.db.preferences.triageSources?.contains(.local) == true {
+                    Button("Send Test Report to Inbox") {
+                        do {
+                            let report = try AgentNotice.parse([
+                                "notify", "Backup completed", "Verification passed. No action needed.", "--agent",
+                                "Daybreak Test",
+                            ]) { Data() }
+                            try report.enqueue(in: LocalPaths.support)
+                            if m.importReports() {
+                                result = "Test report added to Inbox."
+                            } else {
+                                result = "Couldn’t import the test report."
+                            }
+                        } catch { result = error.localizedDescription }
+                    }.disabled(testing || !m.writable)
+                }
+            }
+            if let result { Text(result).foregroundStyle(.secondary) }
+        } header: {
+            Text("Reports")
+        } footer: {
+            if delivery.status != .installed { Text("Install or relink the CLI in Manage Skills to test delivery.") }
+            if m.db.preferences.triageSources?.contains(.local) == true {
+                Text("Test reports use the triage provider selected for agent notifications.")
+            }
+        }
     }
 }

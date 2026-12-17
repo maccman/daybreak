@@ -9,7 +9,7 @@ If the job also reviews Daybreak email, use `daybreak-inbox` for that step. The 
 
 Preserve the user's schedule and delivery conditions. For “only on failure”, skip successes unless recovery was requested. Never change a schedule or add another channel without permission.
 
-Run locally. Check `"$HOME/.local/bin/daybreak" notify --help` for `--status` and `--attention` before first use. If unavailable, report the need for a local runner or an updated CLI link from the intended Daybreak app’s Settings → Skills. Never guess between Daybreak and Preview.
+Run locally. Check `"$HOME/.local/bin/daybreak" notify --help` for `--status` and `--attention` before first use. If unavailable, report the need for a local runner or an updated CLI link from the intended Daybreak app’s Settings → Agents → Manage Skills. Never guess between Daybreak and Preview.
 
 Keep the same source (`claude`, `codex` or `local`), agent label and thread key for this job. Use the actual run ID for `--id`, stable across retries and different for each new run. Omit it if unavailable. Never reuse the example IDs.
 
