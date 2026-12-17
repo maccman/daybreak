@@ -210,7 +210,7 @@ package struct Preferences: Codable, Sendable {
     package var useMacPhotos: Bool?
     // Inboxes from before automatic summaries default to the on-device experience.
     package var automaticSummaries: Bool?
-    package var useBrandLogos: Bool?
+    package var semanticSearch: Bool? = false
     var pausedConnections: Set<Connection> = []
     package var preferAll = false
     // Older builds require this key to decode preferences.
@@ -218,9 +218,6 @@ package struct Preferences: Codable, Sendable {
     package var voice = ""
     // Older builds require this key. It is cleared on load and never enables a hook.
     var autoDraft: Bool? = false
-    package var agentVisibility: AgentVisibility?
-    package var includeRecentTeam: Bool?
-    package var inboxLimit: Int?
     package var learnVoice = false
     // Keep the legacy minutes for older builds. Only the old default is
     // ambiguous, so remember an explicit ten-minute selection going forward.

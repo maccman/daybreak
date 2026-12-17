@@ -262,7 +262,6 @@ extension Model {
             if source == .gmail {
                 if db.mailboxes.isEmpty {
                     route.scope = nil
-                    useBrandLogos = false
                 }
                 updateBrandAccess()
             }

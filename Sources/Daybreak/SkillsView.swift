@@ -61,7 +61,6 @@ struct SkillsView: View {
     @State private var backupAvailable = false
     @State private var cli: ReportCommand.Status = .unavailable
     @State private var relinkTarget: String?
-    @State private var testing = false
     @State private var feedback: String?
     @State private var failure: String?
     private var manager: FileManager { .default }
@@ -234,9 +233,7 @@ struct SkillsView: View {
                         .help("Copy a command with the full path to this app’s CLI")
                 }
                 switch cli {
-                case .installed:
-                    Button(testing ? "Testing…" : "Test Delivery") { testDelivery() }
-                        .disabled(testing || !m.writable)
+                case .installed: EmptyView()
                 case .missing: Button("Install CLI") { installLink() }
                 case .other(let target): Button("Relink CLI…") { relinkTarget = target }
                 case .occupied, .unavailable: EmptyView()
@@ -274,20 +271,6 @@ struct SkillsView: View {
         NSPasteboard.general.setString(
             "'\(path)' notify --attention fyi 'Task complete' 'All checks passed.'", forType: .string)
         feedback = "Copied the command with its full path"
-    }
-
-    private func testDelivery() {
-        testing = true
-        Task {
-            defer {
-                testing = false
-                refresh()
-            }
-            do {
-                try await m.testDelivery(using: delivery)
-                feedback = "Test received in \(LocalPaths.folderName)"
-            } catch { failure = error.localizedDescription }
-        }
     }
 
     private func choose() {
@@ -360,7 +343,7 @@ extension View {
         } message: { selection in
             let names = selection.filter(\.overwrites).map(\.id).joined(separator: "\n")
             Text(
-                "Daybreak will back up and replace SKILL.md for these skills in \(displayPath).\n\n\(names)\n\nOther files stay unchanged. You can find the originals in Settings → Skills → Show Backups."
+                "Daybreak will back up and replace SKILL.md for these skills in \(displayPath).\n\n\(names)\n\nOther files stay unchanged. You can find the originals in Settings → Agents → Manage Skills → Show Backups."
             )
         }
     }

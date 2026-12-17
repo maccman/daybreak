@@ -9,31 +9,111 @@ struct SearchRefresh<Request: Equatable>: Equatable {
 }
 
 extension Model {
-    static func bundledSearch() -> SemanticSearch {
-        SemanticSearch {
-            guard let file = Bundle.main.url(forResource: MiniLM.fileName, withExtension: nil) else { return nil }
-            return MiniLM(file: file)
+    func downloadSearch() {
+        guard writable, searchTransfer == nil, !removingSearch, semantic == nil else { return }
+        searchFailure = nil
+        searchDownload = 0
+        searchTransfer = Task {
+            defer {
+                searchDownload = nil
+                searchTransfer = nil
+                searchInstalled = searchFile.installed
+            }
+            do {
+                try await searchFile.download { fraction in await self.downloadProgress(fraction) }
+                try Task.checkCancellation()
+                setSemanticSearch(true)
+            } catch {
+                if !Task.isCancelled {
+                    searchFailure = "Couldn’t download MiniLM. Check your connection and disk space."
+                }
+            }
+        }
+    }
+
+    private func downloadProgress(_ fraction: Double) { searchDownload = fraction }
+
+    func setSemanticSearch(_ enabled: Bool) {
+        guard !removingSearch else { return }
+        indexJob?.cancel()
+        indexing = nil
+        related = [:]
+        searchReady = false
+        searchRevision &+= 1
+        searchFailure = nil
+        searchInstalled = searchFile.installed
+        semantic = enabled && searchInstalled ? SemanticSearch { [file = searchFile.url] in MiniLM(file: file) } : nil
+        db.preferences.semanticSearch = semantic != nil
+        if enabled && !searchInstalled { searchFailure = "MiniLM is missing. Download it again to search by meaning." }
+    }
+
+    func removeSearch() async {
+        guard writable, searchTransfer == nil, !removingSearch else { return }
+        setSemanticSearch(false)
+        removingSearch = true
+        defer {
+            searchInstalled = searchFile.installed
+            removingSearch = false
+        }
+        // An interrupted pass can still enqueue its last batch. Drain it before
+        // clearing the cache on the same serial queue that writes those batches.
+        await indexJob?.value
+        do {
+            try await writer.clearEmbeddings()
+            if FileManager.default.fileExists(atPath: searchFile.url.path) {
+                guard try searchFile.url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw Problem("Unexpected search model file.")
+                }
+                try FileManager.default.removeItem(at: searchFile.url)
+            }
+        } catch { searchFailure = "Couldn’t remove MiniLM. \(error.localizedDescription)" }
+    }
+
+    func scheduleIndex() {
+        guard semantic != nil else { return }
+        let previous = indexJob
+        previous?.cancel()
+        indexJob = Task(priority: .utility) { [weak self] in
+            await previous?.value
+            // Coalesce imports and edits, and let the debounced save run first.
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            await self?.indexMessages()
         }
     }
 
     func indexMessages() async {
+        guard let semantic else { return }
         let generation = dbGeneration
         do {
+            guard await semantic.available else {
+                guard !Task.isCancelled, self.semantic === semantic else { return }
+                setSemanticSearch(false)
+                searchFailure = "MiniLM couldn’t be verified or opened. Download it again."
+                return
+            }
             try await semantic.update(db, writer: writable ? writer : nil) { [weak self] done, total in
                 await self?.indexProgress(done, total, generation: generation)
             }
-            guard generation == dbGeneration else { return }
+            guard !Task.isCancelled, generation == dbGeneration, self.semantic === semantic else { return }
             indexing = nil
-            // The preceding pass may have completed its last document just as
-            // a read flag changed, invalidating only its progress callback.
-            if searchRevision == 0 { searchRevision = 1 }
-        } catch is CancellationError {} catch { indexing = nil }
+            if !searchReady {
+                searchReady = true
+                searchRevision &+= 1
+            }
+        } catch is CancellationError {} catch {
+            guard self.semantic === semantic else { return }
+            setSemanticSearch(false)
+            searchFailure = error.localizedDescription
+        }
     }
 
     private func indexProgress(_ done: Int, _ total: Int, generation: Int) {
         guard generation == dbGeneration else { return }
         indexing = done < total ? (done, total) : nil
-        searchRevision &+= 1
+        if done > 0 {
+            searchReady = true
+            searchRevision &+= 1
+        }
     }
 
     struct LocalResults {
@@ -52,10 +132,11 @@ extension Model {
             query, in: inbox, generation: dbGeneration, filters: filters, index: index, limit: limit, scope: scope)
         var result = LocalResults(items: words)
         // Model startup must never hold up a literal lookup.
-        guard searchRevision > 0, !query.isEmpty, words.count < limit else { return result }
+        guard let semantic, searchReady, !query.isEmpty, words.count < limit else { return result }
         let additional = try await semantic.related(
             query, in: inbox, index: index, filters: filters, scope: scope ?? .all,
             excluding: Set(words.map(\.id)), limit: limit - words.count)
+        guard self.semantic === semantic else { return result }
         for (item, match) in additional {
             result.items.append(item)
             result.related[item.id] = match

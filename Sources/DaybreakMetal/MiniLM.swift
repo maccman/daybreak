@@ -6,7 +6,8 @@ import llama
 package final class MiniLM: SearchEncoder {
     package static let fileName = "all-MiniLM-L6-v2-Q8_0.gguf"
     package let dimensions = 384
-    package let modelID = "263215c3cadd6e16740741a7624ab4cbb6c8e777688bd5331ecfbf5681c2f8ed"
+    package let modelID = MiniLM.digest
+    static let digest = "263215c3cadd6e16740741a7624ab4cbb6c8e777688bd5331ecfbf5681c2f8ed"
     private static let capacity = 256
     private let model: OpaquePointer
     private let context: OpaquePointer

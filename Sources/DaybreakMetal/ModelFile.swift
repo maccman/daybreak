@@ -4,28 +4,43 @@ import Foundation
 
 /// Only an explicit install contacts the model host. Neither the URL nor the
 /// downloader accepts inbox data. Pin both the revision and the actual bytes.
-struct ModelFile: Sendable {
-    static let origin = URL(
+package struct ModelFile: Sendable {
+    private static let d3Origin = URL(
         string:
             "https://huggingface.co/ggml-org/vllm-d3-mini-GGUF/resolve/8b29fd3b87373ea85fa59cc2f26251c1591d771a/vllm-d3-mini-Q4_K_M.gguf"
     )!
-    let url: URL
-    let size: Int
+    private let origin: URL
+    private let name: String
+    package let url: URL
+    package let size: Int
+
+    package static func search(in folder: URL) -> ModelFile {
+        let revision = "544f204f2eaa2d71361ffc74d6df7170285b286a"
+        let host = "https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF"
+        return ModelFile(
+            folder: folder, size: 25_008_064, digest: MiniLM.digest, chunkSize: 1024 * 1024,
+            origin: URL(string: "\(host)/resolve/\(revision)/\(MiniLM.fileName)")!, name: "MiniLM",
+            filename: MiniLM.fileName)
+    }
+
     let digest: String
     let chunkSize: Int
 
     init(
         folder: URL, size: Int = 3_707_523_584,
         digest: String = "1e5e5a87dd6903b6d8585331eee94a2f01d5069e369b143e1dceb9de51ba2902",
-        chunkSize: Int = 16 * 1024 * 1024
+        chunkSize: Int = 16 * 1024 * 1024, origin: URL = ModelFile.d3Origin, name: String = "d3",
+        filename: String = "d3-mini-Q4_K_M.gguf"
     ) {
-        self.url = folder.appendingPathComponent("Models/d3-mini-Q4_K_M.gguf")
+        self.origin = origin
+        self.name = name
+        self.url = folder.appendingPathComponent("Models").appendingPathComponent(filename)
         self.size = size
         self.digest = digest
         self.chunkSize = chunkSize
     }
 
-    var installed: Bool {
+    package var installed: Bool {
         guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         else { return false }
         return info.isRegularFile == true && info.isSymbolicLink != true && info.fileSize == size
@@ -42,11 +57,12 @@ struct ModelFile: Sendable {
             count += part.count
         }
         guard count == size, sha.finalize().map({ String(format: "%02x", $0) }).joined() == digest else {
-            throw Problem("The d3 model didn’t pass verification. Remove any installed copy and download it again.")
+            throw Problem(
+                "The \(name) model didn’t pass verification. Remove any installed copy and download it again.")
         }
     }
 
-    func download(progress: @Sendable (Double) async -> Void) async throws {
+    package func download(progress: @Sendable (Double) async -> Void) async throws {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -54,7 +70,7 @@ struct ModelFile: Sendable {
         let session = URLSession(configuration: config, delegate: ModelRedirects(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         try await install(progress: progress) { range in
-            var request = URLRequest(url: Self.origin, timeoutInterval: 90)
+            var request = URLRequest(url: origin, timeoutInterval: 90)
             let bounds = "\(range.lowerBound)-\(range.upperBound - 1)"
             request.setValue("bytes=" + bounds, forHTTPHeaderField: "Range")
             for attempt in 0...2 {
@@ -63,7 +79,7 @@ struct ModelFile: Sendable {
                     defer { try? FileManager.default.removeItem(at: temp) }
                     guard let http = response as? HTTPURLResponse, http.statusCode == 206,
                         http.value(forHTTPHeaderField: "Content-Range") == "bytes \(bounds)/\(size)"
-                    else { throw Problem("Couldn’t download d3 from Hugging Face. Try again.") }
+                    else { throw Problem("Couldn’t download \(name) from Hugging Face. Try again.") }
                     return try Data(contentsOf: temp, options: .mappedIfSafe)
                 } catch {
                     try Task.checkCancellation()

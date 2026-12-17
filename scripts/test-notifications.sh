@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 resources="$PWD/build/Daybreak.app/Contents/Resources"
 cmp Resources/Sidebar.png "$resources/Sidebar.png"
-cmp .build/all-MiniLM-L6-v2-Q8_0.gguf "$resources/all-MiniLM-L6-v2-Q8_0.gguf"
+test ! -e "$resources/all-MiniLM-L6-v2-Q8_0.gguf"
 test -f "$resources/../Frameworks/llama.framework/llama"
 for notice in llama-LICENSE d3-LICENSE d3-NOTICE; do
   cmp "Resources/$notice" "$resources/$notice"

@@ -71,6 +71,7 @@ enum MCPClient: String, Identifiable, CaseIterable {
 }
 
 struct MCPSettings: View {
+    let advanced: Bool
     var m: Model
     @State private var selection: MCPClient?
     @State private var testing = false
@@ -80,44 +81,41 @@ struct MCPSettings: View {
     var body: some View {
         if let installer = MCPInstaller.bundled {
             Section {
-                ForEach(MCPClient.allCases) { client in
-                    if client == .manual || client.app != nil || client.cli(m) != nil {
-                        HStack(spacing: 10) {
-                            client.icon(size: 33).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(client.title).fontWeight(.medium)
-                                Text(client.detail).font(.callout).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if checked[client] == .current {
-                                Label("Added", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                            }
-                            Button(actionTitle(client)) { selection = client }
-                                .accessibilityLabel(client == .manual ? "Show manual setup" : "Set up \(client.title)")
+                let clients = MCPClient.allCases.filter { client in
+                    advanced ? client == .manual : client != .manual && (client.app != nil || client.cli(m) != nil)
+                }
+                if clients.isEmpty {
+                    Text("No supported apps detected. Use Advanced for manual setup.").foregroundStyle(.secondary)
+                }
+                ForEach(clients) { client in
+                    HStack(spacing: 10) {
+                        client.icon(size: 33).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(client.title).fontWeight(.medium)
+                            Text(client.detail).font(.callout).foregroundStyle(.secondary)
                         }
+                        Spacer()
+                        if checked[client] == .current {
+                            Label("Added", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        }
+                        Button(actionTitle(client)) { selection = client }
+                            .accessibilityLabel(client == .manual ? "Show manual setup" : "Set up \(client.title)")
                     }
                 }
             } header: {
-                Text("Use Daybreak in other apps")
+                Text(advanced ? "Local MCP server" : "Use Daybreak in other apps")
             } footer: {
                 Text("Ask about email or get a draft. Only you can send. Keep the inbox window open.")
             }
             .sheet(item: $selection) { client in
                 MCPSetupSheet(m: m, installer: installer, client: client, tool: client.cli(m), status: $checked[client])
             }
+            .onChange(of: m.db.preferences.paths) { checked.removeAll() }
+        } else {
+            Text("Open the packaged Daybreak app to set up a local MCP server.")
         }
-        Section {
-            if m.db.preferences.showSample {
-                access("Samples", account: Inbox.sampleAccount)
-            }
-            ForEach(m.db.mailboxes) { box in
-                access(box.email, account: box.id.key, available: !m.db.paused(box.id) && !box.localAutomationOnly)
-            }
-            if m.db.mailboxes.contains(where: { m.db.paused($0.id) || $0.localAutomationOnly }) {
-                Text("Paused accounts and accounts with external AI automation off are unavailable.")
-                    .foregroundStyle(.secondary)
-            }
-            if let installer = MCPInstaller.bundled {
+        if advanced, let installer = MCPInstaller.bundled {
+            Section {
                 HStack {
                     Text(result ?? (m.db.mcpAccounts.isEmpty ? "All mailboxes are off" : "Check access on this Mac"))
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -135,18 +133,9 @@ struct MCPSettings: View {
                         }
                     }.disabled(testing || m.db.mcpAccounts.isEmpty)
                 }
-            } else {
-                Text("Open the packaged Daybreak app to set up a local MCP server.")
             }
-        } header: {
-            Text("Mailbox access · Local MCP")
-        } footer: {
-            Text(
-                "Any process running as you can use enabled mailboxes while the inbox window is open. Apps may share messages with their AI providers. Updates allow tags, local archive, private notes and suggested replies."
-            )
+            .onChange(of: m.db.mcpAccounts) { result = nil }
         }
-        .onChange(of: m.db.mcpAccounts) { result = nil }
-        .onChange(of: m.db.preferences.paths) { checked.removeAll() }
     }
 
     private func actionTitle(_ client: MCPClient) -> String {
@@ -159,7 +148,15 @@ struct MCPSettings: View {
         }
     }
 
-    private func access(_ label: String, account: String, available: Bool = true) -> some View {
+}
+
+struct MailboxAccess: View {
+    let m: Model
+    let label: String
+    let account: String
+    var available = true
+
+    var body: some View {
         Picker(
             label,
             selection: Binding(
@@ -288,7 +285,7 @@ private struct MCPSetupSheet: View {
                     .help(item.target.path)
                     .font(.callout).foregroundStyle(.secondary)
             } else {
-                Text("Paste into your chat or choose a folder in Settings → Skills.")
+                Text("Paste into your chat or choose a folder in Settings → Agents → Manage Skills.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -448,7 +445,7 @@ extension Model {
     func enableMCPSamples() throws {
         guard writable, db.mcpAccounts.isEmpty else { throw Problem("Check mailbox access before enabling samples.") }
         guard lookup("sample-support")?.sample == true else {
-            throw Problem("Use Reset Samples in Settings → General to restore the November invoice first.")
+            throw Problem("Use Reset Samples in Help → Sample Inbox to restore the November invoice first.")
         }
         var updated = db
         updated.preferences.showSample = true

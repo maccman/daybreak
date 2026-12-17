@@ -7,7 +7,7 @@ description: Post a one-off result, reminder, blocker or decision request to the
 
 Use `daybreak notify` to post a new report, even when Daybreak is closed. To review customer email, add a private note to an existing email thread or suggest a reply, use Daybreak MCP with `daybreak-inbox`. A notification cannot update an email conversation.
 
-Use the link installed by Daybreak → Settings → Skills. Check `"$HOME/.local/bin/daybreak" notify --help` for `--attention` before first use. If missing or outdated, report the setup problem and ask the user to install or relink the CLI in the intended app. Never guess between Daybreak and Preview.
+Use the link installed by Daybreak → Settings → Agents → Manage Skills. Check `"$HOME/.local/bin/daybreak" notify --help` for `--attention` before first use. If missing or outdated, report the setup problem and ask the user to install or relink the CLI in the intended app. Never guess between Daybreak and Preview.
 
 Pick the attention level from what the person needs to do.
 

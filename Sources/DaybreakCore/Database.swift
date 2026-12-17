@@ -22,6 +22,7 @@ package final class Persistence {
             let decoder = JSONDecoder()
             var state = try decoder.decode(Inbox.self, from: packed)
             state.preferences.autoDraft = false
+            if state.preferences.refreshMinutes != 0 { state.preferences.refreshSchedule = .automatic }
             state.items = try db.query("SELECT data FROM threads ORDER BY rowid").map {
                 try decoder.decode(Item.self, from: $0)
             }
@@ -37,6 +38,11 @@ package final class Persistence {
                 state.outbox = outbox.filter { draft in
                     !draft.isBlankReply(to: state.threadID(for: draft).flatMap { previous[$0] })
                 }
+            }
+            // Earlier versions indexed automatically with a bundled model.
+            if state.preferences.semanticSearch == nil {
+                try clearEmbeddings()
+                state.preferences.semanticSearch = false
             }
             hasBaseline = true
             return state
@@ -90,6 +96,13 @@ package final class Persistence {
             let item = state.items[offset]
             previous[item.id] = item
         }
+    }
+
+    func clearEmbeddings() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let db = try Database(url)
+        try db.write("PRAGMA secure_delete=ON")
+        try db.write("DROP TABLE IF EXISTS embeddings")
     }
 
     // Indexing may finish after a disconnect or edit. Only write vectors for

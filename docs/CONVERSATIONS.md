@@ -1,6 +1,6 @@
 # One conversation, two audiences
 
-Open **November invoice** in the sample inbox to try switching between chat and email in one composer. Use **Settings → General → Reset Samples** if your samples predate this layout. Resetting replaces your sample edits.
+Open **November invoice** in the sample inbox to try switching between chat and email in one composer. Use **Help → Sample Inbox → Reset Samples** if your samples predate this layout. Resetting replaces your sample edits.
 
 ## Connect a mailbox
 
@@ -38,7 +38,7 @@ The composer opens on the latest incoming email. If you started the conversation
 - Daybreak waits five seconds before sending. Click **Undo** beneath the reply or press **Z** outside a text field to restore the original draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window. If you’ve started another message, Undo saves that text separately in **Drafts & Documents** without recipients.
 - For attachments or to type addresses directly, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft once you make changes. Press Escape to close an untouched reply without saving a draft.
 
-For an eligible customer email, choose **Suggest Reply** from the conversation menu and confirm the assistant. Daybreak provides the assistant with the customer exchange and your writing preferences. Private team messages, local notes and unsent drafts stay out of that prompt. The assistant may use a cloud service. For automatic suggestions, [run an agent on new mail](MCP.md#run-an-agent-on-new-mail). Both use **Settings → Agents → Drafting** for writing preferences and optional style matching. With style matching on, the agent may also see excerpts from up to three recent replies you sent directly to this person from the same account.
+For an eligible customer email, choose **Suggest Reply** from the conversation menu and confirm the assistant. Daybreak provides the assistant with the customer exchange and your writing preferences. Private team messages, local notes and unsent drafts stay out of that prompt. The assistant may use a cloud service. For automatic suggestions, [run an agent on new mail](MCP.md#run-an-agent-on-new-mail). Both use **Settings → Agents → Suggested replies** for writing preferences and optional style matching. With style matching on, the agent may also see excerpts from up to three recent replies you sent directly to this person from the same account.
 
 A suggested reply appears in the customer composer. From **Team**, click **Review suggested reply** to switch audiences. You can edit, dismiss or send the suggestion. A new message or a change in recipients invalidates the suggestion. Sending always requires your action.
 

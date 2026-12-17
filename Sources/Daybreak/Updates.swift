@@ -37,24 +37,32 @@ import SwiftUI
 
 struct UpdateSettings: View {
     var updates: Updates
+    private enum Policy { case off, check, install }
+    private var policy: Policy {
+        !updates.checks ? .off : updates.downloads ? .install : .check
+    }
+
     var body: some View {
         Section {
-            Toggle(
-                "Check for updates automatically",
-                isOn: Binding(get: { updates.checks }, set: { updates.enableChecks($0) }))
-            Toggle(
-                "Download and install updates automatically",
-                isOn: Binding(
-                    get: { updates.checks && updates.downloads }, set: { updates.enableDownloads($0) }
-                )
-            ).disabled(!updates.checks)
-            Button("Check for Updates…") { updates.check() }.disabled(!updates.canCheck)
-        } header: {
-            Text("Software updates")
+            Picker(
+                "Automatic updates",
+                selection: Binding(
+                    get: { policy },
+                    set: { value in
+                        updates.enableChecks(value != .off)
+                        updates.enableDownloads(value == .install)
+                    })
+            ) {
+                Text("Off").tag(Policy.off)
+                Text("Check only").tag(Policy.check)
+                Text("Check and install").tag(Policy.install)
+            }
         } footer: {
-            Text(
-                "Daybreak checks GitHub Releases every 12 hours while running. Sparkle verifies signed updates and can install them when you quit."
-            )
+            switch policy {
+            case .off: Text("Choose Daybreak → Check for Updates to check manually.")
+            case .check: Text("Daybreak asks before installing an update.")
+            case .install: Text("Daybreak installs downloaded updates when you quit.")
+            }
         }
     }
 }

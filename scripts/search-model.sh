@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pin the exact MiniLM conversion. Only the build machine needs network access.
+# Pin the exact MiniLM conversion. This fixture is only for the offline retrieval test.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 revision=544f204f2eaa2d71361ffc74d6df7170285b286a

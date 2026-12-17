@@ -23,19 +23,19 @@ Use Xcode 26 with Swift 6.2 or newer. In the repository directory, run
 open build/Daybreak.app
 ```
 
-This produces an ad hoc signed app. Swift Package Manager resolves pinned versions of Sparkle and llama.cpp. The build script downloads and verifies a pinned 25 MB MiniLM model once and bundles it with the app. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
+This produces an ad hoc signed app. Swift Package Manager resolves pinned versions of Sparkle and llama.cpp. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
 
 For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./scripts/build-app.sh release --preview`. Both produce **Daybreak Preview** at the same build path with a separate inbox and Keychain service. The first build creates a local signing identity in your login keychain. Subsequent builds reuse it so Keychain can remember your approvals. See [local development](CONTRIBUTING.md#local-preview).
 
 ## Take a two-minute tour
 
-1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team** and click **Simulate send**. Your message appears in the thread immediately. Click **Undo** beneath it within five seconds to keep editing.
+1. Open **November invoice** in the sample inbox. If you have older examples, **Help → Sample Inbox → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team** and click **Simulate send**. Your message appears in the thread immediately. Click **Undo** beneath it within five seconds to keep editing.
 2. Choose **Reply All** in the composer. Review the suggested reply, then edit or dismiss it. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Go → Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
-4. In **Inbox**, choose **Priority** for a shortlist of up to 12 conversations by default, or **All** for every active conversation, newest first. For Gmail, choose **Not Priority** or **Mark as Priority** (⇧P) to [teach Daybreak](docs/TRIAGE.md#priority-learning) what belongs there. **Pin to Priority** keeps a conversation at the top across replies. **Settings → General** controls the list size, recent team mail and which agent reports reach Priority.
+4. In **Inbox**, choose **Priority** for a shortlist of up to 12 conversations, or **All** for every active conversation, newest first. For Gmail, choose **Not Priority** or **Mark as Priority** (⇧P) to [teach Daybreak](docs/TRIAGE.md#priority-learning) what belongs there. **Pin to Priority** keeps a conversation at the top across replies. Priority includes recent direct mail from teammates and agent decisions and alerts.
 5. Press **E** to archive a conversation in Daybreak and **⌘Z** to undo. Archived conversations leave both inbox views and stay searchable. Click the **Inbox** heading to open **Archive**, **Later**, **Hidden** and other mailboxes.
 6. Press **⌘K** and search for Anna. Press **Tab** for actions such as **Discuss with Team**, or **Return** to open the conversation. **⌘F** opens a search field above the reading pane for the full local history. Use **View options** in the sidebar toolbar to filter by account, source, category, unread status or agent reports. Use **View → Layout** to change the row layout or hide previews.
-7. Click the sidebar button or press **⌃⌘S** to switch between the full list and avatars. **View → Sidebar → Automatic** switches to avatars below 1,000 points. Choose **Daybreak → Settings** or press **⌘,** to open Settings. Press **⌘4** for Connections. Connecting an account hides the samples. Show or reset them in **Settings → General**. The **Go** menu includes Follow-ups, Promotions, Later and Hidden.
+7. Click the sidebar button or press **⌃⌘S** to switch between the full list and avatars. **View → Sidebar → Automatic** switches to avatars below 1,000 points. Choose **Daybreak → Settings** or press **⌘,** to open Settings. Press **⌘4** for Connections. Connecting an account hides the samples. Show or reset them in **Help → Sample Inbox**. The **Go** menu includes Follow-ups, Promotions, Later and Hidden.
 
 [How team discussions and customer replies travel over Gmail](docs/CONVERSATIONS.md)
 
@@ -45,7 +45,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 - **Triage.** Gmail starts in Following unless a rule, a tracked request or your own activity takes precedence. AI can flag work and important updates. Gmail labels, list headers and unsubscribe links help sort the initial view. Open a thread to see the reason. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in **Settings → Triage**.
 - **Previews and summaries.** The sidebar shows a snippet of the latest message. When you open a conversation, Apple Intelligence can summarize it on this Mac. Turn off **Summarize messages automatically** in **Settings → General**.
 - **Snooze.** Click the clock on a conversation or in the reader. Choose a preset or **Pick Date & Time…**. In **Go → Later**, the conversations due back soonest appear first. Use the clock again to change the time or choose **Unsnooze**. When the snooze ends, the conversation returns to your inbox unread.
-- **Draft.** Choose Claude Code or Codex for manual drafts in **Settings → Agents → Drafting**. Use **Suggest Reply** in a Gmail conversation or [run an agent on new mail](docs/MCP.md#run-an-agent-on-new-mail) for automatic suggestions. Both use your writing preferences and optional style matching. Only you can send.
+- **Draft.** Choose Claude Code or Codex for manual drafts in **Settings → Agents → Suggested replies**. Use **Suggest Reply** in a Gmail conversation or [run an agent on new mail](docs/MCP.md#run-an-agent-on-new-mail) for automatic suggestions. Both use your writing preferences and optional style matching. Only you can send.
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
 - **Talk to an agent.** Press **⇧⌘N** to start a conversation with Claude Code or Codex in Inbox. The CLI may use a cloud service.
@@ -53,7 +53,9 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 ### Mail and people
 
-Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It then downloads the last 30 days of Inbox and Sent in the background, checking for new mail and changes before each batch. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
+Connect Gmail in **Settings → Connections**. Choose **Add Account → Gmail** for each additional address. Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It then downloads the last 30 days of Inbox and Sent in the background, checking for new mail and changes before each batch. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
+
+To search by meaning, choose **Settings → General → Semantic search → Download & Enable**. Daybreak downloads and verifies MiniLM (25 MB). Keyword search works throughout. Turning semantic search off keeps the model and index. To delete both, click the info button and choose **Remove Model**.
 
 Try **shipping status** in the sample inbox with **⌘F** or **⌘K**. Daybreak can find Parcel Post’s delivery message even though those words don’t appear in it. Word matches come first. **Related** results use an English model that runs offline on this Mac. Open one to jump to the relevant message. Related results fill in as Daybreak indexes your conversations in the background.
 
@@ -61,7 +63,7 @@ To find older mail, press **⌘K** with **All** selected or **⌘F** and type a 
 
 In **To** and **Cc**, Daybreak suggests people you’ve emailed from the selected account. It ranks them by how often and how recently you wrote to them, using sent mail already on this Mac. Google Contacts supplies additional names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
 
-Set a custom photo in **People**. Apple Contacts photos and [BIMI brand logos](docs/CONNECTIONS.md#conversation-photos) are optional under **Settings → Connections**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
+Set a custom photo in **People**. Choose Apple Contacts photos in **Settings → Connections**. Daybreak automatically checks for [BIMI brand logos](docs/CONNECTIONS.md#conversation-photos) when a Gmail sender has no photo. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
 Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts & Documents** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top. Click a recipient to edit the address or add someone else. Start typing at the bottom. Daybreak previews a subject from your first line. Click it to change it, or use **+** to add a subject, Cc or attachments. Check the recipients and files, then click the up arrow or press **⌘Return**.
 
@@ -71,7 +73,7 @@ Select text and choose **More → Add request** to give each recipient a separat
 
 Use **More → Suggest requests** to extract questions from a draft with Claude Code or Codex. Check the owners and dates before adding them. To add a conversation to your own list, choose **••• → Follow-up → Your turn** or **Waiting on others**.
 
-For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its runner needs a separate mailbox. [Agent mailbox setup and pilot checklist](docs/AGENT-MAIL.md)
+For a teammate agent, sync `daybreak-mail` under **Settings → Agents → Manage Skills**. Its runner needs a separate mailbox. [Agent mailbox setup and pilot checklist](docs/AGENT-MAIL.md)
 
 ### Reading email
 
@@ -105,9 +107,9 @@ Daybreak shows incoming items immediately. With cloud triage enabled for Gmail, 
 
 ### Local agents over MCP
 
-Open **Settings → Agents** to add Daybreak to Claude Desktop, ChatGPT Desktop and Codex, Claude Code, Cursor or VS Code. Choose **Try with Samples** to ask about a fictional invoice before sharing your own mail. **Manual setup** provides the command, JSON and TOML for other local apps.
+Open **Settings → Agents → Connected Apps** to add Daybreak to Claude Desktop, ChatGPT Desktop and Codex, Claude Code, Cursor or VS Code. Choose **Try with Samples** to ask about a fictional invoice before sharing your own mail. **Agents → Advanced → Manual setup** provides the command, JSON and TOML for other local apps.
 
-In setup, choose **Install Skill** to give Codex or Claude Code [daybreak-inbox](Resources/Skills/daybreak-inbox/SKILL.md). It explains how to spot unanswered requests, suggest replies and track new mail between runs. Other clients offer **Copy Instructions**. You can also install or update the skill under **Settings → Skills**.
+In setup, choose **Install Skill** to give Codex or Claude Code [daybreak-inbox](Resources/Skills/daybreak-inbox/SKILL.md). It explains how to spot unanswered requests, suggest replies and track new mail between runs. Other clients offer **Copy Instructions**. You can also install or update the skill under **Settings → Agents → Manage Skills**.
 
 Every mailbox starts off. Select **Read only** or **Read and update** for each mailbox you want to share. All processes running as your Mac user share this access while the inbox window is open. Updates allow searchable tags, private notes, local archive and editable reply suggestions. Only you can send.
 
@@ -117,7 +119,7 @@ To [run an agent on new mail](docs/MCP.md#run-an-agent-on-new-mail), choose **Re
 
 ### Notifications from local agents
 
-Open **Settings → Skills** in the app that should receive reports. Choose **Install CLI** and **Test Delivery**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. Install `daybreak-inbox` and `daybreak-mail` separately if needed.
+Open **Settings → Agents → Manage Skills** in the app that should receive reports. Choose **Install CLI**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Check the link with **Agents → Advanced → Test Delivery**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. Install `daybreak-inbox` and `daybreak-mail` separately if needed.
 
 ```sh
 "$HOME/.local/bin/daybreak" notify --attention fyi "Release checks passed" "All 24 tests passed."

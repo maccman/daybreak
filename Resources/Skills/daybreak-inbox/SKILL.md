@@ -11,7 +11,7 @@ Use Daybreak MCP for the user’s connected mailboxes. A report to the Mac owner
 
 Call `list_accounts` first. Select only the requested mailbox or mailboxes. Ask if the choice is ambiguous. Use the exact returned account and conversation IDs together. A request to review email is read-only even with **Read and update** access. When a requested change needs more access, explain the limitation and leave the change to the user.
 
-If tools are missing, check registration under **Daybreak → Settings → Agents** and start a new client session. If `list_accounts` fails or the account is missing, report that the check is incomplete. Check that the matching Daybreak inbox window is open, the mailbox is active and enabled, and **Test Server** succeeds. Never enable access or switch to another account, provider or database to bypass a failure.
+If tools are missing, check registration under **Daybreak → Settings → Agents → Connected Apps** and start a new client session. If `list_accounts` fails or the account is missing, report that the check is incomplete. Check that the matching Daybreak inbox window is open, the mailbox is active and enabled, and **Agents → Advanced → Test Server** succeeds. Never enable access or switch to another account, provider or database to bypass a failure.
 
 ## Find what needs attention
 

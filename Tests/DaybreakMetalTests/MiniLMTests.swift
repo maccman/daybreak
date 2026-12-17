@@ -4,7 +4,7 @@ import Testing
 @testable import DaybreakCore
 @testable import DaybreakMetal
 
-// scripts/search-model.sh prepares the pinned bytes during packaging and in CI.
+// scripts/search-model.sh prepares the pinned bytes for tests and CI.
 // Running swift test alone remains offline.
 private let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .deletingLastPathComponent().appendingPathComponent(".build/" + MiniLM.fileName)

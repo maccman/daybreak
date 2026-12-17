@@ -33,6 +33,7 @@ package actor SemanticSearch {
 
     private let load: @Sendable () -> (any SearchEncoder)?
     private lazy var encoder = load()
+    package var available: Bool { encoder != nil }
     private var documents: [String: Document] = [:]
 
     package init(load: @escaping @Sendable () -> (any SearchEncoder)?) {
@@ -90,13 +91,21 @@ package actor SemanticSearch {
         try Task.checkCancellation()
         var current = Set<String>()
         var pending: [Int] = []
+        var total = 0
+        var done = 0
         for (i, item) in inbox.items.enumerated() where !item.sample || inbox.preferences.showSample {
             current.insert(item.id)
-            if documents[item.id]?.matches(item) != true { pending.append(i) }
+            total += item.posts.count
+            if documents[item.id]?.matches(item) == true {
+                done += item.posts.count
+            } else {
+                pending.append(i)
+            }
         }
         for id in documents.keys where !current.contains(id) { documents[id] = nil }
         pending.sort { inbox.items[$0].date > inbox.items[$1].date }
         guard !pending.isEmpty, let encoder else { return }
+        await progress(done, total)
         let cache = writer.flatMap { try? VectorCache($0.url) }
         var batch: [VectorCache.Entry] = []
         defer { if !batch.isEmpty { writer?.cache(batch) } }
@@ -139,8 +148,9 @@ package actor SemanticSearch {
                     batch.removeAll()
                 }
             }
+            done += item.posts.count
             if offset + 1 == pending.count || last.duration(to: .now) >= .seconds(1) {
-                await progress(offset + 1, pending.count)
+                await progress(done, total)
                 last = .now
             }
         }

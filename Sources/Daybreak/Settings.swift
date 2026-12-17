@@ -64,7 +64,6 @@ struct Connections: View {
 
     private func row(_ connection: Connection) -> some View {
         let source = connection.source
-        let linked = m.db.connections.contains(connection)
         let mailbox = m.db.mailbox(for: connection)
         let account = mailbox?.email
         let book = account.flatMap { m.photos.google[$0] }
@@ -75,13 +74,8 @@ struct Connections: View {
                 Mark(source: source, size: 23).frame(width: 29)
             }
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(source.rawValue).fontWeight(.medium)
-                    if let account {
-                        Text(verbatim: account).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(
-                            account)
-                    }
-                }
+                Text(verbatim: account ?? source.rawValue).fontWeight(.medium)
+                    .lineLimit(1).truncationMode(.middle).help(account ?? source.rawValue)
                 if m.paused(connection) {
                     Text("Sync paused").foregroundStyle(.secondary).font(.callout)
                 } else if let problem = m.issues[connection] {
@@ -93,8 +87,11 @@ struct Connections: View {
                 } else if let mailbox, mailbox.importing {
                     Text(mailbox.importDescription).foregroundStyle(.secondary).font(.callout)
                 } else {
-                    Text(m.lastSync(connection).map { "Synced \($0.formatted())" } ?? source.scope)
-                        .foregroundStyle(.secondary).font(.callout)
+                    Text(
+                        (account == nil ? "" : "Gmail · ")
+                            + (m.lastSync(connection).map { "Synced \($0.formatted())" } ?? source.scope)
+                    )
+                    .foregroundStyle(.secondary).font(.callout)
                 }
                 if let issue = book?.issue {
                     Text(issue).foregroundStyle(.secondary).font(.callout)
@@ -104,82 +101,73 @@ struct Connections: View {
             if m.syncing.contains(connection) || book?.loading == true {
                 ProgressView().controlSize(.small)
             }
-            Group {
-                if linked {
-                    Menu("Manage") {
-                        if !m.paused(connection) {
-                            Button(m.keychainRequired.contains(connection) ? "Allow Access…" : "Sync Now") {
-                                m.refresh(manual: true, only: connection)
-                            }.disabled((m.retries[connection]?.blockedUntil ?? .distantPast) > m.clock)
-                        }
-                        Button(m.paused(connection) ? "Resume Sync" : "Pause Sync") { m.toggleSync(connection) }
-                        if let account {
-                            Button("Refresh Contacts") {
-                                Task {
-                                    do {
-                                        let credential = try await m.access.read(connection, true)
-                                        guard m.db.mailbox(for: account)?.id == connection, !m.paused(connection) else {
-                                            return
-                                        }
-                                        m.photos.refresh(
-                                            account: account, credential: credential, transport: m.access.transport)
-                                    } catch { m.error = error.localizedDescription }
-                                }
-                            }.disabled(book?.loading == true || m.paused(connection))
-                        }
-                        Button("Reconnect…") { selected = Setup(source: source, reconnecting: connection) }
-                        Button("Disconnect and Remove Data…", role: .destructive) { removing = connection }
-                    }.fixedSize()
-                } else {
-                    Button("Connect…") {
-                        openingInbox = source == .gmail
-                        selected = Setup(source: source)
-                    }
+            if let account {
+                Toggle("External AI for \(account)", isOn: externalAutomation(for: connection))
+                    .labelsHidden().frame(width: 82)
+            }
+            Menu("Manage") {
+                if !m.paused(connection) {
+                    Button(m.keychainRequired.contains(connection) ? "Allow Access…" : "Sync Now") {
+                        m.refresh(manual: true, only: connection)
+                    }.disabled((m.retries[connection]?.blockedUntil ?? .distantPast) > m.clock)
                 }
-            }.disabled(
+                Button(m.paused(connection) ? "Resume Sync" : "Pause Sync") { m.toggleSync(connection) }
+                if let account {
+                    Button("Refresh Contacts") {
+                        Task {
+                            do {
+                                let credential = try await m.access.read(connection, true)
+                                guard m.db.mailbox(for: account)?.id == connection, !m.paused(connection) else {
+                                    return
+                                }
+                                m.photos.refresh(
+                                    account: account, credential: credential, transport: m.access.transport)
+                            } catch { m.error = error.localizedDescription }
+                        }
+                    }.disabled(book?.loading == true || m.paused(connection))
+                }
+                Button("Reconnect…") { selected = Setup(source: source, reconnecting: connection) }
+                Button("Disconnect and Remove Data…", role: .destructive) { removing = connection }
+            }.fixedSize().frame(width: 92, alignment: .trailing).disabled(
                 m.syncing.contains(connection)
                     || (source == .gmail && (m.posting != nil || m.checking != nil))
                     || m.db.items.contains { $0.source == source && m.sending.contains($0.id) }
             )
-            .accessibilityLabel((linked ? "Manage " : "Connect ") + (account ?? source.rawValue))
+            .accessibilityLabel("Manage " + (account ?? source.rawValue))
         }.padding(.vertical, 3)
     }
 
     var body: some View {
         Form {
             Section {
-                ForEach(Source.services) { source in
-                    if source == .gmail, !m.db.mailboxes.isEmpty {
-                        ForEach(m.db.mailboxes) { mailbox in row(mailbox.id) }
-                        Button("Add Gmail Account…", systemImage: "plus") { selected = Setup(source: .gmail) }
-                    } else {
-                        row(.service(source))
+                ForEach(m.db.mailboxes) { row($0.id) }
+                ForEach(Source.services.filter { $0 != .gmail && m.db.services.contains($0) }) { row(.service($0)) }
+                Menu {
+                    ForEach(Source.services.filter { $0 == .gmail || !m.db.services.contains($0) }) { source in
+                        Button(source.rawValue) {
+                            openingInbox = source == .gmail && m.db.mailboxes.isEmpty
+                            selected = Setup(source: source)
+                        }
                     }
-                }
-                if !m.db.connections.isEmpty {
-                    LabeledContent("Connected accounts") {
-                        Text("\(m.db.connections.count)").foregroundStyle(.secondary)
-                        Button("Sync Now", systemImage: "arrow.clockwise") { m.refresh(manual: true) }
-                            .disabled(m.db.connections.allSatisfy { m.syncing.contains($0) || m.paused($0) })
-                    }
-                }
+                } label: {
+                    Label("Add Account", systemImage: "plus")
+                }.fixedSize()
             } header: {
-                Text("Accounts")
-            } footer: {
-                Text("Daybreak stores credentials in Keychain.")
-            }
-
-            if !m.db.mailboxes.isEmpty {
-                Section {
-                    ForEach(m.db.mailboxes) { box in
-                        Toggle(box.email, isOn: externalAutomation(for: box.id))
+                HStack(spacing: 12) {
+                    Text("Accounts")
+                    Spacer()
+                    if !m.db.mailboxes.isEmpty {
+                        Text("External AI").frame(width: 82)
+                        Color.clear.frame(width: 92, height: 1)
                     }
-                } header: {
-                    Text("External AI automation for Gmail")
-                } footer: {
+                }
+            } footer: {
+                if !m.db.mailboxes.isEmpty {
                     Text(
-                        "Allow cloud or CLI triage and agents on new mail when enabled in Settings. These can send message text to a provider. On-device sorting works either way."
+                        "External AI lets agents and cloud triage share mail with providers. Choose what they can do in Agents and Triage. On-device sorting works either way."
                     )
+                } else {
+                    Text("Daybreak stores credentials in Keychain.")
                 }
             }
 
@@ -194,21 +182,14 @@ struct Connections: View {
                         .foregroundStyle(.secondary)
                 }
             } header: {
-                Text("Contact photos")
+                Text("Sender photos")
             } footer: {
                 if m.useMacPhotos && m.photos.localAccess != .authorized {
                     Text("Allow Daybreak to access Contacts in System Settings → Privacy & Security → Contacts.")
-                } else {
-                    Text("Daybreak matches photos by email address on this Mac. Custom photos in People take priority.")
                 }
-            }
-
-            if !m.db.mailboxes.isEmpty {
-                Section {
-                    Toggle("Show BIMI brand logos", isOn: $m.useBrandLogos)
-                } footer: {
+                if !m.db.mailboxes.isEmpty {
                     Text(
-                        "When a photo is missing, Daybreak can look up authenticated sender domains with Google Public DNS. Brand certificate hosts can see your IP address and when you view mail."
+                        "For missing photos, Daybreak looks up authenticated sender domains with Google Public DNS. Brand certificate hosts can see your IP address and when you view mail."
                     )
                 }
             }
@@ -219,15 +200,6 @@ struct Connections: View {
                         .textFieldStyle(.roundedBorder)
                 } footer: {
                     Text("This query controls which Slack messages appear in your inbox.")
-                }
-            }
-            if m.db.preferences.showSample {
-                Section {
-                    LabeledContent("Sample inbox") {
-                        Button("Manage Samples…") { m.settingsSection = .general }
-                    }
-                } footer: {
-                    Text("Connecting an account hides sample conversations. You can show them again in General.")
                 }
             }
         }.sheet(
@@ -436,131 +408,85 @@ struct PreferencesView: View {
             Tab("Triage", systemImage: "tray.2", value: SettingsSection.triage) {
                 TriageSettings(m: m)
             }
-            Tab("Skills", systemImage: "puzzlepiece.extension", value: SettingsSection.skills) {
-                SkillsView(m: m)
-            }
         }
         .formStyle(.grouped)
-        .frame(width: 620, height: 560)
+        .frame(width: 620, height: m.settingsSection == .general ? 450 : 560)
+    }
+}
+
+struct SettingsSheet<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.title2.bold()).padding(.horizontal, 20).padding(.top, 18)
+            content().formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }.padding(.horizontal, 20).padding(.bottom, 16)
+        }.frame(width: 580, height: 470)
     }
 }
 
 private struct GeneralSettings: View {
     @Bindable var m: Model
-    @State private var reset = false
-    @State private var shortcuts = false
-    private var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Development"
-    }
-
     var body: some View {
         Form {
-            Section {
-                AppearancePicker(selection: $m.db.preferences.appearance)
-                SidebarPicker()
-                LabeledContent("Keyboard shortcuts") {
-                    Button("View Shortcuts…") { shortcuts = true }
-                }
-            }
-            Section {
+            Section { AppearancePicker(selection: $m.db.preferences.appearance) }
+            Section("Inbox") {
                 Picker("Check for messages", selection: $m.db.preferences.refreshSchedule) {
                     Text("Automatically").tag(RefreshSchedule.automatic)
                     Text("Manually").tag(RefreshSchedule.minutes(0))
-                    Text("Every minute").tag(RefreshSchedule.minutes(1))
-                    ForEach([5, 10, 30, 60], id: \.self) {
-                        Text("Every \($0) minutes").tag(RefreshSchedule.minutes($0))
+                }
+                if m.summaries.available() {
+                    Toggle(isOn: $m.automaticSummaries) {
+                        Text("Summarize messages automatically")
+                        Text("Apple Intelligence runs on this Mac when you open a conversation.")
                     }
                 }
-                if m.db.preferences.refreshSchedule == .automatic {
-                    Text(
-                        "Daybreak checks Gmail every 10 seconds while active and every minute in the background. Other services refresh every 10 minutes."
-                    )
-                    .font(.callout).foregroundStyle(.secondary)
-                }
-                Picker(
-                    "Conversations before Show More",
-                    selection: Binding(
-                        get: { m.priorityPageSize }, set: { m.db.preferences.inboxLimit = $0 })
-                ) {
-                    ForEach([6, 12, 24], id: \.self) { size in Text("\(size)").tag(size) }
-                }
-                Picker(
-                    "Agent reports",
-                    selection: Binding(
-                        get: { m.db.preferences.agentVisibility ?? .decisions },
-                        set: { m.db.preferences.agentVisibility = $0 })
-                ) {
-                    ForEach(AgentVisibility.allCases, id: \.self) { choice in
-                        Text(choice == .stream ? "Keep out of Priority" : choice.rawValue).tag(choice)
-                    }
-                }
-                Toggle(
-                    "Include recent emails from teammates",
-                    isOn: Binding(
-                        get: { m.db.preferences.includeRecentTeam != false },
-                        set: { m.db.preferences.includeRecentTeam = $0 }))
-                Text(
-                    "Include direct mail from teammates in People for three days. Pinned conversations stay at the top of Priority. All shows active conversations in time order."
-                )
-                .font(.callout).foregroundStyle(.secondary)
-                Toggle("Summarize messages automatically", isOn: $m.automaticSummaries)
-                Text(
-                    m.summaries.available()
-                        ? "Apple Intelligence summarizes conversations on this Mac when you open them."
-                        : "Apple Intelligence is unavailable on this Mac."
-                )
-                .font(.callout).foregroundStyle(.secondary)
-                Toggle("Show sample inbox", isOn: $m.db.preferences.showSample)
-                LabeledContent("Sample conversations") {
-                    Button("Reset Samples…") { reset = true }
-                }
-            } header: {
-                Text("Inbox")
-            } footer: {
-                Text(
-                    "Sample replies stay on this Mac. Asking an agent shares the conversation with its command-line tool."
-                )
+                SemanticRow(model: m)
             }
             if m.updates.configured { UpdateSettings(updates: m.updates) }
-            Section {
-                HStack(spacing: 10) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Daybreak").font(.headline)
-                        Text("Version \(version)").font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let repo = Bundle.main.object(forInfoDictionaryKey: "DaybreakRepository") as? String,
-                        !repo.isEmpty, let url = URL(string: "https://github.com/\(repo)/releases/latest")
-                    {
-                        Link("Latest Release", destination: url)
-                    }
-                }
-                LabeledContent("Local data") {
-                    Button("Show in Finder") {
-                        m.save()
-                        NSWorkspace.shared.open(LocalPaths.support)
-                    }.help(LocalPaths.support.path)
-                }
-            }
         }
-        .sheet(isPresented: $shortcuts) { KeysView() }
-        .alert("Reset sample threads?", isPresented: $reset) {
-            Button("Reset", role: .destructive) {
-                m.clearSampleNavigation()
-                for item in m.db.items where item.sample {
-                    m.jobs[item.id]?.cancel()
-                    m.summaries.cancel(id: item.id)
+    }
+}
+
+struct SampleSettings: View {
+    @Bindable var m: Model
+    @Environment(\.dismiss) private var dismiss
+    @State private var reset = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Sample Inbox").font(.title2.bold())
+            Toggle("Show sample inbox", isOn: $m.db.preferences.showSample)
+                .onChange(of: m.db.preferences.showSample) { _, shown in
+                    if !shown { m.clearSampleNavigation() }
                 }
-                m.db.items.removeAll { $0.sample }
-                m.db.items += Samples.make()
-                m.db.preferences.showSample = true
+            Text("Sample replies stay on this Mac. Asking an agent shares the conversation with its command-line tool.")
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Reset Samples…") { reset = true }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Changes to sample threads will be lost. Connected accounts are unaffected.")
-        }
+        }.padding(24).frame(width: 400)
+            .alert("Reset sample threads?", isPresented: $reset) {
+                Button("Reset", role: .destructive) {
+                    m.clearSampleNavigation()
+                    for item in m.db.items where item.sample {
+                        m.jobs[item.id]?.cancel()
+                        m.summaries.cancel(id: item.id)
+                    }
+                    m.db.items.removeAll { $0.sample }
+                    m.db.items += Samples.make()
+                    m.db.preferences.showSample = true
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Changes to sample threads will be lost. Connected accounts are unaffected.")
+            }
     }
 }
 

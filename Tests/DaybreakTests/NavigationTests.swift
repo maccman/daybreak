@@ -299,7 +299,6 @@ import Testing
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let existing = Model(folder: folder)
-    existing.useBrandLogos = true
     existing.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
     let mailbox = existing.db.mailboxes[0]
     existing.db.items = [
@@ -316,7 +315,7 @@ import Testing
     let model = Model(folder: folder)
     defer { model.stop() }
     #expect(model.restoringGmail && !model.canPrepareMail)
-    #expect(model.useBrandLogos && !model.photos.useBrandLogos)
+    #expect(!model.photos.useBrandLogos)
     #expect(model.rows.map(\.id) == [mailbox.threadID("cached")])
     await model.restoreGmail { source, interactive in
         #expect(source == mailbox.id && !interactive)
