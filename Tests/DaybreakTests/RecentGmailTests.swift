@@ -84,7 +84,9 @@ import Testing
 
     let restored = Model(folder: folder, access: access)
     defer { restored.stop() }
-    #expect(restored.nextImport == history.mailbox.nextBatch)
+    #expect(restored.nextRefresh == nil)
+    await restored.restoreGmail { _, _ in Credential(token: "fixture") }
+    #expect(restored.nextRefresh == history.mailbox.nextBatch)
     let mixed = try await sync(restored)
     #expect(mixed.items.first?.id == box.threadID("t998") && mixed.arrivals == [box.threadID("t998")])
     #expect(mixed.items.count == 8 && mixed.mailbox.processed == 15)

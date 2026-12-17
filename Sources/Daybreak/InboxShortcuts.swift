@@ -1,12 +1,32 @@
 import AppKit
 import DaybreakCore
 
+@MainActor extension NSEvent {
+    var shortcutModifiers: ModifierFlags {
+        modifierFlags.intersection([.command, .control, .option, .shift])
+    }
+
+    var sendsAndArchives: Bool {
+        (keyCode == 36 || keyCode == 76) && shortcutModifiers == [.command, .shift] && !isARepeat
+            && (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
+    }
+
+    // Consume Escape before a sheet's Cancel or Save & Close key equivalent.
+    func leaveEditor(_ editor: NSText? = nil) -> Bool {
+        guard keyCode == 53, shortcutModifiers.isEmpty, let editor = editor ?? window?.firstResponder as? NSText,
+            editor.isEditable, (editor as? NSTextView)?.hasMarkedText() != true
+        else { return false }
+        window?.makeFirstResponder(nil)
+        return true
+    }
+}
+
 extension Model {
     // Keep single keys local to the inbox. A menu key equivalent would also fire while typing.
     func handleInboxKey(_ event: NSEvent, editor: NSText?) -> Bool {
         // Only send the query in the focused search field. In particular, a
         // command in Quick Lookup must never submit a conversation search behind it.
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let modifiers = event.shortcutModifiers
         if modifiers == [.command, .shift],
             event.charactersIgnoringModifiers?.lowercased() == "f"
         {
@@ -22,6 +42,19 @@ extension Model {
         else { return false }
 
         let key = event.charactersIgnoringModifiers?.lowercased()
+        if key == "z", modifiers == .command || modifiers.subtracting(.shift).isEmpty {
+            guard !event.isARepeat else { return false }
+            if let editor, editor.isEditable {
+                // Send keeps the next-message field focused. Once typing starts, leave undo to AppKit.
+                guard modifiers == .command, let pendingSend,
+                    firstMessage != nil || pendingSend.outgoing.belongs(to: item),
+                    editor.string.isEmpty, (editor as? NSTextView)?.hasMarkedText() != true
+                else { return false }
+            }
+            guard pendingSend != nil || (firstMessage == nil && !undoHistory.isEmpty) else { return false }
+            undo()
+            return true
+        }
         if key == "g", modifiers == .command || modifiers == [.command, .shift],
             editor?.isEditable != true, firstMessage == nil, gmailSearch?.openingID == nil,
             let search = readerSearch, search.matches.count > 1
@@ -40,19 +73,11 @@ extension Model {
                 open(first.id)
                 return true
             }
-            if escape, route.page != .people {
-                event.window?.makeFirstResponder(nil)
-                return true
-            }
-            return false
+            return route.page != .people && event.leaveEditor(editor)
         }
 
         // Holding a key may scroll the list, but must never archive the next row too.
         if event.isARepeat, ![125, 126].contains(event.keyCode), key != "j", key != "k" { return false }
-        if key == "z", let pendingSend {
-            undoSend(pendingSend.id)
-            return true
-        }
         if firstMessage != nil {
             guard escape else { return false }
             leaveNewMessage()
@@ -79,10 +104,6 @@ extension Model {
             }
             return true
         }
-        if key == "z", reversal != nil {
-            undo()
-            return true
-        }
         guard let target = active else { return false }
         if event.keyCode == 125 || key == "j" {
             step(1)
@@ -105,7 +126,7 @@ extension Model {
         case "e" where item.bucket == .closed: move(item, to: .needs)
         case "e": move(item, to: .closed, advance: true)
         case "l" where shift: customSnooze = item
-        case "l": snooze(item, until: Snooze.tomorrow())
+        case "l": snooze(item, until: Snooze.tomorrow(), advance: true)
         case "h" where item.bucket != .hidden: move(item, to: .hidden)
         case "i" where shift:
             if item.unread { toggleRead(item) }

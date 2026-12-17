@@ -128,7 +128,9 @@ struct ConversationRow: View {
             // No contact photo or brand lookup for undownloaded Gmail results.
             ContactAvatar(name: sender, size: avatarSize)
         } else if let hit {
-            ContactAvatar(name: hit.author, email: hit.post.mail?.from, agent: hit.agent, size: avatarSize)
+            ContactAvatar(
+                name: hit.author, email: m.related[item.id] == nil ? hit.post.mail?.from : nil, agent: hit.agent,
+                size: avatarSize)
         } else if let match {
             ContactAvatar(name: sender, email: match.mail?.from, size: avatarSize)
         } else {
@@ -337,7 +339,11 @@ struct SearchResultGroup: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(item.title, highlighting: m.searchPhrase).lineLimit(1).help(item.title)
-                        Text(hits.count == 1 ? "· 1 match" : "· \(hits.count) matches").fixedSize()
+                        if m.related[item.id] != nil {
+                            Text("· Related").fixedSize().help("Similar meaning on this Mac")
+                        } else {
+                            Text(hits.count == 1 ? "· 1 match" : "· \(hits.count) matches").fixedSize()
+                        }
                     }.font(.callout.weight(.semibold))
                     if !item.sample, let account = item.mailAccount, m.db.mailboxes.count > 1,
                         m.route.filters.mailAccount == nil

@@ -94,12 +94,10 @@ struct ThreadRequests: View {
                         if request.outgoing && request.open {
                             ForEach(request.candidates) { post in
                                 Button("Link reply · " + String(post.readableText.prefix(42))) {
-                                    m.edit(item.id) { current in
-                                        var links = current.linkedResponses ?? [:]
-                                        links[post.id] = request.id
-                                        current.linkedResponses = links
-                                    }
-                                    m.notify("Linked this reply on your Mac")
+                                    var links = item.linkedResponses ?? [:]
+                                    links[post.id] = request.id
+                                    m.change(
+                                        item, \.linkedResponses, to: links, notice: "Linked this reply on your Mac")
                                 }.help("Confirm that this reply answers the selected request")
                             }
                         }
@@ -113,8 +111,7 @@ struct ThreadRequests: View {
                         } else if request.open && !item.sample {
                             if request.privateOnly {
                                 Button("Stop tracking") {
-                                    m.edit(item.id) { $0.stopTracking(request.id) }
-                                    m.notify("Stopped tracking on this Mac")
+                                    m.stopTracking(request.id, in: item)
                                 }
                             } else if request.outgoing {
                                 HStack {

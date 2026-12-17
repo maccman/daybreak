@@ -81,8 +81,8 @@ struct PeopleView: View {
         ) { people in
             Button("Add Contacts") {
                 do {
-                    m.db.directory = try Identity.validated(m.db.people + people)
-                    m.save()
+                    let updated = try Identity.validated(m.db.people + people)
+                    m.updatePeople(updated, teammates: m.db.teammates, notice: "Contacts imported")
                 } catch { m.error = error.localizedDescription }
             }
             Button("Cancel", role: .cancel) {}
@@ -94,9 +94,9 @@ struct PeopleView: View {
             presenting: removing
         ) { person in
             Button("Remove", role: .destructive) {
-                m.db.teammates?.remove(person.email)
-                m.db.directory?.removeAll { $0.handle == person.handle }
-                m.save()
+                let remaining = m.db.people.filter { $0.handle != person.handle }
+                m.updatePeople(
+                    remaining, teammates: m.db.teammates?.subtracting([person.email]), notice: "Contact removed")
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -175,9 +175,7 @@ struct ContactEditor: View {
                             members.remove(previous.email)
                         }
                         if onTeam && person.kind != .group { members.insert(email) } else { members.remove(email) }
-                        m.db.directory = updated
-                        m.db.teammates = members
-                        m.save()
+                        m.updatePeople(updated, teammates: members, notice: "Contact saved")
                         dismiss()
                     } catch { issue = error.localizedDescription }
                 }.keyboardShortcut(.defaultAction)

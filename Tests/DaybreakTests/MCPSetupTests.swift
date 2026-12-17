@@ -184,3 +184,30 @@ private struct SetupFixture {
         #expect(m.db.mcpAccounts.isEmpty)
     }
 }
+
+@Test func mcpSkillDestinationsMatchSettingsAndKeepOtherClientsManual() throws {
+    #expect(MCPClient.codex.skillFolder?.relativePath == ".agents/skills")
+    #expect(MCPClient.claude.skillFolder?.relativePath == ".claude/skills")
+    for client in [MCPClient.desktop, .cursor, .code, .manual] {
+        #expect(client.skillFolder == nil)
+    }
+    let fixture = SetupFixture()
+    defer { fixture.cleanup() }
+    let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Resources/Skills")
+    let instructions = try SkillLibrary.inboxInstructions(in: source)
+    for tool in MCPTool.allCases {
+        #expect(instructions.contains(tool.rawValue))
+    }
+    for client in [MCPClient.codex, .claude] {
+        let path = try #require(client.skillFolder?.relativePath)
+        let library = SkillLibrary(
+            source: source, destination: fixture.home.appendingPathComponent(path),
+            support: fixture.home.appendingPathComponent("Support"))
+        let copy = library.inspect(.inbox)
+        #expect(copy.status == .missing)
+        try library.sync([copy])
+        #expect(library.inspect(.inbox).status == .current)
+        #expect(library.scan().filter { $0.skill != .inbox }.allSatisfy { $0.status == .missing })
+    }
+}

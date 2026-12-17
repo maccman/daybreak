@@ -49,7 +49,8 @@ private func unexpectedService() async throws -> Service {
     }
 }
 
-@Test @MainActor func undoReturnsToTheExactReplyAndKeepsTheTeamDraft() async throws {
+@Test(arguments: [false, true]) @MainActor
+func undoReturnsToTheExactReplyAndKeepsTheTeamDraft(archive: Bool) async throws {
     try await withInbox { model in
         var item = Samples.support()
         let mode = Audience.customer(postID: item.posts[0].id)
@@ -59,8 +60,9 @@ private func unexpectedService() async throws -> Service {
         model.db.items = [item]
         model.open(item.id)
         let draft = try model.db.conversation(for: item).draft(for: mode)
-        try model.queueSend(draft, service: unexpectedService)
+        try model.queueSend(draft, archive: archive, service: unexpectedService)
         let pending = try #require(model.pendingSend)
+        #expect(pending.outgoing.archive == archive && model.item?.inInbox == true)
         let preview = try #require(model.outgoing(in: item)?.post)
         #expect(preview.mine && preview.text == "To Anna")
         #expect(preview.mail?.to == ["anna@pine.example"] && preview.mail?.cc == [])
@@ -71,7 +73,7 @@ private func unexpectedService() async throws -> Service {
         model.undoSend(pending.id)
         await pending.job.value
         #expect(model.outgoing(in: item) == nil)
-        #expect(model.item?.posts == item.posts)
+        #expect(model.item?.posts == item.posts && model.item?.inInbox == true)
         #expect(model.focusCompose == Model.ComposeFocus(thread: item.id, audience: mode))
         let restored = try #require(model.item)
         #expect(try model.db.conversation(for: restored).draft(for: mode, id: draft.id) == draft)
@@ -80,13 +82,15 @@ private func unexpectedService() async throws -> Service {
     }
 }
 
-@Test @MainActor func simulatedSendWaitsAndPostsOnlyOnceLocally() async throws {
+@Test(arguments: [false, true]) @MainActor
+func simulatedSendWaitsAndPostsOnlyOnceLocally(archive: Bool) async throws {
     try await withInbox { model in
         var item = Samples.support()
         item.write("Team update", for: .team)
         model.db.items = [item]
+        model.open(item.id)
         let draft = try model.db.conversation(for: item).draft(for: .team)
-        try model.queueSend(draft, delay: .milliseconds(30), service: unexpectedService)
+        try model.queueSend(draft, archive: archive, delay: .milliseconds(30), service: unexpectedService)
         let pending = try #require(model.pendingSend)
         let preview = try #require(model.outgoing(in: item)?.post)
         #expect(draft.thread == nil && model.db.conversation(for: item).internalPost(preview))
@@ -101,6 +105,12 @@ private func unexpectedService() async throws -> Service {
         #expect(model.db.items[0].posts.last?.text == draft.text)
         #expect(model.db.items[0].text(for: .team).isEmpty)
         #expect(model.db.drafts.isEmpty && model.posting == nil && model.error == nil)
+        #expect((model.db.items[0].bucket == .closed) == archive)
+        #expect((model.item == nil) == archive)
+        if archive {
+            model.undo()
+            #expect(model.item?.inInbox == true && model.item?.posts.last?.text == draft.text)
+        }
     }
 }
 
@@ -133,7 +143,8 @@ private func unexpectedService() async throws -> Service {
     }
 }
 
-@Test @MainActor func syncCanReplaceThePreviewBeforeTheSendRequestReturns() async throws {
+@Test(arguments: [false, true]) @MainActor
+func syncCanReplaceThePreviewBeforeTheSendRequestReturns(archive: Bool) async throws {
     try await withInbox { model in
         let account = newDraft(model).from
         var item = Samples.support()
@@ -149,15 +160,14 @@ private func unexpectedService() async throws -> Service {
         post.id = "sent"
         sent.posts.append(post)
         sent.revision = post.id
-        try model.queueSend(draft, delay: .zero) { [sent] in
+        try model.queueSend(draft, archive: archive, delay: .zero) { [sent] in
             Service(
                 token: "fixture",
                 transport: Transport { request in
                     if request.httpMethod == "POST" {
                         await MainActor.run {
                             #expect(model.outgoing(in: sent)?.post.text == draft.text)
-                            model.reconcile([sent])
-                            model.merge([sent])
+                            model.mergeMail([sent])
                             #expect(model.outgoing(in: sent) == nil && model.posting == draft.id)
                         }
                         return Data(#"{"id":"sent","threadId":"invoice"}"#.utf8)
@@ -169,6 +179,7 @@ private func unexpectedService() async throws -> Service {
         await pending.job.value
         #expect(model.error == nil && model.posting == nil && model.db.drafts.isEmpty)
         #expect(model.lookup(item.id)?.posts == sent.posts)
+        #expect((model.lookup(item.id)?.bucket == .closed) == archive)
     }
 }
 
@@ -247,7 +258,7 @@ private func unexpectedService() async throws -> Service {
     try await withInbox { model in
         let draft = newDraft(model)
         let url = model.store.url
-        try model.queueSend(draft, delay: .milliseconds(30)) {
+        try model.queueSend(draft, archive: true, delay: .milliseconds(30)) {
             #expect(model.pendingSend == nil && model.db.drafts == [draft])
             return Service(
                 token: "fixture",
@@ -270,16 +281,23 @@ private func unexpectedService() async throws -> Service {
         #expect(SuspendingClock.now >= pending.deadline)
         #expect(model.error?.contains("Delivery unconfirmed") == true)
         #expect(model.db.drafts.first?.attempted != nil && model.posting == nil)
+        var attempt = try #require(model.db.drafts.first)
+        #expect(attempt.archiveAfterSend == true)
+        attempt.missingFromSentAt = .now
+        #expect(try attempt.retryCopy().archiveAfterSend == nil)
         model.undoSend(pending.id)
         #expect(model.composing == nil)
         #expect(throws: Problem.self) { try model.queueSend(draft, service: unexpectedService) }
     }
 }
 
-@Test @MainActor func sentMailReconcilesTheDraftAfterTheCountdown() async throws {
+@Test(arguments: [false, true]) @MainActor
+func sentMailReconcilesTheDraftAfterTheCountdown(archive: Bool) async throws {
     try await withInbox { model in
         let draft = newDraft(model)
-        try model.queueSend(draft, delay: .zero) {
+        let original = try #require(model.db.items.first)
+        model.open(original.id)
+        try model.queueSend(draft, archive: archive, delay: .zero) {
             Service(
                 token: "fixture",
                 transport: Transport { request in
@@ -304,11 +322,15 @@ private func unexpectedService() async throws -> Service {
                     return Data(#"{"messages":[{"id":"sent","labelIds":["SENT"],"snippet":"Delivered"}]}"#.utf8)
                 })
         }
+        if archive { model.previewSendID = draft.id }
         let pending = try #require(model.pendingSend)
         await pending.job.value
         #expect(model.posting == nil && model.error == nil)
         #expect(model.db.drafts.isEmpty)
-        #expect(model.lookup(model.db.mailboxes[0].threadID("reply"))?.posts.last?.id == "sent")
+        let sent = try #require(model.lookup(model.db.mailboxes[0].threadID("reply")))
+        #expect(sent.posts.last?.id == "sent")
+        #expect((sent.bucket == .closed) == archive)
+        #expect(model.item?.id == original.id && model.item?.bucket == original.bucket)
     }
 }
 
@@ -452,8 +474,7 @@ private func unexpectedService() async throws -> Service {
                             #expect(input.wrappedValue == "Second reply")
                             #expect(model.db.drafts.first { $0.attempted != nil }?.text == "First reply")
                             input.wrappedValue = "Edited while sending"
-                            model.reconcile([sent])
-                            model.merge([sent])
+                            model.mergeMail([sent])
                             input.wrappedValue = "Late commit"
                             #expect(model.outgoing(in: sent) == nil && model.posting == draft.id)
                         }
@@ -467,5 +488,61 @@ private func unexpectedService() async throws -> Service {
         await pending.job.value
         #expect(model.error == nil && model.posting == nil && model.db.drafts.isEmpty)
         #expect(model.lookup(item.id)?.text(for: mode) == "Edited while sending")
+    }
+}
+
+@Test(arguments: [false, true]) @MainActor
+func delayedTeamSendArchivesOnlyTheReviewedConversation(newerReply: Bool) async throws {
+    try await withInbox { model in
+        _ = newDraft(model)
+        let box = model.db.mailboxes[0]
+        model.db.teammates = ["maya@studio.example", "finance@studio.example"]
+        var root = Samples.support()
+        root.id = box.threadID("invoice")
+        root.destination = .gmail(
+            thread: "invoice", to: "anna@pine.example", messageID: "<one@pine.example>", subject: root.title)
+        root.posts = [root.posts[0]]
+        root.revision = root.posts[0].id
+        root.write("Checking with the team", for: .team)
+        let other = try #require(model.db.items.first { $0.source == .slack })
+        model.db.items = [root, other]
+        model.open(root.id)
+        let draft = try model.db.conversation(for: root).draft(for: .team)
+        try model.queueSend(draft, archive: true, delay: .zero) {
+            Service(
+                token: "fixture",
+                transport: Transport { request in
+                    if request.httpMethod == "POST" {
+                        return Data(#"{"id":"sent","threadId":"team"}"#.utf8)
+                    }
+                    return Data(#"{"messages":[]}"#.utf8)
+                })
+        }
+        let pending = try #require(model.pendingSend)
+        await pending.job.value
+        #expect(model.item?.inInbox == true)
+        let attempt = try #require(model.store.load().drafts.first)
+        #expect(attempt.accepted == "sent" && attempt.archiveAfterSend == true)
+        model.open(other.id)
+        var team = root
+        team.id = box.threadID("team")
+        team.destination = .gmail(
+            thread: "team", to: draft.to, messageID: draft.messageID, subject: draft.subject)
+        team.posts = [try draft.outgoingPost()]
+        team.posts[0].id = "sent"
+        team.posts[0].mail?.teamReference = draft.intent?.teamReference
+        team.revision = "sent"
+        if newerReply {
+            var reply = root.posts[0]
+            reply.date = team.date.addingTimeInterval(1)
+            reply.id = "new"
+            root.posts.append(reply)
+            root.revision = reply.id
+        }
+        model.mergeMail([team, root])
+        #expect(model.conversations.parent[team.id] == root.id)
+        #expect((model.lookup(root.id)?.bucket == .closed) == !newerReply)
+        #expect(model.lookup(team.id)?.bucket != .closed && model.db.drafts.isEmpty)
+        #expect(model.item?.id == other.id && model.item?.bucket == other.bucket)
     }
 }

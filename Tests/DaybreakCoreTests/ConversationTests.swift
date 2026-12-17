@@ -769,3 +769,22 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     #expect(phrase.excerpt(in: "legal new name") == nil)
     #expect(phrase.excerpt(in: "LEGAL NAME") == "LEGAL NAME")
 }
+
+@Test func relatedTeamMessageUsesRootAccountAndAudience() async throws {
+    var inbox = mailbox(linked: true)
+    inbox.items[1].posts[0].text = "refund"
+    inbox.items[0].unread = false
+    inbox.items[1].unread = true
+    let semantic = SemanticSearch { TestEncoder() }
+    let index = ConversationIndex(items: inbox.items, team: inbox.team)
+    try await semantic.update(inbox)
+    let hits = try await semantic.related("money back", in: inbox, index: index)
+    #expect(hits.map(\.item.id) == [inbox.items[0].id])
+    let match = try #require(hits.first?.match)
+    let conversation = inbox.conversation(for: inbox.items[0])
+    let messages = conversation.matches(try #require(SearchPhrase("money back")), related: match)
+    #expect(messages.count == 1 && messages.first?.audience == .team)
+    var unread = InboxFilters()
+    unread.unreadOnly = true
+    #expect(try await semantic.related("money back", in: inbox, index: index, filters: unread).isEmpty)
+}

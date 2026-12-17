@@ -136,6 +136,13 @@ struct Sidebar: View {
             if m.route.page == .search {
                 Text("Search Results").font(.system(size: 19, weight: .bold))
                 Spacer()
+                if let progress = m.indexing {
+                    ProgressView(value: Double(progress.done), total: Double(progress.total))
+                        .progressViewStyle(.circular).controlSize(.small)
+                        .accessibilityLabel("Indexing messages on this Mac")
+                        .help(
+                            "Indexing messages on this Mac for related results (\(progress.done) of \(progress.total))")
+                }
             } else {
                 Menu {
                     destination(.inbox, "tray")

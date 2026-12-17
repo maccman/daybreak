@@ -176,6 +176,7 @@ struct LookupRow: Identifiable {
         var generation: Int
     }
     private var hits: [String] = []
+    private(set) var related: [String: RelatedMessage] = [:]
     private var completed: Request?
     private(set) var searching = false
 
@@ -185,13 +186,15 @@ struct LookupRow: Identifiable {
             account: scope == .all ? m.route.filters.mailAccount : nil, generation: m.dbGeneration)
     }
 
+    func current(in m: Model) -> Bool { completed == request(in: m) }
+
     func search(in m: Model) async {
         let key = request(in: m)
         guard key.scope != .commands else {
             searching = false
             return
         }
-        searching = true
+        searching = completed != key
         let filter: InboxSearch.Scope
         switch key.scope {
         case .people: filter = .people
@@ -204,11 +207,11 @@ struct LookupRow: Identifiable {
             guard key == request(in: m) else { return }
             var filters = InboxFilters()
             filters.mailAccount = key.account
-            let rows = try await m.finder.find(
-                key.query, in: m.db, generation: key.generation, filters: filters, index: m.conversations,
-                limit: key.query.isEmpty && key.scope == .all ? 4 : 48, scope: filter)
+            let rows = try await m.localSearch(
+                key.query, filters: filters, limit: key.query.isEmpty && key.scope == .all ? 4 : 48, scope: filter)
             guard !Task.isCancelled, key == request(in: m) else { return }
-            hits = rows.map(\.id)
+            hits = rows.items.map(\.id)
+            related = rows.related
             completed = key
             searching = false
         } catch is CancellationError {
@@ -222,6 +225,7 @@ struct LookupRow: Identifiable {
         let key = request(in: m)
         let initial = key.query.isEmpty && scope == .all
         var rows: [LookupRow] = []
+        var suggestions: [LookupRow] = []
         if scope != .commands {
             guard completed == key else { return [] }
             let focus = m.inboxFocus
@@ -237,11 +241,19 @@ struct LookupRow: Identifiable {
                 let account = m.db.mailboxes.count > 1 && !item.sample ? item.mailAccount : nil
                 let subtitle = [account, item.title, item.decision?.category.rawValue].compactMap { $0 }.joined(
                     separator: " · ")
-                rows.append(
-                    LookupRow(
-                        id: .chat(id), title: item.matchingSender(key.query)?.author ?? item.sender, subtitle: subtitle,
-                        location: place,
-                        group: initial ? "Recent conversations" : "Conversations"))
+                if related[id] != nil {
+                    suggestions.append(
+                        LookupRow(
+                            id: .chat(id), title: item.sender, subtitle: subtitle,
+                            location: place, group: "Related by meaning"))
+                } else {
+                    rows.append(
+                        LookupRow(
+                            id: .chat(id), title: item.matchingSender(key.query)?.author ?? item.sender,
+                            subtitle: subtitle,
+                            location: place,
+                            group: initial ? "Recent conversations" : "Conversations"))
+                }
                 if initial && rows.count == 4 { break }
             }
         }
@@ -258,7 +270,7 @@ struct LookupRow: Identifiable {
                 rows.append(LookupRow(id: .command(cmd), title: title, subtitle: "", location: nil, group: "Commands"))
             }
         }
-        return rows
+        return rows + suggestions
     }
 }
 
@@ -313,6 +325,16 @@ extension Model {
             }
         case .chat(let id):
             guard let item = visibleItem(id), choices(row).contains(action) else { return }
+            if action == .open, let lookup = quickLookup, let match = lookup.related[id] {
+                guard lookup.current(in: self) else { return }
+                let key = lookup.request(in: self)
+                var next = Route(page: .search, query: key.query)
+                next.filters.mailAccount = key.account
+                navigate(next)
+                related[id] = match
+                open(id, match: .post(match.post.id))
+                return
+            }
             if action == .open, let lookup = quickLookup, lookup.scope == .all,
                 let match = item.matchingSender(lookup.query), match.id != item.posts.last?.id
             {

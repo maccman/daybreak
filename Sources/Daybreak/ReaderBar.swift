@@ -31,10 +31,10 @@ struct ReaderBar: View {
                 Menu {
                     ForEach(tags, id: \.self) { tag in
                         Button("Remove “\(tag)”") {
-                            m.edit(conversation.item.id) {
-                                $0.tags?.removeAll { $0 == tag }
-                                if $0.tags?.isEmpty == true { $0.tags = nil }
-                            }
+                            let remaining = tags.filter { $0 != tag }
+                            m.change(
+                                conversation.item, \.tags, to: remaining.isEmpty ? nil : remaining,
+                                notice: "Tag removed")
                         }
                     }
                 } label: {

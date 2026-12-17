@@ -93,7 +93,7 @@ struct Connections: View {
                 } else if let mailbox, mailbox.importing {
                     Text(mailbox.importDescription).foregroundStyle(.secondary).font(.callout)
                 } else {
-                    Text(m.db.synced[connection].map { "Synced \($0.formatted())" } ?? source.scope)
+                    Text(m.lastSync(connection).map { "Synced \($0.formatted())" } ?? source.scope)
                         .foregroundStyle(.secondary).font(.callout)
                 }
                 if let issue = book?.issue {
@@ -463,10 +463,19 @@ private struct GeneralSettings: View {
                 }
             }
             Section {
-                Picker("Check for messages", selection: $m.db.preferences.refreshMinutes) {
-                    Text("Manually").tag(0)
-                    Text("Every minute").tag(1)
-                    ForEach([5, 10, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
+                Picker("Check for messages", selection: $m.db.preferences.refreshSchedule) {
+                    Text("Automatically").tag(RefreshSchedule.automatic)
+                    Text("Manually").tag(RefreshSchedule.minutes(0))
+                    Text("Every minute").tag(RefreshSchedule.minutes(1))
+                    ForEach([5, 10, 30, 60], id: \.self) {
+                        Text("Every \($0) minutes").tag(RefreshSchedule.minutes($0))
+                    }
+                }
+                if m.db.preferences.refreshSchedule == .automatic {
+                    Text(
+                        "Daybreak checks Gmail every 10 seconds while active and every minute in the background. Other services refresh every 10 minutes."
+                    )
+                    .font(.callout).foregroundStyle(.secondary)
                 }
                 Picker(
                     "Conversations before Show More",
@@ -569,7 +578,9 @@ struct NewChat: View {
             }
             TextField("What can \(agent.rawValue) help with?", text: $text, axis: .vertical)
                 .lineLimit(5...12).textFieldStyle(.plain).padding(12).background(
-                    Color.shell, in: .rect(cornerRadius: 10))
+                    Color.shell, in: .rect(cornerRadius: 10)
+                )
+                .background { InboxKeyMonitor { $0.leaveEditor() } }
             Text(
                 "Your prompt goes to your local \(agent.rawValue) CLI and its configured model. Agents return text for review."
             ).foregroundStyle(Color.dim).font(.callout)
@@ -600,7 +611,7 @@ struct KeysView: View {
                     section(
                         "Organize in Daybreak",
                         [
-                            ("Archive or reopen", "E"), ("Undo send or move", "Z"),
+                            ("Archive or reopen", "E"), ("Undo action or send", "⌘Z  or  Z"),
                             ("Toggle read status", "U"), ("Mark read / unread", "⇧I / ⇧U"),
                             ("Mark or remove Priority", "⇧P"), ("Pin or unpin in Priority", "P"),
                             ("Snooze until 9 AM tomorrow", "L"), ("Pick a snooze date and time", "⇧L"),
@@ -621,7 +632,8 @@ struct KeysView: View {
                             ("Reply All or Sender Only…", "A"), ("Forward latest email as text", "F"),
                             ("Full email editor", "V"), ("Team chat", "T"),
                             ("Attach files in editor", "⇧⌘A"), ("Focus Cc in editor", "⇧⌘C"),
-                            ("Send", "⌘↵"),
+                            ("Leave the text field", "Esc"),
+                            ("Send", "⌘↵"), ("Send & Archive", "⇧⌘↵"),
                         ])
                     section(
                         "Daybreak",

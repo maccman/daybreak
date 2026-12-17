@@ -105,18 +105,21 @@ private struct LibraryFixture {
     #expect(library.scan().allSatisfy { $0.status == .current })
 }
 
-@Test func reportSyncLeavesMailOptInAndUpdatesOnlyExistingDecisionShortcuts() throws {
+@Test func reportSyncLeavesInboxAndMailOptInAndUpdatesOnlyExistingDecisionShortcuts() throws {
     let fixture = try LibraryFixture()
     defer { fixture.cleanup() }
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent()
     let library = SkillLibrary(
         source: root.appendingPathComponent("Resources/Skills"), destination: fixture.target, support: fixture.support)
-    #expect(library.scan().map(\.skill) == [.notify, .scheduled, .mail])
+    #expect(library.scan().map(\.skill) == [.notify, .scheduled, .inbox, .mail])
     let legacy = library.inspect(.legacyDecision)
     #expect(!legacy.canSync)
     #expect(throws: Problem.self) { try library.sync([legacy]) }
-    try library.sync(library.scan().filter { $0.skill != .mail })
+    try library.sync(library.scan().filter { $0.skill.isReport })
+    #expect(library.inspect(.notify).status == .current)
+    #expect(library.inspect(.scheduled).status == .current)
+    #expect(library.inspect(.inbox).status == .missing)
     #expect(library.inspect(.mail).status == .missing)
     #expect(!FileManager.default.fileExists(atPath: legacy.target.path))
     try FileManager.default.createDirectory(
@@ -130,5 +133,31 @@ private struct LibraryFixture {
     #expect(try Data(contentsOf: backup.appendingPathComponent("daybreak-decision/SKILL.md")) == original)
     #expect(try String(contentsOf: alias.target, encoding: .utf8).contains("daybreak-notify"))
     #expect(library.inspect(.legacyDecision).status == .current)
-    #expect(library.scan().map(\.skill) == [.notify, .scheduled, .mail])
+    #expect(library.scan().map(\.skill) == [.notify, .scheduled, .inbox, .mail])
+}
+
+@Test func inboxSkillCopiesOnlyBundledInstructionsAndProtectsLocalChanges() throws {
+    let fixture = try LibraryFixture()
+    defer { fixture.cleanup() }
+    let library = fixture.library
+    let inbox = library.inspect(.inbox)
+    try library.sync([inbox])
+    #expect(library.inspect(.inbox).status == .current)
+    #expect(library.scan().filter { $0.skill != .inbox }.allSatisfy { $0.status == .missing })
+
+    let custom = Data("My custom instructions".utf8)
+    try custom.write(to: inbox.target)
+    try fixture.bundle(.inbox, text: "Version 2")
+    let edited = library.inspect(.inbox)
+    #expect(edited.status == .edited)
+    #expect(try SkillLibrary.inboxInstructions(in: fixture.source) == "Version 2")
+    #expect(throws: Problem.self) { try library.sync([edited]) }
+    try library.sync(library.scan().filter { $0.skill.isReport }, overwrite: true)
+    #expect(try Data(contentsOf: inbox.target) == custom)
+
+    let backup = try #require(try library.sync([edited], overwrite: true))
+    #expect(try Data(contentsOf: backup.appendingPathComponent("daybreak-inbox/SKILL.md")) == custom)
+    #expect(library.inspect(.inbox).status == .current)
+    try fixture.bundle(.inbox, text: " ")
+    #expect(throws: Problem.self) { try SkillLibrary.inboxInstructions(in: fixture.source) }
 }
