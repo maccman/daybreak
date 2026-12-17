@@ -87,7 +87,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     var knownCorrespondent: Bool?
     // Set only for this exact Gmail history event or a confirmed send.
     var confirmedArrival: Bool?
-    // Initial and backfilled mail stays star-only in Priority until a new delivery.
+    // Imported mail needs an explicit choice, a star or a recent outstanding request.
     package internal(set) var initialGmailImport: Bool?
     var outreachCheckedRevision: String?
     var mailRoute: MailRoute?

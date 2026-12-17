@@ -23,8 +23,11 @@ import Observation
         package fileprivate(set) var total: Int
         package fileprivate(set) var stopped = false
         package fileprivate(set) var remaining: Int
+        package fileprivate(set) var processing = 0
+        package var waiting: Int { remaining - processing }
         package fileprivate(set) var sorted = 0
         package fileprivate(set) var hidden = 0
+        package fileprivate(set) var refused = 0
         package var running: Bool { remaining > 0 }
     }
     package private(set) var existingMail: MailProgress?
@@ -35,7 +38,13 @@ import Observation
     private let credential: @Sendable (DecisionAPI) async throws -> DecisionCredential
     @ObservationIgnored private var pending: [Job] = []
     @ObservationIgnored private var active: [String: Active] = [:]
-    @ObservationIgnored private var retryAfter = Date.distantPast
+    package private(set) var retryAfter = Date.distantPast
+    // A rescan after a pause or transient error must not keep submitting
+    // the same refused message. A manual pass can still retry it.
+    private var appleRefusals: [String: String] = [:]
+    package func wasRefused(_ input: DecisionInput) -> Bool {
+        input.engine == .appleIntelligence && appleRefusals[input.id] == input.revision
+    }
     private var skipped: [String: DecisionInput] = [:]
     package var skippedCount: Int { skipped.count }
     private func remember(_ input: DecisionInput) {
@@ -49,6 +58,8 @@ import Observation
         return Array(skipped.values)
     }
     package private(set) var count = 0
+    package private(set) var processingCount = 0
+    package private(set) var liveGmailIDs = Set<String>()
     package private(set) var issue: String?
     package private(set) var lastMilliseconds: Int?
 
@@ -110,6 +121,7 @@ import Observation
         occupied.formUnion(pending.map(\.input.id))
         let start = pending.count
         for input in inputs where input.source == .gmail && occupied.insert(input.id).inserted {
+            if automatic && wasRefused(input) { continue }
             skipped[input.id] = nil
             pending.append(
                 Job(
@@ -202,6 +214,7 @@ import Observation
 
     package func reset() {
         cancel()
+        appleRefusals = [:]
         retryAfter = .distantPast
         lastMilliseconds = nil
         issue = nil
@@ -230,8 +243,16 @@ import Observation
             }
         }
         count = active.count + pending.count
+        processingCount = active.count
+        // Live work precedes history. Keep it out of the separate manual review count.
+        let arrivals =
+            pending.prefix { !$0.existing }.map(\.input)
+            + active.values.filter { !$0.existing }.map(\.input)
+        liveGmailIDs = Set(arrivals.filter { $0.source == .gmail }.map(\.id))
         if existingMail?.running == true {
-            existingMail?.remaining = pending.count(where: \.existing) + active.values.count(where: \.existing)
+            let processing = active.values.count(where: \.existing)
+            existingMail?.processing = processing
+            existingMail?.remaining = pending.count(where: \.existing) + processing
         }
     }
 
@@ -281,6 +302,7 @@ import Observation
             for (job, result) in zip(work, results) where live(job) {
                 switch result {
                 case .decision(let decision):
+                    appleRefusals[job.input.id] = nil
                     issue = nil
                     lastMilliseconds = Int(start.duration(to: .now) / .milliseconds(1))
                     job.deliver(decision)
@@ -293,8 +315,10 @@ import Observation
                     single.group = nil
                     insert(single)
                 case .refused:
-                    // Keep the local result. Never automatically resubmit a refusal.
-                    break
+                    if job.input.engine == .appleIntelligence && job.input.source == .gmail {
+                        appleRefusals[job.input.id] = job.input.revision
+                    }
+                    if job.existing { existingMail?.refused += 1 }
                 }
             }
         } catch {

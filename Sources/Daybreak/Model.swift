@@ -232,7 +232,7 @@ import SwiftUI
     init(
         folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init(),
         summaries: SummaryQueue = SummaryQueue(), access: AccountAccess = AccountAccess(),
-        semantic: SemanticSearch = Model.bundledSearch()
+        semantic: SemanticSearch = Model.bundledSearch(), decisions: DecisionQueue? = nil
     ) {
         self.semantic = semantic
         self.summaries = summaries
@@ -240,8 +240,10 @@ import SwiftUI
         attachments = AttachmentStore(access: access)
         let classifier = DeviceClassifier(folder: folder)
         deviceModel = DeviceModel(classifier: classifier)
-        decisions = DecisionQueue(
-            onDevice: { try await classifier.classify($0) }, credential: Vault.decisionCredential)
+        self.decisions =
+            decisions
+            ?? DecisionQueue(
+                onDevice: { try await classifier.classify($0) }, credential: Vault.decisionCredential)
         photos = Portraits(folder: folder, permission: contactPermission)
         store = Persistence(url: folder.appendingPathComponent("inbox-v2.sqlite"))
         writer = InboxWriter(url: store.url)

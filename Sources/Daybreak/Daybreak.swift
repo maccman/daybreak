@@ -307,7 +307,7 @@ struct RootView: View {
                 model.appActive = false
             }
             .task(id: model.nextRefresh) { await model.waitForRefresh() }
-            .task(id: model.shouldReviewMail) { await model.prepareMail() }
+            .task(id: model.mailReview) { await model.prepareMail() }
             .task(id: model.outreachScan) { await model.reviewOutreach() }
             .task {
                 model.updates.start()

@@ -64,7 +64,10 @@ struct TriageSettings: View {
     private var status: String {
         if enabled.isEmpty { return engine.agent == nil ? "Local sorting" : "CLI detected" }
         if m.decisions.issue != nil { return "Using local sorting" }
-        if m.decisions.count > 0 { return "Sorting \(m.decisions.count)" }
+        if m.decisions.count > 0 {
+            let active = m.decisions.processingCount
+            return "\(active) in progress · \(m.decisions.count - active) waiting"
+        }
         if let elapsed = m.decisions.lastMilliseconds { return "Last decision · \(elapsed) ms" }
         return "Ready"
     }
@@ -374,7 +377,7 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine.runsOnMac {
                     Text(
-                        "For Gmail, \(engine.localModelName) reviews new incoming and sent mail, plus conversations from the past 30 days already on this Mac. It can move clear pitches to Promotions and restore relevant mail hidden by older filters."
+                        "For Gmail, \(engine.localModelName) reviews incoming and sent mail and catches up on the last 30 days as mail syncs to this Mac. Look in All for imported inbox mail. Recent requests that still need your attention can appear in Priority. Clear pitches can move to Promotions."
                     )
                 } else {
                     if m.db.preferences.needsGmailConsent {
