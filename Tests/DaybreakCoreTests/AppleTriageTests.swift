@@ -172,3 +172,106 @@ private func appleInbox() -> Inbox {
     #expect(queue.issue == "Apple Intelligence is getting ready.")
     #expect(queue.takeSkipped() == [input])
 }
+
+@Test func applePriorityCheckRejectsBothTaskAndAnswerFalsePositives() throws {
+    // An optional call to action can be mistaken for both a task and an answer.
+    let initial = AppleTriage.Review(
+        purpose: .substantiveAnswer, outstanding: true, attention: .action, category: "Update"
+    ).decision(mail: true)
+    for outcome in [AppleTriage.Disposition.bulletin, .completed, .optional] {
+        for imported in [true, false] {
+            var db = appleInbox()
+            db.items[0].initialGmailImport = imported
+            let input = try #require(db.candidate(db.items[0]))
+            let checked = outcome.verifying(initial)
+            #expect(!checked.actionable && checked.signals?.possibleAnswer == false)
+            #expect(db.apply(checked, for: input) == true)
+            let item = db.items[0]
+            #expect(item.inInbox && item.bucket == .seeing && !item.awaitingMe)
+            #expect(!InboxFocus(db).includes(item, at: item.date))
+        }
+    }
+}
+
+@Test func applePriorityCheckKeepsAnswersAndAlertsSeparateFromObligations() throws {
+    for (purpose, outcome) in [
+        (AppleTriage.Purpose.automatedNotice, AppleTriage.Disposition.importantAlert),
+        (.substantiveAnswer, .personalReply),
+    ] {
+        var db = appleInbox()
+        let input = try #require(db.candidate(db.items[0]))
+        let initial = AppleTriage.Review(
+            purpose: purpose, outstanding: true, attention: .action, category: "Update"
+        ).decision(mail: true)
+        #expect(db.apply(outcome.verifying(initial), for: input) == true)
+        let item = db.items[0]
+        #expect(item.isPriority(at: item.date) && !item.awaitingMe)
+        #expect(item.mailSignals?.possibleAnswer == (purpose == .substantiveAnswer))
+        #expect(item.mailSignals?.kind == (purpose == .automatedNotice ? .update : .other))
+    }
+    let informational = AppleTriage.Review(
+        purpose: .correspondence, outstanding: false, attention: .information, category: "Other"
+    ).decision(mail: true)
+    #expect(!AppleTriage.Disposition.directRequest.verifying(informational).actionable)
+}
+
+@Test func appleChecksEligibleCachedTasksOnceAndKeepsConfirmedWork() async throws {
+    for outcome in [AppleTriage.Disposition.directRequest, .urgentProblem, .completed] {
+        var db = appleInbox()
+        db.items[0].initialGmailImport = true
+        let fresh = try #require(db.candidate(db.items[0]))
+        let initial = AppleTriage.Review(
+            purpose: .automatedNotice, outstanding: true, attention: .urgent, category: "Finance"
+        ).decision(mail: true)
+        #expect(db.apply(initial, for: fresh) == true)
+        let inputs = await db.existingMail(contacts: [], automaticSince: .distantPast)
+        let input = try #require(inputs.first)
+        #expect(input.evidence.unverifiedAppleDecision == initial)
+        #expect(AppleTriage.prompt(input.evidence) == AppleTriage.prompt(fresh.evidence))
+        let json = try JSON(data: JSONEncoder().encode(input.evidence))
+        #expect(json["unverifiedAppleDecision"].value == nil)
+        #expect(db.apply(outcome.verifying(initial), for: input) == true)
+        db = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
+        let item = db.items[0]
+        #expect(item.awaitingMe == (outcome != .completed))
+        #expect(item.isPriority(at: item.date) == item.awaitingMe)
+        #expect(item.decision?.category == .finance && item.inInbox && item.unread)
+        if item.awaitingMe { #expect(item.priority == 4) }
+        #expect(!db.isCurrent(input))
+        #expect(await db.existingMail(contacts: []).isEmpty)
+    }
+}
+
+@Test func applePriorityUpgradeProtectsUserChoicesAndOtherEngines() async throws {
+    var db = appleInbox()
+    let fresh = try #require(db.candidate(db.items[0]))
+    let initial = AppleTriage.Review(
+        purpose: .automatedNotice, outstanding: true, attention: .action, category: "Task"
+    ).decision(mail: true)
+    #expect(db.apply(initial, for: fresh) == true)
+    let input = try #require(await db.existingMail(contacts: []).first)
+    let changes: [(inout Item) -> Void] = [
+        { $0.priorityOverride = false }, { $0.pinned = true }, { $0.manualFollowUp = .yourTurn },
+        { $0.ignoredSuggestion = $0.revision }, { $0.draft = "In progress" }, { $0.move(to: .closed) },
+        {
+            $0.posts[0].mail?.hints = MailHints(
+                promoted: false, list: false, automated: true, important: false, starred: true)
+        },
+    ]
+    for change in changes {
+        var changed = db
+        change(&changed.items[0])
+        #expect(await changed.existingMail(contacts: []).isEmpty)
+        #expect(changed.apply(AppleTriage.Disposition.optional.verifying(initial), for: input) == false)
+    }
+    var old = db
+    old.items[0].posts[0].date = Date.now.addingTimeInterval(-8 * 86400)
+    #expect(await old.existingMail(contacts: []).isEmpty)
+    for engine in TriageEngine.allCases where engine != .appleIntelligence {
+        var switched = db
+        switched.preferences.selectTriage(engine)
+        switched.preferences.triageSources = [.gmail]
+        #expect(await switched.existingMail(contacts: []).isEmpty)
+        #expect(!switched.isCurrent(input))
+    }
+}

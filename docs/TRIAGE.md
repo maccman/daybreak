@@ -70,7 +70,9 @@ For an [AI Studio key](https://aistudio.google.com/apikey), choose **API key** a
 2. Click **Test** to classify a fictional message. You can do this before enabling any sources.
 3. Enable the sources you want. Apple Intelligence uses the same local Gmail eligibility and history window as d3. It can see short excerpts from the latest and previous messages, plus delivery hints. Attachment contents stay out of classification.
 
-Apple Intelligence returns labels. Daybreak shows the category without a confidence percentage. Follow-ups requires both an outstanding request and an action or urgent label. Newsletter questions, promotions and cold pitches are excluded. Apple Intelligence may misclassify or decline a message. A refusal leaves the conversation in place and the queue continues. If the model becomes unavailable, Daybreak keeps local sorting and never sends the message to a different provider.
+Apple Intelligence returns labels. Daybreak shows the category without a confidence percentage. When the first review suggests incoming Gmail for Priority, Daybreak checks the same excerpt in a fresh on-device session. The second check decides what the recipient still needs to do. It can remove announcements, confirmations and optional steps from Priority while leaving the conversation in **All**. Personal replies and important alerts can still appear in Priority without adding a task.
+
+For **Your turn**, the first review must find an outstanding request and label it action or urgent. The second check must also find a direct request or an urgent problem requiring action. Daybreak excludes newsletter questions, promotions and cold pitches. Apple Intelligence may misclassify or decline a message. A refusal leaves the conversation in place and the queue continues. If the model becomes unavailable, Daybreak keeps local sorting and never sends the message to a different provider.
 
 ### On-device AI
 
@@ -113,7 +115,7 @@ Open **Inbox** (⌘1). In **View options**, choose **Agent reports only**. Use t
 
 ## Sort mail already in Daybreak
 
-With Gmail enabled for Apple Intelligence or d3, Daybreak automatically catches up on eligible mail from the past 30 days when you open the app, enable triage or resume a mailbox. It starts with likely personal conversations and adds eligible mail as each batch syncs. Previously completed reviews carry over. Enabling triage does not download older mail.
+With Gmail enabled for Apple Intelligence or d3, Daybreak automatically catches up on eligible mail from the past 30 days when you open the app, enable triage or resume a mailbox. It starts with likely personal conversations and adds eligible mail as each batch syncs. Previously completed reviews carry over. With Apple Intelligence enabled, older Apple task suggestions still in Priority receive the second check once on this Mac. Daybreak skips pins, stars, manual choices and dismissed follow-ups. Enabling triage does not download older mail.
 
 In **Settings → Triage**, **in progress** counts conversations the model is reviewing now. **Waiting** counts the rest of the queue. When idle, the pane shows how many conversations you can review manually, including older mail. If Apple Intelligence skips a message, Daybreak keeps it in place and lets you retry it manually. It skips the same revision on further automatic passes during this session.
 

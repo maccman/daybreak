@@ -139,6 +139,16 @@ extension Item {
         posts.contains { $0.mail?.hints?.starred == true }
     }
 
+    // Clearing this value on a user correction invalidates any in-flight check.
+    var unverifiedAppleDecision: InboxDecision? {
+        guard bucket == .needs, followUpRevision == revision, awaitingMe,
+            pinned != true, priorityOverride == nil, !hasGmailStar, manualFollowUp == nil,
+            let decision, decision.categorical == true, decision.actionable,
+            decision.signals?.worthSeeing == true, decision.signals?.applePriorityChecked != true
+        else { return nil }
+        return decision
+    }
+
     // A star can be on an earlier message than the one in the Inbox.
     var hasStarInInbox: Bool {
         hasGmailStar && posts.contains { $0.mail?.hints?.inbox == true }
@@ -224,6 +234,11 @@ extension Inbox {
             !protection.hasConversation(item)
         else { return nil }
         if preferences.triage.runsOnMac {
+            if preferences.triage == .appleIntelligence, item.unverifiedAppleDecision != nil,
+                item.isPriority(at: .now)
+            {
+                return candidate(item)
+            }
             // Upgrade older action predictions once. Cloud decisions that left
             // the inbox alone are never submitted again by this pass.
             guard item.mailSignals?.priority == nil,
