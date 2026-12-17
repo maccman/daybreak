@@ -24,7 +24,8 @@ jobs:
           test "$(uname -m)" = arm64
           swift --version
           ./scripts/search-model.sh
-          swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
+          # AppKit, Gmail timers and agent subprocess tests share the main actor and use wall-clock deadlines.
+          swift test --no-parallel --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
 
   mac:
     name: Mac build and CLI checks
