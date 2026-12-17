@@ -203,7 +203,9 @@ private func unexpectedService() async throws -> Service {
         let draft = try model.db.conversation(for: item).draft(for: mode)
         try model.queueSend(draft, delay: .zero) {
             #expect(model.pendingSend == nil && model.posting == draft.id)
-            #expect(model.outgoing(in: item)?.post.text == draft.text)
+            let outgoing = try #require(model.outgoing(in: item))
+            #expect(outgoing.post.text == draft.text)
+            model.nextMessage(after: outgoing).wrappedValue = "Unsent follow-up"
             model.db.items[0].revision = "changed"
             return Service(
                 token: "fixture",
@@ -216,7 +218,9 @@ private func unexpectedService() async throws -> Service {
         await pending.job.value
         #expect(model.error?.contains("not sent") == true)
         #expect(model.outgoing(in: item) == nil)
-        #expect(model.db.drafts.isEmpty && model.db.items[0].text(for: mode) == draft.text)
+        #expect(model.db.items[0].text(for: mode) == draft.text)
+        let saved = try #require(model.visibleDrafts.first)
+        #expect(saved.text == "Unsent follow-up" && saved.to.isEmpty && saved.attempted == nil)
     }
 }
 
@@ -338,6 +342,7 @@ private func unexpectedService() async throws -> Service {
         }
         model.previewSendID = draft.id
         let pending = try #require(model.pendingSend)
+        model.nextMessage(after: pending.outgoing).wrappedValue = "How about noon?"
         await pending.job.value
         let sent = try #require(model.item)
         #expect(sent.id == box.threadID("chat") && sent.posts.map(\.text) == [draft.text])
@@ -345,13 +350,12 @@ private func unexpectedService() async throws -> Service {
         let c = model.db.conversation(for: sent)
         let mode = try #require(ComposerSelection().current(in: c))
         #expect(c.latestReply == nil && c.replyContext == nil)
-        model.focusComposer(for: sent, team: false)
         #expect(model.focusCompose?.audience == mode)
         model.compose(reply: sent)
         model.db.keep(try #require(model.composing))
         model.composing = nil
         #expect(model.db.replyDraft(for: sent) == nil && model.visibleDrafts.isEmpty)
-        model.edit(sent.id) { $0.write("How about noon?", for: mode, recipients: c.recipients(for: mode)) }
+        #expect(sent.text(for: mode) == "How about noon?")
         let reply = try model.db.conversation(for: #require(model.item)).draft(for: mode)
         #expect(reply.to == draft.to && reply.cc.isEmpty && reply.bcc.isEmpty)
         #expect(reply.thread == "chat" && reply.parent == "<first@example.org>")
@@ -362,5 +366,106 @@ private func unexpectedService() async throws -> Service {
         await followUp.job.value
         #expect(model.item?.text(for: mode) == "How about noon?" && model.item?.posts == sent.posts)
         #expect(model.focusCompose?.audience == mode && model.db.drafts.isEmpty)
+    }
+}
+
+@Test @MainActor func typingDuringUndoKeepsBothDraftsAndNeverChangesTheQueuedReply() async throws {
+    try await withInbox { model in
+        var item = Samples.support()
+        let mode = Audience.customer(postID: item.posts[0].id)
+        let recipients = try #require(model.db.conversation(for: item).recipients(for: mode, senderOnly: true))
+        item.write("Reviewed reply", for: mode, recipients: recipients)
+        item.write("Private note", for: .team)
+        model.db.items = [item]
+        model.open(item.id)
+        let draft = try model.db.conversation(for: item).draft(for: mode)
+        try model.queueSend(draft, service: unexpectedService)
+        let pending = try #require(model.pendingSend)
+        let input = model.nextMessage(after: pending.outgoing)
+        #expect(input.wrappedValue.isEmpty)
+        input.wrappedValue = "One more thing"
+        #expect(model.visibleDrafts.isEmpty)
+        #expect(model.pendingSend?.message == draft)
+        #expect(model.item?.text(for: mode) == draft.text)
+        model.save()
+        #expect(try model.store.load().drafts.first?.text == "One more thing")
+        model.undoSend(pending.id)
+        await pending.job.value
+        input.wrappedValue = "Late field commit"
+        let recovered = try #require(model.visibleDrafts.first)
+        #expect(recovered.text == "One more thing" && recovered.to.isEmpty && recovered.cc.isEmpty)
+        #expect(recovered.intent == nil && recovered.thread == nil && recovered.attempted == nil)
+        #expect(model.item?.text(for: .team) == "Private note")
+        #expect(model.item?.text(for: mode) == draft.text)
+        #expect(model.item?.draftRecipients?[mode.key] == recipients)
+    }
+}
+
+@Test @MainActor func successfulSendPromotesOnlyTheNextTextToTheReviewedAudience() async throws {
+    try await withInbox { model in
+        var item = Samples.support()
+        let mode = Audience.customer(postID: item.posts[3].id)
+        let recipients = try #require(model.db.conversation(for: item).recipients(for: mode, senderOnly: true))
+        item.write("First reply", for: mode, recipients: recipients)
+        item.write("Still private", for: .team)
+        model.db.items = [item]
+        let draft = try model.db.conversation(for: item).draft(for: mode)
+        try model.queueSend(draft, delay: .zero, service: unexpectedService)
+        let pending = try #require(model.pendingSend)
+        model.nextMessage(after: pending.outgoing).wrappedValue = "Second reply"
+        await pending.job.value
+        let updated = try #require(model.lookup(item.id))
+        #expect(updated.posts.last?.text == "First reply" && updated.posts.count == item.posts.count + 1)
+        #expect(updated.text(for: .team) == "Still private")
+        let next = try model.db.conversation(for: updated).draft(for: mode)
+        #expect(next.text == "Second reply" && next.to == draft.to && next.cc.isEmpty && next.bcc.isEmpty)
+        #expect(model.db.drafts.isEmpty && model.posting == nil)
+    }
+}
+
+@Test @MainActor func syncHandsOffTheNextDraftEvenBeforeTheSendRequestReturns() async throws {
+    try await withInbox { model in
+        _ = newDraft(model)
+        var item = Samples.support()
+        item.id = model.db.mailboxes[0].threadID("invoice")
+        item.teamTo = nil
+        item.posts = [item.posts[0]]
+        item.destination = .gmail(
+            thread: "invoice", to: "anna@pine.example", messageID: "<one@pine.example>", subject: item.title)
+        let mode = Audience.customer(postID: item.posts[0].id)
+        item.write("First reply", for: mode)
+        model.db.items = [item]
+        let draft = try model.db.conversation(for: item).draft(for: mode)
+        var sent = item
+        var post = try draft.outgoingPost()
+        post.id = "sent"
+        sent.posts.append(post)
+        sent.revision = post.id
+        try model.queueSend(draft, delay: .zero) { [sent] in
+            Service(
+                token: "fixture",
+                transport: Transport { request in
+                    if request.httpMethod == "POST" {
+                        try await MainActor.run {
+                            let sending = try #require(model.outgoing(in: sent))
+                            let input = model.nextMessage(after: sending)
+                            #expect(input.wrappedValue == "Second reply")
+                            #expect(model.db.drafts.first { $0.attempted != nil }?.text == "First reply")
+                            input.wrappedValue = "Edited while sending"
+                            model.reconcile([sent])
+                            model.merge([sent])
+                            input.wrappedValue = "Late commit"
+                            #expect(model.outgoing(in: sent) == nil && model.posting == draft.id)
+                        }
+                        return Data(#"{"id":"sent","threadId":"invoice"}"#.utf8)
+                    }
+                    return Data(#"{"messages":[]}"#.utf8)
+                })
+        }
+        let pending = try #require(model.pendingSend)
+        model.nextMessage(after: pending.outgoing).wrappedValue = "Second reply"
+        await pending.job.value
+        #expect(model.error == nil && model.posting == nil && model.db.drafts.isEmpty)
+        #expect(model.lookup(item.id)?.text(for: mode) == "Edited while sending")
     }
 }

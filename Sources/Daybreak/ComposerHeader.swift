@@ -28,6 +28,7 @@ struct ComposerHeader: View {
     let mode: Audience
     let reply: Audience?
     let recipients: ConversationRecipients?
+    let sending: Bool
     let review: () -> Void
     let select: (Audience) -> Void
     let claim: () -> Void
@@ -99,7 +100,7 @@ struct ComposerHeader: View {
                 }
                 .buttonStyle(Hover()).help(details).accessibilityValue(details)
                 .foregroundStyle(mode == .team ? Color.paired(0x157143, 0x72db9e) : Color.letterBlue)
-                .disabled(recipients == nil)
+                .disabled(recipients == nil || sending)
                 Spacer(minLength: 0)
                 if mode == .team, c.replyOwner == nil, !c.teamRecipients.isEmpty, !c.customers.isEmpty,
                     c.item.text(for: .team).isEmpty
@@ -121,7 +122,7 @@ struct ComposerHeader: View {
                                         Text(verbatim: email)
                                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                                     }
-                                }.buttonStyle(.plain).help("Remove " + email)
+                                }.buttonStyle(.plain).disabled(sending).help("Remove " + email)
                             }
                         }
                     }.scrollIndicators(.hidden)

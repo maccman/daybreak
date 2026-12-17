@@ -1,7 +1,7 @@
 import Foundation
 
-/// Capture both ends before opening marks the thread read. The divider and history
-/// disclosure use the first unread message, while the reader opens on the latest.
+/// Capture the unread range before opening marks the thread read. The divider
+/// and history disclosure use its start independently of the scroll position.
 package struct UnreadRange {
     package let thread: String
     package let first: String

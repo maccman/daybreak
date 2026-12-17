@@ -2,6 +2,17 @@ import AppKit
 import DaybreakCore
 import SwiftUI
 
+struct SendArrow: View {
+    let disabled: Bool
+
+    var body: some View {
+        Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+            .frame(width: 30, height: 30)
+            .foregroundStyle(disabled ? Color.secondary : .white)
+            .background(disabled ? Color.secondary.opacity(0.14) : Color.accentColor, in: .circle)
+    }
+}
+
 struct ComposeView: View {
     let m: Model
     @State var draft: MailDraft
@@ -12,6 +23,7 @@ struct ComposeView: View {
     @State private var editRecipients: Field?
     @State private var selection: TextSelection?
     @State private var sent = RecipientHistory()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var mailbox: Mailbox? { m.db.mailbox(for: draft.from) }
     private var history: RecipientHistory {
         // Never show the previous account's results while the new snapshot is loading.
@@ -91,6 +103,7 @@ struct ComposeView: View {
             }
         }
         .onChange(of: draft) { _, value in
+            guard m.firstMessage?.message.id != value.id else { return }
             m.db.keep(value)
             if m.newMessage?.id == value.id { m.composing = value }
             warning = nil
@@ -98,6 +111,29 @@ struct ComposeView: View {
     }
 
     private var newMessage: some View {
+        let first = m.firstMessage
+        return VStack(spacing: 12) {
+            if let first {
+                ScrollView {
+                    ChatBubble(
+                        post: first.post, name: "You", agent: false,
+                        mentions: Mention.sentHandles(in: first.post, people: m.db.people),
+                        outgoingStatus: OutgoingStatus(m: m, outgoing: first)
+                    )
+                    .frame(maxWidth: 750).padding(18).frame(maxWidth: .infinity)
+                }
+                .defaultScrollAnchor(.bottom)
+                .transition(.outgoingMessage)
+            } else {
+                addressing
+            }
+            messageBar(first).fixedSize(horizontal: false, vertical: true)
+        }
+        .animation(reduceMotion || first == nil ? nil : .messageArrival, value: first?.post.id)
+        .padding(.horizontal, 24).padding(.bottom, 20)
+    }
+
+    private var addressing: some View {
         VStack(spacing: 12) {
             NewMessageRecipients(
                 m: m, from: draft.from, history: history, to: $draft.to, cc: $draft.cc, showCc: $showCc,
@@ -124,9 +160,8 @@ struct ComposeView: View {
                 }.buttonStyle(.plain).help("Set a different email subject")
             }
             mentions
-            messageBar.fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 24).padding(.bottom, 20)
+        .transition(.identity)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if m.db.mailboxes.count > 1 {
@@ -163,8 +198,9 @@ struct ComposeView: View {
         }
     }
 
-    private var messageBar: some View {
-        let disabled = sending || recipients.isEmpty || draft.text.trimmed.isEmpty || editRecipients != nil
+    private func messageBar(_ first: OutgoingMessage?) -> some View {
+        let text = first.map { m.nextMessage(after: $0) } ?? $draft.text
+        let disabled = sending || recipients.isEmpty || text.wrappedValue.trimmed.isEmpty || editRecipients != nil
         return HStack(alignment: .bottom, spacing: 10) {
             Menu {
                 Button("Attach Files…", systemImage: "paperclip", action: attach)
@@ -182,9 +218,10 @@ struct ComposeView: View {
             }.menuIndicator(.hidden).menuStyle(.button).buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .circle).padding(.bottom, 5)
                 .accessibilityLabel("Message options").help("Add a subject, Cc, attachments or requests")
+                .disabled(first != nil)
             HStack(alignment: .bottom, spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if showSubject || !draft.subject.isEmpty {
+                    if first == nil && (showSubject || !draft.subject.isEmpty) {
                         TextField(
                             draft.text.trimmed.isEmpty ? "Subject" : draft.conversationSubject, text: $draft.subject
                         )
@@ -193,18 +230,18 @@ struct ComposeView: View {
                         Divider()
                     }
                     // Measure up to six lines while keeping TextEditor's selection and Return behavior.
-                    Text(verbatim: draft.text + "\u{200B}")
-                        .lineLimit(draft.record.asks.isEmpty ? 6 : 3).hidden().accessibilityHidden(true)
+                    Text(verbatim: text.wrappedValue + "\u{200B}")
+                        .lineLimit(first != nil || draft.record.asks.isEmpty ? 6 : 3).hidden().accessibilityHidden(true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .topLeading) {
-                            TextEditor(text: $draft.text, selection: $selection)
+                            TextEditor(text: text, selection: $selection)
                                 .mentionColors(
-                                    text: draft.text, recipients: messageRecipients,
+                                    text: text.wrappedValue, recipients: messageRecipients,
                                     people: draft.from.isEmpty ? Samples.members : m.db.people, focused: focus == .body
                                 )
                                 .focused($focus, equals: .body).scrollContentBackground(.hidden)
                                 .padding(.horizontal, -5).accessibilityLabel("Message")
-                            if draft.text.isEmpty {
+                            if text.wrappedValue.isEmpty {
                                 Text("Message").foregroundStyle(.secondary).allowsHitTesting(false)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -212,10 +249,7 @@ struct ComposeView: View {
                         .font(.system(size: 15)).lineSpacing(3)
                 }.textFieldStyle(.plain).padding(.vertical, 4)
                 Button(action: send) {
-                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
-                        .frame(width: 30, height: 30)
-                        .foregroundStyle(disabled ? Color.secondary : .white)
-                        .background(disabled ? Color.secondary.opacity(0.14) : Color.accentColor, in: .circle)
+                    SendArrow(disabled: disabled)
                 }
                 .buttonStyle(.plain).disabled(disabled)
                 .keyboardShortcut(.return, modifiers: .command)
@@ -423,7 +457,11 @@ struct ComposeView: View {
             var sending = draft
             if draft.thread == nil { sending.subject = draft.conversationSubject }
             try m.queueSend(sending)
-            if draft.thread == nil { m.previewSendID = draft.id }
+            if draft.thread == nil {
+                m.previewSendID = draft.id
+                selection = nil
+                focus = .body
+            }
             m.composing = nil
         } catch { warning = error.localizedDescription }
     }

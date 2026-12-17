@@ -116,16 +116,7 @@ struct RootView: View {
     }
 
     @ViewBuilder private var reader: some View {
-        if let first = model.firstMessage {
-            ScrollView {
-                ChatBubble(
-                    post: first.post, name: "You", agent: false,
-                    mentions: Mention.sentHandles(in: first.post, people: model.db.people),
-                    outgoingStatus: OutgoingStatus(m: model, outgoing: first)
-                )
-                .frame(maxWidth: 750).padding(26).frame(maxWidth: .infinity)
-            }.defaultScrollAnchor(.bottom)
-        } else if let draft = model.newMessage {
+        if let draft = model.newMessage ?? model.firstMessage?.message {
             ComposeView(m: model, draft: draft).id(draft.id)
         } else if let item = model.item {
             if item.usesTimeline {
