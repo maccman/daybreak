@@ -77,7 +77,7 @@ Conversations with six or more messages open on the latest three and any earlier
 
 Daybreak folds recognized signatures and quoted replies. Click **•••** below a message or right-click and choose **Show Original** to read the full text without losing your place. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
 
-A Gmail forward that repeats a visible email can fold into one row. Added comments stay visible. Click the row to see the full forward and its files. Daybreak compares filenames, types and sizes for remote files so it can group likely copies without downloading them.
+When someone adds a note above a forwarded email, Daybreak keeps the note visible. Click **Show forwarded message** to read the rest in place. A forward with no note stays open unless it repeats a visible email. Only then can Daybreak group likely copies of attachments by filename, type and size without downloading them.
 
 An **External email summary** at the top of a conversation covers recent external mail only. Click the heading to hide or show it. Team discussions, drafts and attachments stay out of the summary. When automatic summaries are off, you can still choose **Summarize** in long email conversations on Macs with Apple Intelligence.
 

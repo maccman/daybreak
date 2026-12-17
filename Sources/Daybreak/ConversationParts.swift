@@ -7,7 +7,7 @@ struct EmailMessage: View {
     let post: Post
     let canReply: Bool
     let changedAudience: Bool
-    let forward: RepeatedForward?
+    let forward: ForwardDisclosure?
     let mentions: Set<String>
     var outgoingStatus: OutgoingStatus?
     let reply: () -> Void
@@ -58,16 +58,16 @@ struct EmailMessage: View {
                     MailAttachments(m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
                 }
                 if let forward {
-                    if !expanded && !forward.introduction.isEmpty {
-                        Text(MailTypography.message(forward.introduction, mentions: mentions)).font(.system(size: 15))
-                            .lineSpacing(3).textSelection(.enabled)
+                    if !forward.introduction.isEmpty {
+                        MessageBody(post: post, mentions: mentions, content: .forwardSection(forward.introduction))
+                            .equatable()
                     }
                     Button {
                         expanded.toggle()
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "arrowshape.turn.up.right")
-                            Text(expanded ? "Hide forwarded message" : "Forwarded an earlier message")
+                            Text(expanded ? "Hide forwarded message" : "Show forwarded message")
                             if !forward.repeatedParts.isEmpty {
                                 Image(systemName: "paperclip")
                                 Text("\(forward.repeatedParts.count)")
@@ -75,9 +75,15 @@ struct EmailMessage: View {
                             Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
                         }.font(.callout).foregroundStyle(.secondary).contentShape(.rect)
                     }.buttonStyle(.plain).help("Show or hide the forwarded email and its attachments")
-                }
-                if forward == nil || expanded {
-                    MessageBody(post: post, mentions: mentions).equatable().frame(
+                        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    if expanded {
+                        MessageBody(
+                            post: post, mentions: mentions, content: .forwardSection(String(forward.quotedText))
+                        )
+                        .equatable()
+                    }
+                } else {
+                    MessageBody(post: post, mentions: mentions, content: .includingForward).equatable().frame(
                         maxWidth: .infinity, alignment: .leading)
                 }
                 if let outgoingStatus {

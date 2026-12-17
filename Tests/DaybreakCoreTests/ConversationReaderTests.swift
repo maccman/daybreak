@@ -103,22 +103,35 @@ private let copyBody = """
     let changed = MailPart(id: "changed", name: "file.pdf", size: 513, contentType: "application/pdf")
     let other = MailPart(id: "other", name: "file.pdf", size: 512, contentType: "application/pdf")
     let c = forwarded(copyBody, files: [doc, changed, other])
-    let match = try #require(c.repeatedForward(at: 1, startingAt: 0))
+    let match = try #require(c.forwardDisclosure(at: 1, startingAt: 0))
     #expect(match.introduction == "Please check this.")
     #expect(match.repeatedParts == ["new"])
     #expect(c.posts[1].mail?.attachments.count == 3)
     #expect(c.audienceChanged(at: 1))
-    #expect(c.repeatedForward(at: 1, startingAt: 1) == nil)
+    let standalone = try #require(c.forwardDisclosure(at: 1, startingAt: 1))
+    #expect(standalone.introduction == "Please check this.")
+    #expect(standalone.repeatedParts.isEmpty)
+    #expect(c.posts[1].readableText(includingForward: true) == c.posts[1].text)
 }
 
 @Test func changedForwardStaysVisible() {
     for c in [
         forwarded(copyBody + "\nAn important follow-up."),
         forwarded(copyBody.replacingOccurrences(of: "attached", with: "new")),
-        forwarded(copyBody, from: "unrelated@example.com"),
-        forwarded(copyBody, subject: "Different thread"),
     ] {
-        #expect(c.repeatedForward(at: 1, startingAt: 0) == nil)
+        #expect(c.forwardDisclosure(at: 1, startingAt: 0) == nil)
+        #expect(c.posts[1].readableText(includingForward: true) == c.posts[1].text)
+    }
+}
+
+@Test func unrelatedForwardsNeverGroupAttachments() throws {
+    let doc = MailPart(id: "new", name: "file.pdf", size: 512, contentType: "application/pdf")
+    for c in [
+        forwarded(copyBody, from: "unrelated@example.com", files: [doc]),
+        forwarded(copyBody, subject: "Different thread", files: [doc]),
+    ] {
+        let disclosure = try #require(c.forwardDisclosure(at: 1, startingAt: 0))
+        #expect(disclosure.repeatedParts.isEmpty)
     }
 }
 

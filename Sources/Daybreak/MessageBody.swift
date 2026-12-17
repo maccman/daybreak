@@ -3,17 +3,35 @@ import DaybreakCore
 import SwiftUI
 
 struct MessageBody: View, Equatable {
+    enum Content: Equatable {
+        case compact
+        case includingForward
+        case forwardSection(String)
+    }
+
     let post: Post
     var speaker: String?
     var mentions: Set<String> = []
+    var content: Content = .compact
     @State private var original = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.post == rhs.post && lhs.speaker == rhs.speaker && lhs.mentions == rhs.mentions
+            && lhs.content == rhs.content
+    }
+
+    private var readingCopy: (text: String, showOriginal: Bool) {
+        switch content {
+        case .forwardSection(let text):
+            return (text, false)
+        case .compact, .includingForward:
+            let text = post.readableText(includingForward: content == .includingForward)
+            return (text, post.messageText != text)
+        }
     }
 
     var body: some View {
-        let compact = post.readableText
+        let (compact, showOriginal) = readingCopy
         let styled = speaker == nil && post.mail != nil
         VStack(alignment: .leading, spacing: 6) {
             Group {
@@ -26,7 +44,7 @@ struct MessageBody: View, Equatable {
             .font(.system(size: 15)).lineSpacing(styled ? 3 : 1)
             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(speaker.map { "\($0), \(compact)" } ?? compact, isEnabled: speaker != nil)
-            if post.messageText != compact {
+            if showOriginal {
                 let title = "Show original with signature and quoted text"
                 Button {
                     original = true
