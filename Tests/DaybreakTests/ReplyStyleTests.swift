@@ -5,12 +5,13 @@ import Testing
 @testable import DaybreakCore
 
 private func sent(
-    _ box: Mailbox, _ text: String, _ time: TimeInterval, to: String = "anna@pine.example", cc: [String] = []
+    _ box: Mailbox, _ text: String, _ time: TimeInterval, to: String = "anna@pine.example", cc: [String] = [],
+    reply: Bool = true
 ) -> Post {
     var post = Post("You", text, at: Date(timeIntervalSince1970: time), mine: true)
     post.mail = Envelope(
         from: box.email, to: [to], cc: cc, replyTo: [box.email], messageID: "<reply@example.org>",
-        references: [], attachments: [])
+        references: reply ? ["<question@example.org>"] : [], attachments: [])
     return post
 }
 
@@ -32,6 +33,8 @@ private func sent(
         sent(box, "Your verification code is 321123", 9), sent(box, "Group mail", 10, cc: ["sam@example.org"]),
         sent(other, "Wrong sender", 11), Post("Anna", "Not mine"),
     ]
+    var outbound = customer(box, thread: "new-message")
+    outbound.posts = [sent(box, "Standalone email", 15, reply: false)]
     var differentAccount = customer(other, thread: "previous")
     differentAccount.posts = [sent(other, "Other account", 12)]
     var search = customer(box, thread: "search")
@@ -42,7 +45,7 @@ private func sent(
     sample.posts = [sent(box, "Sample text", 13)]
     var db = Inbox()
     db.mailboxes = [box, other]
-    db.items = [current, history, differentAccount, sample, search]
+    db.items = [current, history, differentAccount, sample, search, outbound]
     db.preferences.voice = "Keep it short."
     let conversation = db.conversation(for: current)
     #expect(db.replyStyle(for: conversation).preferences == "Keep it short.")

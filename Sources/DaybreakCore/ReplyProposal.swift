@@ -23,7 +23,8 @@ extension Inbox {
             else { continue }
             for post in thread.posts where post.mine {
                 guard let mail = post.mail, mail.from == box.email, mail.to == [customer], mail.cc.isEmpty,
-                    mail.teamReference == nil, mail.uncertainAudience != true, mail.hasPasscodeHeader != true,
+                    mail.references.contains(where: MailDraft.validID), mail.teamReference == nil,
+                    mail.uncertainAudience != true, mail.hasPasscodeHeader != true,
                     !MailRoute.accessCode.matches(post.subject ?? thread.title)
                 else { continue }
                 candidates.append(post)
