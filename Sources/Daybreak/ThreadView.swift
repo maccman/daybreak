@@ -169,15 +169,7 @@ struct ThreadView: View {
 
     @ViewBuilder
     var controls: some View {
-        Menu {
-            Button("In an hour") { m.move(item, to: .later, until: .now.addingTimeInterval(3600)) }
-            Button("Tomorrow at 9 AM") { m.move(item, to: .later, until: m.tomorrow()) }
-            Button("In a week") {
-                m.move(item, to: .later, until: Calendar.current.date(byAdding: .day, value: 7, to: .now))
-            }
-        } label: {
-            Label("Later", systemImage: "clock")
-        }.menuIndicator(.hidden).help("Later")
+        SnoozeMenu(m: m, item: item)
         Menu {
             Button(item.saved ? "Remove Bookmark" : "Bookmark") { m.edit(item.id) { $0.saved.toggle() } }
             MoveOptions(m: m, item: item)

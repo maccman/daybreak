@@ -78,6 +78,7 @@ import SwiftUI
     var error: String?
     var reversal: Reversal?
     var showKeys = false
+    var customSnooze: Item?
     var newAgent: Source?
     var composing: MailDraft? {
         didSet { if composing != nil { previewSendID = nil } }

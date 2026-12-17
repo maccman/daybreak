@@ -200,8 +200,12 @@ struct ConversationRow: View {
     private var actions: some View {
         HStack(spacing: 0) {
             action(readLabel, icon: item.unread ? "envelope.open" : "envelope") { m.toggleRead(item) }
+            if item.inInbox || m.route.page.isMailSection || item.bucket == .later {
+                SnoozeMenu(m: m, item: item)
+                    .menuStyle(.borderlessButton).labelStyle(.iconOnly)
+                    .font(.system(size: 12.5, weight: .medium)).frame(width: 29, height: 26)
+            }
             if item.inInbox || m.route.page.isMailSection {
-                action("Later · Tomorrow at 9 AM", icon: "clock") { m.move(item, to: .later, until: m.tomorrow()) }
                 action("Archive", icon: "archivebox") { m.move(item, to: .closed) }
             } else {
                 action(

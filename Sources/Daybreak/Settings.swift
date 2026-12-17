@@ -598,7 +598,7 @@ struct KeysView: View {
         ("Newsletters", "⌘7"), ("Updates", "⌘8"),
         ("Clear filters or go back", "Esc"), ("Reply to latest", "R"), ("Team chat", "T"),
         ("Send focused email", "⌘↵"), ("Save thread", "S"),
-        ("Later until tomorrow", "L"),
+        ("Snooze until tomorrow at 9 AM", "L"), ("Pick a snooze date and time", "⇧L"),
         ("Archive or reopen", "E"), ("Undo send or last move", "Z"), ("Settings", "⌘,"),
     ]
     var body: some View {

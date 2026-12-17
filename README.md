@@ -44,6 +44,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 - **Newsletters and Updates.** Press **⌘7** for newsletters, digests and promotions or **⌘8** for receipts, deliveries and account notices. Both lists show the newest mail first. They use [AI triage and local delivery hints](docs/TRIAGE.md#how-daybreak-sorts-gmail) and include routine mail Daybreak hid automatically. Choose **Move to Inbox** to take a conversation out of either list.
 - **Triage.** Gmail starts in Following unless a rule, a tracked request or your own activity takes precedence. AI can flag work and important updates. Gmail labels, list headers and unsubscribe links help sort the initial view. Open a thread to see the reason. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in **Settings → Triage**.
 - **Summaries.** When Apple Intelligence is available, Daybreak automatically summarizes longer messages and conversations on this Mac. Generated previews appear in italics. Hover over one to see the original preview or open the conversation to check the messages. Turn off **Summarize messages automatically** in **Settings → General**.
+- **Snooze.** Click the clock on a conversation or in the reader. Choose a preset or **Pick Date & Time…**. In **Go → Later**, the conversations due back soonest appear first. Use the clock again to change the time or choose **Unsnooze**. When the snooze ends, the conversation returns to your inbox unread.
 - **Draft.** Select a signed-in Claude Code or Codex CLI in **Settings → Agents**. Use the writing menu to draft, shorten or revise. Automatic drafting and style matching are separate opt-ins. Review live replies before sending.
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
@@ -130,7 +131,8 @@ Open **All** and use **View options → Agent reports only** to see every active
 | Return / Esc | Open / leave a thread or field, or clear list filters |
 | R / T | Reply to the latest incoming email / focus team chat when available |
 | ⌘Return | Send email or simulate a sample reply |
-| E / L / Z | Close or reopen / snooze / undo pending send or last move |
+| E / Z | Close or reopen / undo pending send or last move |
+| L / ⇧L | Snooze until tomorrow at 9 AM / pick a date and time |
 | S | Toggle saved status |
 | ⌘1 / ⌘2 / ⌘3 | Priority / All / Archive |
 | ⌘4 / ⌘5 / ⌘6 | Connections / Drafts & saved / Follow-ups |
