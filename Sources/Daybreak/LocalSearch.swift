@@ -10,7 +10,9 @@ struct SearchRefresh<Request: Equatable>: Equatable {
 
 extension Model {
     func downloadSearch() {
-        guard writable, searchTransfer == nil, !removingSearch, semantic == nil else { return }
+        guard writable, searchTransfer == nil, !removingSearch, searchRemovalFailure == nil, semantic == nil else {
+            return
+        }
         searchFailure = nil
         searchDownload = 0
         searchTransfer = Task {
@@ -47,9 +49,15 @@ extension Model {
         if enabled && !searchInstalled { searchFailure = "MiniLM is missing. Download it again to search by meaning." }
     }
 
+    // Also offer removal after a manually deleted or damaged model file.
+    var canRemoveSearch: Bool {
+        searchInstalled || FileManager.default.fileExists(atPath: searchFile.url.path) || store.hasEmbeddings
+    }
+
     func removeSearch() async {
         guard writable, searchTransfer == nil, !removingSearch else { return }
         setSemanticSearch(false)
+        searchRemovalFailure = nil
         removingSearch = true
         defer {
             searchInstalled = searchFile.installed
@@ -60,13 +68,8 @@ extension Model {
         await indexJob?.value
         do {
             try await writer.clearEmbeddings()
-            if FileManager.default.fileExists(atPath: searchFile.url.path) {
-                guard try searchFile.url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                    throw Problem("Unexpected search model file.")
-                }
-                try FileManager.default.removeItem(at: searchFile.url)
-            }
-        } catch { searchFailure = "Couldn’t remove MiniLM. \(error.localizedDescription)" }
+            try searchFile.remove()
+        } catch { searchRemovalFailure = "Couldn’t remove MiniLM. \(error.localizedDescription)" }
     }
 
     func scheduleIndex() {

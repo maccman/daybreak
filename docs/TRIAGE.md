@@ -99,7 +99,7 @@ Use an up-to-date CLI. Automatic detection prefers the Codex executable bundled 
 
 ## Turn on individual sources
 
-Turn on the sources you want. To try it, enable **Agent notifications**, then choose **Settings → Agents → Advanced → Send Test Report to Inbox**. You can also send a fictional test from Terminal after installing the CLI in **Settings → Agents → Manage Skills**.
+Turn on the connected sources you want. When you connect a service for the first time, turn it on here even if you had selected it before connecting in an older version. To try it, enable **Agent notifications**, then choose **Settings → Agents → Advanced → Send Test Report to Inbox**. You can also send a fictional test from Terminal after installing the CLI in **Settings → Agents → Manage Skills**.
 
 ```sh
 "$HOME/.local/bin/daybreak" notify \

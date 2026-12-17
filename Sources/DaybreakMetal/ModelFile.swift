@@ -40,10 +40,20 @@ package struct ModelFile: Sendable {
         self.chunkSize = chunkSize
     }
 
-    package var installed: Bool {
-        guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        else { return false }
-        return info.isRegularFile == true && info.isSymbolicLink != true && info.fileSize == size
+    // URL resource values can stay cached after the file is replaced or deleted.
+    private var regularFileSize: Int? {
+        guard let info = try? FileManager.default.attributesOfItem(atPath: url.path),
+            info[.type] as? FileAttributeType == .typeRegular
+        else { return nil }
+        return info[.size] as? Int
+    }
+
+    package var installed: Bool { regularFileSize == size }
+
+    package func remove() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        guard regularFileSize != nil else { throw Problem("Unexpected model file.") }
+        try FileManager.default.removeItem(at: url)
     }
 
     func verify(_ file: URL) throws {
@@ -137,6 +147,9 @@ package struct ModelFile: Sendable {
         try verify(staging)
         try Task.checkCancellation()
         if fs.fileExists(atPath: url.path) {
+            guard regularFileSize != nil else {
+                throw Problem("The model location is occupied by another item.")
+            }
             _ = try fs.replaceItemAt(url, withItemAt: staging)
         } else {
             try fs.moveItem(at: staging, to: url)

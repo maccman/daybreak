@@ -41,8 +41,8 @@ private let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
     #expect(!FileManager.default.fileExists(atPath: file.path))
 }
 
-@Test(.enabled(if: FileManager.default.fileExists(atPath: fixture.path)))
-@MainActor func optionalSearchCanBePausedReopenedAndRemoved() async throws {
+@Test(.enabled(if: FileManager.default.fileExists(atPath: fixture.path)), arguments: [true, false])
+@MainActor func optionalSearchCanBePausedReopenedAndRemoved(fileMissing: Bool) async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let m = Model(folder: folder)
@@ -68,8 +68,12 @@ private let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
     defer { paused.stop() }
     #expect(paused.semantic == nil && paused.searchInstalled)
     #expect(!cache.read(parcel.id).isEmpty)
+    if fileMissing { try FileManager.default.removeItem(at: file) }
     paused.setSemanticSearch(true)
+    #expect(paused.searchInstalled == !fileMissing)
+    #expect(paused.canRemoveSearch)
     await paused.removeSearch()
+    #expect(!paused.canRemoveSearch)
     #expect(!paused.searchInstalled && paused.semantic == nil)
     #expect(!FileManager.default.fileExists(atPath: file.path))
     #expect(cache.read(parcel.id).isEmpty)
@@ -91,4 +95,19 @@ private let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent(
     db.preferences.refreshSchedule = .minutes(0)
     try writer.save(db)
     #expect(try writer.load().preferences.refreshSchedule == .minutes(0))
+}
+
+@Test @MainActor func failedRemovalDoesNotOfferToReinstallOrDeleteUnrelatedData() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let m = Model(folder: folder)
+    defer { m.stop() }
+    try FileManager.default.createDirectory(at: m.searchFile.url, withIntermediateDirectories: true)
+    let unrelated = m.searchFile.url.appendingPathComponent("keep")
+    try Data("keep".utf8).write(to: unrelated)
+    await m.removeSearch()
+    #expect(m.searchRemovalFailure != nil && m.searchFailure == nil)
+    #expect(FileManager.default.fileExists(atPath: unrelated.path))
+    m.downloadSearch()
+    #expect(m.searchTransfer == nil)
 }

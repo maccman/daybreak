@@ -36,7 +36,7 @@ struct SemanticRow: View {
 
     private var caption: String {
         if model.removingSearch { return "Removing MiniLM and its index…" }
-        if let error = model.searchFailure { return error }
+        if let error = model.searchRemovalFailure ?? model.searchFailure { return error }
         if let value = model.searchDownload {
             if value == 1 { return "Verifying MiniLM…" }
             let amount = Double(model.searchFile.size) * value / 1_000_000
@@ -75,7 +75,9 @@ struct SemanticRow: View {
                 }
                 Text(caption).monospacedDigit().font(.callout).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if model.searchDownload != nil {
+            if model.searchRemovalFailure != nil {
+                Button("Retry Removal…") { removing = true }
+            } else if model.searchDownload != nil {
                 Button("Cancel") { model.searchTransfer?.cancel() }
             } else if model.indexing != nil {
                 Text("Keyword search is available").font(.callout).foregroundStyle(.secondary)
@@ -84,7 +86,7 @@ struct SemanticRow: View {
                     "Semantic search",
                     isOn: Binding(
                         get: { model.semantic != nil },
-                        set: model.setSemanticSearch)
+                        set: { model.setSemanticSearch($0) })
                 ).labelsHidden().disabled(model.removingSearch)
             } else {
                 Button {
@@ -138,7 +140,7 @@ struct SemanticRow: View {
                     .secondary)
             }
             HStack {
-                if model.searchInstalled && model.searchDownload == nil {
+                if model.searchDownload == nil && model.canRemoveSearch {
                     if model.indexing != nil {
                         Button("Turn Off") {
                             model.setSemanticSearch(false)

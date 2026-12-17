@@ -23,6 +23,7 @@ import SwiftUI
     var searchInstalled = false
     var searchDownload: Double?
     var searchFailure: String?
+    var searchRemovalFailure: String?
     var removingSearch = false
     @ObservationIgnored var searchTransfer: Task<Void, Never>?
     @ObservationIgnored var indexJob: Task<Void, Never>?

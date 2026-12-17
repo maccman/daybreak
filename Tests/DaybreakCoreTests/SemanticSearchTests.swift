@@ -146,6 +146,9 @@ private func thread(_ id: String, _ text: String, account: String = "a@example.o
     #expect(!cache.read("a").isEmpty)
     let upgraded = try writer.load()
     #expect(upgraded.preferences.semanticSearch == false)
+    #expect(Persistence(url: writer.url).hasEmbeddings)
+    try writer.save(upgraded)
+    #expect(!Persistence(url: writer.url).hasEmbeddings)
     #expect(cache.read("a").isEmpty)
     #expect(try Persistence(url: writer.url).search("refund").contains("a"))
 }
