@@ -65,7 +65,16 @@ package enum Address {
         }
     }
 
-    static func parse(_ field: String, strict: Bool = false) -> [String] {
+    static func contactName(_ raw: String, for email: String) -> String? {
+        let name = raw.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).trimmed
+        guard name.count <= 120, !name.contains("@"), !name.contains("=?"),
+            !name.unicodeScalars.contains(where: { $0.properties.isBidiControl })
+        else { return nil }
+        return MailDraft.displayName(name, for: email)
+    }
+
+    static func parse(_ field: String, strict: Bool = false, collectName: ((String, String) -> Void)? = nil) -> [String]
+    {
         var parts = [""]
         var quoted = false
         var escaped = false
@@ -76,12 +85,15 @@ package enum Address {
         }
         guard !quoted else { return [] }
         let result: [String] = parts.compactMap { raw in
-            var value = raw.trimmed
-            if let start = value.lastIndex(of: "<"), value.last == ">" {
-                guard !value[..<start].contains("<") else { return nil }
-                value = String(value[value.index(after: start)...].dropLast())
+            let value = raw.trimmed
+            guard let start = value.lastIndex(of: "<"), value.last == ">" else { return try? email(value) }
+            guard !value[..<start].contains("<"),
+                let address = try? email(String(value[value.index(after: start)...].dropLast()))
+            else { return nil }
+            if let collectName, let name = contactName(String(value[..<start]), for: address) {
+                collectName(address, name)
             }
-            return try? email(value)
+            return address
         }
         return strict && parts.count != result.count ? [] : result
     }
@@ -166,6 +178,8 @@ package struct Envelope: Codable, Equatable, Sendable {
     package let messageID: String
     package let references: [String]
     package let attachments: [MailPart]
+    // Display labels from visible recipients on sent messages only.
+    var recipientNames: [String: String]?
     package var deliveryID: UUID?
     package var record: RequestRecord?
     package var authenticated: Bool?

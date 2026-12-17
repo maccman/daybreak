@@ -54,7 +54,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. Daybreak starts with up to 20 of your newest Inbox conversations per account, then syncs new mail. To import older mail, press ⌘F and choose **Load Earlier Mail**. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
 
-Google Contacts supplies names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
+In **To** and **Cc**, Daybreak suggests people you’ve emailed from the selected account. It ranks them by how often and how recently you wrote to them, using sent mail already on this Mac. Google Contacts supplies additional names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
 
 Set a custom photo in **People**. Apple Contacts photos and [BIMI brand logos](docs/CONNECTIONS.md#conversation-photos) are optional under **Settings → Connections**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 

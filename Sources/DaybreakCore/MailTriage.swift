@@ -83,6 +83,7 @@ extension Item {
                 title = incoming.title
                 continue
             }
+            if post.mine, let names = mail.recipientNames { posts[i].mail?.recipientNames = names }
             if let hints = mail.hints { posts[i].mail?.hints = hints }
             if mail.hasPasscodeHeader == true { posts[i].mail?.hasPasscodeHeader = true }
         }

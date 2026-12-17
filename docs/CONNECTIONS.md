@@ -28,6 +28,8 @@ If [Gmail’s sync history](https://developers.google.com/workspace/gmail/api/gu
 
 Compose with ⌘N. The sender defaults to the first connected Gmail account or the one selected in the current account filter. Use the address at the top of the composer to change it. Replies and saved reply drafts stay with the account that received the conversation. Use simple email addresses or @handles separated by commas. Daybreak sends from the connected primary address. It uses the name set for that address in Gmail’s **Send mail as** settings, then your Google profile name if the setting is blank. If neither name is available, the sender is just your email address. Check the recipients and attachment names in the editor. **Send** starts a five-second countdown. Click **Undo** to edit the draft before Daybreak submits it to Gmail. Reply All includes visible To and Cc recipients and excludes your primary address. Check aliases manually. View plain text or a text rendering of HTML. New drafts and attachment copies stay on this Mac. The outgoing file limit is 18 MB combined. Encrypted content, complex address formats and remote Gmail drafts should be handled in Gmail.
 
+**To** and **Cc** suggest people you’ve emailed from the selected account, even if you haven’t saved them in Google Contacts. Daybreak checks the visible recipients of sent messages on this Mac, including archived conversations and earlier mail you imported. Each send counts once per address and carries half as much weight every 30 days. Type a name or address to narrow the list. If a message has no usable name, search by email address.
+
 If a delivery is uncertain, use **Drafts & saved → Check Sent**. Daybreak checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. A negative check keeps the delivery locked. **Review Again** warns of a possible duplicate and reopens the draft for review. It never resends automatically. Disconnecting Gmail also removes its local drafts and delivery records.
 
 **People** stores local handles. The directory menu imports or exports a JSON array like the one below. Choose Human, Agent, Role or Group for each entry. Duplicate handles are rejected. Review address changes before sending and only import directories you trust.
@@ -73,7 +75,7 @@ Choose **Manage → Disconnect and Remove Data** to remove a credential, local i
 
 ## Conversation photos
 
-Daybreak checks for a custom photo set in **People → … → Choose Photo**, then a unique Apple Contacts match if enabled, then your own Google profile or a saved Google contact. It can also match photos by email address in Google’s **Other contacts**. Those addresses stay out of recipient suggestions, team membership and inbox sorting. Google may have no photo for a sender.
+Daybreak checks for a custom photo set in **People → … → Choose Photo**, then a unique Apple Contacts match if enabled, then your own Google profile or a saved Google contact. It can also match photos by email address in Google’s **Other contacts**. Daybreak uses **Other contacts** only for photos. A person listed there can appear in suggestions independently if you’ve emailed them. Google may have no photo for a sender.
 
 For an existing connection, choose **Settings → Connections → Gmail → Manage → Reconnect** and allow Other contacts. Daybreak refreshes Google contacts when you connect or open the app. Use **Manage → Refresh Contacts** to refresh manually.
 
