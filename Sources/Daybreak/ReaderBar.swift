@@ -81,7 +81,7 @@ struct ReaderBar: View {
             .onChange(of: request, initial: true) { old, new in
                 if old?.automatic == false, let job { m.summaries.cancel(job) }
                 expanded = true
-                job = new.flatMap { $0.automatic ? m.summaries.request($0.input, reader: true) : nil }
+                job = new.flatMap { $0.automatic ? m.summaries.request($0.input) : nil }
             }
             .onDisappear {
                 if request?.automatic == false, let job { m.summaries.cancel(job) }
@@ -113,7 +113,7 @@ struct ReaderBar: View {
             if failed { Text("Couldn’t summarize these messages.").font(.caption) }
             Button {
                 expanded = true
-                job = m.summaries.request(input, reader: true, retry: true)
+                job = m.summaries.request(input, retry: true)
             } label: {
                 Label(failed ? "Retry" : "Summarize", systemImage: "sparkles")
             }

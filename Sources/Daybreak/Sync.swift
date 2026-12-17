@@ -98,10 +98,7 @@ extension Model {
             try writer.save(updated)
             db = updated
             let received = changed.count
-            if received > 0 {
-                classify(changed)
-                summarizeArrivals(changed)
-            }
+            if received > 0 { classify(changed) }
             for file in files.keys { try FileManager.default.removeItem(at: file) }
             if received > 0 {
                 notify(received == 1 ? "New agent notification" : "\(received) new agent notifications")
@@ -446,7 +443,6 @@ extension Model {
         }
         let roots = changed.filter { index.parent[$0] == nil }
         let delivered = arrivals.map { roots.intersection($0) } ?? roots
-        summarizeArrivals(delivered.filter { lookup($0)?.posts.last?.mine == false })
         let eligible = roots.filter { index.discussions[$0] == nil }
         classify(eligible.intersection(delivered))
         if initial, db.preferences.triage.runsOnMac,

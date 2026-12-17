@@ -26,7 +26,7 @@ private struct SummaryPayload: Decodable {
     mail.posts.removeLast()
     mail.posts[3].text = "I'll check with finance.\n\nOn Monday, Lee wrote:\n> Please send the invoice."
     let digest = try #require(input(mail))
-    #expect(digest.canPreview(mail.posts.last))
+    #expect(digest.automatic)
     let payload = try JSONDecoder().decode(SummaryPayload.self, from: Data(digest.text.utf8))
     #expect(payload.latestMessage == ["sender": "Anna Park", "text": "I'll check with finance."])
     #expect(payload.earlierContext == [["sender": "Anna Park", "text": mail.posts[0].text]])
@@ -36,14 +36,10 @@ private struct SummaryPayload: Decodable {
     var mail = Samples.support()
     let digest = try #require(input(mail))
     #expect(digest.automatic)
-    #expect(!digest.canPreview(mail.posts.last))
-    // The latest sample post was sent by me. The preceding teammate post must also keep its own preview.
     mail.posts = Array(mail.posts.prefix(3))
     let mixed = try #require(input(mail))
-    #expect(!mixed.canPreview(mail.posts.last))
     mail.posts.removeLast(2)
     #expect(mixed == input(mail))
-    #expect(mixed.canPreview(mail.posts.last))
     mail.posts[0].mail?.teamReference = "unlinked"
     #expect(input(mail) == nil)
     mail.posts[0].mail = nil
@@ -106,11 +102,11 @@ private actor Generator {
     let second = try #require(input(message("2", body: "Second")))
     let third = try #require(input(message("3", body: "Third")))
     let job = queue.request(first)
-    let last = queue.request(second)
     let promoted = queue.request(third)
-    #expect(queue.request(third, reader: true) === promoted)
+    let last = queue.request(second)
+    #expect(queue.request(third) === promoted)
     try await waitFor { last.state == .ready("Summary") }
-    #expect(queue.request(first, reader: true) === job)
+    #expect(queue.request(first) === job)
     #expect(await generator.requests == [first.text, third.text, second.text])
     #expect(await generator.peak == 1)
 }
@@ -119,7 +115,7 @@ private actor Generator {
     let queue = SummaryQueue(available: { true }, generate: { _ in "Summary" })
     defer { queue.clear() }
     let original = try #require(input(message("open")))
-    let reader = queue.request(original, reader: true)
+    let reader = queue.request(original)
     try await waitFor { reader.state == .ready("Summary") }
     for i in 0..<200 { queue.request(try #require(input(message("arrival-\(i)")))) }
     #expect(reader.state == .ready("Summary"))
@@ -152,14 +148,43 @@ private actor Generator {
     let failed = failing.request(old)
     try await waitFor { failed.state == .failed }
     #expect(failing.request(old) === failed)
-    #expect(failing.request(old, reader: true, retry: true) !== failed)
+    #expect(failing.request(old, retry: true) !== failed)
     failing.clear()
 }
 
-@Test @MainActor func arrivalsUseOnlyLocalPreviewsAndRespectAvailabilityAndSettings() async throws {
+@MainActor private func subtitle(
+    _ item: Item, in model: Model, layout: ConversationLayout = .sender, showPreviews: Bool = true
+) -> String {
+    ConversationRow(
+        avatarsOnly: false, m: model, item: item, last: model.conversations.latest(in: item),
+        layout: layout, showPreviews: showPreviews
+    ).subtitle
+}
+
+@Test @MainActor func sidebarShowsTheLatestReplyAndRespectsPreviewSettings() async {
+    await withInbox { model in
+        var mail = Samples.support()
+        #expect(subtitle(mail, in: model) == "Team · You: " + mail.posts[4].text)
+        mail.posts.removeLast()
+        mail.posts[3].text = "I'll check\nwith finance.\n\nOn Monday, Lee wrote:\n> Please send the invoice."
+        #expect(subtitle(mail, in: model) == "I'll check with finance.")
+        #expect(subtitle(mail, in: model, layout: .subject) == "Anna Park · I'll check with finance.")
+        #expect(subtitle(mail, in: model, showPreviews: false) == mail.title)
+        #expect(subtitle(mail, in: model, layout: .subject, showPreviews: false) == mail.sender)
+        mail.posts.removeLast()
+        #expect(subtitle(mail, in: model, layout: .compact) == "Team · Finance: " + mail.posts[2].text)
+    }
+}
+
+@Test @MainActor func arrivalsSkipSummarizationAndReaderResultsNeverReplaceSnippets() async throws {
     let generator = Generator()
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let queue = SummaryQueue(available: { true }, generate: { await generator.generate($0) })
+    var availabilityChecks = 0
+    let queue = SummaryQueue(
+        available: {
+            availabilityChecks += 1
+            return true
+        }, generate: { await generator.generate($0) })
     let model = Model(folder: folder, summaries: queue)
     defer {
         model.stop()
@@ -168,24 +193,31 @@ private actor Generator {
     let incoming = message("new")
     let backfill = message("historical")
     model.merge([incoming, backfill], arrivals: [incoming.id], initial: true)
-    try await waitFor { await generator.requests.count == 1 }
-    let request = try #require(model.previewInput(for: incoming, last: incoming.posts.last))
+    let arrived = try #require(model.lookup(incoming.id))
+    #expect(subtitle(arrived, in: model) == incoming.preview)
+    #expect(availabilityChecks == 0)
+    let request = try #require(input(incoming))
     let job = queue.request(request)
     try await waitFor { job.state == .ready("Summary") }
     #expect(await generator.requests == [request.text])
-    #expect(model.lookup(incoming.id)?.preview == incoming.preview)
+    #expect(subtitle(arrived, in: model) == incoming.preview)
     #expect(model.lookup(incoming.id)?.markdown == incoming.markdown)
+    var updated = incoming
+    updated.posts.append(Post("Lee", "Friday works.", id: "reply"))
+    updated.revision = "reply"
+    model.merge([updated])
+    let latest = try #require(model.lookup(incoming.id))
+    #expect(subtitle(latest, in: model) == "Friday works.")
     model.automaticSummaries = false
     #expect(job.state == .cancelled)
-    #expect(model.previewInput(for: incoming, last: incoming.posts.last) == nil)
-    model.merge([message("disabled")])
+    #expect(subtitle(latest, in: model) == "Friday works.")
     model.save()
     let unavailable = SummaryQueue(available: { false }, generate: { await generator.generate($0) })
     let reopened = Model(folder: folder, summaries: unavailable)
     defer { reopened.stop() }
     #expect(!reopened.automaticSummaries)
     reopened.automaticSummaries = true
-    reopened.merge([message("unavailable")])
-    #expect(reopened.previewInput(for: incoming, last: incoming.posts.last) == nil)
+    let cancelled = unavailable.request(request)
+    try await waitFor { cancelled.state == .cancelled }
     #expect(await generator.requests.count == 1)
 }

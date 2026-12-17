@@ -273,13 +273,10 @@ struct Sidebar: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, 13).padding(.top, 10).padding(.bottom, 4)
                         }
-                        let last = index.latest(in: item)
                         ConversationRow(
-                            avatarsOnly: compact, m: m, item: item, last: last, layout: layout,
+                            avatarsOnly: compact, m: m, item: item, last: index.latest(in: item), layout: layout,
                             previewOnly: m.gmailSearch != nil && m.lookup(item.id) == nil,
-                            showPreviews: showPreviews,
-                            input: !compact && showPreviews && m.route.page == .inbox
-                                ? m.previewInput(for: item, last: last) : nil
+                            showPreviews: showPreviews
                         )
                         .id(item.id)
                     }

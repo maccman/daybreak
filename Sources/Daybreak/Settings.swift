@@ -497,8 +497,8 @@ private struct GeneralSettings: View {
                 Toggle("Summarize messages automatically", isOn: $m.automaticSummaries)
                 Text(
                     m.summaries.available()
-                        ? "Apple Intelligence summarizes inbox previews and conversations on this Mac."
-                        : "Apple Intelligence is unavailable. Daybreak will show the original previews."
+                        ? "Apple Intelligence summarizes conversations on this Mac when you open them."
+                        : "Apple Intelligence is unavailable on this Mac."
                 )
                 .font(.callout).foregroundStyle(.secondary)
                 Toggle("Show sample inbox", isOn: $m.db.preferences.showSample)
