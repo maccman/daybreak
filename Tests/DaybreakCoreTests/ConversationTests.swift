@@ -741,3 +741,31 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     #expect(throws: Problem.self) { try db.verifiedConversationDraft(reviewed) }
     #expect(throws: Problem.self) { try db.conversation(for: db.items[0]).mentioning(sam, in: .team, text: "@sam") }
 }
+
+@Test func searchTargetsFollowAuthenticatedTimelineAndExcludeUnsentText() throws {
+    let db = mailbox(linked: true)
+    let conversation = db.conversation(for: db.items[0])
+    let matches = conversation.matches(try #require(SearchPhrase("invoice number")))
+    #expect(
+        matches.map(\.id) == [
+            .post(db.items[1].posts[1].id), .post(db.items[0].posts[1].id), .note(db.items[0].notes[0].id),
+        ])
+    #expect(matches.map(\.audience) == [.team, .customer, .privateNote])
+    #expect(conversation.matches(try #require(SearchPhrase("I’ll send the updated PDF"))).isEmpty)
+}
+
+@Test func searchExcerptsAreLocalToEachMessageAndIncludeFoldedText() throws {
+    var item = Samples.support()
+    let prefix = String(repeating: "Unrelated earlier sentence. ", count: 40)
+    item.posts[0].text = prefix + "\nOn Monday, Anna wrote:\n> My legal\nname here. And again: LEGAL NAME."
+    #expect(!item.posts[0].readableText.contains("legal"))
+    let phrase = try #require(SearchPhrase("  Legal   name  "))
+    let matches = Conversation(item: item, linked: [], team: []).matches(phrase)
+    #expect(matches.count == 1)
+    let match = try #require(matches.first)
+    #expect(match.excerpt.hasPrefix("… ") && match.excerpt.contains("My legal name here."))
+    #expect(match.excerpt.count < 90 && !match.excerpt.contains("Unrelated"))
+    #expect(SearchPhrase(" \n ") == nil)
+    #expect(phrase.excerpt(in: "legal new name") == nil)
+    #expect(phrase.excerpt(in: "LEGAL NAME") == "LEGAL NAME")
+}

@@ -7,6 +7,7 @@ import SwiftUI
     var db: Inbox {
         didSet {
             dbGeneration &+= 1
+            cachedMatches.removeAll()
             cachedList = nil
             cachedOverview = nil
             invalidateGmailSearch()
@@ -57,13 +58,42 @@ import SwiftUI
         } catch is CancellationError {} catch { self.error = error.localizedDescription }
     }
 
+    // Resolve only visible search rows, and share the same targets with the open reader.
+    @ObservationIgnored private var cachedMatches: [String: [MessageMatch]] = [:]
+    var selectedMatch: MessageMatch.ID?
+    var searchPhrase: SearchPhrase? {
+        route.page == .search ? SearchPhrase(route.query) : nil
+    }
+
+    func matches(in item: Item) -> [MessageMatch] {
+        guard let phrase = searchPhrase else { return [] }
+        if let cached = cachedMatches[item.id] { return cached }
+        // A sender lookup targets the actual envelope, even when later mail quotes the address.
+        guard item.matchingSender(route.query) == nil else { return [] }
+        let conversation = Conversation(item: item, linked: conversations.discussions[item.id] ?? [], team: db.team)
+        let hits = conversation.matches(phrase)
+        cachedMatches[item.id] = hits
+        return hits
+    }
+
+    var readerSearch: ReaderSearch? {
+        guard let phrase = searchPhrase, let item else { return nil }
+        let hits = matches(in: item)
+        guard !hits.isEmpty else { return nil }
+        let index = hits.firstIndex { $0.id == selectedMatch } ?? 0
+        return ReaderSearch(thread: item.id, phrase: phrase, matches: hits, index: index)
+    }
+
     var openingUnread: UnreadRange?
     var route = Route() {
         didSet {
             if oldValue.page != route.page || oldValue.query != route.query || oldValue.filters != route.filters {
                 gmailSearch = nil
+                cachedMatches.removeAll()
+                selectedMatch = nil
             }
             if oldValue.thread != route.thread {
+                selectedMatch = nil
                 gmailSearch?.cancelOpening()
                 recipientReview = nil
             }

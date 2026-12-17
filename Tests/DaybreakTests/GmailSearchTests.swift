@@ -373,3 +373,26 @@ private final class SearchFixture: Sendable {
         #expect(fixture.requests.withLock { $0.filter { $0.url?.lastPathComponent == "threads" }.count } == 2)
     }
 }
+
+@Test @MainActor func gmailSearchResolvesBodyTargetsOnlyAfterOpeningThePreview() async throws {
+    try await withSearch { m, fixture in
+        m.filterMailbox(office.email)
+        m.showMailboxPage(.search, query: "Full text")
+        await m.runSearch()
+        #expect(m.rows.isEmpty && fixture.requests.withLock { $0.isEmpty })
+        m.searchGmail(try #require(m.gmailQuery()))
+        let search = try #require(m.gmailSearch)
+        await search.loading?.value
+        let preview = try #require(m.rows.first)
+        #expect(preview.posts.allSatisfy { $0.text.isEmpty })
+        #expect(m.matches(in: preview).isEmpty && m.readerSearch == nil)
+        m.open(preview.id)
+        await search.opening?.value
+        let targets = try #require(m.readerSearch)
+        #expect(targets.matches.map(\.author) == ["Anna", "Ben"])
+        let before = fixture.requests.withLock { $0.count }
+        m.selectedMatch = targets.adjacent(1)
+        #expect(m.readerSearch?.current.author == "Ben")
+        #expect(fixture.requests.withLock { $0.count } == before && m.db.items.count == 1)
+    }
+}

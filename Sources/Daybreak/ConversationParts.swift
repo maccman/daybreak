@@ -183,6 +183,8 @@ struct TeamMessage: View {
 
 struct AgentNotes: View {
     let notes: [Post]
+    var current: MessageMatch.ID?
+    @Environment(\.messageSearch) private var phrase
     var body: some View {
         ForEach(notes) { note in
             HStack(alignment: .top, spacing: 10) {
@@ -194,10 +196,11 @@ struct AgentNotes: View {
                         Label("Only you", systemImage: "lock.fill")
                         Text(note.date, style: .time)
                     }.font(.callout).foregroundStyle(.secondary)
-                    Text(verbatim: note.text).textSelection(.enabled)
+                    Text(note.text, highlighting: phrase).textSelection(.enabled)
                 }
                 Spacer()
             }.padding(.vertical, 8)
+                .searchTarget(.note(note.id), current: current)
         }
     }
 }

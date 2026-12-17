@@ -351,3 +351,30 @@ extension Model {
         #expect(m.lookup(first.id)?.unread == false && m.lookup(last.id)?.unread == true)
     }
 }
+
+@Test @MainActor func matchShortcutsOnlyNavigateAnOpenSearchOutsideEditors() async throws {
+    try await withInbox { m in
+        let id = "sample-support"
+        m.open(id)
+        #expect(!m.press("g", flags: .command))
+        m.showMailboxPage(.search, query: "invoice number")
+        #expect(!m.press("g", flags: .command))
+        m.open(id)
+        let search = try #require(m.readerSearch)
+        #expect(m.press("g", flags: .command))
+        #expect(m.readerSearch?.index == 1)
+        #expect(m.press("G", flags: [.shift, .command]))
+        #expect(m.readerSearch?.current.id == search.current.id)
+        #expect(m.press("g", flags: [.shift, .command]))
+        #expect(m.readerSearch?.current.context == "Only you")
+        let editor = NSTextView()
+        editor.isEditable = true
+        #expect(!m.press("g", flags: .command, editor: editor))
+        #expect(!m.press("g", flags: [.option, .command]))
+        m.toggleLookup()
+        #expect(!m.press("g", flags: .command))
+        m.toggleLookup()
+        m.closeSearch()
+        #expect(!m.press("G", flags: [.command, .shift]))
+    }
+}

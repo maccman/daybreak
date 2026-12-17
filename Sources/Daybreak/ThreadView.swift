@@ -18,6 +18,7 @@ struct ThreadView: View {
     private var sending: Bool { m.sending.contains(item.id) }
 
     var body: some View {
+        let search = m.readerSearch
         let outgoing = m.outgoing(in: item)
         // Local and chat replies are appended directly, without a Gmail preview.
         let sent = item.posts.last.flatMap { $0.mine && (item.source != .gmail || item.sample) ? $0.id : nil }
@@ -34,14 +35,14 @@ struct ThreadView: View {
                         if !item.requests.isEmpty { ThreadRequests(m: m, item: item, requests: item.requests) }
                         ForEach(item.posts) { post in
                             if unread?.first == post.id { UnreadDivider() }
-                            postView(post, agent: item.source.agent && !post.mine)
+                            postView(post, agent: item.source.agent && !post.mine, current: search?.current.id)
                                 .transition(post.id == sent ? .outgoingMessage : .identity)
                             if let mail = post.mail {
                                 MailAttachments(
                                     m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
                             }
                         }
-                        AgentNotes(notes: item.notes)
+                        AgentNotes(notes: item.notes, current: search?.current.id)
                         if let document = item.document {
                             Button {
                                 showDocument = true
@@ -92,7 +93,11 @@ struct ThreadView: View {
                     .frame(maxWidth: 750, alignment: .leading).padding(.horizontal, 32).padding(.top, 20)
                     .frame(maxWidth: .infinity)
                 }
-                .modifier(ReadingPosition(reader: reader, posts: item.posts, outgoingID: arrival))
+                .environment(\.messageSearch, search?.phrase)
+                .modifier(
+                    ReadingPosition(
+                        reader: reader, posts: item.posts, searchMatch: search?.current.id, outgoingID: arrival)
+                )
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if item.source.agent && !item.isNotification {
                         agentBar
@@ -201,7 +206,7 @@ struct ThreadView: View {
     }
 
     @ViewBuilder
-    func postView(_ post: Post, agent: Bool) -> some View {
+    private func postView(_ post: Post, agent: Bool, current: MessageMatch.ID?) -> some View {
         if (item.source == .slack || item.source.agent) && !item.isNotification && post.subject == nil {
             ChatBubble(
                 post: post, showDate: !Calendar.current.isDateInToday(post.date), name: post.author, agent: agent
@@ -212,12 +217,13 @@ struct ThreadView: View {
                     Button("Save as document", systemImage: "doc") { saveDocument(post) }
                 }
             }
+            .searchTarget(.post(post.id), current: current)
             if agent && item.document == nil {
                 Button("Save as document", systemImage: "doc") { saveDocument(post) }
                     .controlSize(.small).padding(.leading, 48)
             }
         } else {
-            messageCard(post, agent: agent)
+            messageCard(post, agent: agent).searchTarget(.post(post.id), current: current)
         }
     }
 

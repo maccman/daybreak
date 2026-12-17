@@ -6,7 +6,8 @@ extension Model {
     func handleInboxKey(_ event: NSEvent, editor: NSText?) -> Bool {
         // Only send the query in the focused search field. In particular, a
         // command in Quick Lookup must never submit a conversation search behind it.
-        if event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .shift],
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if modifiers == [.command, .shift],
             event.charactersIgnoringModifiers?.lowercased() == "f"
         {
             guard !event.isARepeat, let editor = editor as? NSTextView, editor.isFieldEditor,
@@ -17,9 +18,18 @@ extension Model {
             return true
         }
         guard quickLookup == nil, composing == nil, recipientReview == nil, customSnooze == nil, newAgent == nil,
-            !showKeys, error == nil,
-            event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+            !showKeys, error == nil
         else { return false }
+
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if key == "g", modifiers == .command || modifiers == [.command, .shift],
+            editor?.isEditable != true, firstMessage == nil, gmailSearch?.openingID == nil,
+            let search = readerSearch, search.matches.count > 1
+        {
+            selectedMatch = search.adjacent(modifiers.contains(.shift) ? -1 : 1)
+            return true
+        }
+        guard modifiers.subtracting(.shift).isEmpty else { return false }
 
         let enter = event.keyCode == 36 || event.keyCode == 76
         let escape = event.keyCode == 53
@@ -37,7 +47,6 @@ extension Model {
             return false
         }
 
-        let key = event.charactersIgnoringModifiers?.lowercased()
         // Holding a key may scroll the list, but must never archive the next row too.
         if event.isARepeat, ![125, 126].contains(event.keyCode), key != "j", key != "k" { return false }
         if key == "z", let pendingSend {
