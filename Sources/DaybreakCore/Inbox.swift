@@ -80,7 +80,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     // Set only for this exact Gmail history event or a confirmed send.
     var confirmedArrival: Bool?
     // The first Inbox page stays star-only in Priority until a new delivery.
-    var initialGmailImport: Bool?
+    package internal(set) var initialGmailImport: Bool?
     var outreachCheckedRevision: String?
     var mailRoute: MailRoute?
     // Older mail requested from Search should not count as a new inbox arrival.

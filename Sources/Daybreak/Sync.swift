@@ -421,17 +421,21 @@ extension Model {
 
     func merge(_ items: [Item], arrivals: Set<String>? = nil, initial: Bool = false) {
         let contacts = items.contains { $0.source == .gmail } ? Set(photos.contacts.map(\.email)) : []
+        // A reply can be scored before the teammate is added. Confirming its
+        // delivery should surface the parent without queuing a second review.
+        let listedArrivals = (arrivals ?? []).filter { lookup($0)?.initialGmailImport == true }
         let changed = Set(db.merge(items, contacts: contacts, arrivals: arrivals ?? [], initial: initial))
-        guard !changed.isEmpty else { return }
+        let activity = changed.union(listedArrivals.filter { lookup($0)?.initialGmailImport != true })
+        guard !activity.isEmpty else { return }
         let index = conversations
         var parents = [String: Bool]()
-        for id in changed {
+        for id in activity {
             guard let parent = index.parent[id], let child = lookup(id), child.historyOnly != true,
                 child.posts.last?.mine == false
             else { continue }
             // An imported discussion is part of the initial page. A later team
             // reply brings its parent back even when the parent revision is unchanged.
-            parents[parent] = parents[parent] == true || !initial || arrivals?.contains(id) == true
+            parents[parent] = parents[parent] == true || child.initialGmailImport != true
         }
         for (id, hasNewReply) in parents {
             decisions.cancel(id: id)

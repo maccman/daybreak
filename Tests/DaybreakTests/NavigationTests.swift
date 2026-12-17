@@ -186,6 +186,44 @@ import Testing
     }
 }
 
+@Test @MainActor func gmailConfirmsAReplyLinkedAfterTheFirstImport() async throws {
+    try await withInbox { model in
+        let box = Mailbox(email: "support@studio.example", cursor: "7")
+        model.db = Inbox()
+        model.db.mailboxes = [box]
+        let posts = Samples.support().posts
+        func thread(_ id: String, _ posts: [Post]) throws -> Item {
+            let last = try #require(posts.last)
+            let mail = try #require(last.mail)
+            var item = Item(
+                id: box.threadID(id), source: .gmail, sender: last.author, title: "Invoice", posts: posts,
+                destination: .gmail(thread: id, to: mail.from, messageID: mail.messageID, subject: "Invoice"),
+                revision: last.id)
+            item.mailAccount = box.email
+            return item
+        }
+        let root = try thread("root", [posts[0]])
+        var team = try thread("team", [posts[1], posts[2]])
+        team.posts[0].mail?.teamReference = Envelope.reference(posts[0].mail!.messageID)
+        model.merge([team, root], arrivals: [], initial: true)
+        model.db.preferences.selectTriage(.onDevice)
+        model.db.preferences.triageSources = [.gmail]
+        let candidates = await model.db.existingMail(contacts: [])
+        let input = try #require(candidates.first { $0.id == team.id })
+        let result = InboxDecision(attention: .information, category: .update, confidence: 0.9, categoryConfidence: 0.9)
+        #expect(model.db.apply(result, for: input) == true)
+        model.db.directory = Array(Samples.members.prefix(2))
+        model.db.teammates = ["maya@studio.example", "finance@studio.example"]
+        #expect(model.conversations.parent[team.id] == root.id && model.rows.isEmpty)
+        model.merge([team], arrivals: [team.id])
+        #expect(model.rows.map(\.id) == [root.id])
+        #expect(model.decisions.count == 0)
+        model.edit(root.id) { $0.unread = false }
+        model.merge([team], arrivals: [team.id])
+        #expect(model.overview.priorityUnread == 0)
+    }
+}
+
 @Test @MainActor func priorityOpensWithAShortListAndRemembersAll() async throws {
     try await withInbox { model in
         model.db.items = []
