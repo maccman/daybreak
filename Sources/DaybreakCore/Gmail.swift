@@ -204,9 +204,29 @@ extension Service {
         return result
     }
 
+    /// Most polls end at the verified profile. Only build the local thread
+    /// index and read history when the mailbox changed or has unfinished work.
+    package func pollMail(_ previous: Mailbox, in inbox: Inbox) async throws -> MailBatch? {
+        let profile = try await mailProfile(checking: previous)
+        if profile.cursor == previous.cursor, !previous.importing, previous.starredInboxListed == true,
+            previous.recentHistory != nil
+        {
+            return nil
+        }
+        return try await syncMail(
+            profile: profile, previous: previous, known: inbox.gmailThreadIDs(for: previous), older: false)
+    }
+
     package func syncMail(previous: Mailbox?, known: Set<String>, older: Bool = false) async throws -> MailBatch {
+        let profile = try await mailProfile(checking: previous)
+        return try await syncMail(profile: profile, previous: previous, known: known, older: older)
+    }
+
+    private func syncMail(profile: Mailbox, previous: Mailbox?, known: Set<String>, older: Bool) async throws
+        -> MailBatch
+    {
         let previous = previous?.withoutAutomaticHistory(known: known)
-        var mailbox = try await mailProfile(checking: previous)
+        var mailbox = profile
         mailbox.localAutomationOnly = previous?.localAutomationOnly ?? false
         mailbox.starredInboxListed = previous?.starredInboxListed
         mailbox.recentHistory = previous?.recentHistory

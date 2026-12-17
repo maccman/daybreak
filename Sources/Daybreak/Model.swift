@@ -196,6 +196,9 @@ import SwiftUI
     }
     var focusSearch = 0
     var restoringGmail = false
+    var appActive = false
+    var lastIdleCheck: [Connection: Date] = [:]
+    @ObservationIgnored var syncTokens: [Connection: SyncToken] = [:]
     var keychainRequired: Set<Connection> = [] {
         didSet { invalidateGmailSearch() }
     }
@@ -295,6 +298,7 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        syncTokens.removeAll()
         gmailSearch = nil
         mcpBridge = nil
         mcpFeed = MCPFeed()
