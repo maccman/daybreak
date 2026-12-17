@@ -125,7 +125,7 @@ New arrivals go ahead of waiting older mail. Progress appears in Settings and in
 
 The app imports new items immediately using its local rules. A running Daybreak receives a signal from the local command. If the app is closed, processing starts on its next launch. By default, Daybreak checks Gmail every 10 seconds while active and every minute in the background. Other services refresh every 10 minutes. Choose manual sync in **Settings → General → Check for messages**, or press ⌘R to check now.
 
-For [local reports](AGENT-NOTIFICATIONS.md), `--attention fyi` selects Following and `--attention action` selects Needs you. Use `--status` instead for pass/fail checks. Both flags bypass AI classification, including category assignment, and respect your sorting rules. The **Skills → Test Delivery** check uses an FYI. Omit both flags to test AI triage.
+For [local reports](AGENT-NOTIFICATIONS.md), `--attention fyi` selects Following and `--attention action` selects Needs you. Use `--status` instead for pass/fail checks. Both flags bypass AI classification, including category assignment, and respect your sorting rules. The **Settings → Agents → Advanced → Test Delivery** check uses an FYI. Omit both flags to test AI triage.
 
 Each eligible incoming thread gets a priority and category. With Gmail, the classifier also estimates whether a message asks for work or provides a substantive answer. For sent mail, Daybreak uses the recipient’s obligation only to decide whether you’re waiting. This leaves inbox placement unchanged. Predictions never assign an owner, link a reply or resolve a request. Explicit [email requests](REQUESTS.md), matching replies and authenticated observer updates keep their local routing.
 
