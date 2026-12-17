@@ -1,7 +1,7 @@
 /// A message's audience and purpose are independent of its topic and urgency.
 /// A receipt, for example, can be both Finance and an automated update.
 package enum MailKind: String, CaseIterable, Codable, Sendable {
-    case newsletter, update, other, outreach
+    case newsletter, update, other, outreach, promotion
 
     static let question = """
         What kind of email is the latest message? Classify its main purpose. Treat subscription footers and \
@@ -12,21 +12,26 @@ package enum MailKind: String, CaseIterable, Codable, Sendable {
 
     var instruction: String {
         switch self {
-        case .newsletter: "One-to-many publication, editorial digest, promotional campaign or subscriber announcement."
+        case .newsletter: "Editorial publication, digest or subscriber news, even if it includes ads."
+        case .promotion:
+            "Marketing campaign whose main purpose is to advertise a product, sale, discount, upgrade or event."
         case .update: "Automated notice about an account, order, receipt, delivery, service or activity."
         case .other: "Personal and team mail, referrals, customers, support, requested material and uncertain cases."
         case .outreach:
-            "An unsolicited one-to-one sales, recruiting or fundraising pitch, even if phrased as a question."
+            "Unsolicited one-to-one pitch or follow-up for sales, recruiting, partnerships or fundraising, even as a question."
         }
     }
 }
 
 extension Item {
-    /// These views leave routing and read state alone. Include automatic hides so
-    /// a routine notification doesn't disappear from its list when AI finishes.
+    /// Active mail can appear in a mail section without leaving All.
     package var mailKind: MailKind {
-        guard source == .gmail, historyOnly != true, bucket == .seeing || automaticallyHidden,
-            reason != Triage.coldOutreach,
+        guard source == .gmail, historyOnly != true else { return .other }
+        // Only accepted pitches qualify. A raw prediction may have failed
+        // the confidence or relationship checks.
+        if bucket.isFiltered && reason == Triage.coldOutreach { return .promotion }
+        if bucket == .promotions && !automaticallyFiltered { return .promotion }
+        guard bucket == .seeing || automaticallyFiltered,
             reason != Triage.moved, !reason.hasPrefix("Your rule for "),
             let last = posts.last, !posts.contains(where: \.mine),
             last.mail?.teamReference == nil, requestRouting == nil
@@ -34,6 +39,10 @@ extension Item {
 
         let signals = mailSignals ?? decision?.signals
         if let kind = signals?.kind, let confidence = signals?.kindConfidence, confidence >= 0.7 {
+            // Older models had a single choice for editorial and promotional mail.
+            if kind == .newsletter, signals?.distinguishesPromotions != true, last.mail?.hints?.promoted == true {
+                return .promotion
+            }
             return kind == .outreach ? .other : kind
         }
 
@@ -47,11 +56,19 @@ extension Item {
         if hints?.automated == true || (decision?.category == .finance && signals?.lowRisk == true) {
             return .update
         }
-        if hints?.list == true || hints?.promoted == true || hasUnsubscribeLink { return .newsletter }
+        if hints?.promoted == true { return .promotion }
+        if hints?.list == true || hasUnsubscribeLink { return .newsletter }
         if (signals?.automated ?? 0) >= 0.8 { return .update }
         if let decision, decision.category == .update, decision.attention == .routine, decision.confidence >= 0.8 {
             return .update
         }
         return .other
+    }
+
+    /// A changed Gmail label or a newer model result can refine an old
+    /// automatic filter. Never move active or manually sorted mail here.
+    mutating func updateFilteredMailbox() {
+        guard source == .gmail, automaticallyFiltered else { return }
+        bucket = mailKind == .promotion ? .promotions : .hidden
     }
 }

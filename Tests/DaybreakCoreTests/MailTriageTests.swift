@@ -803,7 +803,8 @@ func oldCloudConsentDoesNotExpandToMoreGmail(engine: TriageEngine) async throws 
     let cases: [(Item, MailKind)] = try [
         (incoming(list: true), .newsletter),
         (incoming(body: link), .newsletter),
-        (incoming(labels: ["CATEGORY_PROMOTIONS"]), .newsletter),
+        (incoming(labels: ["CATEGORY_PROMOTIONS"]), .promotion),
+        (incoming(body: link, labels: ["CATEGORY_PROMOTIONS"], list: true), .promotion),
         (incoming(extraHeaders: [["name": "List-ID", "value": "Design Weekly"]]), .newsletter),
         (incoming(labels: ["CATEGORY_UPDATES"], list: true), .update),
         (incoming(labels: ["CATEGORY_SOCIAL"]), .update),
@@ -911,7 +912,7 @@ private func unsolicited(_ confidence: Double = 0.96) -> InboxDecision {
         signals: .init(request: 0.97, response: 0.02, priority: 0.95, kind: .outreach, kindConfidence: confidence))
 }
 
-@Test func clearColdPitchStaysOutOfEveryInboxListButCanBeRecovered() throws {
+@Test func clearColdPitchGoesToPromotionsAndCanBeRecovered() throws {
     let mail = try incoming("Museum platform", body: "We're raising a seed round. Are you free for an introduction?")
     for engine in TriageEngine.allCases where engine != .local {
         var db = localReview(mail)
@@ -922,9 +923,10 @@ private func unsolicited(_ confidence: Double = 0.96) -> InboxDecision {
         if engine.runsOnMac { pitch.actionProbability = 0.99 }
         #expect(db.apply(pitch, for: input) == true)
         let row = db.items[0]
-        #expect(row.bucket == .hidden && row.unread && row.reason == Triage.coldOutreach)
-        #expect(row.followUpRevision == nil && row.mailKind == .other && !row.isPriority(at: row.date))
+        #expect(row.bucket == .promotions && row.unread && row.reason == Triage.coldOutreach)
+        #expect(row.followUpRevision == nil && row.mailKind == .promotion && !row.isPriority(at: row.date))
         let counts = InboxOverview(inbox: db, index: ConversationIndex(items: db.items, team: []))
+        #expect(counts.promotionsUnread == 1 && db.filtered(bucket: .hidden).isEmpty)
         #expect(
             counts.unread == 0 && counts.awaitingMe == 0 && counts.newslettersUnread == 0 && counts.updatesUnread == 0)
         #expect(db.filtered(search: "Museum").first?.id == row.id)
@@ -942,7 +944,7 @@ private func unsolicited(_ confidence: Double = 0.96) -> InboxDecision {
     db.preferences = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: old))
     let input = try #require(db.candidate(db.items[0]))
     #expect(db.apply(unsolicited(), for: input) == true)
-    #expect(db.items[0].bucket == .hidden)
+    #expect(db.items[0].bucket == .promotions)
     let saved = try JSONEncoder().encode(db.preferences)
     #expect(!String(decoding: saved, as: UTF8.self).contains("hideColdOutreach"))
 }
@@ -1018,7 +1020,7 @@ private func pitchWithAttachment() throws -> Inbox {
     #expect(await db.existingMail(contacts: []) == [input])
     #expect(await db.outreachCandidates(since: .distantPast, contacts: []).isEmpty)
     #expect(db.apply(unsolicited(), for: input) == true)
-    #expect(db.items[0].bucket == .hidden && db.items[0].reason == Triage.coldOutreach)
+    #expect(db.items[0].bucket == .promotions && db.items[0].reason == Triage.coldOutreach)
 }
 
 @Test func previousAttachmentPredictionGetsOnlyOnePrivateTextReview() async throws {
@@ -1033,7 +1035,7 @@ private func pitchWithAttachment() throws -> Inbox {
     #expect(declined.items[0].inInbox)
     #expect(await declined.outreachCandidates(since: .distantPast, contacts: []).isEmpty)
     db.applyOutreach(true, for: input, contacts: [])
-    #expect(db.items[0].bucket == .hidden && db.items[0].unread)
+    #expect(db.items[0].bucket == .promotions && db.items[0].unread)
     #expect(db.items[0].posts[0].mail?.attachments.first?.bytes == Data("secret".utf8))
     db.items[0].bucket = .seeing
     db.items[0].reason = Triage.moved
@@ -1072,7 +1074,7 @@ private func pitchWithAttachment() throws -> Inbox {
     let inputs = await db.outreachCandidates(since: .distantPast, contacts: [])
     let input = try #require(inputs.first)
     db.applyOutreach(true, for: input, contacts: [])
-    #expect(db.items[0].bucket == .hidden && !db.items[0].awaitingMe)
+    #expect(db.items[0].bucket == .promotions && !db.items[0].awaitingMe)
     #expect(await db.existingMail(contacts: []).isEmpty)
 }
 
@@ -1111,4 +1113,128 @@ private func pitchWithAttachment() throws -> Inbox {
             #expect(InboxFocus(db).includes(db.items[0], at: item.date) == priority)
         }
     }
+}
+
+@Test func promotionsDistinguishCampaignsFromEditorialAndTransactionalMail() throws {
+    let labeled = try incoming(labels: ["CATEGORY_PROMOTIONS"], list: true)
+    for (kind, expected) in [
+        (MailKind.update, MailKind.update), (.newsletter, .newsletter), (.other, .other), (.promotion, .promotion),
+    ] {
+        var db = sorted(labeled)
+        #expect(db.items[0].mailKind == .promotion && db.items[0].inInbox)
+        var decision = routine()
+        decision.signals?.kind = kind
+        decision.signals?.kindConfidence = 0.95
+        let input = try #require(db.candidate(db.items[0]))
+        #expect(db.apply(decision, for: input) == true)
+        let row = try JSONDecoder().decode(Item.self, from: JSONEncoder().encode(db.items[0]))
+        #expect(row.mailKind == expected && row.unread)
+        #expect(row.bucket == (kind == .promotion ? .promotions : .hidden))
+    }
+
+    // A campaign without a Gmail label is discoverable even if it doesn't
+    // qualify for automatic filtering. A real request still takes precedence.
+    let original = sorted(try incoming("Save 20% on your next order"))
+    let input = try #require(original.candidate(original.items[0]))
+    for (kindConfidence, expected) in [(0.7, MailKind.promotion), (0.69, .other)] {
+        var db = original
+        let result = InboxDecision(
+            attention: .information, category: .other, confidence: 0.9, categoryConfidence: 0.4,
+            signals: .init(request: 0, response: 0, kind: .promotion, kindConfidence: kindConfidence))
+        #expect(db.apply(result, for: input) == true)
+        #expect(db.items[0].inInbox && db.items[0].mailKind == expected)
+    }
+    var db = original
+    var action = unsolicited()
+    action.signals?.kind = .promotion
+    #expect(db.apply(action, for: input) == true)
+    #expect(db.items[0].awaitingMe && db.items[0].mailKind == .other)
+}
+
+@Test func upgradeRecoversFilteredPitchesAndOlderCampaignsWithoutResubmission() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Persistence(url: folder.appendingPathComponent("inbox.sqlite"))
+    var db = localReview(try incoming("Introduction"))
+    var pitch = db.items[0]
+    pitch.bucket = .hidden
+    pitch.reason = Triage.coldOutreach
+    pitch.mailSignals = unsolicited().signals
+    var backfill = pitch
+    backfill.id = "backfill"
+    backfill.mailSignals = nil
+    backfill.outreachCheckedRevision = backfill.revision
+    backfill.unread = false
+    backfill.lastReadPostID = backfill.revision
+    var campaign = sorted(try incoming(labels: ["CATEGORY_PROMOTIONS"])).items[0]
+    campaign.id = "promo"
+    campaign.bucket = .hidden
+    campaign.reason = "OpenAI · Routine update"
+    campaign.decision = routine()
+    campaign.mailSignals = campaign.decision?.signals
+    campaign.mailSignals?.kind = .newsletter
+    campaign.mailSignals?.kindConfidence = 0.98
+    var manual = campaign
+    manual.id = "manual"
+    manual.move(to: .hidden)
+    var ruled = campaign
+    ruled.id = "rule"
+    ruled.reason = "Your rule for sender"
+    var archived = pitch
+    archived.id = "archive"
+    archived.move(to: .closed)
+    db.items = [pitch, backfill, campaign, manual, ruled, archived]
+    try store.save(db)
+    let loaded = try store.load()
+    #expect(loaded.items.map(\.bucket) == [.promotions, .promotions, .promotions, .hidden, .hidden, .closed])
+    #expect(loaded.items.map(\.unread) == db.items.map(\.unread))
+    #expect(loaded.items.map(\.mailKind) == [.promotion, .promotion, .promotion, .other, .other, .other])
+    #expect(await loaded.existingMail(contacts: []).isEmpty)
+    #expect(await loaded.outreachCandidates(since: .distantPast, contacts: []).isEmpty)
+    try store.save(loaded)
+    #expect(try Persistence(url: store.url).load().items == loaded.items)
+}
+
+@Test func onlyAutomaticPromotionsReopenForGmailStarsAndTeamReplies() throws {
+    let incomingMail = try incoming()
+    let starred = try incoming(labels: ["STARRED"])
+    var db = sorted(incomingMail)
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(unsolicited(), for: input) == true)
+    db.merge([starred])
+    #expect(db.items[0].isPriority(at: starred.date) && db.items[0].mailKind == .other)
+
+    for ruled in [true, false] {
+        var manual = Inbox()
+        if ruled {
+            manual.rules = [
+                Rule(
+                    .gmail, sender: incomingMail.correspondent, bucket: .promotions,
+                    mailAccount: incomingMail.mailAccount)
+            ]
+        }
+        manual.merge([incomingMail])
+        if !ruled { manual.items[0].move(to: .promotions) }
+        manual.merge([starred])
+        manual.items[0].receiveTeamReply()
+        #expect(manual.items[0].bucket == .promotions && manual.items[0].mailKind == .promotion)
+        manual.items[0].move(to: .seeing)
+        #expect(manual.items[0].mailKind == .other && manual.items[0].inInbox)
+    }
+}
+
+@Test func refreshingPromotionLabelsOnlyReassignsAutomaticallyFilteredMail() throws {
+    let original = try incoming(list: true)
+    let promoted = try incoming(labels: ["CATEGORY_PROMOTIONS"], list: true)
+    var db = sorted(original)
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(routine(), for: input) == true)
+    #expect(db.items[0].bucket == .hidden && db.items[0].mailKind == .newsletter)
+    #expect(db.merge([promoted]).isEmpty)
+    #expect(db.items[0].bucket == .promotions && db.items[0].mailKind == .promotion)
+    #expect(db.merge([original]).isEmpty)
+    #expect(db.items[0].bucket == .hidden && db.items[0].mailKind == .newsletter)
+    db.items[0].move(to: .hidden)
+    #expect(db.merge([promoted]).isEmpty)
+    #expect(db.items[0].bucket == .hidden && db.items[0].mailKind == .other)
 }

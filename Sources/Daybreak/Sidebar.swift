@@ -147,6 +147,7 @@ struct Sidebar: View {
                     destination(.seeing, "eye")
                     destination(.newsletters, "newspaper")
                     destination(.updates, "bell")
+                    destination(.promotions, "tag")
                     Divider()
                     destination(.workspace, "bookmark")
                     destination(.people, "person.2")

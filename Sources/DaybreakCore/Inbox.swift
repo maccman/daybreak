@@ -20,8 +20,10 @@ package enum Bucket: String, Codable, CaseIterable, Sendable {
     case active = "In progress"
     case closed = "Closed"
     case seeing = "Worth seeing"
+    case promotions = "Promotions"
     case hidden = "Hidden"
     case later = "Later"
+    package var isFiltered: Bool { self == .hidden || self == .promotions }
     package var label: String { self == .seeing ? "Following" : (self == .closed ? "Archive" : rawValue) }
 }
 
@@ -523,9 +525,9 @@ extension Item {
         self.historyOnly = nil
         priorityOverride = nil
         self.bucket = bucket
-        if bucket == .closed || bucket == .hidden { self.pinned = nil }
+        if bucket == .closed || bucket.isFiltered { self.pinned = nil }
         self.wake = until
-        if bucket != .needs && bucket != .seeing { self.unread = false }
+        if bucket != .needs && bucket != .seeing && bucket != .promotions { self.unread = false }
         if bucket == .needs { self.priority = 3 }
         if bucket == .seeing { self.priority = 1 }
         self.reason = until.map { "Snoozed until " + $0.formatted() } ?? Triage.moved

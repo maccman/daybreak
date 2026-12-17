@@ -36,8 +36,8 @@ extension Item {
         return true
     }
 
-    mutating func hideAsColdOutreach() {
-        bucket = .hidden
+    mutating func fileColdOutreach() {
+        bucket = .promotions
         priority = 1
         reason = Triage.coldOutreach
         followUpRevision = nil
@@ -53,7 +53,7 @@ package struct OutreachInput: Equatable, Sendable {
     let engine: TriageEngine
 
     init?(_ item: Item, inbox: Inbox, protection: MailProtection) {
-        // Only backfill older predictions. A local check must not hide mail awaiting cloud triage.
+        // Only backfill older predictions. Leave mail awaiting cloud triage alone.
         guard inbox.canTriageExistingMail,
             let account = item.mailAccount, let owner = inbox.mailbox(for: account), !inbox.paused(owner.id),
             !owner.importing,
@@ -103,7 +103,7 @@ extension Inbox {
         if pitch {
             guard OutreachInput(items[i], inbox: self, protection: MailProtection(self, contacts: contacts())) == input
             else { return }
-            items[i].hideAsColdOutreach()
+            items[i].fileColdOutreach()
         }
         items[i].outreachCheckedRevision = input.revision
     }

@@ -11,10 +11,11 @@ enum Page: String, Hashable {
     case followUps = "Follow-ups"
     case newsletters = "Newsletters"
     case updates = "Updates"
+    case promotions = "Promotions"
     case archive = "Archive"
     case search = "Search"
     var supportsAccountFilter: Bool { self != .people }
-    var isMailSection: Bool { self == .newsletters || self == .updates }
+    var isMailSection: Bool { self == .newsletters || self == .updates || self == .promotions }
 
     var bucket: Bucket? {
         switch self {
@@ -88,6 +89,7 @@ struct ListRequest: Equatable {
         case .workspace: item.hasConversationDraft || item.saved || !item.draft.isEmpty || item.document != nil
         case .newsletters: item.mailKind == .newsletter
         case .updates: item.mailKind == .update
+        case .promotions: item.mailKind == .promotion
         case .people, .followUps: false
         default: true
         }
@@ -296,7 +298,7 @@ extension Model {
             let remaining = rows
             selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id
         }
-        let restored = bucket == .seeing && (item.bucket == .hidden || undo.route.page.isMailSection) && rule == nil
+        let restored = bucket == .seeing && (item.bucket.isFiltered || undo.route.page.isMailSection) && rule == nil
         let unsnoozed = item.bucket == .later && bucket == .needs
         let destination = restored || unsnoozed ? "Inbox" : bucket.label
         notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(destination)", undo: undo)

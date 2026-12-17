@@ -244,7 +244,7 @@ struct ConversationRow: View {
                     m.edit(item.id) { $0.saved.toggle() }
                 }
                 action("Move to Inbox", key: "I", icon: "tray") {
-                    m.move(item, to: item.bucket == .hidden ? .seeing : .needs)
+                    m.move(item, to: item.bucket.isFiltered ? .seeing : .needs)
                 }
             }
         }.padding(2).glassEffect(.regular.interactive(), in: .capsule)

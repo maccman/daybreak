@@ -647,7 +647,7 @@ struct KeysView: View {
                         [
                             ("Priority / All", "⌘1 / ⌘2"), ("Archive", "⌘3"),
                             ("Connections", "⌘4"), ("Drafts & saved", "⌘5"),
-                            ("Follow-ups", "⌘6"), ("Newsletters / Updates", "⌘7 / ⌘8"),
+                            ("Follow-ups", "⌘6"), ("Newsletters / Updates", "⌘7 / ⌘8"), ("Promotions", "⌘9"),
                         ])
                 }
             }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)

@@ -77,6 +77,7 @@ extension Model {
         case .closed: page = Route(page: .archive)
         case .later: page = Route(page: .later)
         case .hidden: page = Route(page: .hidden)
+        case .promotions: page = Route(page: .promotions)
         default:
             page =
                 inboxFocus.includes(item, at: clock)

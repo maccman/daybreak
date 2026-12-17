@@ -35,11 +35,15 @@ import Testing
             #expect(text == "Introduction\n\nWe are raising a seed round. Interested in a demo?")
             return true
         }
-        let hidden = try #require(model.lookup(mail.id))
-        #expect(hidden.bucket == .hidden)
+        let pitch = try #require(model.lookup(mail.id))
+        #expect(pitch.bucket == .promotions)
+        model.showMailboxPage(.hidden)
+        #expect(!model.rows.contains { $0.id == mail.id })
+        model.showMailboxPage(.promotions)
+        #expect(model.rows.contains { $0.id == mail.id })
         model.chooseScope(.all)
         #expect(!model.rows.contains { $0.id == mail.id })
-        model.move(hidden, to: .seeing)
+        model.move(pitch, to: .seeing)
         await model.reviewOutreach(available: true) { _ in
             Issue.record("Already restored")
             return true

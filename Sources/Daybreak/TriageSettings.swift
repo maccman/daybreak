@@ -190,7 +190,7 @@ struct TriageSettings: View {
                 }
                 if engine != .onDevice && !m.db.mailboxes.isEmpty {
                     Text(
-                        "Daybreak keeps filtered mail in View options → Hidden. Sorting leaves your Gmail inbox unchanged."
+                        "Find pitches and offers in Go → Promotions. Other filtered mail stays in Go → Hidden. Sorting leaves Gmail unchanged."
                     )
                 }
             }
@@ -374,7 +374,7 @@ struct TriageSettings: View {
             VStack(alignment: .leading, spacing: 5) {
                 if engine.runsOnMac {
                     Text(
-                        "For Gmail, \(engine.localModelName) reviews new incoming and sent mail, plus conversations from the past 30 days already on this Mac. It can move clear pitches to Hidden and restore relevant mail hidden by older filters."
+                        "For Gmail, \(engine.localModelName) reviews new incoming and sent mail, plus conversations from the past 30 days already on this Mac. It can move clear pitches to Promotions and restore relevant mail hidden by older filters."
                     )
                 } else {
                     if m.db.preferences.needsGmailConsent {

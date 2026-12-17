@@ -7,6 +7,7 @@ package struct InboxOverview {
     package private(set) var awaitingMe = 0
     package private(set) var newslettersUnread = 0
     package private(set) var updatesUnread = 0
+    package private(set) var promotionsUnread = 0
     package private(set) var followUps: [FollowUp] = []
 
     package init(inbox: Inbox, index: ConversationIndex, now: Date = .now) {
@@ -21,6 +22,7 @@ package struct InboxOverview {
                 switch item.mailKind {
                 case .newsletter: newslettersUnread += 1
                 case .update: updatesUnread += 1
+                case .promotion: promotionsUnread += 1
                 case .other, .outreach: break
                 }
             }

@@ -139,7 +139,7 @@ struct ThreadView: View {
                 ).foregroundStyle(Color.dim)
                 TextField("e.g. launch email", text: $rulePhrase)
                 Picker("Move to", selection: $ruleBucket) {
-                    ForEach([Bucket.needs, .seeing, .hidden], id: \.self) { Text($0.label).tag($0) }
+                    ForEach(item.ruleBuckets, id: \.self) { Text($0.label).tag($0) }
                 }
                 HStack {
                     Spacer()

@@ -35,6 +35,7 @@ package struct MailSignals: Codable, Equatable, Sendable {
     // Older classifications predate the separate Gmail kind question.
     var kind: MailKind?
     var kindConfidence: Double?
+    var distinguishesPromotions: Bool?
 
     var lowRisk: Bool {
         guard let automated, let important else { return false }
@@ -279,7 +280,10 @@ extension Inbox {
             return true
         }
         // Category and attention have independent confidence estimates.
-        if item.source == .gmail { item.mailSignals = result.signals }
+        if item.source == .gmail {
+            item.mailSignals = result.signals
+            if item.mailSignals?.kind == .newsletter { item.mailSignals?.distinguishesPromotions = true }
+        }
         item.decision = result.categoryConfidence >= 0.7 ? result : nil
         if item.source == .gmail && (item.saved || item.pinned == true) {
             // A bookmark or pin protects placement without canceling a cloud classification.
@@ -292,7 +296,7 @@ extension Inbox {
             let contacts = contacts(),
             !MailProtection(self, contacts: contacts).contains(item)
         {
-            item.hideAsColdOutreach()
+            item.fileColdOutreach()
         } else if input.engine.runsOnMac {
             let provider = input.engine == .appleIntelligence ? "Apple Intelligence" : "On-device"
             if item.source == .gmail, let score = result.signals?.priority, let action = result.actionProbability {
@@ -303,7 +307,7 @@ extension Inbox {
                     item.bucket = .needs
                     item.priority = result.attention == .urgent ? 4 : 3
                     item.reason = provider + " · " + result.label
-                } else if input.bucket != .hidden || result.signals?.worthSeeing == true {
+                } else if !input.bucket.isFiltered || result.signals?.worthSeeing == true {
                     item.bucket = .seeing
                     item.priority = result.attention == .routine ? 1 : 2
                     item.reason = provider + (result.attention == .routine ? " · Routine update" : " · For information")
@@ -334,6 +338,7 @@ extension Inbox {
                 "\(input.engine.decisionAPI?.rawValue ?? input.engine.agent?.rawValue ?? "Local") · \(result.label)"
         }
         if item.source == .gmail {
+            item.updateFilteredMailbox()
             // Follow-ups require two model judgments on this exact incoming
             // revision. Local keywords and manual bucket moves never qualify.
             let confidence = input.engine.runsOnMac ? result.actionProbability ?? 0 : result.confidence

@@ -15,7 +15,7 @@ package enum AppleTriage {
 
     @Generable
     enum Purpose: String {
-        case correspondence, substantiveAnswer, newsletter, automatedNotice, unsolicitedPitch
+        case correspondence, substantiveAnswer, newsletter, promotion, automatedNotice, unsolicitedPitch
     }
 
     @Generable
@@ -49,9 +49,9 @@ package enum AppleTriage {
         @Guide(
             description: """
                 Use correspondence for personal messages, customer inquiries, support and uncertain cases, \
-                substantiveAnswer for an answer to a prior request, newsletter for publications, digests and \
-                marketing, automatedNotice for system-generated alerts or receipts, and unsolicitedPitch for \
-                cold sales, recruiting or fundraising.
+                substantiveAnswer for an answer to a prior request, newsletter for editorial publications and \
+                digests even with ads, promotion for marketing campaigns, offers and sales, automatedNotice for \
+                alerts or receipts, and unsolicitedPitch for cold sales, recruiting, partnerships or fundraising.
                 """)
         let purpose: Purpose
         @Guide(
@@ -73,16 +73,18 @@ package enum AppleTriage {
             let kind: MailKind
             switch purpose {
             case .newsletter: kind = .newsletter
+            case .promotion: kind = .promotion
             case .automatedNotice: kind = .update
             case .unsolicitedPitch: kind = confirmedPitch ? .outreach : .other
             case .correspondence, .substantiveAnswer: kind = .other
             }
 
             // A question in a mailing or a pitch never manufactures a follow-up.
+            let mailing = purpose == .newsletter || purpose == .promotion
             let actionable =
                 outstanding && (attention == .action || attention == .urgent)
-                && (!mail || (purpose != .newsletter && purpose != .unsolicitedPitch))
-            let routine = attention == .routine || kind == .newsletter || kind == .outreach
+                && (!mail || (!mailing && purpose != .unsolicitedPitch))
+            let routine = attention == .routine || mailing || kind == .outreach
             let route: InboxDecision.Attention =
                 actionable ? (attention == .urgent ? .urgent : .action) : (routine ? .routine : .information)
             // These are categorical decisions, encoded as binary flags for the shared local routing path.
@@ -137,7 +139,7 @@ package enum AppleTriage {
                 .content
             try Task.checkCancellation()
             let mail = evidence.source == Source.gmail.rawValue
-            // Require the dedicated check for referrals and customers before an automatic hide.
+            // Require the dedicated check for referrals and customers before filtering a pitch.
             if mail && review.purpose == .unsolicitedPitch {
                 let confirmed = try await PitchFilter.isPitch(evidence.subject + "\n\n" + evidence.message)
                 return review.decision(mail: true, confirmedPitch: confirmed)

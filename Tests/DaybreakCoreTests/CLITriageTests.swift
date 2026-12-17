@@ -72,6 +72,7 @@ func triageUsesCLIWithoutAccessingAPI(engine: TriageEngine) async throws {
             test -s schema.json
             grep -q '"signals"' schema.json
             grep -q '"newsletter"' schema.json
+            grep -q '"promotion"' schema.json
             result='\(gmail)' ;;
           *) exit 4 ;;
         esac

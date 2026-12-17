@@ -76,13 +76,14 @@ private func appleInbox() -> Inbox {
 
 @Test func appleLabelsKeepOptionalQuestionsAndRoutineUpdatesOutOfFollowUps() throws {
     for (purpose, kind) in [
-        (AppleTriage.Purpose.newsletter, MailKind.newsletter), (.automatedNotice, .update),
+        (AppleTriage.Purpose.newsletter, MailKind.newsletter), (.promotion, .promotion), (.automatedNotice, .update),
         (.substantiveAnswer, .other), (.unsolicitedPitch, .other),
     ] {
         var db = appleInbox()
         let input = try #require(db.candidate(db.items[0]))
         let result = AppleTriage.Review(
-            purpose: purpose, outstanding: purpose == .newsletter || purpose == .unsolicitedPitch,
+            purpose: purpose,
+            outstanding: purpose == .newsletter || purpose == .promotion || purpose == .unsolicitedPitch,
             attention: .action, category: "Update"
         ).decision(mail: true)
         #expect(!result.canHide && result.categorical == true)
@@ -98,7 +99,7 @@ private func appleInbox() -> Inbox {
     var db = appleInbox()
     let input = try #require(db.candidate(db.items[0]))
     #expect(db.apply(pitch.decision(mail: true, confirmedPitch: true), for: input) == true)
-    #expect(db.items[0].bucket == .hidden && !db.items[0].awaitingMe)
+    #expect(db.items[0].bucket == .promotions && !db.items[0].awaitingMe)
     db = appleInbox()
     let alert = AppleTriage.Review(
         purpose: .automatedNotice, outstanding: true, attention: .urgent, category: "Finance")
