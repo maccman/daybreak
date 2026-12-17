@@ -2,6 +2,8 @@
 
 An agent can take the same part in an email thread as a colleague. Each has an address and can be named as the owner of a request. Daybreak does not host the mailbox, run a worker or give a language model access to your Gmail account.
 
+For an agent reviewing your own Daybreak inbox, use [daybreak-inbox with local MCP](MCP.md) instead. It can suggest a reply for you to review and send. The provider reply instructions below apply only to the dedicated agent address.
+
 ## Set up the agent
 
 1. Give the agent a dedicated mailbox such as `finance@example.org`. Configure its existing runner to check that mailbox through an authorized mail integration. Start with a small allowlist of teammates and draft-only replies. Keep access to financial systems and other tools separate.

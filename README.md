@@ -105,13 +105,15 @@ Daybreak shows incoming items immediately. With cloud triage enabled for Gmail, 
 
 Open **Settings → Agents** to add Daybreak to Claude Desktop, ChatGPT Desktop and Codex, Claude Code, Cursor or VS Code. Choose **Try with Samples** to ask about a fictional invoice before sharing your own mail. **Manual setup** provides the command, JSON and TOML for other local apps.
 
+In setup, choose **Install Skill** to give Codex or Claude Code [daybreak-inbox](Resources/Skills/daybreak-inbox/SKILL.md). It explains how to spot unanswered requests, suggest replies and track new mail between runs. Other clients offer **Copy Instructions**. You can also install or update the skill under **Settings → Skills**.
+
 Every mailbox starts off. Select **Read only** or **Read and update** for each mailbox you want to share. All processes running as your Mac user share this access while the inbox window is open. Updates allow searchable tags, private notes, local archive and editable reply suggestions. Only you can send.
 
 [Connect a client and try the sample inbox](docs/MCP.md)
 
 ### Notifications from local agents
 
-Open **Settings → Skills** in the app that should receive reports. Choose **Install CLI** and **Test Delivery**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. The mailbox skill is a separate install.
+Open **Settings → Skills** in the app that should receive reports. Choose **Install CLI** and **Test Delivery**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. Install `daybreak-inbox` and `daybreak-mail` separately if needed.
 
 ```sh
 "$HOME/.local/bin/daybreak" notify --attention fyi "Release checks passed" "All 24 tests passed."

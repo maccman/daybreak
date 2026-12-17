@@ -8,7 +8,7 @@ test -f "$resources/../Frameworks/llama.framework/llama"
 for notice in llama-LICENSE d3-LICENSE d3-NOTICE; do
   cmp "Resources/$notice" "$resources/$notice"
 done
-for skill in daybreak-notify daybreak-scheduled-report daybreak-mail; do
+for skill in daybreak-notify daybreak-scheduled-report daybreak-inbox daybreak-mail; do
   cmp "Resources/Skills/$skill/SKILL.md" "$resources/Skills/$skill/SKILL.md"
 done
 cmp Resources/Skills/daybreak-decision.md "$resources/Skills/daybreak-decision.md"

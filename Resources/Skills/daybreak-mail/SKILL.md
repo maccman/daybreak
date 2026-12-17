@@ -1,9 +1,11 @@
 ---
 name: daybreak-mail
-description: Handle an email request addressed to an agent’s own authorized mailbox by a Daybreak teammate. Use for assigned work, drafts and replies on that account only. For local inbox alerts use daybreak-notify.
+description: Handle an email request addressed to an agent’s own authorized mailbox by a Daybreak teammate. Use only for assigned work, drafts and provider replies from that dedicated address.
 ---
 
 # Handle an assigned email request
+
+For the user’s Daybreak inbox, use `daybreak-inbox` with local MCP. Only the user can send a suggested reply. The provider steps below apply only to an agent with its own dedicated mailbox. Never use them to send an MCP suggestion or work around missing Daybreak access.
 
 Use the mailbox and mail tools already authorized by the operator. This skill grants no credentials, new capabilities or permission to send. If the inbox, identity, sender policy or permitted actions are unclear, stop and ask the operator. Never read another employee's inbox to discover assignments.
 
