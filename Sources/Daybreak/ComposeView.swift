@@ -11,6 +11,12 @@ struct ComposeView: View {
     @State private var showSubject = false
     @State private var editRecipients: Field?
     @State private var selection: TextSelection?
+    @State private var sent = RecipientHistory()
+    private var mailbox: Mailbox? { m.db.mailbox(for: draft.from) }
+    private var history: RecipientHistory {
+        // Never show the previous account's results while the new snapshot is loading.
+        sent.connection == mailbox?.id ? sent : RecipientHistory()
+    }
     private var recipients: [String] { (try? Address.resolve(draft.to, people: m.db.people)) ?? [] }
     private var messageRecipients: [String] {
         recipients + ((try? Address.resolve(draft.cc, people: m.db.people)) ?? [])
@@ -52,6 +58,14 @@ struct ComposeView: View {
                 return true
             }
         }
+        .task(id: mailbox) {
+            guard let mailbox else {
+                sent = RecipientHistory()
+                return
+            }
+            let snapshot = await m.db.recipientHistory(for: mailbox)
+            if !Task.isCancelled { sent = snapshot }
+        }
         .sheet(item: $suggestions) { snapshot in
             SuggestionView(snapshot: snapshot) { proposed in
                 guard snapshot.matches(draft, people: m.db.people) else {
@@ -86,7 +100,8 @@ struct ComposeView: View {
     private var newMessage: some View {
         VStack(spacing: 12) {
             NewMessageRecipients(
-                m: m, from: draft.from, to: $draft.to, cc: $draft.cc, showCc: $showCc, edit: $editRecipients,
+                m: m, from: draft.from, history: history, to: $draft.to, cc: $draft.cc, showCc: $showCc,
+                edit: $editRecipients,
                 focus: $focus,
                 next: .body
             )
@@ -278,7 +293,8 @@ struct ComposeView: View {
             issue
             Divider()
             HStack {
-                Button("Save & Close", action: saveAndClose).keyboardShortcut(.cancelAction)
+                let blank = draft.isBlankReply(to: m.db.threadID(for: draft).flatMap(m.lookup))
+                Button(blank ? "Cancel" : "Save & Close", action: saveAndClose).keyboardShortcut(.cancelAction)
                 Button("Attach", systemImage: "paperclip", action: attach)
                     .keyboardShortcut("a", modifiers: [.command, .shift])
                 if draft.record.update == nil {
@@ -413,9 +429,7 @@ struct ComposeView: View {
     }
 
     private func addressRow(_ title: String, text: Binding<String>, field: Field) -> some View {
-        let needle = text.wrappedValue.split(whereSeparator: { $0 == "," || $0 == " " }).last.map(String.init) ?? ""
-        let matches = m.db.people.filter { ("@" + $0.handle).hasPrefix(needle.lowercased()) }
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(title).foregroundStyle(Color.dim).frame(width: 56, alignment: .leading)
                 TextField(field == .to ? "Email address or @handle" : "Optional", text: text)
@@ -440,37 +454,29 @@ struct ComposeView: View {
                 Text(verbatim: emails).font(.callout).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle).padding(.leading, 64).help(emails)
             }
-            if focus == field && needle.count > 1 && !needle.hasPrefix("@") && text.wrappedValue.hasSuffix(needle) {
-                let results = (m.photos.google[draft.from]?.contacts ?? []).lazy.filter {
-                    $0.name.localizedCaseInsensitiveContains(needle)
-                        || $0.email.localizedCaseInsensitiveContains(needle)
-                }
-                ForEach(Array(results.prefix(4))) { person in
-                    Button {
-                        text.wrappedValue = String(text.wrappedValue.dropLast(needle.count)) + person.email + ", "
-                    } label: {
-                        HStack {
-                            ContactAvatar(name: person.name, email: person.email, size: 22)
-                            Text(person.name)
-                            Spacer()
-                            Text(person.email).foregroundStyle(.secondary)
-                        }.padding(.horizontal, 9).frame(height: 29)
-                    }.buttonStyle(Hover()).padding(.leading, 56)
-                }
-            }
-            if focus == field && needle.hasPrefix("@") && text.wrappedValue.hasSuffix(needle) {
-                ForEach(matches.prefix(4)) { person in
-                    Button {
-                        text.wrappedValue = String(text.wrappedValue.dropLast(needle.count)) + person.email + ", "
-                    } label: {
-                        HStack {
-                            Text("@" + person.handle).fontWeight(.medium)
-                            Text(person.name).foregroundStyle(Color.dim)
-                            Text(person.kind.rawValue).font(.caption).foregroundStyle(Color.faint)
-                            Spacer()
-                            Text(person.email).foregroundStyle(Color.dim)
-                        }.padding(.horizontal, 9).frame(height: 29)
-                    }.buttonStyle(Hover()).padding(.leading, 56)
+            if focus == field, let last = text.wrappedValue.last, !last.isWhitespace, last != ",", last != ";" {
+                let search = RecipientSearch(
+                    text.wrappedValue, people: m.db.people, contacts: m.photos.google[draft.from]?.contacts ?? [],
+                    history: history, otherField: field == .to ? draft.cc : draft.to)
+                if search.query.count > 1 || search.query.hasPrefix("@") {
+                    ForEach(search.matches.prefix(4)) { person in
+                        Button {
+                            text.wrappedValue = search.completing(person) + ", "
+                        } label: {
+                            HStack {
+                                if let handle = person.handle, let kind = person.kind {
+                                    Text(handle).fontWeight(.medium)
+                                    Text(person.name).foregroundStyle(Color.dim)
+                                    Text(kind.rawValue).font(.caption).foregroundStyle(Color.faint)
+                                } else {
+                                    ContactAvatar(name: person.name, email: person.email, size: 22)
+                                    Text(person.name)
+                                }
+                                Spacer()
+                                if person.name != person.email { Text(person.email).foregroundStyle(.secondary) }
+                            }.lineLimit(1).truncationMode(.middle).padding(.horizontal, 9).frame(height: 29)
+                        }.buttonStyle(Hover()).padding(.leading, 56)
+                    }
                 }
             }
             Divider()

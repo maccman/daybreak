@@ -22,7 +22,7 @@ Daybreak generates summaries as messages arrive, as older Inbox rows appear and 
 
 ## Write to the right audience
 
-The composer opens on the latest incoming email. If the last activity was a team post, it opens in **Team**. Conversations without teammates show just the email composer.
+The composer opens on the latest incoming email. If you started the conversation and nobody has replied yet, you can keep writing to the recipients of your last sent email. If the last activity was a team post, the composer opens in **Team**. Conversations without teammates show just the email composer.
 
 - Choose **Reply All** or **Team** to switch audiences. Each has its own draft. A dot marks a draft on the other side of the switch. Outside a text field, press **R** to reply to the latest incoming email or **T** to write to the team.
 - To answer an earlier email, click its reply arrow or the pencil on a saved draft. Choose **Reply to latest** to return. Each email keeps its own reply text.
@@ -31,7 +31,7 @@ The composer opens on the latest incoming email. If the last activity was a team
 - Mentioning a teammate adds them to the conversation team. Choosing **Switch to external** moves the current Team draft to email. The people you choose receive the text you’re writing, without past messages or notes. Any existing customer draft stays separate. In an email reply, new external recipients go on Cc.
 - Check the recipients before sending. Editing the handle in the text doesn’t remove the recipient. Click the × next to an added external address to remove it, or edit the conversation team from the recipient list. Everyone who receives the email can read the handles in the message body.
 - Click **Send** or press **⌘Return** in the field. Your reply appears in the thread immediately. Daybreak waits five seconds before sending it. Click **Undo** beneath the reply or press **Z** outside a text field to return to the same draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window.
-- For attachments or to type addresses directly, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft.
+- For attachments or to type addresses directly, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft once you make changes. Press Escape to close an untouched reply without saving a draft.
 
 For an eligible customer email, choose **Suggest Reply** from the conversation menu and confirm the assistant. Daybreak provides the assistant with the customer exchange and your writing preferences. Private team messages, local notes and unsent drafts stay out of that prompt. The assistant may use a cloud service. Automatic drafting is optional in **Settings → Agents**.
 

@@ -65,7 +65,16 @@ package enum Address {
         }
     }
 
-    static func parse(_ field: String, strict: Bool = false) -> [String] {
+    static func contactName(_ raw: String, for email: String) -> String? {
+        let name = raw.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).trimmed
+        guard name.count <= 120, !name.contains("@"), !name.contains("=?"),
+            !name.unicodeScalars.contains(where: { $0.properties.isBidiControl })
+        else { return nil }
+        return MailDraft.displayName(name, for: email)
+    }
+
+    static func parse(_ field: String, strict: Bool = false, collectName: ((String, String) -> Void)? = nil) -> [String]
+    {
         var parts = [""]
         var quoted = false
         var escaped = false
@@ -76,12 +85,15 @@ package enum Address {
         }
         guard !quoted else { return [] }
         let result: [String] = parts.compactMap { raw in
-            var value = raw.trimmed
-            if let start = value.lastIndex(of: "<"), value.last == ">" {
-                guard !value[..<start].contains("<") else { return nil }
-                value = String(value[value.index(after: start)...].dropLast())
+            let value = raw.trimmed
+            guard let start = value.lastIndex(of: "<"), value.last == ">" else { return try? email(value) }
+            guard !value[..<start].contains("<"),
+                let address = try? email(String(value[value.index(after: start)...].dropLast()))
+            else { return nil }
+            if let collectName, let name = contactName(String(value[..<start]), for: address) {
+                collectName(address, name)
             }
-            return try? email(value)
+            return address
         }
         return strict && parts.count != result.count ? [] : result
     }
@@ -166,6 +178,8 @@ package struct Envelope: Codable, Equatable, Sendable {
     package let messageID: String
     package let references: [String]
     package let attachments: [MailPart]
+    // Display labels from visible recipients on sent messages only.
+    var recipientNames: [String: String]?
     package var deliveryID: UUID?
     package var record: RequestRecord?
     package var authenticated: Bool?
@@ -223,6 +237,27 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         to.isEmpty && cc.isEmpty && subject.isEmpty && text.isEmpty && files.isEmpty && record.empty
     }
     package init() {}
+
+    /// A full reply starts with addresses and a subject. Preserve even a recipient-only
+    /// edit, and keep the draft if we can't reconstruct the original defaults.
+    package func isBlankReply(to item: Item?) -> Bool {
+        guard var item, item.mailAccount == from,
+            intent == nil, attempted == nil, accepted == nil, missingFromSentAt == nil,
+            text.trimmed.isEmpty, files.isEmpty, record.empty
+        else { return false }
+        // If a reply arrived before the upgrade, compare against the message
+        // that originally supplied the addresses, never the newer sender.
+        if item.revision != revision {
+            guard case .gmail(let id, _, _, let subject) = item.destination,
+                let original = item.posts.last(where: { $0.id == revision }), let mail = original.mail
+            else { return false }
+            item.posts = [original]
+            item.destination = .gmail(thread: id, to: "", messageID: mail.messageID, subject: subject)
+        }
+        guard let initial = try? MailDraft(reply: item, from: from, all: true) else { return false }
+        return thread == initial.thread && parent == initial.parent && references == initial.references
+            && to == initial.to && cc == initial.cc && subject == initial.subject
+    }
 
     /// A local rendering of a prepared message. Blind copies stay on the sender's draft.
     package func outgoingPost() throws -> Post {

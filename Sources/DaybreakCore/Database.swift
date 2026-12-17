@@ -28,6 +28,12 @@ package final class Persistence {
                 state.updateMailbox(box.withoutAutomaticHistory(known: state.gmailThreadIDs(for: box)))
             }
             previous = try index(state.items)
+            // Earlier builds saved the prefilled envelope when closing an untouched reply.
+            if let outbox = state.outbox {
+                state.outbox = outbox.filter { draft in
+                    !draft.isBlankReply(to: state.threadID(for: draft).flatMap { previous[$0] })
+                }
+            }
             hasBaseline = true
             return state
         }

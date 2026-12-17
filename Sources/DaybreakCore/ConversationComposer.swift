@@ -67,8 +67,9 @@ extension Conversation {
     package var externalDraft: Audience? {
         guard item.hasConversationDraft else { return nil }
         for post in item.posts.reversed() {
-            let mode = Audience.external(postID: post.id)
-            if !item.text(for: mode).isEmpty { return mode }
+            for mode in [Audience.followUp(postID: post.id), .external(postID: post.id)] {
+                if !item.text(for: mode).isEmpty { return mode }
+            }
         }
         return nil
     }
@@ -76,11 +77,10 @@ extension Conversation {
     package var replyAudience: Audience? {
         if let externalDraft { return externalDraft }
         if let latestReply { return latestReply }
-        // A previously team-only conversation has no incoming external email yet.
-        guard item.posts.contains(where: internalPost),
-            let last = item.posts.last(where: { !internalPost($0) }), last.mine
-        else { return nil }
-        let mode = Audience.external(postID: last.id)
+        // With no incoming email, continue from our last sent envelope. Never
+        // fall back to an older address if the newest one can't be verified.
+        guard let last = item.posts.last(where: { !internalPost($0) }), last.mine else { return nil }
+        let mode = Audience.followUp(postID: last.id)
         return recipients(for: mode) == nil ? nil : mode
     }
 
@@ -112,15 +112,24 @@ extension Conversation {
             return ConversationRecipients(
                 to: [sender], cc: copies.cc, bcc: copies.bcc, senderOnly: false,
                 added: added.isEmpty ? nil : added)
-        case .external(let id):
+        case .followUp(let id), .external(let id):
             // Never use a linked private discussion as a public email parent.
             guard item.posts.allSatisfy({ $0.mail?.teamReference == nil }),
                 let origin = item.posts.first(where: { $0.id == id }), let mail = origin.mail,
                 mail.uncertainAudience != true, MailDraft.validID(mail.messageID),
                 mail.replyTo == [mail.from], !origin.mine || mail.from == account
             else { return nil }
-            // A Team conversion addresses only the people explicitly chosen. A
-            // follow-up after delivery can use our own last outgoing To line.
+            if case .followUp = mode {
+                guard origin.mine, !internalPost(origin) else { return nil }
+                var seen = teamAddresses.union([account])
+                let targets = mail.to.filter { seen.insert($0).inserted }
+                guard !targets.isEmpty, let copies = copies(of: mail, to: targets, adding: added) else { return nil }
+                return ConversationRecipients(
+                    to: targets, cc: copies.cc, bcc: copies.bcc, senderOnly: false,
+                    added: added.isEmpty ? nil : added)
+            }
+            // A Team conversion addresses only the people explicitly chosen.
+            // Older versions also used this mode for follow-ups after a Team conversion.
             var targets = added
             if targets.isEmpty, origin.mine, !internalPost(origin) {
                 targets = mail.to.filter { $0 != account && !teamAddresses.contains($0) }
@@ -150,20 +159,22 @@ package struct ComposerSelection {
 
     package init() {}
 
-    package func current(in conversation: Conversation) -> Audience? {
-        if case .external = choice, let choice, conversation.displayedRecipients(for: choice) == nil {
-            return conversation.defaultAudience
+    private func resolved(_ mode: Audience?, in conversation: Conversation) -> Audience? {
+        // After sending, follow the new message instead of replying to the first
+        // one again. Keep an in-progress follow-up pinned to its original audience.
+        if case .followUp = mode, let mode, conversation.item.text(for: mode).isEmpty {
+            return conversation.replyAudience
         }
-        return choice ?? conversation.defaultAudience
+        if case .external = mode, let mode, conversation.displayedRecipients(for: mode) == nil { return nil }
+        return mode
+    }
+
+    package func current(in conversation: Conversation) -> Audience? {
+        resolved(choice, in: conversation) ?? conversation.defaultAudience
     }
 
     package func reply(in conversation: Conversation) -> Audience? {
-        if case .external = previousReply, let previousReply,
-            conversation.displayedRecipients(for: previousReply) == nil
-        {
-            return conversation.replyAudience
-        }
-        return previousReply ?? conversation.replyAudience
+        resolved(previousReply, in: conversation) ?? conversation.replyAudience
     }
 
     package mutating func select(_ mode: Audience) {

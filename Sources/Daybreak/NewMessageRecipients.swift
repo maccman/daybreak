@@ -25,6 +25,7 @@ struct NewMessageRecipients: View {
     typealias Field = ComposeView.Field
     let m: Model
     let from: String
+    let history: RecipientHistory
     @Binding var to: String
     @Binding var cc: String
     @Binding var showCc: Bool
@@ -42,7 +43,7 @@ struct NewMessageRecipients: View {
     private func name(_ email: String) -> String {
         m.db.people.first { $0.email == email }?.name ?? m.photos.google[from]?.contacts.first { $0.email == email }?
             .name
-            ?? samples.first { $0.email == email }?.name ?? email
+            ?? samples.first { $0.email == email }?.name ?? history.names[email] ?? email
     }
 
     // A suggestion button can take keyboard focus while the user is still editing Cc.
@@ -94,7 +95,7 @@ struct NewMessageRecipients: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: from) {
-            // Recent activity only reorders people already available to the recipient picker.
+            highlighted = nil
             recent = m.recentRecipients(from: from)
         }
     }
@@ -102,7 +103,8 @@ struct NewMessageRecipients: View {
     private var picker: some View {
         let field = editing == .cc ? $cc : $to
         let search = RecipientSearch(
-            field.wrappedValue, people: m.db.people, contacts: (m.photos.google[from]?.contacts ?? []) + samples)
+            field.wrappedValue, people: m.db.people, contacts: (m.photos.google[from]?.contacts ?? []) + samples,
+            history: history, otherField: editing == .cc ? to : cc)
         let suggestions = search.query.isEmpty ? search.recent(recent) : []
         let showAgents = editing == .to && to.isEmpty && cc.isEmpty
         let others = search.matches.filter { person in !suggestions.contains { $0.id == person.id } }

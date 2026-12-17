@@ -80,7 +80,7 @@ struct GmailWelcome: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("Inbox shows recent conversations, requests and alerts.").foregroundStyle(.secondary)
+            Text("Priority starts with starred Gmail threads. Choose All to see the rest.").foregroundStyle(.secondary)
             Spacer(minLength: 0)
             if m.db.preferences.triage != .local && m.db.preferences.triageSources?.contains(.gmail) == true {
                 if m.decisions.existingMail?.running != true {

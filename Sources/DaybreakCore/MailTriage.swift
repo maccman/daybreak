@@ -83,6 +83,7 @@ extension Item {
                 title = incoming.title
                 continue
             }
+            if post.mine, let names = mail.recipientNames { posts[i].mail?.recipientNames = names }
             if let hints = mail.hints { posts[i].mail?.hints = hints }
             if mail.hasPasscodeHeader == true { posts[i].mail?.hasPasscodeHeader = true }
         }
@@ -101,7 +102,8 @@ extension Item {
 
     /// A teammate can bring an automatically filtered conversation back.
     /// Manual hides, saved rules and snoozes remain in force.
-    package mutating func receiveTeamReply() {
+    package mutating func receiveTeamReply(isNew: Bool = true) {
+        if isNew { initialGmailImport = nil }
         unread = true
         guard bucket != .later else { return }
         guard bucket != .hidden || automaticallyHidden else { return }

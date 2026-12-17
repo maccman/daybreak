@@ -33,6 +33,12 @@ package struct Post: Identifiable, Codable, Sendable, Equatable {
     package var mine: Bool
     package var subject: String?
     package var mail: Envelope?
+    package var avatarEmail: String? {
+        guard let mail else { return nil }
+        if mine { return mail.to.count == 1 ? mail.to.first : nil }
+        return mail.from.isEmpty ? nil : mail.from
+    }
+
     package init(
         _ author: String, _ text: String, at date: Date = .now, mine: Bool = false, id: String = UUID().uuidString
     ) {
@@ -79,6 +85,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     var knownCorrespondent: Bool?
     // Set only for this exact Gmail history event or a confirmed send.
     var confirmedArrival: Bool?
+    // The first Inbox page stays star-only in Priority until a new delivery.
+    package internal(set) var initialGmailImport: Bool?
     var outreachCheckedRevision: String?
     var mailRoute: MailRoute?
     // Older mail requested from Search should not count as a new inbox arrival.
@@ -128,11 +136,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         (posts.last?.readableText ?? "").singleLine
     }
     package var date: Date { posts.last?.date ?? .distantPast }
-    package var avatarEmail: String? {
-        guard let last = posts.last, let mail = last.mail else { return nil }
-        if last.mine { return mail.to.count == 1 ? mail.to.first : nil }
-        return mail.from.isEmpty ? nil : mail.from
-    }
+    package var avatarEmail: String? { posts.last?.avatarEmail }
     package var correspondent: String {
         if case .gmail(_, let email, _, _) = destination { return email }
         return sender
@@ -336,17 +340,18 @@ package struct Inbox: Codable, Sendable {
         }
     }
     package mutating func keep(_ draft: MailDraft) {
+        let index = threadID(for: draft).flatMap { id in
+            items.firstIndex { $0.id == id && $0.mailAccount == draft.from }
+        }
+        let keep = !draft.isEmpty && !draft.isBlankReply(to: index.map { items[$0] })
         // Once the full editor owns the reply, keep only one editable copy.
         // An explicit request update is independent of a regular reply.
-        if let id = threadID(for: draft), draft.record.update == nil, draft.intent == nil,
-            let index = items.firstIndex(where: { $0.id == id && $0.mailAccount == draft.from }),
-            items[index].revision == draft.revision, !draft.isEmpty
-        {
+        if keep, let index, draft.record.update == nil, draft.intent == nil, items[index].revision == draft.revision {
             items[index].draft = ""
             items[index].draftedBy = nil
         }
         var pending = drafts.filter { $0.id != draft.id }
-        if !draft.isEmpty { pending.insert(draft, at: 0) }
+        if keep { pending.insert(draft, at: 0) }
         outbox = pending
     }
     package init() {}
@@ -359,8 +364,9 @@ package struct Inbox: Codable, Sendable {
 
     /// Local triage survives polling. Only a new provider revision can reopen an item.
     @discardableResult
-    package mutating func merge(_ incoming: [Item], contacts: Set<String> = [], arrivals: Set<String> = []) -> [String]
-    {
+    package mutating func merge(
+        _ incoming: [Item], contacts: Set<String> = [], arrivals: Set<String> = [], initial: Bool = false
+    ) -> [String] {
         var changed: [String] = []
         guard !incoming.isEmpty else { return [] }
         var positions = itemPositions
@@ -387,6 +393,7 @@ package struct Inbox: Codable, Sendable {
                     // A listing can return new mail before its history event.
                     if item.confirmedArrival == true, old.confirmedArrival != true {
                         items[i].confirmedArrival = true
+                        items[i].initialGmailImport = nil
                         if old.decision == nil && old.mailSignals == nil && old.sentReviewRevision != old.revision {
                             changed.append(item.id)
                         }
@@ -398,6 +405,10 @@ package struct Inbox: Codable, Sendable {
                 item.mergeLocalState(from: old, rules: rules, protectedMail: protected)
                 items[i] = item
             } else {
+                // Earlier-mail batches can also contain live deliveries and search-only history.
+                if initial, item.source == .gmail, !item.sample, item.historyOnly != true, !arrivals.contains(item.id) {
+                    item.initialGmailImport = true
+                }
                 Triage.sort(&item, rules: rules, protectedMail: protected)
                 positions[item.id] = items.count
                 items.append(item)

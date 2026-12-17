@@ -354,7 +354,13 @@ extension Service {
             let mine = labels.contains("SENT")
             let unread = labels.contains("UNREAD")
             let name = from.components(separatedBy: "<").first?.replacingOccurrences(of: "\"", with: "").trimmed ?? ""
-            let to = Address.parse(header("to"))
+            var recipientNames: [String: String] = [:]
+            func recipients(_ field: String) -> [String] {
+                guard mine else { return Address.parse(header(field)) }
+                return Address.parse(header(field)) { recipientNames[$0] = $1 }
+            }
+            let to = recipients("to")
+            let cc = recipients("cc")
             let reply = Address.parse(header("reply-to").fallback(from), strict: true)
             sender = mine ? to.joined(separator: ", ") : name.fallback(email)
             subject = header("subject")
@@ -423,7 +429,7 @@ extension Service {
                 at: Date(timeIntervalSince1970: (Double(message["internalDate"].text) ?? 0) / 1000), mine: mine, id: mid
             )
             post.mail = Envelope(
-                from: email, to: to, cc: Address.parse(header("cc")), replyTo: reply, messageID: header("message-id"),
+                from: email, to: to, cc: cc, replyTo: reply, messageID: header("message-id"),
                 references: refs, attachments: files, deliveryID: UUID(uuidString: header("x-daybreak-delivery")))
             // Treat even malformed or repeated fields as a reason to withhold
             // the excerpt. Never parse the token or trust the claimed origin.
@@ -453,6 +459,9 @@ extension Service {
             post.mail?.uncertainAudience = ["from", "to", "cc", "bcc", "reply-to"].contains { name in
                 let field = header(name)
                 return !field.isEmpty && (name == "bcc" || Address.parse(field, strict: true).isEmpty)
+            }
+            if post.mail?.uncertainAudience == false && !recipientNames.isEmpty {
+                post.mail?.recipientNames = recipientNames
             }
             post.mail?.record = RequestRecord.read(header("x-daybreak-requests-v1"), body: body, recipients: to)
             let auth =

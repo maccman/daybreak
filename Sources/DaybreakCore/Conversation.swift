@@ -5,6 +5,8 @@ import Foundation
 package enum Audience: Codable, Hashable, Sendable {
     case team
     case customer(postID: String)
+    /// Continue a conversation we started, using the recipients of a verified sent message.
+    case followUp(postID: String)
     /// An explicitly addressed email started from Team, independent of any saved customer reply.
     case external(postID: String)
 
@@ -12,6 +14,7 @@ package enum Audience: Codable, Hashable, Sendable {
         switch self {
         case .team: "team"
         case .customer(let id): "customer-" + id
+        case .followUp(let id): "follow-up-" + id
         case .external(let id): "external-" + id
         }
     }
@@ -273,10 +276,14 @@ package struct Conversation {
             let original = item.posts.first(where: { $0.id == id })?.mail,
             original.replyTo == [target], original.uncertainAudience != true
         else { return nil }
-        var seen = teamAddresses.union([account, target])
+        return copies(of: original, to: [target], adding: adding)
+    }
+
+    func copies(of original: Envelope, to targets: [String], adding: [String]) -> ReplyCopies? {
+        var seen = teamAddresses.union(targets).union([account])
         let others = (original.to + original.cc + adding).filter { seen.insert($0).inserted }
         let inferred = item.teamTo == nil ? original.participants.intersection(teamAddresses) : []
-        return copies(to: [target], cc: others, inferred: inferred)
+        return copies(to: targets, cc: others, inferred: inferred)
     }
 
     // A teammate must already be visible to every external recipient to go on Cc.
@@ -327,7 +334,7 @@ package struct Conversation {
         var tag: String?
         var blindCopies: [String]?
         switch audience {
-        case .customer(let postID), .external(let postID):
+        case .customer(let postID), .followUp(let postID), .external(let postID):
             guard let origin = item.posts.first(where: { $0.id == postID }) else {
                 throw Problem("The original message is missing.")
             }

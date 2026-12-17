@@ -3,13 +3,17 @@ import SwiftUI
 
 extension Conversation {
     @MainActor func replyName(for mode: Audience, names: Portraits) -> String {
-        if case .external = mode {
+        switch mode {
+        case .followUp, .external:
             return displayedRecipients(for: mode)?.to.map { email in
                 names.name(email) ?? item.posts.last(where: { $0.mail?.from == email })?.author ?? email
             }.joined(separator: ", ") ?? "External recipients"
+        case .customer(let id):
+            guard let email = customer(for: mode) else { return "Recipient unavailable" }
+            return names.name(email) ?? item.posts.first(where: { $0.id == id })?.author ?? email
+        case .team:
+            return "Team"
         }
-        guard case .customer(let id) = mode, let email = customer(for: mode) else { return "Recipient unavailable" }
-        return names.name(email) ?? item.posts.first(where: { $0.id == id })?.author ?? email
     }
 
     @MainActor func placeholder(for mode: Audience, names: Portraits) -> String {
