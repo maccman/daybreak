@@ -15,8 +15,12 @@ package struct RecipientSearch {
     package let query: String
     package let typedAddress: String?
     package let matches: [Match]
+    private let rankedCount: Int
 
-    package init(_ field: String, people: [Identity], contacts: [PhotoContact]) {
+    package init(
+        _ field: String, people: [Identity], contacts: [PhotoContact], history: RecipientHistory = .init(),
+        otherField: String = ""
+    ) {
         self.field = field
         var remainder = field[...]
         if let separator = field.lastIndex(where: { $0 == "," || $0 == ";" }) {
@@ -33,7 +37,8 @@ package struct RecipientSearch {
         query = needle
         typedAddress = (try? Address.resolve(needle, people: people))?.first
         var seen = Set((try? Address.resolve(prefix, people: people)) ?? [])
-        var results: [Match] = []
+        seen.formUnion((try? Address.resolve(otherField, people: people)) ?? [])
+        var saved: [Match] = []
         func matches(_ name: String, _ email: String) -> Bool {
             needle.isEmpty || name.localizedStandardContains(needle) || email.localizedStandardContains(needle)
         }
@@ -44,22 +49,48 @@ package struct RecipientSearch {
                 ? handle.hasPrefix(needle.lowercased())
                 : matches(person.name, person.email) || person.handle.localizedStandardContains(needle)
             if include && seen.insert(person.email).inserted {
-                results.append(Match(name: person.name, email: person.email, handle: handle, kind: person.kind))
+                saved.append(Match(name: person.name, email: person.email, handle: handle, kind: person.kind))
             }
         }
-        if !needle.hasPrefix("@") {
-            for person in contacts where matches(person.name, person.email) && seen.insert(person.email).inserted {
-                results.append(Match(name: person.name, email: person.email))
-            }
+        guard !needle.hasPrefix("@") else {
+            self.matches = saved
+            rankedCount = 0
+            return
         }
-        self.matches = results
+        for person in contacts where matches(person.name, person.email) && seen.insert(person.email).inserted {
+            saved.append(Match(name: person.name, email: person.email))
+        }
+        guard !history.ranked.isEmpty else {
+            self.matches = saved
+            rankedCount = 0
+            return
+        }
+        // Keep the saved identity at its history rank. Never let a message rename a saved contact.
+        let savedByEmail = Dictionary(uniqueKeysWithValues: saved.map { ($0.email, $0) })
+        seen.formUnion(people.map(\.email))
+        seen.formUnion(contacts.map(\.email))
+        let ranked = history.ranked.compactMap { email -> Match? in
+            if let match = savedByEmail[email] { return match }
+            guard !seen.contains(email) else { return nil }
+            let name = history.names[email] ?? email
+            return matches(name, email) ? Match(name: name, email: email) : nil
+        }
+        rankedCount = ranked.count
+        let promoted = Set(ranked.map(\.email))
+        self.matches = ranked + saved.filter { !promoted.contains($0.email) }
     }
 
-    /// Sender headers and Other Contacts are never themselves sources of suggestions.
+    /// Fill any remaining spots with recent activity among existing matches.
     package func recent(_ addresses: [String]) -> [Match] {
+        var result = Array(matches.prefix(min(rankedCount, 4)))
+        guard result.count < 4 else { return result }
         let byEmail = Dictionary(uniqueKeysWithValues: matches.map { ($0.email, $0) })
-        var seen = Set<String>()
-        return Array(addresses.compactMap { byEmail[$0] }.filter { seen.insert($0.email).inserted }.prefix(4))
+        var seen = Set(result.map(\.email))
+        for email in addresses where seen.insert(email).inserted {
+            if let match = byEmail[email] { result.append(match) }
+            if result.count == 4 { break }
+        }
+        return result
     }
 
     package func completing(_ match: Match) -> String { prefix + match.email }
