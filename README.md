@@ -128,7 +128,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 
 | Keys | Action |
 | --- | --- |
-| E | Archive a conversation in Daybreak or reopen an archived one |
+| E | Archive and advance to the next conversation, or reopen an archived one |
 | Z | Undo a pending send, otherwise undo the last move, read, pin or follow-up change |
 | U / ⇧I / ⇧U | Toggle read status / mark read / mark unread in Daybreak |
 | L / ⇧L | Snooze until tomorrow at 9 AM / pick a date and time |
