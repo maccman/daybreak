@@ -142,8 +142,10 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | R / A / T | Reply / review Reply All or Sender Only for the latest incoming email / focus team chat |
 | F | Forward the latest external email as text in a new, unaddressed draft. Attach files separately. |
 | V | Open the full Gmail reply editor or continue a saved reply |
+| Esc | Leave the text field and keep your draft open. Press again to close the editor or go back. |
 | ⇧⌘A / ⇧⌘C | Attach files / focus Cc in New Message or the full reply editor |
 | ⌘Return | Send email or simulate a sample reply |
+| ⇧⌘Return | Send & Archive in Daybreak. Undo during the countdown cancels both actions. |
 | ↑ ↓ or K J | Move through the current list |
 | O or Return / Esc | Open / leave a thread or field, or clear list filters |
 | ⌘[ / ⌘] | Back / forward |

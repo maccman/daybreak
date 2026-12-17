@@ -1,8 +1,58 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import Daybreak
 @testable import DaybreakCore
+
+// Exercise the window-scoped key monitors without taking keyboard focus from the user.
+private final class ComposerWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+}
+
+@Test @MainActor func escapeKeepsNewMessageOpenAndSendAndArchiveCanBeUndone() async throws {
+    _ = NSApplication.shared
+    try await withInbox { model in
+        model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
+        model.compose(address: "sam@example.org")
+        model.composing?.text = "Checking in"
+        let draft = try #require(model.composing)
+        let window = ComposerWindow(
+            contentRect: NSRect(x: -5000, y: -5000, width: 760, height: 540),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ComposeView(m: model, draft: draft).environment(model.photos))
+        window.orderBack(nil)
+        defer { window.close() }
+
+        @MainActor func press(_ key: String, _ flags: NSEvent.ModifierFlags = [], repeating: Bool = false) throws {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                    windowNumber: window.windowNumber,
+                    context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: repeating,
+                    keyCode: key == "\r" ? 36 : 53))
+            NSApp.sendEvent(event)
+        }
+
+        for _ in 0..<40 where !(window.firstResponder is NSText) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(window.firstResponder is NSText)
+        try press("\u{1b}")
+        #expect(!(window.firstResponder is NSText))
+        #expect(model.composing == draft)
+        try press("\r", [.command, .shift], repeating: true)
+        try press("\r", [.command, .shift, .option])
+        #expect(model.pendingSend == nil)
+        try press("\r", [.command, .shift])
+        let pending = try #require(model.pendingSend)
+        #expect(pending.outgoing.archive && pending.message.text == draft.text)
+        model.undoSend(pending.id)
+        #expect(model.composing?.text == draft.text && model.composing?.archiveAfterSend == nil)
+        await pending.job.value
+    }
+}
 
 extension Model {
     @discardableResult fileprivate func press(

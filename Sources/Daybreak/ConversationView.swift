@@ -461,7 +461,7 @@ struct ConversationView: View {
         let choose = changed || (team && c.teamRecipients.isEmpty)
         let label = choose ? "Recipients" : item.sample ? "Simulate send" : "Send"
         let disabled = empty || m.posting != nil || (!choose && m.checking != nil)
-        return Button {
+        func submit(archive: Bool) {
             guard let current = m.item, current.id == item.id else { return }
             do {
                 let live = m.db.conversation(for: current)
@@ -471,17 +471,21 @@ struct ConversationView: View {
                     return
                 }
                 if let proposal {
-                    try m.queueSuggestedReply(proposal)
+                    try m.queueSuggestedReply(proposal, archive: archive)
                 } else {
-                    try m.queueSend(live.draft(for: mode))
+                    try m.queueSend(live.draft(for: mode), archive: archive)
                 }
                 selection.select(mode)
                 caret = nil
                 restoring = nil
-                writing = mode
+                writing = archive ? nil : mode
                 issue = nil
             } catch { issue = error.localizedDescription }
-        } label: {
+        }
+        let help =
+            choose
+            ? "Choose recipients" : item.sample ? "Save sample locally" : team ? "Send team message" : "Send email"
+        return SendButton(active: writing == mode, help: help, action: submit) {
             if choose || item.sample {
                 Text(label).font(.body.weight(.medium)).fixedSize()
                     .padding(.horizontal, 13).frame(height: 30)
@@ -492,12 +496,6 @@ struct ConversationView: View {
             }
         }.buttonStyle(.plain)
             .accessibilityLabel(label)
-            .help(
-                (choose
-                    ? "Choose recipients"
-                    : item.sample ? "Save sample locally" : team ? "Send team message" : "Send email") + "  ⌘↵"
-            )
-            .keyboardShortcut(writing == mode ? KeyboardShortcut(.return, modifiers: .command) : nil)
             .disabled(disabled)
     }
 }

@@ -391,11 +391,11 @@ extension Model {
         // Permission can change while the request is in flight.
         mailbox.localAutomationOnly = current.localAutomationOnly
         db.updateMailbox(mailbox)
-        reconcile(batch.items)
-        merge(batch.items, arrivals: batch.arrivals, initial: batch.initial)
+        mergeMail(batch.items, arrivals: batch.arrivals, initial: batch.initial)
     }
 
-    func reconcile(_ items: [Item]) {
+    func mergeMail(_ items: [Item], arrivals: Set<String>? = nil, initial: Bool = false) {
+        var archives: [(id: String, draft: MailDraft)] = []
         for draft in db.drafts where draft.attempted != nil {
             if let matched = items.first(where: {
                 $0.mailAccount == draft.from && $0.posts.contains(where: draft.matches)
@@ -403,6 +403,9 @@ extension Model {
                 // Sync can find the sent copy while the delivery task is still fetching the thread.
                 if delivering?.message.id == draft.id { delivering?.reconciled = true }
                 db.outbox?.removeAll { $0.id == draft.id }
+                if draft.archiveAfterSend == true {
+                    archives.append((draft.intent?.root ?? db.threadID(for: draft) ?? matched.id, draft))
+                }
                 if let intent = draft.intent {
                     edit(intent.root) { root in
                         if root.text(for: intent.audience) == draft.text { root.write("", for: intent.audience) }
@@ -419,6 +422,16 @@ extension Model {
                     }
                 }
             }
+        }
+        merge(items, arrivals: arrivals, initial: initial)
+        // Merging a new revision can reopen a thread. Archive only if the confirmed
+        // send is still the last message, including any linked team discussion.
+        for (id, draft) in archives {
+            guard let root = lookup(id), root.mailAccount == draft.from,
+                let latest = conversations.latest(in: root), draft.matches(latest)
+            else { continue }
+            archiveSent(root)
+            if firstMessage?.message.id == draft.id { notify("Sent and archived in Daybreak") }
         }
     }
 
