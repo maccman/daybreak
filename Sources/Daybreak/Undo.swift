@@ -42,8 +42,8 @@ extension Model {
     ) -> Reversal {
         var updated = item
         change(&updated)
-        var restores: [(inout Item) -> Bool] = []
-        func record<T: Equatable>(_ field: WritableKeyPath<Item, T>) {
+        var restores: [@MainActor (inout Item) -> Bool] = []
+        @MainActor func record<T: Equatable>(_ field: WritableKeyPath<Item, T>) {
             let before = item[keyPath: field]
             let after = updated[keyPath: field]
             guard before != after else { return }
