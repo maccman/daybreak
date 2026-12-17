@@ -638,6 +638,7 @@ struct KeysView: View {
                             ("Previous / next", "↑ ↓  or  K J"), ("Open", "O  or  ↵"),
                             ("Clear filters or go back", "Esc"), ("Back / forward", "⌘[ / ⌘]"),
                             ("Search", "/  or  ⌘F"), ("Quick Lookup / actions", "⌘K / Tab"),
+                            ("Search Gmail", "⇧⌘F"),
                             ("Toggle avatar sidebar", "⌃⌘S"),
                         ])
                     section(

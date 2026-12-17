@@ -71,7 +71,9 @@ extension Model {
             open(target.id)
         } else {
             // active falls back to the first row for navigation, even after a selection disappears.
-            guard (route.thread ?? selection) == target.id, let key else { return false }
+            guard (route.thread ?? selection) == target.id, gmailSearch?.openingID == nil,
+                lookup(target.id) != nil, let key
+            else { return false }
             return performThreadKey(key, shift: event.modifierFlags.contains(.shift), on: target)
         }
         return true

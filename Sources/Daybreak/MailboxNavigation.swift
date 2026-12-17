@@ -82,11 +82,11 @@ extension Model {
                 InboxFocus(db).includes(item, at: clock)
                 ? Route(scope: .priority, expandedPriority: true) : Route(scope: .all)
         }
-        if item.historyOnly == true {
-            navigate(Route(page: .search, query: item.title))
-        } else {
-            navigate(page)
+        var destination = item.historyOnly == true ? Route(page: .search, query: item.title) : page
+        if route.filters.mailAccount == item.mailAccount {
+            destination.filters.mailAccount = route.filters.mailAccount
         }
+        navigate(destination)
         open(item.id)
     }
 }

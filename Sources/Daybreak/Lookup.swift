@@ -164,6 +164,7 @@ struct LookupRow: Identifiable {
     struct Request: Equatable {
         var query: String
         var scope: LookupScope
+        var account: String?
         var generation: Int
     }
     private var hits: [String] = []
@@ -171,7 +172,9 @@ struct LookupRow: Identifiable {
     private(set) var searching = false
 
     func request(in m: Model) -> Request {
-        Request(query: query.trimmed, scope: scope, generation: m.dbGeneration)
+        Request(
+            query: query.trimmed, scope: scope,
+            account: scope == .all ? m.route.filters.mailAccount : nil, generation: m.dbGeneration)
     }
 
     func search(in m: Model) async {
@@ -191,8 +194,10 @@ struct LookupRow: Identifiable {
         do {
             if !key.query.isEmpty { try await Task.sleep(for: .milliseconds(40)) }
             guard key == request(in: m) else { return }
+            var filters = InboxFilters()
+            filters.mailAccount = key.account
             let rows = try await m.finder.find(
-                key.query, in: m.db, generation: key.generation, index: m.conversations,
+                key.query, in: m.db, generation: key.generation, filters: filters, index: m.conversations,
                 limit: key.query.isEmpty && key.scope == .all ? 4 : 48, scope: filter)
             guard !Task.isCancelled, key == request(in: m) else { return }
             hits = rows.map(\.id)
@@ -215,14 +220,19 @@ struct LookupRow: Identifiable {
             let ids = initial ? m.recentIDs + hits : hits
             var seen: Set<String> = []
             for id in ids where seen.insert(id).inserted {
-                guard let item = m.visibleItem(id) else { continue }
+                guard let item = m.visibleItem(id), key.account == nil || key.account == item.mailAccount else {
+                    continue
+                }
                 let place: LookupLocation? =
                     item.bucket == .closed
                     ? .archive : item.inInbox ? .inbox(focus.includes(item, at: m.clock) ? .priority : .all) : nil
-                let subtitle = [item.title, item.decision?.category.rawValue].compactMap { $0 }.joined(separator: " · ")
+                let account = m.db.mailboxes.count > 1 && !item.sample ? item.mailAccount : nil
+                let subtitle = [account, item.title, item.decision?.category.rawValue].compactMap { $0 }.joined(
+                    separator: " · ")
                 rows.append(
                     LookupRow(
-                        id: .chat(id), title: item.sender, subtitle: subtitle, location: place,
+                        id: .chat(id), title: item.matchingSender(key.query)?.author ?? item.sender, subtitle: subtitle,
+                        location: place,
                         group: initial ? "Recent conversations" : "Conversations"))
                 if initial && rows.count == 4 { break }
             }
@@ -287,6 +297,14 @@ extension Model {
             }
         case .chat(let id):
             guard let item = visibleItem(id), choices(row).contains(action) else { return }
+            if action == .open, let lookup = quickLookup, lookup.scope == .all,
+                let match = item.matchingSender(lookup.query), match.id != item.posts.last?.id
+            {
+                // The normal inbox reader can collapse the message that matched.
+                showMailboxPage(.search, query: lookup.query.trimmed)
+                open(id)
+                return
+            }
             quickLookup = nil
             switch action {
             case .open, .reply, .team:

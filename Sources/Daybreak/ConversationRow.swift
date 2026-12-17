@@ -54,6 +54,7 @@ struct ConversationRow: View {
     let item: Item
     let last: Post?
     let layout: ConversationLayout
+    var previewOnly = false
     let showPreviews: Bool
     let input: SummaryInput?
     @State private var hovering = false
@@ -86,7 +87,21 @@ struct ConversationRow: View {
     }
 
     private var selected: Bool {
-        m.firstMessage == nil && m.newMessage == nil && (m.route.thread ?? m.selection) == item.id
+        m.firstMessage == nil && m.newMessage == nil
+            && (m.gmailSearch?.openingID ?? m.route.thread ?? m.selection) == item.id
+    }
+
+    private var match: Post? { m.route.page == .search ? item.matchingSender(m.route.query) : nil }
+    private var sender: String { match?.author ?? item.sender }
+    @ViewBuilder private var avatar: some View {
+        if previewOnly {
+            // No contact photo or brand lookup for undownloaded Gmail results.
+            ContactAvatar(name: sender, size: avatarSize)
+        } else if let match {
+            ContactAvatar(name: sender, email: match.mail?.from, size: avatarSize)
+        } else {
+            ConversationAvatar(item: item, size: avatarSize)
+        }
     }
 
     var body: some View {
@@ -94,22 +109,22 @@ struct ConversationRow: View {
             m.open(item.id)
         } label: {
             if avatarsOnly {
-                ConversationAvatar(item: item, size: avatarSize).padding(5)
+                avatar.padding(5)
                     .overlay { Circle().strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2) }
                     .overlay(alignment: .topTrailing) {
                         if item.unread { Circle().fill(.blue).frame(width: 10, height: 10) }
                     }
                     .frame(width: 64, height: 57).contentShape(.rect)
-                    .help(item.sender + " · " + item.title)
+                    .help(sender + " · " + item.title)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(item.sender + ", " + item.title)
+                    .accessibilityLabel(sender + ", " + item.title)
                     .accessibilityValue(item.unread ? "Unread" : "")
             } else {
                 HStack(spacing: 0) {
                     Circle().fill(item.unread ? Color.blue : Color.clear)
                         .frame(width: 7, height: 7).accessibilityHidden(!item.unread).accessibilityLabel("Unread")
                         .frame(width: 15)
-                    ConversationAvatar(item: item, size: avatarSize).help(details)
+                    avatar.help(details)
                     content.padding(.leading, 10)
                 }.padding(.trailing, 10).frame(minHeight: compact ? 55 : 76)
                     .contentShape(.rect).accessibilityHint(details)
@@ -119,15 +134,17 @@ struct ConversationRow: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             Button("Open") { m.open(item.id) }
-            if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
-            FollowUpMenu(m: m, item: item)
-            Button(readLabel) { m.toggleRead(item) }
-            Button(item.saved ? "Remove Bookmark" : "Save to Workspace") { m.edit(item.id) { $0.saved.toggle() } }
-            Divider()
-            MoveOptions(m: m, item: item)
+            if !previewOnly {
+                if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
+                FollowUpMenu(m: m, item: item)
+                Button(readLabel) { m.toggleRead(item) }
+                Button(item.saved ? "Remove Bookmark" : "Save to Workspace") { m.edit(item.id) { $0.saved.toggle() } }
+                Divider()
+                MoveOptions(m: m, item: item)
+            }
         }
         .overlay(alignment: .topTrailing) {
-            if hovering && !avatarsOnly {
+            if hovering && !avatarsOnly && !previewOnly {
                 actions.padding(.top, compact ? 9 : 8).padding(.trailing, 6)
             }
         }
@@ -144,6 +161,7 @@ struct ConversationRow: View {
     }
 
     private var details: String {
+        if previewOnly { return "Open from Gmail and keep in local search" }
         var lines = [item.source.rawValue, "Priority \(item.priority) of 4"]
         if m.db.mailboxes.count > 1, let account = item.mailAccount { lines.append(account) }
         if let decision = item.decision {
@@ -162,7 +180,7 @@ struct ConversationRow: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: compact ? 2 : 4) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(verbatim: layout == .subject ? item.title : item.sender)
+                Text(verbatim: layout == .subject ? item.title : sender)
                     .font(.system(size: compact ? 13 : 14, weight: .semibold))
                 if item.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
                 if let tags = item.tags, !tags.isEmpty {
@@ -177,16 +195,18 @@ struct ConversationRow: View {
                     Image(systemName: "bookmark.fill").foregroundStyle(.orange).accessibilityLabel("Saved")
                 }
                 Spacer(minLength: 0)
-                Text(age).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize().opacity(hovering ? 0 : 1)
+                if previewOnly { Image(systemName: "cloud").accessibilityLabel("Gmail") }
+                Text(age).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize().opacity(
+                    hovering && !previewOnly ? 0 : 1)
             }.font(.caption).lineLimit(1)
             if !item.sample, let account = item.mailAccount, m.db.mailboxes.count > 1,
                 m.route.filters.mailAccount == nil
             {
                 Text(verbatim: account).lineLimit(1).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
             }
-            let fallback = layout == .subject ? item.sender : item.title
-            let preview = showPreviews ? summary ?? excerpt : ""
-            Text(verbatim: preview.isEmpty ? fallback : layout == .subject ? item.sender + " · " + preview : preview)
+            let fallback = layout == .subject ? sender : item.title
+            let preview = showPreviews && !previewOnly ? summary ?? match?.readableText.singleLine ?? excerpt : ""
+            Text(verbatim: preview.isEmpty ? fallback : layout == .subject ? sender + " · " + preview : preview)
                 .font(.system(size: compact ? 12 : 13)).foregroundStyle(.secondary)
                 .italic(summary != nil && showPreviews)
                 .lineLimit(compact || !showPreviews ? 1 : 2)
@@ -230,6 +250,12 @@ struct ConversationRow: View {
 
     private var age: String {
         if let date = item.wake { return date.formatted(.dateTime.month(.abbreviated).day().hour().minute()) }
+        if m.route.page == .search {
+            if previewOnly && date.timeIntervalSince1970 == 0 { return "" }
+            if !Calendar.current.isDate(date, equalTo: m.clock, toGranularity: .year) {
+                return date.formatted(.dateTime.month(.abbreviated).day().year())
+            }
+        }
         return Self.timestamp(date, now: m.clock)
     }
 

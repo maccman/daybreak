@@ -144,6 +144,10 @@ package struct Service: Sendable {
         else { throw Problem("Invalid service or credential.") }
         if !parameters.isEmpty || !additionalQuery.isEmpty {
             url.queryItems = parameters.map { URLQueryItem(name: $0.key, value: $0.value) } + additionalQuery
+            // Google decodes a literal plus as a space, including in addresses and page tokens.
+            if host == "gmail.googleapis.com", let query = url.percentEncodedQuery {
+                url.percentEncodedQuery = query.replacingOccurrences(of: "+", with: "%2B")
+            }
         }
         guard let address = url.url else { throw Problem("Invalid service address.") }
         var req = URLRequest(url: address, timeoutInterval: 30)
