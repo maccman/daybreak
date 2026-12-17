@@ -9,12 +9,18 @@ import SwiftUI
             dbGeneration &+= 1
             cachedList = nil
             cachedOverview = nil
+            invalidateGmailSearch()
             scheduleSave()
         }
     }
     private(set) var dbGeneration = 0
     let finder = InboxSearch()
-    var quickLookup: Lookup?
+    var gmailSearch: GmailSearch? {
+        didSet { oldValue?.cancel() }
+    }
+    var quickLookup: Lookup? {
+        didSet { if quickLookup != nil { gmailSearch?.cancelOpening() } }
+    }
     var recentIDs: [String] = []
     var toggleSidebar = 0
     var searchLimit = 100
@@ -54,7 +60,13 @@ import SwiftUI
     var openingUnread: UnreadRange?
     var route = Route() {
         didSet {
-            if oldValue.thread != route.thread { recipientReview = nil }
+            if oldValue.page != route.page || oldValue.query != route.query || oldValue.filters != route.filters {
+                gmailSearch = nil
+            }
+            if oldValue.thread != route.thread {
+                gmailSearch?.cancelOpening()
+                recipientReview = nil
+            }
             // Back and Forward restore routes without calling open again.
             if let openingUnread, openingUnread.thread != route.thread { self.openingUnread = nil }
         }
@@ -84,6 +96,7 @@ import SwiftUI
     var composing: MailDraft? {
         didSet {
             if composing != nil {
+                gmailSearch?.cancelOpening()
                 previewSendID = nil
                 recipientReview = nil
             }
@@ -146,7 +159,9 @@ import SwiftUI
     }
     var focusSearch = 0
     var restoringGmail = false
-    var keychainRequired: Set<Connection> = []
+    var keychainRequired: Set<Connection> = [] {
+        didSet { invalidateGmailSearch() }
+    }
     var syncing: Set<Connection> = []
     var issues: [Connection: String] = [:]
     var retries: [Connection: SyncRetry] = [:]
@@ -167,6 +182,7 @@ import SwiftUI
     var reportIssue = false
 
     @ObservationIgnored private var positions: [String: Int] = [:]
+    @ObservationIgnored private var positionsGeneration: Int?
     @ObservationIgnored private var cachedIndex: (generation: Int, value: ConversationIndex)?
     @ObservationIgnored private var cachedOverview: (generation: Int, clock: Date, value: InboxOverview)?
     @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
@@ -240,6 +256,7 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        gmailSearch = nil
         mcpBridge = nil
         mcpFeed = MCPFeed()
         cancelPendingSend()
@@ -255,7 +272,10 @@ import SwiftUI
     // since a disconnect, sample reset or account change can reorder the inbox.
     private func position(_ id: String) -> Int? {
         if let i = positions[id], db.items.indices.contains(i), db.items[i].id == id { return i }
+        // Remote previews are expected misses. Rebuild at most once per generation.
+        if positionsGeneration == dbGeneration { return nil }
         positions = db.itemPositions
+        positionsGeneration = dbGeneration
         return positions[id]
     }
 
@@ -329,12 +349,19 @@ import SwiftUI
 
     private var allRows: [Item] {
         if let key = searchRequest {
-            if resultsFor == key { return Array(results.prefix(searchLimit)) }
-            // Opening a result marks it read. Keep the list in place during that refresh.
-            guard route.thread != nil, resultsFor?.query == key.query, resultsFor?.filters == key.filters else {
-                return []
+            let local: [Item]
+            if resultsFor == key {
+                local = Array(results.prefix(searchLimit))
+            } else if route.thread != nil, resultsFor?.query == key.query, resultsFor?.filters == key.filters {
+                // Opening a result marks it read. Keep the list in place during that refresh.
+                local = results.prefix(searchLimit).compactMap { visibleItem($0.id) }
+            } else {
+                local = []
             }
-            return results.prefix(searchLimit).compactMap { visibleItem($0.id) }
+            guard let gmailSearch else { return local }
+            let gmail = gmailSearch.rows(in: self)
+            let seen = Set(gmail.map(\.id))
+            return gmail + local.filter { !seen.contains($0.id) }
         }
         if route.page == .people { return [] }
         if route.page == .followUps {

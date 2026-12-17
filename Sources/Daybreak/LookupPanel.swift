@@ -21,6 +21,10 @@ struct LookupPanel: View {
                 .onTapGesture { m.quickLookup = nil }.accessibilityHidden(true)
             VStack(spacing: 0) {
                 header(rows: rows, row: row, actions: actions)
+                if let query = m.gmailQuery(from: lookup) {
+                    SearchGmailButton(m: m, query: query, lookup: lookup)
+                        .padding(.horizontal, 21).padding(.bottom, 10)
+                }
                 Divider()
                 results(rows, selected: row)
                     .frame(height: resultHeight(rows, actions: actions))
@@ -63,7 +67,7 @@ struct LookupPanel: View {
         let headings = Set(rows.map(\.group)).count * 31
         let content = 9 + headings + rows.reduce(0) { $0 + ($1.conversationID == nil ? 35 : 47) }
         let menu = lookup.action == nil ? 0 : 54 + 33 * actions.count
-        return CGFloat(min(364, max(content, menu)))
+        return CGFloat(min(m.gmailQuery(from: lookup) == nil ? 364 : 334, max(content, menu)))
     }
 
     func escape() {
@@ -124,7 +128,8 @@ struct LookupPanel: View {
             VStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").font(.system(size: 29, weight: .light))
                     .foregroundStyle(.secondary)
-                Text("No matches").font(.system(size: 16, weight: .semibold))
+                Text(m.gmailQuery(from: lookup) == nil ? "No matches" : "No matches on this Mac")
+                    .font(.system(size: 16, weight: .semibold))
                 if lookup.scope != .all {
                     Button("Search everything") {
                         lookup.scope = .all
@@ -171,7 +176,13 @@ struct LookupPanel: View {
                 switch row.id {
                 case .chat(let id):
                     if let c = m.visibleItem(id) {
-                        ConversationAvatar(item: c, size: 32).overlay(alignment: .topTrailing) {
+                        Group {
+                            if let match = c.matchingSender(lookup.query) {
+                                ContactAvatar(name: match.author, email: match.mail?.from, size: 32)
+                            } else {
+                                ConversationAvatar(item: c, size: 32)
+                            }
+                        }.overlay(alignment: .topTrailing) {
                             if c.unread && row.location == .inbox(.priority) {
                                 Circle().fill(.blue).frame(width: 8, height: 8)
                                     .overlay(Circle().stroke(dark ? Color.black : .white, lineWidth: 1.3))

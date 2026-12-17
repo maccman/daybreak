@@ -44,7 +44,7 @@ struct Listing: View {
         VStack(spacing: 0) {
             let list = m.rows
             if m.route.page == .workspace && !m.visibleDrafts.isEmpty { OutboxView(m: m) }
-            if m.searching {
+            if m.searching || (m.gmailSearch?.loading != nil && list.isEmpty) {
                 Spacer()
                 ProgressView("Searching…").controlSize(.small)
                 Spacer()
@@ -78,6 +78,8 @@ struct Listing: View {
     }
     private var filtered: Bool { m.route.filters != .init() }
     private var emptyTitle: String {
+        if m.route.page == .search, m.gmailSearch == nil { return "No results on this Mac" }
+        if m.gmailSearch?.failures.isEmpty == false { return "No local results" }
         if filtered { return "No matching conversations" }
         if m.route.page == .inbox && m.syncWarning != nil { return "No conversations on this Mac" }
         if m.route.page == .inbox && m.activeImport?.preparing == true { return "Preparing your inbox…" }
@@ -93,6 +95,10 @@ struct Listing: View {
         }
     }
     private var emptyHint: String {
+        if m.gmailSearch?.failures.isEmpty == false { return "Check Gmail in the sidebar and try again." }
+        if m.gmailSearch == nil, m.gmailQuery() != nil {
+            return "Choose Search Gmail in the sidebar to send this query to Gmail."
+        }
         if filtered { return "Change your filters or press Esc to clear them." }
         if m.route.page == .inbox && m.activeImport?.preparing == true {
             return "Recent conversations will appear here as Gmail syncs."

@@ -168,7 +168,11 @@ extension Model {
         }
     }
     func open(_ id: String) {
-        guard let root = lookup(id) else { return }
+        gmailSearch?.cancelOpening()
+        guard let root = lookup(id) else {
+            gmailSearch?.open(id, in: self)
+            return
+        }
         leaveNewMessage()
         recentIDs.removeAll { $0 == id }
         recentIDs.insert(id, at: 0)
@@ -192,7 +196,9 @@ extension Model {
     func step(_ delta: Int) {
         var list = rows
         guard !list.isEmpty else { return }
-        let index = list.firstIndex { $0.id == (route.thread ?? selection) } ?? (delta > 0 ? -1 : list.count)
+        let current = gmailSearch?.openingID ?? route.thread ?? selection
+        let index = list.firstIndex { $0.id == current } ?? (delta > 0 ? -1 : list.count)
+        gmailSearch?.cancelOpening()
         if index + delta >= list.count, delta > 0, priorityRemainder > 0 {
             route.expandedPriority = true
             list = rows

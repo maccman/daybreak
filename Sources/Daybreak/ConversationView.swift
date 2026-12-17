@@ -205,7 +205,8 @@ struct ConversationView: View {
                     maxWidth: .infinity)
             }.modifier(
                 ReadingPosition(
-                    reader: reader, posts: c.posts, latestUnread: unread?.latest,
+                    reader: reader, posts: c.posts,
+                    latestUnread: item.matchingSender(m.route.query)?.id ?? unread?.latest,
                     startAtEnd: false, outgoingID: outgoing?.post.id)
             )
             .onAppear { history = window }

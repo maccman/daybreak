@@ -4,6 +4,18 @@ import DaybreakCore
 extension Model {
     // Keep single keys local to the inbox. A menu key equivalent would also fire while typing.
     func handleInboxKey(_ event: NSEvent, editor: NSText?) -> Bool {
+        // Only send the query in the focused search field. In particular, a
+        // command in Quick Lookup must never submit a sidebar search behind it.
+        if event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .shift],
+            event.charactersIgnoringModifiers?.lowercased() == "f"
+        {
+            guard !event.isARepeat, let editor = editor as? NSTextView, editor.isFieldEditor,
+                !editor.hasMarkedText(), quickLookup != nil || gmailSearch == nil,
+                let query = gmailQuery(from: quickLookup), query.text == editor.string.trimmed
+            else { return false }
+            searchGmail(query, from: quickLookup)
+            return true
+        }
         guard quickLookup == nil, composing == nil, recipientReview == nil, customSnooze == nil, newAgent == nil,
             !showKeys, error == nil,
             event.modifierFlags.intersection([.command, .control, .option]).isEmpty
@@ -71,7 +83,9 @@ extension Model {
             open(target.id)
         } else {
             // active falls back to the first row for navigation, even after a selection disappears.
-            guard (route.thread ?? selection) == target.id, let key else { return false }
+            guard (route.thread ?? selection) == target.id, gmailSearch?.openingID == nil,
+                lookup(target.id) != nil, let key
+            else { return false }
             return performThreadKey(key, shift: event.modifierFlags.contains(.shift), on: target)
         }
         return true

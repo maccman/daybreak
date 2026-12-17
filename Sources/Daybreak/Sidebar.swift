@@ -98,6 +98,13 @@ struct Sidebar: View {
             if !compact {
                 mailboxHeader
                 searchBar
+                if let search = m.gmailSearch {
+                    GmailSearchStatus(m: m, search: search, count: search.rows(in: m).count)
+                        .padding(.horizontal, 20).padding(.bottom, 8)
+                } else if let query = m.gmailQuery() {
+                    SearchGmailButton(m: m, query: query)
+                        .padding(.horizontal, 20).padding(.bottom, 8)
+                }
                 if m.route.filters != .init() {
                     HStack {
                         Text(m.route.filters.labels.joined(separator: " · "))
@@ -238,9 +245,10 @@ struct Sidebar: View {
 
     private var conversations: some View {
         let list = m.rows
+        let localStart = m.gmailSearch.map { $0.rows(in: m).count }
         let headings = followUpHeadings
         let index = m.conversations
-        let selected = m.newMessage?.id.uuidString ?? m.route.thread ?? m.selection
+        let selected = m.newMessage?.id.uuidString ?? m.gmailSearch?.openingID ?? m.route.thread ?? m.selection
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: compact ? 4 : 1) {
@@ -259,8 +267,8 @@ struct Sidebar: View {
                     if let draft = m.draftRow {
                         DraftRow(m: m, draft: draft, compact: compact).id(draft.id.uuidString)
                     }
-                    ForEach(list) { item in
-                        if let heading = headings[item.id] {
+                    ForEach(list.enumerated(), id: \.element.id) { offset, item in
+                        if let heading = headings[item.id] ?? (offset == localStart && !compact ? "On This Mac" : nil) {
                             Text(heading).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, 13).padding(.top, 10).padding(.bottom, 4)
@@ -268,6 +276,7 @@ struct Sidebar: View {
                         let last = index.latest(in: item)
                         ConversationRow(
                             avatarsOnly: compact, m: m, item: item, last: last, layout: layout,
+                            previewOnly: m.gmailSearch != nil && m.lookup(item.id) == nil,
                             showPreviews: showPreviews,
                             input: !compact && showPreviews && m.route.page == .inbox
                                 ? m.previewInput(for: item, last: last) : nil
@@ -283,8 +292,11 @@ struct Sidebar: View {
                         Button("More") { m.searchLimit += 100 }.buttonStyle(.link).padding(.vertical, 10)
                     }
                     if list.isEmpty && m.newMessage == nil && !compact {
-                        Text(m.searching ? "Searching…" : m.route.page == .search ? "No matches" : "No conversations")
-                            .foregroundStyle(.secondary).padding(.vertical, 20)
+                        Text(
+                            m.searching
+                                ? "Searching…" : m.route.page == .search ? "No local matches" : "No conversations"
+                        )
+                        .foregroundStyle(.secondary).padding(.vertical, 20)
                     }
                 }.padding(.horizontal, compact ? 0 : 10).padding(.vertical, compact ? 7 : 0)
             }.scrollIndicators(.hidden)

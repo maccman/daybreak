@@ -27,6 +27,14 @@ package struct MailBatch: Sendable {
     package var recentError: (any Error)?
 }
 
+/// Only the IDs of cached conversations cross into search. Uncached rows are
+/// header previews for display, never input to inbox merging or delivery.
+package struct GmailSearchPage: Sendable {
+    package let ids: [String]
+    package let previews: [String: Item]
+    package let next: String?
+}
+
 private struct MailChanges {
     var cursor: String
     var ids = Set<String>()
@@ -359,7 +367,29 @@ extension Service {
             historyExpired: historyExpired, recentError: recentError)
     }
 
-    private func fetchThreads(ids: Set<String>, mailbox: Mailbox) async throws -> [Item] {
+    package func searchGmail(
+        _ query: String, mailbox: Mailbox, known: Set<String>, pageToken: String? = nil
+    ) async throws -> GmailSearchPage {
+        guard !query.trimmed.isEmpty else { throw Problem("Enter a Gmail search.") }
+        try Task.checkCancellation()
+        // Check the credential belongs to this mailbox before disclosing the query.
+        _ = try await mailProfile(checking: mailbox)
+        try Task.checkCancellation()
+        let limit = Self.continuationSize
+        var params = ["q": query.trimmed, "maxResults": String(limit), "fields": "threads(id),nextPageToken"]
+        params["pageToken"] = pageToken
+        let page = try await request(Self.google + "/threads", parameters: params)
+        var seen = Set<String>()
+        let ids = try page["threads"].items.prefix(limit).map { try $0.required("id") }
+            .filter { seen.insert($0).inserted }
+        let previews = try await fetchThreads(ids: seen.subtracting(known), mailbox: mailbox, headersOnly: true)
+        let next = page["nextPageToken"].text
+        return GmailSearchPage(
+            ids: ids.map(mailbox.threadID), previews: Dictionary(uniqueKeysWithValues: previews.map { ($0.id, $0) }),
+            next: next.isEmpty || next == pageToken ? nil : next)
+    }
+
+    private func fetchThreads(ids: Set<String>, mailbox: Mailbox, headersOnly: Bool = false) async throws -> [Item] {
         try await withThrowingTaskGroup(of: Item?.self) { group in
             var items = [Item]()
             for (i, id) in ids.enumerated() {
@@ -367,7 +397,10 @@ extension Service {
                 if i >= 4, let next = try await group.next(), let item = next { items.append(item) }
                 group.addTask {
                     do {
-                        guard let item = try await thread(id, account: mailbox.email) else { return nil }
+                        guard var item = try await thread(id, account: mailbox.email, headersOnly: headersOnly) else {
+                            return nil
+                        }
+                        if headersOnly { item.historyOnly = true }
                         return mailbox.localItem(item)
                     } catch MailError.missing { return nil }
                 }
@@ -377,9 +410,14 @@ extension Service {
         }
     }
 
-    package func thread(_ id: String, account: String) async throws -> Item? {
+    package func thread(_ id: String, account: String, headersOnly: Bool = false) async throws -> Item? {
         guard id.matches(#"^[a-zA-Z0-9_-]+$"#) else { throw Problem("Invalid thread ID.") }
-        let data = try await request(Self.google + "/threads/" + id)
+        try Task.checkCancellation()
+        let headers = headersOnly ? ["From", "To", "Subject"] : []
+        let data = try await request(
+            Self.google + "/threads/" + id, parameters: headersOnly ? ["format": "metadata"] : [:],
+            additionalQuery: headers.map { URLQueryItem(name: "metadataHeaders", value: $0) })
+        guard data["id"].text.isEmpty || data["id"].text == id else { throw MailError.missing }
         return Self.parseThread(data, id: id, account: account)
     }
 

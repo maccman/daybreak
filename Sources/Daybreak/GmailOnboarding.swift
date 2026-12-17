@@ -131,7 +131,7 @@ struct MailHistoryBar: View {
             Button("Cancel", role: .cancel) {}
         } message: { window in
             Text(
-                "Daybreak will search Inbox and Sent for \(mailbox.email) from \(window.start.formatted(date: .abbreviated, time: .omitted)) to \(window.end.formatted(date: .abbreviated, time: .omitted)). Older conversations stay in local search. Your search terms stay on this Mac."
+                "Daybreak will search Inbox and Sent for \(mailbox.email) from \(window.start.formatted(date: .abbreviated, time: .omitted)) to \(window.end.formatted(date: .abbreviated, time: .omitted)). Older conversations stay in local search. This import doesn’t send your search terms to Gmail."
             )
         }
     }
