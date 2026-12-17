@@ -236,9 +236,9 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         #expect(m.lookup(row.id)?.unread == true)
         m.press("u")
         #expect(m.lookup(row.id)?.unread == false)
-        m.press("p")
-        m.press("s")
-        #expect(m.item == nil && m.lookup(row.id)?.pinned == true && m.lookup(row.id)?.saved == true)
+        #expect(!m.press("s"))
+        #expect(m.press("p"))
+        #expect(m.item == nil && m.lookup(row.id)?.pinned == true)
         m.press("L", flags: .shift)
         #expect(m.customSnooze?.id == row.id && !m.press("e"))
         m.customSnooze = nil
@@ -716,14 +716,16 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
     }
 }
 
-@Test @MainActor func commandZRestoresBookmarksFromTheWorkspace() async throws {
+@Test @MainActor func commandZRestoresDocumentsFromTheWorkspace() async throws {
     try await withInbox { m in
-        let row = try #require(m.rows.first { !$0.saved })
+        let row = try #require(m.rows.first { $0.document == nil })
         m.selection = row.id
-        #expect(m.press("s"))
+        #expect(!m.press("s"))
+        m.setDocument(row, to: "Meeting notes")
         m.showMailboxPage(.workspace)
-        let saved = try #require(m.rows.first { $0.id == row.id && $0.saved })
-        m.toggleBookmark(saved)
+        let saved = try #require(m.rows.first { $0.id == row.id && $0.document == "Meeting notes" })
+        m.setDocument(saved, to: nil)
+        #expect(m.rows.allSatisfy { $0.id != row.id })
         #expect(m.press("z", flags: .command))
         #expect(m.route.page == .workspace && m.lookup(row.id) == saved)
         #expect(m.press("z", flags: .command))

@@ -7,7 +7,7 @@ extension Item {
     }
 
     private var userPriority: Bool {
-        saved || hasConversationDraft || !draft.isEmpty || reason == Triage.moved
+        hasConversationDraft || !draft.isEmpty || reason == Triage.moved
             || reason == "Snooze ended" || hasGmailStar
     }
 

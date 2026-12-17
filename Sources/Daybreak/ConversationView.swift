@@ -64,7 +64,6 @@ struct ConversationView: View {
                         {
                             Button("Suggest Reply with \(m.db.preferences.agent.rawValue)…") { reviewingAgent = true }
                         }
-                        Button(item.saved ? "Remove Bookmark" : "Bookmark") { m.toggleBookmark(item) }
                         Button(item.document == nil ? "New Workspace Document…" : "Edit Workspace Document…") {
                             document = true
                         }

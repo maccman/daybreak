@@ -66,12 +66,15 @@ import Testing
     }
 }
 
-@Test @MainActor func returningFromSavedKeepsAConversationThatStillAppearsInPriority() async throws {
+@Test @MainActor func returningFromDocumentsKeepsAConversationThatStillAppearsInPriority() async throws {
     try await withInbox { m in
         m.chooseScope(.priority)
-        let id = try #require(m.rows.first?.id)
-        m.edit(id) { $0.saved = true }
+        let item = try #require(m.rows.first { !$0.hasConversationDraft && $0.draft.isEmpty && $0.document == nil })
+        let id = item.id
+        m.togglePin(item)
         m.showMailboxPage(.workspace)
+        #expect(!m.rows.contains { $0.id == id })
+        m.edit(id) { $0.document = "Notes for review" }
         try #require(m.rows.contains { $0.id == id })
         m.open(id)
         m.showMailboxPage(.inbox)

@@ -66,7 +66,7 @@ struct DaybreakApp: App {
                 Button("Newsletters") { model.showMailboxPage(.newsletters) }.keyboardShortcut("7")
                 Button("Updates") { model.showMailboxPage(.updates) }.keyboardShortcut("8")
                 Button("Promotions") { model.showMailboxPage(.promotions) }.keyboardShortcut("9")
-                Button("Drafts & Saved") { model.showMailboxPage(.workspace) }.keyboardShortcut("5")
+                Button(Page.workspace.rawValue) { model.showMailboxPage(.workspace) }.keyboardShortcut("5")
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")
                 Divider()
                 Button("Later") { model.showMailboxPage(.later) }

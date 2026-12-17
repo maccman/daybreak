@@ -160,11 +160,7 @@ extension Item {
     }
 
     var hasLocalMailWork: Bool {
-        lastReadPostID != nil || hasMailEdits
-    }
-
-    var hasMailEdits: Bool {
-        saved || hasMailWorkInProgress
+        lastReadPostID != nil || hasMailWorkInProgress
     }
 
     var hasMailWorkInProgress: Bool {

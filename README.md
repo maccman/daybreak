@@ -63,9 +63,9 @@ In **To** and **Cc**, Daybreak suggests people you’ve emailed from the selecte
 
 Set a custom photo in **People**. Apple Contacts photos and [BIMI brand logos](docs/CONNECTIONS.md#conversation-photos) are optional under **Settings → Connections**. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
-Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts & Saved** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top. Click a recipient to edit the address or add someone else. Start typing at the bottom. Daybreak previews a subject from your first line. Click it to change it, or use **+** to add a subject, Cc or attachments. Check the recipients and files, then click the up arrow or press **⌘Return**.
+Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts & Documents** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top. Click a recipient to edit the address or add someone else. Start typing at the bottom. Daybreak previews a subject from your first line. Click it to change it, or use **+** to add a subject, Cc or attachments. Check the recipients and files, then click the up arrow or press **⌘Return**.
 
-Daybreak holds the message on this Mac for five seconds. Click **Undo** to resume editing. Closing the main window or quitting during the countdown leaves an unsent draft. Daybreak keeps local drafts and uncertain deliveries in **Drafts & saved**. Choose **Check Sent** before attempting to send again. [Gmail setup and directory format](docs/CONNECTIONS.md)
+Daybreak holds the message on this Mac for five seconds. Click **Undo** to resume editing. Closing the main window or quitting during the countdown leaves an unsent draft. Daybreak keeps local drafts and uncertain deliveries in **Drafts & Documents**. Choose **Check Sent** before attempting to send again. [Gmail setup and directory format](docs/CONNECTIONS.md)
 
 Select text and choose **More → Add request** to give each recipient a separate question and due date. Track replies in **Go → Follow-ups**, then **Resolve** to share the outcome with the original recipients. Search published outcomes in **Go → Follow-ups → History**. Anyone can answer with ordinary email. [Try a two-owner request](docs/REQUESTS.md)
 
@@ -141,7 +141,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | U / ⇧I / ⇧U | Toggle read status / mark read / mark unread in Daybreak |
 | L / ⇧L | Snooze until tomorrow at 9 AM and advance to the next conversation / pick a date and time |
 | H / I | Hide / move back to Inbox |
-| S / P | Toggle a bookmark / pin or unpin in Priority |
+| P | Pin or unpin in Priority |
 | ⇧P | Mark a Gmail conversation as Priority or remove it from Priority |
 | Y / W / D | Set a conversation follow-up to Your turn / Waiting on others / Done |
 | C or ⌘N | New message |
@@ -161,7 +161,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⇧⌘F | Send the current search to Gmail from Search or Quick Lookup → All |
 | ⌃⌘S / ⌘R | Toggle the avatar sidebar / sync |
 | ⌘1 / ⌘2 / ⌘3 | Priority / All / Archive |
-| ⌘4 / ⌘5 / ⌘6 | Connections / Drafts & saved / Follow-ups |
+| ⌘4 / ⌘5 / ⌘6 | Connections / Drafts & Documents / Follow-ups |
 | ⌘7 / ⌘8 / ⌘9 | Newsletters / Updates / Promotions |
 | ⇧⌘N / ⌘, | New agent conversation / Settings |
 

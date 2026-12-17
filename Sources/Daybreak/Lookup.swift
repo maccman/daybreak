@@ -35,7 +35,7 @@ enum DestinationCommand: Hashable {
     case settings, sidebar, drafts, people, later, followUps, newsletters, updates, promotions, connections, newAgent
     func label(compact: Bool) -> String {
         switch self {
-        case .drafts: "Drafts & Saved"
+        case .drafts: Page.workspace.rawValue
         case .people: "People"
         case .later: "Later"
         case .followUps: "Follow-ups"
@@ -52,7 +52,7 @@ enum DestinationCommand: Hashable {
     }
     var symbol: String {
         switch self {
-        case .drafts: "bookmark"
+        case .drafts: "doc.text"
         case .people: "person.2"
         case .later: "clock"
         case .followUps: "checklist"

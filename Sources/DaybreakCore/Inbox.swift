@@ -109,7 +109,6 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var draftedBy: String?
     package var document: String?
     package var notes: [Post] = []
-    package var saved = false
     package var pinned: Bool?
     // Like manualFollowUp, this belongs only to this revision. Never copy to a new reply.
     package var priorityOverride: Bool?
@@ -537,7 +536,6 @@ extension Item {
         notes = old.notes
         tags = old.tags
         agentUpdates = old.agentUpdates
-        saved = old.saved
         pinned = old.pinned
         Triage.sort(&self, rules: rules, protectedMail: protectedMail)
 

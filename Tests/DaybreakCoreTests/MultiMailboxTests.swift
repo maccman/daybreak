@@ -36,7 +36,7 @@ private func sharedThread(_ account: String) throws -> Item {
     var old = box.localItem(try sharedThread(original))
     var draft = try MailDraft(reply: old, from: original, all: false)
     draft.text = "Private text"
-    old.saved = true
+    old.pinned = true
     old.notes = [Post("Me", "Private note")]
     initial.items = [old]
     initial.keep(draft)
@@ -55,8 +55,8 @@ private func sharedThread(_ account: String) throws -> Item {
     #expect(inbox.rules[0].mailAccount == original)
     let changed = inbox.merge([try sharedThread(other)])
     #expect(changed == [added.threadID("shared")])
-    #expect(inbox.items[0].notes == old.notes && inbox.items[0].saved)
-    #expect(inbox.items[1].notes.isEmpty && !inbox.items[1].saved)
+    #expect(inbox.items[0].notes == old.notes && inbox.items[0].pinned == true)
+    #expect(inbox.items[1].notes.isEmpty && inbox.items[1].pinned != true)
     #expect(inbox.items[1].bucket != .hidden && inbox.replyDraft(for: inbox.items[1]) == nil)
     inbox.removeConnection(added.id)
     #expect(inbox.mailboxes == [box] && inbox.paused(box.id))

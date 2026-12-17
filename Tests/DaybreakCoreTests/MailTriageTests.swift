@@ -310,13 +310,13 @@ private func routine(
 }
 
 @Test(arguments: cloudEngines)
-func openingSavingOrPinningKeepsCloudReviewAndProtectsMail(engine: TriageEngine) async throws {
+func openingOrPinningKeepsCloudReviewAndProtectsMail(engine: TriageEngine) async throws {
     var original = localReview(try incoming())
     original.preferences.selectTriage(engine)
     original.preferences.triageSources = [.gmail]
     let input = try #require(original.candidate(original.items[0]))
     for edit: (inout Item) -> Void in [
-        { $0.saved = true }, { $0.pinned = true },
+        { $0.pinned = true },
         {
             $0.lastReadPostID = $0.revision
             $0.unread = false
@@ -331,8 +331,8 @@ func openingSavingOrPinningKeepsCloudReviewAndProtectsMail(engine: TriageEngine)
             #expect(db.apply(result, for: input) == true)
             let after = db.items[0]
             #expect(after.decision == result && after.inInbox)
-            #expect(after.saved == before.saved && after.pinned == before.pinned && after.unread == before.unread)
-            if before.saved || before.pinned == true {
+            #expect(after.pinned == before.pinned && after.unread == before.unread)
+            if before.pinned == true {
                 #expect(
                     after.reason == before.reason && after.priority == before.priority && after.bucket == before.bucket)
             }
@@ -376,7 +376,7 @@ private func legacyHide() throws -> Item {
     let input = try #require(inputs.first)
     let alert = prediction(action: 0.98, waiting: 0.95, priority: 0.83)
     for edit: (inout Item) -> Void in [
-        { $0.reason = Triage.moved }, { $0.saved = true }, { $0.bucket = .closed }, { $0.bucket = .later },
+        { $0.reason = Triage.moved }, { $0.document = "Notes" }, { $0.bucket = .closed }, { $0.bucket = .later },
         { $0.lastReadPostID = "read" }, { $0.decision = routine() }, { $0.draft = "Draft" },
         { $0.historyOnly = true }, { $0.mailSignals = routine().signals },
     ] {
@@ -491,7 +491,7 @@ private func existingInbox() throws -> Inbox {
     db.items[1].bucket = .hidden
     db.items[2].bucket = .later
     db.items[3].bucket = .closed
-    db.items[4].saved = true
+    db.items[4].pinned = true
     db.items[5].draft = "Working draft"
     db.items[6].lastReadPostID = "read"
     db.items[7].mailAccount = "another@example.org"
@@ -590,13 +590,26 @@ private func existingInbox() throws -> Inbox {
     #expect(focus.includes(db.items[0], at: mail.date))
 }
 
+@Test func legacySavedFlagDoesNotChangePriorityOrTriage() throws {
+    let db = localReview(try incoming())
+    let original = db.items[0]
+    let data = try JSONEncoder().encode(StoredThread(item: original))
+    var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(legacy["saved"] as? Bool == false)
+    legacy["saved"] = true
+    let restored = try JSONDecoder().decode(Item.self, from: JSONSerialization.data(withJSONObject: legacy))
+    #expect(restored == original)
+    #expect(!restored.isPriority(at: original.date.addingTimeInterval(8 * 86400)))
+    #expect(db.candidate(restored) != nil)
+}
+
 @Test func olderMailInPriorityNeedsExplicitUserActivity() throws {
     var db = sorted(try incoming())
     let now = db.items[0].date.addingTimeInterval(8 * 86400)
     #expect(!db.items[0].isPriority(at: now))
-    db.items[0].saved = true
+    db.items[0].pinned = true
     #expect(db.items[0].isPriority(at: now))
-    db.items[0].saved = false
+    db.items[0].pinned = nil
     db.items[0].bucket = .later
     db.items[0].wake = now
     db.wakeDue(now)
@@ -616,7 +629,7 @@ private func existingInbox() throws -> Inbox {
     #expect(ranked.priorityRank(at: when) == other.priorityRank(at: when))
     other.mailSignals?.priority = 0.72
     #expect(ranked.priorityRank(at: when) > other.priorityRank(at: when))
-    other.saved = true
+    other.draft = "Reviewing"
     #expect(ranked.priorityRank(at: when) < other.priorityRank(at: when))
 }
 
@@ -714,7 +727,7 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
     let input = try #require(inputs.first)
     #expect(await db.existingMail(contacts: [], automaticSince: mail.date.addingTimeInterval(1)).isEmpty)
     for edit: (inout Item) -> Void in [
-        { $0.saved = true }, { $0.draft = "Started" }, { $0.bucket = .later },
+        { $0.document = "Notes" }, { $0.draft = "Started" }, { $0.bucket = .later },
         { $0.reason = Triage.moved }, { $0.reason = "Team reply" }, { $0.posts[0].mine = true },
         { $0.historyOnly = true }, { $0.ignoredSuggestion = $0.revision },
     ] {

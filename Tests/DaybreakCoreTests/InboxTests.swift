@@ -53,14 +53,14 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     inbox.merge([first])
     inbox.items[0].bucket = .closed
     inbox.items[0].draft = "Keep this"
-    inbox.items[0].saved = true
+    inbox.items[0].document = "Project plan"
     inbox.items[0].notes = [Post("Claude", "private")]
     #expect(inbox.merge([first]).isEmpty)
     #expect(inbox.items[0].bucket == .closed)
     #expect(inbox.merge([mail("Another question?", "b")]) == ["thread"])
     #expect(inbox.items[0].inInbox && inbox.items[0].isPriority(at: .now))
     #expect(inbox.items[0].draft == "Keep this")
-    #expect(inbox.items[0].saved)
+    #expect(inbox.items[0].document == "Project plan")
     #expect(inbox.items[0].notes.first?.text == "private")
     #expect(inbox.merge([first]).isEmpty)
     #expect(inbox.items.count == 1)

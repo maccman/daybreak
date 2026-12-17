@@ -245,7 +245,7 @@ extension Inbox {
                 else { return nil }
             }
             guard item.historyOnly != true, item.inInbox || (device && item.legacyAutomaticHide),
-                item.requestRouting == nil, !item.hasMailWorkInProgress, !(device && item.saved),
+                item.requestRouting == nil, !item.hasMailWorkInProgress,
                 !item.reason.hasPrefix("Your rule for "),
                 item.reason != "Team reply", item.reason != "Snooze ended", replyDraft(for: item) == nil,
                 !drafts.contains(where: { $0.intent?.root == item.id }),
@@ -285,8 +285,8 @@ extension Inbox {
             if item.mailSignals?.kind == .newsletter { item.mailSignals?.distinguishesPromotions = true }
         }
         item.decision = result.categoryConfidence >= 0.7 ? result : nil
-        if item.source == .gmail && (item.saved || item.pinned == true) {
-            // A bookmark or pin protects placement without canceling a cloud classification.
+        if item.source == .gmail && item.pinned == true {
+            // A pin protects placement without canceling classification.
             items[index] = item
             return true
         }
