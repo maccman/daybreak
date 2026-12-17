@@ -46,18 +46,26 @@ extension Model {
     }
 
     private func requireKeychain(_ connection: Connection) {
+        syncTokens[connection] = nil
         keychainRequired.insert(connection)
         if connection.source == .gmail { updateBrandAccess() }
         issues[connection] = Vault.InteractionRequired().localizedDescription
         retries[connection] = nil
     }
 
+    func lastSync(_ connection: Connection) -> Date? {
+        lastIdleCheck[connection] ?? db.synced[connection]
+    }
+
+    private func interval(_ connection: Connection) -> TimeInterval {
+        db.preferences.refreshSchedule.interval(for: connection.source, active: appActive)
+    }
+
     var syncWarning: Connection? {
         db.connections.first { connection in
             issues[connection] != nil || paused(connection)
                 || (db.preferences.refreshMinutes > 0 && !syncing.contains(connection)
-                    && clock.timeIntervalSince(db.synced[connection] ?? .distantPast)
-                        > Double(db.preferences.refreshMinutes * 60 + 90))
+                    && clock.timeIntervalSince(lastSync(connection) ?? .distantPast) > interval(connection) + 90)
         }
     }
 
@@ -69,7 +77,7 @@ extension Model {
     func syncStatus(_ connection: Connection) -> String {
         let name = accountName(connection)
         let last =
-            db.synced[connection].map { "Last synced " + $0.formatted(.relative(presentation: .named)) }
+            lastSync(connection).map { "Last synced " + $0.formatted(.relative(presentation: .named)) }
             ?? "No successful sync"
         if paused(connection) { return "\(name) paused · \(last)" }
         if keychainRequired.contains(connection) { return "\(name) needs Keychain access" }
@@ -78,12 +86,18 @@ extension Model {
         let reason = retries[connection]?.offline == true ? "offline" : "will retry"
         return "\(name) \(reason) · \(last)"
     }
-    func wake() {
+
+    func becameActive() {
+        appActive = true
+        refresh(manual: false, immediateGmail: true)
+    }
+
+    func wake(fromSleep: Bool = true) {
         for connection in db.connections where retries[connection]?.offline == true {
             retries[connection]?.retryAt = .now
         }
         tick()
-        refresh(manual: false)
+        refresh(manual: false, immediateGmail: fromSleep)
     }
 
     @discardableResult func importReports() -> Bool {
@@ -156,6 +170,8 @@ extension Model {
         }
         try Task.checkCancellation()
         try access.save(connection.key, credential)
+        syncTokens[connection] = nil
+        lastIdleCheck[connection] = nil
         let firstConnection = db.mailboxes.isEmpty
         updated.setPaused(false, for: connection)
         updated.preferences.showSample = false
@@ -195,6 +211,8 @@ extension Model {
         }
         do {
             try access.remove(connection.key)
+            syncTokens[connection] = nil
+            lastIdleCheck[connection] = nil
             keychainRequired.remove(connection)
             let name = accountName(connection)
             if let email {
@@ -237,6 +255,7 @@ extension Model {
         db.setPaused(pause, for: connection)
         if connection.source == .gmail { updateBrandAccess() }
         if pause {
+            syncTokens[connection] = nil
             decisions.cancel(source: connection.source, account: db.mailbox(for: connection)?.email)
         } else {
             refresh(manual: true, only: connection)
@@ -245,33 +264,53 @@ extension Model {
     }
     func paused(_ connection: Connection) -> Bool { db.paused(connection) }
 
-    private func importDate(_ box: Mailbox) -> Date? {
-        guard box.importing, !syncing.contains(box.id), !paused(box.id),
-            !keychainRequired.contains(box.id), retries[box.id] == nil
+    private func historyDeadline(_ connection: Connection) -> Date {
+        db.synced[connection]?.addingTimeInterval(600) ?? .distantPast
+    }
+
+    // A foreground check can bypass the ordinary delay, never a retry or an
+    // import checkpoint. The same deadlines drive the timer and event handlers.
+    func nextSync(_ connection: Connection, immediateGmail: Bool = false) -> Date? {
+        guard db.preferences.refreshMinutes > 0, !paused(connection), !syncing.contains(connection),
+            !keychainRequired.contains(connection), !restoringGmail
         else { return nil }
-        return box.nextBatch ?? .distantPast
-    }
-
-    // The earliest runnable checkpoint wakes the importer. Each mailbox
-    // still checks its own quota timer before starting a batch.
-    var nextImport: Date? {
-        guard db.preferences.refreshMinutes > 0 else { return nil }
-        return db.mailboxes.compactMap { importDate($0) }.min()
-    }
-
-    func continueImport() async {
-        guard let nextImport else { return }
-        if nextImport > .now {
-            do { try await Task.sleep(for: .seconds(max(0, nextImport.timeIntervalSinceNow))) } catch { return }
+        let box = db.mailbox(for: connection)
+        if let retry = retries[connection] {
+            guard let date = retry.retryAt else { return nil }
+            return max(date, box?.nextBatch ?? .distantPast)
         }
-        guard !Task.isCancelled, self.nextImport == nextImport else { return }
-        for box in db.mailboxes {
-            if let date = importDate(box), date <= .now { startSync(box.id, manual: false) }
-        }
+        if let box, box.importing { return box.nextBatch ?? .distantPast }
+        let deadline = lastSync(connection)?.addingTimeInterval(interval(connection)) ?? .distantPast
+        guard box != nil, db.preferences.refreshSchedule == .automatic else { return deadline }
+        return immediateGmail ? .distantPast : min(deadline, historyDeadline(connection))
     }
 
-    func refresh(manual: Bool, only: Connection? = nil) {
-        let imported = importReports()
+    var nextRefresh: Date? {
+        db.connections.compactMap { nextSync($0) }.min()
+    }
+
+    func waitForRefresh() async {
+        guard let deadline = nextRefresh else { return }
+        while deadline > .now {
+            do {
+                try await Task.sleep(
+                    for: .seconds(max(0, deadline.timeIntervalSinceNow)), tolerance: .milliseconds(100))
+            } catch { return }
+        }
+        guard !Task.isCancelled else { return }
+        refresh(manual: false)
+    }
+
+    func periodicCheck() {
+        tick()
+        importReports()
+        // Recheck wall-clock deadlines if the system clock jumped during a sleep.
+        refresh(manual: false)
+    }
+
+    func refresh(manual: Bool, only: Connection? = nil, immediateGmail: Bool = false) {
+        // Local reports have a separate timer and distributed notification.
+        let imported = (manual || immediateGmail) && importReports()
         if db.connections.isEmpty {
             if manual && !imported {
                 if db.items.contains(where: { $0.isNotification }) {
@@ -284,16 +323,7 @@ extension Model {
         }
         for connection in db.connections where only == nil || only == connection {
             if !manual {
-                guard db.preferences.refreshMinutes > 0, !keychainRequired.contains(connection) else { continue }
-                if let retry = retries[connection] {
-                    guard let next = retry.retryAt, next <= clock else { continue }
-                } else if let box = db.mailbox(for: connection), box.importing {
-                    guard let date = importDate(box), date <= .now else { continue }
-                } else if clock.timeIntervalSince(db.synced[connection] ?? .distantPast)
-                    < Double(db.preferences.refreshMinutes * 60)
-                {
-                    continue
-                }
+                guard let date = nextSync(connection, immediateGmail: immediateGmail), date <= .now else { continue }
             }
             startSync(connection, manual: manual)
         }
@@ -311,6 +341,14 @@ extension Model {
             return
         }
         startSync(connection, manual: true, older: true)
+    }
+
+    private func syncToken(for connection: Connection, credential: Credential) async throws -> String {
+        guard connection.source == .gmail else { return try await credential.access() }
+        if let cached = syncTokens[connection]?.validToken(for: credential) { return cached }
+        let refreshed = try await credential.refreshed(using: access.transport)
+        if active(connection) { syncTokens[connection] = SyncToken(credential, refreshed: refreshed) }
+        return refreshed.token
     }
 
     private func startSync(_ connection: Connection, manual: Bool, older: Bool = false) {
@@ -337,12 +375,25 @@ extension Model {
                     photos.refresh(account: email, credential: credential, transport: access.transport)
                     if unlocked { updateBrandAccess() }
                 }
-                let token = try await credential.access()
-                let (incoming, batch) = try await collect(connection, token: token, older: older)
+                let token = try await syncToken(for: connection, credential: credential)
                 guard active(connection) else { return }
+                // Keep the usual durable history checkpoint at least every ten
+                // minutes, even when every intervening profile check is idle.
+                let poll =
+                    !manual && connection.source == .gmail && db.preferences.refreshSchedule == .automatic
+                    && historyDeadline(connection) > .now
+                let (incoming, batch) = try await collect(connection, token: token, older: older, poll: poll)
+                guard active(connection) else { return }
+                if poll && batch == nil {
+                    lastIdleCheck[connection] = .now
+                    issues[connection] = nil
+                    retries[connection] = nil
+                    return
+                }
                 let finishingHistory = older || (db.mailbox(for: connection)?.loadingOlder == true)
                 integrate(incoming, batch: batch)
                 if let error = batch?.recentError { throw error }
+                lastIdleCheck[connection] = nil
                 db.synced[connection] = .now
                 issues[connection] = nil
                 retries[connection] = nil
@@ -363,6 +414,7 @@ extension Model {
                 }
             } catch {
                 guard active(connection) else { return }
+                syncTokens[connection] = nil
                 retries[connection, default: SyncRetry()].failed(error, now: .now)
                 issues[connection] = error.localizedDescription
                 if manual { self.error = "\(accountName(connection)) · \(error.localizedDescription)" }
@@ -370,12 +422,18 @@ extension Model {
         }
     }
 
-    func collect(_ connection: Connection, token: String, older: Bool = false) async throws -> ([Item], MailBatch?) {
+    func collect(_ connection: Connection, token: String, older: Bool = false, poll: Bool = false) async throws -> (
+        [Item], MailBatch?
+    ) {
         let service = Service(token: token, transport: access.transport)
         guard connection.source == .gmail else {
             return (try await service.sync(connection.source, slackQuery: db.preferences.slackSearch), nil)
         }
         guard let box = db.mailbox(for: connection) else { throw Problem("Account disconnected.") }
+        if poll {
+            let batch = try await service.pollMail(box, in: db)
+            return (batch?.items ?? [], batch)
+        }
         let ids = db.gmailThreadIDs(for: box)
         let batch = try await service.syncMail(previous: box, known: ids, older: older)
         return (batch.items, batch)
@@ -391,11 +449,11 @@ extension Model {
         // Permission can change while the request is in flight.
         mailbox.localAutomationOnly = current.localAutomationOnly
         db.updateMailbox(mailbox)
-        reconcile(batch.items)
-        merge(batch.items, arrivals: batch.arrivals, initial: batch.initial)
+        mergeMail(batch.items, arrivals: batch.arrivals, initial: batch.initial)
     }
 
-    func reconcile(_ items: [Item]) {
+    func mergeMail(_ items: [Item], arrivals: Set<String>? = nil, initial: Bool = false) {
+        var archives: [(id: String, draft: MailDraft)] = []
         for draft in db.drafts where draft.attempted != nil {
             if let matched = items.first(where: {
                 $0.mailAccount == draft.from && $0.posts.contains(where: draft.matches)
@@ -403,6 +461,9 @@ extension Model {
                 // Sync can find the sent copy while the delivery task is still fetching the thread.
                 if delivering?.message.id == draft.id { delivering?.reconciled = true }
                 db.outbox?.removeAll { $0.id == draft.id }
+                if draft.archiveAfterSend == true {
+                    archives.append((draft.intent?.root ?? db.threadID(for: draft) ?? matched.id, draft))
+                }
                 if let intent = draft.intent {
                     edit(intent.root) { root in
                         if root.text(for: intent.audience) == draft.text { root.write("", for: intent.audience) }
@@ -419,6 +480,16 @@ extension Model {
                     }
                 }
             }
+        }
+        merge(items, arrivals: arrivals, initial: initial)
+        // Merging a new revision can reopen a thread. Archive only if the confirmed
+        // send is still the last message, including any linked team discussion.
+        for (id, draft) in archives {
+            guard let root = lookup(id), root.mailAccount == draft.from,
+                let latest = conversations.latest(in: root), draft.matches(latest)
+            else { continue }
+            archiveSent(root)
+            if firstMessage?.message.id == draft.id { notify("Sent and archived in Daybreak") }
         }
     }
 

@@ -206,7 +206,17 @@ struct RootView: View {
         }
         .onChange(of: model.toggleSidebar) { flipSidebar() }
         .onChange(of: model.focusSearch) { if compact { sidebarMode = .expanded } }
-        .task(id: model.searchRequest) { await model.runSearch() }
+        .task(id: model.dbGeneration, priority: .utility) {
+            // Coalesce imports and edits, and let the debounced save run first.
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            await model.indexMessages()
+        }
+        .task(
+            id: SearchRefresh(
+                request: model.searchRequest, revision: model.searchRequest == nil ? 0 : model.searchRevision)
+        ) {
+            await model.runSearch()
+        }
         .onChange(of: model.route.query) { model.searchLimit = 100 }
         .onChange(of: model.route.filters) { model.selection = nil }
         .onChange(of: model.inboxScope) { model.selection = nil }
@@ -269,6 +279,7 @@ struct RootView: View {
                 }
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate(ignoringOtherApps: true)
+                model.appActive = NSApp.isActive
             }
             .background {
                 InboxKeyMonitor { event in
@@ -289,27 +300,30 @@ struct RootView: View {
                 model.wake()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                model.importReports()
+                model.becameActive()
                 model.photos.updateLocalAccess(enabled: model.useMacPhotos)
             }
-            .task(id: model.nextImport) { await model.continueImport() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                model.appActive = false
+            }
+            .task(id: model.nextRefresh) { await model.waitForRefresh() }
             .task(id: model.shouldReviewMail) { await model.prepareMail() }
             .task(id: model.outreachScan) { await model.reviewOutreach() }
             .task {
                 model.updates.start()
                 await model.restoreGmail()
+                model.refresh(manual: false, immediateGmail: true)
                 let network = NWPathMonitor()
                 network.pathUpdateHandler = { path in
                     guard path.status == .satisfied else { return }
                     Task { @MainActor in
-                        if model.retries.values.contains(where: \.offline) { model.wake() }
+                        if model.retries.values.contains(where: \.offline) { model.wake(fromSleep: false) }
                     }
                 }
                 network.start(queue: .main)
                 defer { network.cancel() }
                 while !Task.isCancelled {
-                    model.tick()
-                    model.refresh(manual: false)
+                    model.periodicCheck()
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 }
             }

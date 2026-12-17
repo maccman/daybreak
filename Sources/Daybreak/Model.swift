@@ -17,6 +17,12 @@ import SwiftUI
     }
     private(set) var dbGeneration = 0
     let finder = InboxSearch()
+    let semantic: SemanticSearch
+    var searchRevision = 0
+    var indexing: (done: Int, total: Int)?
+    var related: [String: RelatedMessage] = [:] {
+        didSet { cachedMatches.removeAll() }
+    }
     var gmailSearch: GmailSearch? {
         didSet { oldValue?.cancel() }
     }
@@ -43,17 +49,17 @@ import SwiftUI
     func runSearch() async {
         guard let key = searchRequest else {
             results = []
+            related = [:]
             resultsFor = nil
             return
         }
         do {
             try await Task.sleep(for: .milliseconds(35))
             guard key == searchRequest else { return }
-            let hits = try await finder.find(
-                key.query, in: db, generation: key.generation, filters: key.filters, index: conversations,
-                limit: key.limit + 1)
+            let hits = try await localSearch(key.query, filters: key.filters, limit: key.limit + 1)
             if !Task.isCancelled && key == searchRequest {
-                results = hits
+                results = hits.items
+                related = hits.related
                 resultsFor = key
             }
         } catch is CancellationError {} catch { self.error = error.localizedDescription }
@@ -68,11 +74,12 @@ import SwiftUI
 
     func matches(in item: Item) -> [MessageMatch] {
         guard let phrase = searchPhrase else { return [] }
+        let passage = related[item.id]
         if let cached = cachedMatches[item.id] { return cached }
         // A sender lookup targets the actual envelope, even when later mail quotes the address.
         guard item.matchingSender(route.query) == nil else { return [] }
         let conversation = Conversation(item: item, linked: conversations.discussions[item.id] ?? [], team: db.team)
-        let hits = conversation.matches(phrase)
+        let hits = conversation.matches(phrase, related: passage)
         cachedMatches[item.id] = hits
         return hits
     }
@@ -90,7 +97,7 @@ import SwiftUI
         didSet {
             if oldValue.page != route.page || oldValue.query != route.query || oldValue.filters != route.filters {
                 gmailSearch = nil
-                cachedMatches.removeAll()
+                related = [:]
                 selectedMatch = nil
             }
             if oldValue.thread != route.thread {
@@ -190,6 +197,9 @@ import SwiftUI
     }
     var focusSearch = 0
     var restoringGmail = false
+    var appActive = false
+    var lastIdleCheck: [Connection: Date] = [:]
+    @ObservationIgnored var syncTokens: [Connection: SyncToken] = [:]
     var keychainRequired: Set<Connection> = [] {
         didSet { invalidateGmailSearch() }
     }
@@ -221,8 +231,10 @@ import SwiftUI
 
     init(
         folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init(),
-        summaries: SummaryQueue = SummaryQueue(), access: AccountAccess = AccountAccess()
+        summaries: SummaryQueue = SummaryQueue(), access: AccountAccess = AccountAccess(),
+        semantic: SemanticSearch = Model.bundledSearch()
     ) {
+        self.semantic = semantic
         self.summaries = summaries
         self.access = access
         attachments = AttachmentStore(access: access)
@@ -288,6 +300,7 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        syncTokens.removeAll()
         gmailSearch = nil
         messageHooks.stop()
         mcpBridge = nil

@@ -5,8 +5,16 @@ package enum InboxSkill: String, CaseIterable, Identifiable, Sendable {
     case notify = "daybreak-notify"
     case scheduled = "daybreak-scheduled-report"
     case legacyDecision = "daybreak-decision"
+    case inbox = "daybreak-inbox"
     case mail = "daybreak-mail"
     package var id: String { rawValue }
+
+    package var isReport: Bool {
+        switch self {
+        case .notify, .scheduled, .legacyDecision: true
+        case .inbox, .mail: false
+        }
+    }
 }
 
 package struct SkillCopy: Identifiable, Equatable, Sendable {
@@ -53,7 +61,7 @@ package struct SkillLibrary: Sendable {
             .appendingPathComponent(digest(Data(target.path.utf8)))
     }
 
-    private func file(_ skill: InboxSkill, at folder: URL) -> URL {
+    private static func file(_ skill: InboxSkill, at folder: URL) -> URL {
         folder.appendingPathComponent(skill.id, isDirectory: true).appendingPathComponent("SKILL.md")
     }
 
@@ -82,7 +90,7 @@ package struct SkillLibrary: Sendable {
         return try Data(contentsOf: target)
     }
 
-    private func bundledData(_ skill: InboxSkill) throws -> Data {
+    private static func bundledData(_ skill: InboxSkill, in source: URL) throws -> Data {
         // Kept outside the discoverable skill folders for existing scheduled prompts only.
         let url =
             skill == .legacyDecision ? source.appendingPathComponent("daybreak-decision.md") : file(skill, at: source)
@@ -93,10 +101,20 @@ package struct SkillLibrary: Sendable {
         return data
     }
 
+    /// Clients without a known skills directory can use the instructions as a prompt.
+    package static func inboxInstructions(in source: URL) throws -> String {
+        let text = String(decoding: try bundledData(.inbox, in: source), as: UTF8.self)
+        let incomplete = Problem("The bundled inbox skill is incomplete.")
+        guard let end = text.range(of: "\n---\n") else { throw incomplete }
+        let body = String(text[end.upperBound...]).trimmed
+        guard !body.isEmpty else { throw incomplete }
+        return body
+    }
+
     package func inspect(_ skill: InboxSkill) -> SkillCopy {
-        let target = file(skill, at: destination)
+        let target = Self.file(skill, at: destination)
         do {
-            let origin = try bundledData(skill)
+            let origin = try Self.bundledData(skill, in: source)
             let local = try localData(target).map(digest)
             let bundled = digest(origin)
             let last = try? String(contentsOf: receipt(target), encoding: .utf8)
@@ -140,11 +158,11 @@ package struct SkillLibrary: Sendable {
             guard overwrite || !copy.overwrites else { throw Problem("Confirm before replacing local skills.") }
         }
         for copy in updates {
-            let data = try bundledData(copy.skill)
+            let data = try Self.bundledData(copy.skill, in: source)
             let old = try localData(copy.target)
             guard digest(data) == copy.bundled, old.map(digest) == copy.local else { throw changed }
             if let old {
-                let save = file(copy.skill, at: backup)
+                let save = Self.file(copy.skill, at: backup)
                 try makeFolder(save.deletingLastPathComponent())
                 try old.write(to: save, options: .withoutOverwriting)
             }

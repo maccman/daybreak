@@ -34,19 +34,20 @@ struct MessageBody: View, Equatable {
     var body: some View {
         let (compact, showOriginal) = readingCopy
         let styled = speaker == nil && post.mail != nil
+        let text = displayText(compact, styled: styled)
+        let rich = styled && MailTypography.needsTextKit(text)
         VStack(alignment: .leading, spacing: 6) {
             Group {
-                if let phrase {
-                    Text(searchText(compact, styled: styled, phrase: phrase))
-                } else if styled || !mentions.isEmpty {
-                    Text(MailTypography.message(compact, mentions: mentions, bubble: !styled))
+                if rich {
+                    MailText(content: text, showOriginal: { original = true }, copyFull: copy)
                 } else {
-                    Text(verbatim: compact)
+                    Text(text)
+                        .font(.system(size: styled ? 16 : 15)).lineSpacing(styled ? 5 : 1)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(speaker.map { "\($0), \(compact)" } ?? compact, isEnabled: speaker != nil)
                 }
             }
-            .font(.system(size: 15)).lineSpacing(styled ? 3 : 1)
-            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(speaker.map { "\($0), \(compact)" } ?? compact, isEnabled: speaker != nil)
+            .frame(maxWidth: styled ? 600 : nil, alignment: .leading)
             if showOriginal {
                 let title = "Show original with signature and quoted text"
                 Button {
@@ -61,7 +62,7 @@ struct MessageBody: View, Equatable {
             }
         }
         .contextMenu {
-            if post.mail != nil {
+            if post.mail != nil && !rich {
                 Button("Show Original", systemImage: "doc.plaintext") { original = true }
                 Button("Copy Full Message", systemImage: "doc.on.doc") { copy() }
             }
@@ -83,8 +84,9 @@ struct MessageBody: View, Equatable {
         }
     }
 
-    private func searchText(_ compact: String, styled: Bool, phrase: SearchPhrase) -> AttributedString {
-        let displayed = MailTypography.message(compact, mentions: mentions, bubble: !styled)
+    private func displayText(_ compact: String, styled: Bool) -> AttributedString {
+        let displayed = MailTypography.message(compact, mentions: mentions, bubble: !styled, search: phrase)
+        guard let phrase else { return displayed }
         let text = String(displayed.characters)
         // The local index includes folded quotes and signatures. Reveal them only
         // when needed, without exposing Daybreak's transport record as message text.

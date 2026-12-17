@@ -56,7 +56,11 @@ struct LookupPanel: View {
             .frame(height: 473, alignment: .top)
             .offset(y: -12)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .task(id: lookup.request(in: m)) { await lookup.search(in: m) }
+            .task(
+                id: SearchRefresh(request: lookup.request(in: m), revision: lookup.query.isEmpty ? 0 : m.searchRevision)
+            ) {
+                await lookup.search(in: m)
+            }
             .onAppear { withAnimation(reduce ? nil : .easeOut(duration: 0.13)) { shown = true } }
             .onExitCommand { escape() }
             .accessibilityElement(children: .contain).accessibilityLabel("Quick Lookup")
@@ -177,7 +181,9 @@ struct LookupPanel: View {
                 case .chat(let id):
                     if let c = m.visibleItem(id) {
                         Group {
-                            if let match = c.matchingSender(lookup.query) {
+                            if lookup.related[id] != nil {
+                                ContactAvatar(name: c.sender, agent: c.source.agent, size: 32)
+                            } else if let match = c.matchingSender(lookup.query) {
                                 ContactAvatar(name: match.author, email: match.mail?.from, size: 32)
                             } else {
                                 ConversationAvatar(item: c, size: 32)

@@ -22,11 +22,16 @@ struct Credential: Codable, Sendable {
     }
 
     func access() async throws -> String {
-        guard let refresh, let clientID, let secret else { return token }
-        if let expiresAt, expiresAt.timeIntervalSinceNow > 90 { return token }
-        return try await Self.exchange([
-            "client_id": clientID, "client_secret": secret, "refresh_token": refresh, "grant_type": "refresh_token",
-        ]).token
+        try await refreshed(using: .live).token
+    }
+
+    func refreshed(using transport: Transport) async throws -> Credential {
+        guard let refresh, let clientID, let secret else { return self }
+        if let expiresAt, expiresAt.timeIntervalSinceNow > 90 { return self }
+        return try await Self.exchange(
+            [
+                "client_id": clientID, "client_secret": secret, "refresh_token": refresh, "grant_type": "refresh_token",
+            ], transport: transport)
     }
 
     static func exchange(_ fields: [String: String], transport: Transport = .live) async throws -> Credential {
@@ -49,6 +54,33 @@ struct Credential: Codable, Sendable {
             refresh: json["refresh_token"] as? String,
             scopes: scopes,
             expiresAt: (json["expires_in"] as? Double).map { Date().addingTimeInterval($0) })
+    }
+}
+
+/// Keep only a short-lived bearer token in memory between syncs. Each sync
+/// still checks Keychain access and the identity of the current grant.
+struct SyncToken {
+    private let grant: SHA256.Digest
+    private let token: String
+    private let expiresAt: Date
+
+    init?(_ credential: Credential, refreshed: Credential) {
+        guard let grant = credential.grantID, let expiry = refreshed.expiresAt else { return nil }
+        self.grant = grant
+        token = refreshed.token
+        expiresAt = expiry
+    }
+
+    func validToken(for credential: Credential) -> String? {
+        guard expiresAt.timeIntervalSinceNow > 90, grant == credential.grantID else { return nil }
+        return token
+    }
+}
+
+extension Credential {
+    fileprivate var grantID: SHA256.Digest? {
+        guard let clientID, let refresh else { return nil }
+        return SHA256.hash(data: Data("\(clientID)\n\(refresh)".utf8))
     }
 }
 

@@ -1,8 +1,58 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import Daybreak
 @testable import DaybreakCore
+
+// Exercise the window-scoped key monitors without taking keyboard focus from the user.
+private final class ComposerWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+}
+
+@Test @MainActor func escapeKeepsNewMessageOpenAndSendAndArchiveCanBeUndone() async throws {
+    _ = NSApplication.shared
+    try await withInbox { model in
+        model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
+        model.compose(address: "sam@example.org")
+        model.composing?.text = "Checking in"
+        let draft = try #require(model.composing)
+        let window = ComposerWindow(
+            contentRect: NSRect(x: -5000, y: -5000, width: 760, height: 540),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ComposeView(m: model, draft: draft).environment(model.photos))
+        window.orderBack(nil)
+        defer { window.close() }
+
+        @MainActor func press(_ key: String, _ flags: NSEvent.ModifierFlags = [], repeating: Bool = false) throws {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                    windowNumber: window.windowNumber,
+                    context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: repeating,
+                    keyCode: key == "\r" ? 36 : 53))
+            NSApp.sendEvent(event)
+        }
+
+        for _ in 0..<40 where !(window.firstResponder is NSText) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(window.firstResponder is NSText)
+        try press("\u{1b}")
+        #expect(!(window.firstResponder is NSText))
+        #expect(model.composing == draft)
+        try press("\r", [.command, .shift], repeating: true)
+        try press("\r", [.command, .shift, .option])
+        #expect(model.pendingSend == nil)
+        try press("\r", [.command, .shift])
+        let pending = try #require(model.pendingSend)
+        #expect(pending.outgoing.archive && pending.message.text == draft.text)
+        model.undoSend(pending.id)
+        #expect(model.composing?.text == draft.text && model.composing?.archiveAfterSend == nil)
+        await pending.job.value
+    }
+}
 
 extension Model {
     @discardableResult fileprivate func press(
@@ -49,31 +99,37 @@ extension Model {
     }
 }
 
-@Test @MainActor func archiveShortcutKeepsReadingInOrderUntilTheListIsEmpty() async throws {
+@Test(arguments: ["e", "l"]) @MainActor
+func archiveAndSnoozeKeepReadingInOrderUntilTheListIsEmpty(_ key: String) async throws {
     try await withInbox { m in
         m.chooseScope(.all)
         m.db.items = Array(m.rows.prefix(3))
         let list = m.rows
         try #require(list.count == 3)
         m.open(list[1].id)
-        m.press("e")
+        m.press(key)
         #expect(m.item?.id == list[2].id && m.item?.unread == false)
-        m.press("e")
+        #expect(!m.press(key, repeating: true))
+        #expect(m.item?.id == list[2].id)
+        m.press(key)
         #expect(m.item?.id == list[0].id)
-        m.press("e")
+        m.press(key)
         #expect(m.rows.isEmpty && m.item == nil && m.selection == nil)
-        #expect(!m.press("e"))
+        #expect(!m.press(key))
+        m.press("z")
+        #expect(m.item?.id == list[0].id && m.item?.inInbox == true)
     }
 }
 
-@Test @MainActor func archiveShortcutOpensTheNewRowAtThePriorityLimit() async throws {
+@Test(arguments: ["e", "l"]) @MainActor
+func archiveAndSnoozeOpenTheNewRowAtThePriorityLimit(_ key: String) async throws {
     try await withInbox { m in
         m.chooseScope(.priority)
         m.db.preferences.inboxLimit = 2
         try #require(m.priorityRemainder > 0)
         let last = try #require(m.rows.last)
         m.open(last.id)
-        m.press("e")
+        m.press(key)
         let next = try #require(m.rows.last)
         #expect(m.item?.id == next.id && next.id != last.id)
         m.press("\u{1b}")
@@ -81,23 +137,38 @@ extension Model {
     }
 }
 
-@Test @MainActor func archiveShortcutAdvancesEvenWhenSearchStillMatchesTheArchivedThread() async throws {
+@Test(arguments: ["e", "l"]) @MainActor
+func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) async throws {
     try await withInbox { m in
         m.showMailboxPage(.search, query: "launch")
         await m.runSearch()
         let results = m.rows
         try #require(results.count >= 2)
         m.selection = results[0].id
-        m.press("e")
+        m.press(key)
         await m.runSearch()
         #expect(m.item == nil && m.selection == results[1].id)
         m.press("z")
         await m.runSearch()
         m.open(results[0].id)
-        m.press("e")
+        m.press(key)
         await m.runSearch()
         #expect(m.item?.id == results[1].id)
-        #expect(m.rows.first?.id == results[0].id && m.rows.first?.bucket == .closed)
+        #expect(m.rows.first?.id == results[0].id)
+        #expect(m.rows.first?.bucket == (key == "e" ? .closed : .later))
+    }
+}
+
+@Test @MainActor func snoozeShortcutReschedulesInLaterWithoutLeavingTheThread() async throws {
+    try await withInbox { m in
+        let first = try #require(m.rows.first)
+        let second = try #require(m.rows.dropFirst().first)
+        m.snooze(first, until: .now.addingTimeInterval(1800))
+        m.snooze(second, until: .now.addingTimeInterval(3600))
+        m.showMailboxPage(.later)
+        m.open(first.id)
+        #expect(m.press("l"))
+        #expect(m.item?.id == first.id && m.item?.wake == Snooze.tomorrow())
     }
 }
 

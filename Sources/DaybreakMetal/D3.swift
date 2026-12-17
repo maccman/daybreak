@@ -2,14 +2,17 @@ import DaybreakCore
 import Foundation
 import llama
 
-/// Confined to DeviceClassifier. A d3 question is one bidirectional forward pass:
-/// only the last token's option logits are needed. There is no generation loop.
-final class D3 {
-    private static let backend: Void = {
+// Both native models share llama.cpp's process-wide backend and logging callback.
+enum LlamaRuntime {
+    static let start: Void = {
         llama_log_set({ _, _, _ in }, nil)
         llama_backend_init()
     }()
+}
 
+/// Confined to DeviceClassifier. A d3 question is one bidirectional forward pass:
+/// only the last token's option logits are needed. There is no generation loop.
+final class D3 {
     private let model: OpaquePointer
     private let context: OpaquePointer
     private let vocab: OpaquePointer
@@ -22,7 +25,7 @@ final class D3 {
     private static let invalid = Problem("Couldn’t score this message with the on-device model.")
 
     init(file: URL) throws {
-        _ = Self.backend
+        _ = LlamaRuntime.start
         guard llama_supports_gpu_offload() else { throw Problem("On-device triage requires Metal.") }
         var params = llama_model_default_params()
         params.n_gpu_layers = -1

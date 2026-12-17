@@ -1,9 +1,11 @@
 ---
 name: daybreak-notify
-description: Post a one-off result, reminder, blocker or decision request to the user's local Daybreak inbox when requested. For recurring jobs use daybreak-scheduled-report. For an assigned mailbox reply use daybreak-mail.
+description: Post a one-off result, reminder, blocker or decision request to the user's local Daybreak inbox when requested. Use the local notification CLI for one-way alerts. For recurring delivery use daybreak-scheduled-report.
 ---
 
 # Notify the Mac owner
+
+Use `daybreak notify` to post a new report, even when Daybreak is closed. To review customer email, add a private note to an existing email thread or suggest a reply, use Daybreak MCP with `daybreak-inbox`. A notification cannot update an email conversation.
 
 Use the link installed by Daybreak → Settings → Skills. Check `"$HOME/.local/bin/daybreak" notify --help` for `--attention` before first use. If missing or outdated, report the setup problem and ask the user to install or relink the CLI in the intended app. Never guess between Daybreak and Preview.
 
