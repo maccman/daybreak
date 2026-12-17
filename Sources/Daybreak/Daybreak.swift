@@ -29,7 +29,16 @@ struct DaybreakApp: App {
         .defaultSize(width: 1150, height: 778)
         .windowResizability(.contentMinSize)
         .commands {
-            CommandGroup(after: .appInfo) {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Daybreak") {
+                    var options: [NSApplication.AboutPanelOptionKey: Any] = [:]
+                    if let repo = Bundle.main.object(forInfoDictionaryKey: "DaybreakRepository") as? String,
+                        !repo.isEmpty, let url = URL(string: "https://github.com/\(repo)/releases/latest")
+                    {
+                        options[.credits] = NSAttributedString(string: "Latest Release", attributes: [.link: url])
+                    }
+                    NSApp.orderFrontStandardAboutPanel(options: options)
+                }
                 if model.updates.configured {
                     Button("Check for Updates…") { model.updates.check() }.disabled(!model.updates.canCheck)
                 }
@@ -75,6 +84,16 @@ struct DaybreakApp: App {
                 Button("People") { model.showMailboxPage(.people) }
             }
             CommandGroup(replacing: .help) {
+                Button("Sample Inbox…") {
+                    openWindow(id: "main")
+                    model.showSamples = true
+                }
+                Menu("Troubleshooting") {
+                    Button("Show Local Data in Finder") {
+                        model.save()
+                        NSWorkspace.shared.open(LocalPaths.support)
+                    }
+                }
                 Button("Keyboard Shortcuts") { model.showKeys = true }.keyboardShortcut("/")
             }
         }
@@ -206,11 +225,6 @@ struct RootView: View {
         }
         .onChange(of: model.toggleSidebar) { flipSidebar() }
         .onChange(of: model.focusSearch) { if compact { sidebarMode = .expanded } }
-        .task(id: model.dbGeneration, priority: .utility) {
-            // Coalesce imports and edits, and let the debounced save run first.
-            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            await model.indexMessages()
-        }
         .task(
             id: SearchRefresh(
                 request: model.searchRequest, revision: model.searchRequest == nil ? 0 : model.searchRevision)
@@ -263,6 +277,7 @@ struct RootView: View {
             .sheet(item: replySheet) { draft in ComposeView(m: model, draft: draft) }
             .sheet(item: $model.customSnooze) { item in SnoozeSheet(m: model, item: item) }
             .sheet(item: $model.newAgent) { source in NewChat(m: model, agent: source) }
+            .sheet(isPresented: $model.showSamples) { SampleSettings(m: model) }
             .sheet(isPresented: $model.showKeys) { KeysView() }
             .alert("Daybreak", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } }))
         {
@@ -280,6 +295,7 @@ struct RootView: View {
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate(ignoringOtherApps: true)
                 model.appActive = NSApp.isActive
+                model.scheduleIndex()
             }
             .background {
                 InboxKeyMonitor { event in
@@ -301,10 +317,12 @@ struct RootView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 model.becameActive()
-                model.photos.updateLocalAccess(enabled: model.useMacPhotos)
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                 model.appActive = false
+            }
+            .task(id: model.useMacPhotos ? model.appActive : nil) {
+                await model.refreshContactPhotos()
             }
             .task(id: model.nextRefresh) { await model.waitForRefresh() }
             .task(id: model.mailReview) { await model.prepareMail() }

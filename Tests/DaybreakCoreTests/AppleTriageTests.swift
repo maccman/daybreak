@@ -206,6 +206,7 @@ private func appleInbox() -> Inbox {
         #expect(db.apply(outcome.verifying(initial), for: input) == true)
         let item = db.items[0]
         #expect(item.isPriority(at: item.date) && !item.awaitingMe)
+        #expect(item.mailSignals?.important == (outcome == .importantAlert ? 1 : nil))
         #expect(item.mailSignals?.possibleAnswer == (purpose == .substantiveAnswer))
         #expect(item.mailSignals?.kind == (purpose == .automatedNotice ? .update : .other))
     }

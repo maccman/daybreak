@@ -131,3 +131,40 @@ private func thread(_ id: String, _ text: String, account: String = "a@example.o
     try writer.save(inbox)
     #expect(cache.read("a").isEmpty)
 }
+
+@Test func legacyAutomaticEmbeddingsAreClearedWithoutAffectingWordSearch() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let writer = InboxWriter(url: folder.appendingPathComponent("inbox.sqlite"))
+    var inbox = Inbox()
+    inbox.preferences.semanticSearch = nil
+    inbox.items = [thread("a", "refund")]
+    try writer.save(inbox)
+    try await SemanticSearch { TestEncoder() }.update(inbox, writer: writer)
+    try writer.save(inbox)
+    let cache = try VectorCache(writer.url)
+    #expect(!cache.read("a").isEmpty)
+    let upgraded = try writer.load()
+    #expect(upgraded.preferences.semanticSearch == false)
+    #expect(Persistence(url: writer.url).hasEmbeddings)
+    try writer.save(upgraded)
+    #expect(!Persistence(url: writer.url).hasEmbeddings)
+    #expect(cache.read("a").isEmpty)
+    #expect(try Persistence(url: writer.url).search("refund").contains("a"))
+}
+
+@Test func indexingProgressIncludesCachedMessagesAndCountsIndividualPosts() async throws {
+    let index = SemanticSearch { TestEncoder() }
+    var inbox = Inbox()
+    inbox.items = [thread("a", "refund")]
+    try await index.update(inbox)
+    var more = thread("b", "flight")
+    more.posts.append(Post("Airline", "Delayed"))
+    inbox.items.append(more)
+    let progress = Mutex<[[Int]]>([])
+    try await index.update(inbox) { done, total in
+        progress.withLock { $0.append([done, total]) }
+    }
+    #expect(progress.withLock { $0.first } == [1, 3])
+    #expect(progress.withLock { $0.last } == [3, 3])
+}

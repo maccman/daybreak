@@ -44,9 +44,7 @@ Daybreak compares incoming messages from the same sender in the same Gmail accou
 - Three positive votes can bring similar recent mail into Priority. Three negative votes can leave a recurring notice in All only when the subject pattern also matches and AI has identified an update or newsletter with at least 70% confidence. With Local Rules Only, unreviewed mail can move down the list.
 - Three negative votes for the same pattern can lower the rank of noncritical automated requests while keeping them in Priority. Ongoing exchanges, starred mail, consequential alerts and explicit sorting choices are protected. Learning can apply to recent reviewed imports. It skips unreviewed imports, archived mail and Hidden.
 
-**Settings → Triage → Priority learning** compares corrections over the last two seven-day periods. A repeat means you corrected another conversation with the same sender, kind and subject pattern. A reversal means you corrected a placement that learning changed from the original prediction. The current impact counts conversations added to or removed from the full Priority list before the display limit. These numbers cannot tell you how many important messages went unnoticed.
-
-Daybreak keeps up to 500 corrections on this Mac across accounts. Each includes message and account identifiers, time, the two predictions, your choice and, for eligible incoming mail, the sender, kind and a hash of the normalized subject. The history contains no message bodies or raw subjects. It stays out of provider requests. Feedback carries half weight after 30 days, a quarter after 60 and no weight after 90. The next correction discards expired history. Disconnecting an account removes its feedback. **Reset Priority Learning** clears history and measurements for all accounts while keeping individual placements.
+Daybreak keeps up to 500 corrections on this Mac across accounts. Each includes message and account identifiers, time, the two predictions, your choice and, for eligible incoming mail, the sender, kind and a hash of the normalized subject. The history contains no message bodies or raw subjects. It stays out of provider requests. Feedback carries half weight after 30 days, a quarter after 60 and no weight after 90. The next correction discards expired history. Disconnecting an account removes its feedback. **Settings → Triage → Reset Learning** clears history and measurements for all accounts while keeping individual placements.
 
 ### Cold outreach
 
@@ -109,11 +107,11 @@ A message needs an actionable label, at least 15% relevance and at least 80% com
 
 For either CLI, click **Test** to classify a fictional approval request. No API key is needed in Daybreak. Your installed CLI signs in directly with its provider and sends data to its cloud service. Plan limits, workspace policies and any enabled extra usage charges apply. Daybreak checks the login method before each classification. If the CLI is signed out, reports an API key, or fails, sorting stays local. Daybreak never falls back to a different provider.
 
-Use an up-to-date CLI. Automatic detection prefers the Codex executable bundled with ChatGPT when available. You can override either path in **Settings → Agents**. The writing assistant is a separate choice.
+Use an up-to-date CLI. Automatic detection prefers the Codex executable bundled with ChatGPT when available. You can override either path in **Settings → Agents → Advanced**. The writing assistant is a separate choice.
 
 ## Turn on individual sources
 
-Turn on the sources you want. To try it, enable **Agent notifications**, then click **Send Test Report to Inbox** in the same pane. You can also send a fictional test from Terminal after installing the CLI in **Settings → Skills**.
+Turn on the connected sources you want. When you connect a service for the first time, turn it on here even if you had selected it before connecting in an older version. To try it, enable **Agent notifications**, then choose **Settings → Agents → Advanced → Send Test Report to Inbox**. You can also send a fictional test from Terminal after installing the CLI in **Settings → Agents → Manage Skills**.
 
 ```sh
 "$HOME/.local/bin/daybreak" notify \
@@ -137,9 +135,9 @@ New arrivals go ahead of waiting older mail. Progress appears in Settings and in
 
 ## Timing and routing
 
-The app imports new items immediately using its local rules. A running Daybreak receives a signal from the local command. If the app is closed, processing starts on its next launch. By default, Daybreak checks Gmail every 10 seconds while active and every minute in the background. Other services refresh every 10 minutes. Choose a fixed interval or manual sync in **Settings → General → Check for messages**, or press ⌘R to check now.
+The app imports new items immediately using its local rules. A running Daybreak receives a signal from the local command. If the app is closed, processing starts on its next launch. By default, Daybreak checks Gmail every 10 seconds while active and every minute in the background. Other services refresh every 10 minutes. Choose manual sync in **Settings → General → Check for messages**, or press ⌘R to check now.
 
-For [local reports](AGENT-NOTIFICATIONS.md), `--attention fyi` selects Following and `--attention action` selects Needs you. Use `--status` instead for pass/fail checks. Both flags bypass AI classification, including category assignment, and respect your sorting rules. The **Skills → Test Delivery** check uses an FYI. Omit both flags to test AI triage.
+For [local reports](AGENT-NOTIFICATIONS.md), `--attention fyi` selects Following and `--attention action` selects Needs you. Use `--status` instead for pass/fail checks. Both flags bypass AI classification, including category assignment, and respect your sorting rules. The **Settings → Agents → Advanced → Test Delivery** check uses an FYI. Omit both flags to test AI triage.
 
 Each eligible incoming thread gets a priority and category. With Gmail, the classifier also estimates whether a message asks for work or provides a substantive answer. For sent mail, Daybreak uses the recipient’s obligation only to decide whether you’re waiting. This leaves inbox placement unchanged. Predictions never assign an owner, link a reply or resolve a request. Explicit [email requests](REQUESTS.md), matching replies and authenticated observer updates keep their local routing.
 

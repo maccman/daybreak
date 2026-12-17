@@ -206,11 +206,11 @@ package struct Preferences: Codable, Sendable {
     package var messageHooks: [String: MessageHook]?
     package var agent: Source = .claude
     package var paths: [String: String] = [:]
-    // Missing in inboxes written when Apple Contacts was automatic. Only true opts in.
+    // Preserve explicit opt-outs from the retired Apple Contacts switch. Missing means no prior choice.
     package var useMacPhotos: Bool?
     // Inboxes from before automatic summaries default to the on-device experience.
     package var automaticSummaries: Bool?
-    package var useBrandLogos: Bool?
+    package var semanticSearch: Bool? = false
     var pausedConnections: Set<Connection> = []
     package var preferAll = false
     // Older builds require this key to decode preferences.
@@ -218,9 +218,6 @@ package struct Preferences: Codable, Sendable {
     package var voice = ""
     // Older builds require this key. It is cleared on load and never enables a hook.
     var autoDraft: Bool? = false
-    package var agentVisibility: AgentVisibility?
-    package var includeRecentTeam: Bool?
-    package var inboxLimit: Int?
     package var learnVoice = false
     // Keep the legacy minutes for older builds. Only the old default is
     // ambiguous, so remember an explicit ten-minute selection going forward.

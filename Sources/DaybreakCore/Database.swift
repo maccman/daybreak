@@ -7,6 +7,7 @@ package final class Persistence {
     package let url: URL
     private var previous: [String: Item] = [:]
     private var hasBaseline = false
+    private var discardLegacyEmbeddings = false
 
     package init(url: URL) {
         self.url = url
@@ -22,6 +23,7 @@ package final class Persistence {
             let decoder = JSONDecoder()
             var state = try decoder.decode(Inbox.self, from: packed)
             state.preferences.autoDraft = false
+            if state.preferences.refreshMinutes != 0 { state.preferences.refreshSchedule = .automatic }
             state.items = try db.query("SELECT data FROM threads ORDER BY rowid").map {
                 try decoder.decode(Item.self, from: $0)
             }
@@ -38,6 +40,10 @@ package final class Persistence {
                     !draft.isBlankReply(to: state.threadID(for: draft).flatMap { previous[$0] })
                 }
             }
+            // Earlier versions indexed automatically. Clear those vectors atomically
+            // with the first save so a locked cache never blocks opening the inbox.
+            discardLegacyEmbeddings = state.preferences.semanticSearch == nil
+            if discardLegacyEmbeddings { state.preferences.semanticSearch = false }
             hasBaseline = true
             return state
         }
@@ -72,6 +78,7 @@ package final class Persistence {
         try db.write("PRAGMA secure_delete=ON")
         try db.transaction {
             if fresh { try db.createSchema() }
+            if discardLegacyEmbeddings { try db.write("DROP TABLE IF EXISTS embeddings") }
             var meta = state
             meta.items = []
             let encoder = JSONEncoder()
@@ -82,6 +89,7 @@ package final class Persistence {
             try fm.moveItem(at: target, to: url)
             previous.removeAll(keepingCapacity: true)
         }
+        discardLegacyEmbeddings = false
         // Publish the in-memory baseline only after the whole transaction succeeds.
         hasBaseline = true
         for id in changes.removed { previous[id] = nil }
@@ -90,6 +98,20 @@ package final class Persistence {
             let item = state.items[offset]
             previous[item.id] = item
         }
+    }
+
+    package var hasEmbeddings: Bool {
+        guard let db = try? Database(url), let rows = try? db.query("SELECT id FROM embeddings LIMIT 1") else {
+            return false
+        }
+        return !rows.isEmpty
+    }
+
+    func clearEmbeddings() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let db = try Database(url)
+        try db.write("PRAGMA secure_delete=ON")
+        try db.write("DROP TABLE IF EXISTS embeddings")
     }
 
     // Indexing may finish after a disconnect or edit. Only write vectors for

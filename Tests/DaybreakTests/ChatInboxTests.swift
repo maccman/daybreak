@@ -6,12 +6,12 @@ import Testing
 
 @Test @MainActor func allIsChronologicalAndPinningDoesNotMoveMail() async throws {
     try await withInbox { model in
-        model.db.preferences.inboxLimit = 6
+        model.db.items += priorityFixtures()
         model.chooseScope(.priority)
-        #expect(model.rows.count == 6)
+        #expect(model.rows.count == 12)
         model.chooseScope(.all)
         let all = model.rows
-        #expect(all.count > 6)
+        #expect(all.count > 12)
         #expect(all.map(\.date) == all.map(\.date).sorted(by: >))
         let oldest = try #require(all.last)
         model.togglePin(oldest)
@@ -206,15 +206,11 @@ import Testing
 }
 
 @Test func agentReportVisibilityDoesNotChangeDelivery() {
-    var db = Inbox()
+    let db = Inbox()
     var report = Item(
         id: "report:example", source: .local, sender: "Local", title: "Completed", posts: [], destination: .agent)
     report.bucket = .seeing
     report.reportAttention = .fyi
-    #expect(!InboxFocus(db).includes(report, at: .now))
-    db.preferences.agentVisibility = .all
-    #expect(InboxFocus(db).includes(report, at: .now))
-    db.preferences.agentVisibility = .stream
     #expect(!InboxFocus(db).includes(report, at: .now) && report.inInbox)
     report.pinned = true
     #expect(InboxFocus(db).includes(report, at: .now))

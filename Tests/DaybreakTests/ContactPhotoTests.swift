@@ -5,9 +5,79 @@ import Testing
 
 @testable import Daybreak
 
-@Test @MainActor func applePhotosRequireAnExplicitOptInEvenWithMacPermission() {
+@Test @MainActor func onlyOfficialReleaseBundlesCanRequestAppleContacts() {
+    let revision = String(repeating: "a", count: 40)
+    var info = ["CFBundleIdentifier": "org.daybreak.inbox"]
+    #expect(ContactPhotoPermission.production(in: nil) == nil)
+    #expect(ContactPhotoPermission.production(in: info) == nil)
+    info["DaybreakSourceRevision"] = "invalid"
+    #expect(ContactPhotoPermission.production(in: info) == nil)
+    info["DaybreakSourceRevision"] = revision
+    #expect(ContactPhotoPermission.production(in: info) != nil)
+    info["CFBundleIdentifier"] = "org.daybreak.preview"
+    #expect(ContactPhotoPermission.production(in: info) == nil)
+}
+
+@Test @MainActor func developmentIgnoresEvenAPreviousOptInWithoutChangingIt() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
+    let model = Model(folder: folder)
+    model.db.preferences.useMacPhotos = true
+    model.db.services = [.slack]
+    model.appActive = true
+    await model.refreshContactPhotos()
+    #expect(!model.useMacPhotos && model.photos.localAccess == nil)
+    model.stop()
+    #expect(try model.store.load().preferences.useMacPhotos == true)
+}
+
+@Test @MainActor func firstRealAccountRequestsApplePhotosOnceInForeground() async {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var status = CNAuthorizationStatus.notDetermined
+    var checks = 0
+    var requests = 0
+    let permission = ContactPhotoPermission(
+        status: {
+            checks += 1
+            return status
+        },
+        request: {
+            requests += 1
+            status = .authorized
+            return true
+        })
+    let model = Model(folder: folder, contactPermission: permission)
+    defer { model.stop() }
+    model.appActive = true
+    await model.refreshContactPhotos()
+    #expect(checks == 0 && requests == 0)
+    model.appActive = false
+    model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
+    await model.refreshContactPhotos()
+    #expect(requests == 0)
+    model.appActive = true
+    await model.refreshContactPhotos()
+    #expect(requests == 1 && model.photos.localAccess == .authorized)
+    model.db.services = [.slack]
+    await model.refreshContactPhotos()
+    #expect(requests == 1)
+    let revision = model.photos.revision
+    model.db.mailboxes = []
+    model.db.services = []
+    await model.refreshContactPhotos()
+    #expect(model.photos.localAccess == nil && model.photos.revision > revision)
+    #expect(model.db.preferences.useMacPhotos == nil)
+}
+
+@Test(arguments: [nil, true, false] as [Bool?])
+@MainActor func upgradedAccountsRespectExplicitApplePhotoOptOut(previous: Bool?) async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let old = Model(folder: folder)
+    old.db.preferences.useMacPhotos = previous
+    old.db.services = [.github]
+    old.stop()
     var checks = 0
     let permission = ContactPhotoPermission(
         status: {
@@ -15,31 +85,36 @@ import Testing
             return .authorized
         },
         request: {
-            Issue.record("Already authorized")
+            Issue.record("Should not request access")
             return false
         })
     let model = Model(folder: folder, contactPermission: permission)
-    #expect(!model.useMacPhotos)
-    model.photos.updateLocalAccess(enabled: model.useMacPhotos)
-    #expect(checks == 0)
-    #expect(model.photos.localAccess == nil)
-
-    model.useMacPhotos = true
-    #expect(model.photos.localAccess == .authorized)
+    model.appActive = true
+    await model.refreshContactPhotos()
+    if previous == false {
+        #expect(checks == 0 && model.photos.localAccess == nil)
+    } else {
+        #expect(checks > 0 && model.photos.localAccess == .authorized)
+    }
     model.stop()
-    let restored = Model(folder: folder, contactPermission: permission)
-    #expect(restored.useMacPhotos)
-    #expect(restored.photos.localAccess == .authorized)
-    let revision = restored.photos.revision
-    restored.useMacPhotos = false
-    #expect(restored.photos.localAccess == nil)
-    #expect(restored.photos.revision > revision)
-    restored.stop()
-    let disabled = Model(folder: folder, contactPermission: permission)
-    defer { disabled.stop() }
-    #expect(!disabled.useMacPhotos)
-    #expect(disabled.photos.localAccess == nil)
-    #expect(checks == 2)
+    #expect(try model.store.load().preferences.useMacPhotos == previous)
+}
+
+@Test @MainActor func aPendingPermissionRequestIsNotRepeatedOnReactivation() async {
+    var requests = 0
+    let photos = Portraits(
+        folder: FileManager.default.temporaryDirectory,
+        permission: .init(
+            status: { .notDetermined },
+            request: {
+                requests += 1
+                return false
+            }))
+    photos.updateLocalAccess(enabled: true)
+    await photos.requestLocalPhotos()
+    photos.updateLocalAccess(enabled: true)
+    await photos.requestLocalPhotos()
+    #expect(requests == 1)
 }
 
 @Test @MainActor func permissionChangesRefreshPhotosWithoutPromptingAgain() async {
@@ -70,7 +145,7 @@ import Testing
     #expect(requests == 1)
 }
 
-@Test @MainActor func switchingOffDuringThePermissionPromptWinsOverALateGrant() async {
+@Test @MainActor func disconnectingDuringThePermissionPromptWinsOverALateGrant() async {
     var status = CNAuthorizationStatus.notDetermined
     weak var presented: Portraits?
     let permission = ContactPhotoPermission(
@@ -173,19 +248,18 @@ private actor BrandRequests {
     #expect(await requests.domains.count == 2)
 }
 
-@Test @MainActor func brandPreferenceSurvivesRelaunchAndStopsWhenPaused() async {
+@Test @MainActor func brandLogosAreAutomaticAfterRestoreAndStopWhenPaused() async {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let model = Model(folder: folder)
-    #expect(!model.useBrandLogos && !model.photos.useBrandLogos)
+    #expect(!model.photos.useBrandLogos)
     let mailbox = Mailbox(email: "me@example.org", cursor: "1")
     model.db.mailboxes = [mailbox]
-    model.useBrandLogos = true
     model.stop()
     let restored = Model(folder: folder)
     defer { restored.stop() }
     await restored.restoreGmail { _, _ in Credential(token: "fixture") }
     #expect(restored.photos.useBrandLogos)
     restored.toggleSync(mailbox.id)
-    #expect(restored.useBrandLogos && !restored.photos.useBrandLogos)
+    #expect(!restored.photos.useBrandLogos)
 }

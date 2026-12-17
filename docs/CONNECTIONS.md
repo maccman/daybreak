@@ -6,17 +6,17 @@ The multi-account version starts with a fresh local inbox. Reconnect your accoun
 
 ## Gmail
 
-1. Choose **Gmail → Connect**. Google sign-in requests read-only Google Contacts access for names, photos and address suggestions. If you previously declined it, choose **Manage → Reconnect** to grant access.
+1. Choose **Add Account → Gmail**. Google sign-in requests read-only Google Contacts access for names, photos and address suggestions. If you previously declined it, choose **Manage → Reconnect** to grant access.
 2. Choose **Sign In with Google** and complete the browser prompt. A build without a configured client asks for a [desktop client](GOOGLE.md). Use **Import Desktop Client** to load its JSON. For temporary connections you can use an access token that cannot refresh itself.
 3. Daybreak requests offline Gmail read/write access and your profile. You can decline Contacts and still use Gmail. Connecting does not enable Gmail triage. The browser redirects to an ephemeral loopback port. Daybreak checks the state value and uses PKCE.
 
-Choose **Add Gmail Account** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
+Choose **Add Account → Gmail** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
 
 With **Settings → General → Check for messages → Automatically**, Daybreak checks Gmail every 10 seconds while active and every minute while running in the background. It also checks when you open Daybreak, return to it or wake your Mac. Other services refresh every 10 minutes. A paused account, a retry delay or a scheduled import batch keeps its own timing.
 
-You can choose **Manually** or a fixed interval for all accounts. On upgrade, the previous 10-minute setting becomes **Automatically**. Choose **Every 10 minutes** again to keep that interval. Other existing settings stay the same.
+Choose **Manually** to check only on request. On upgrade, manual sync stays manual and fixed intervals become **Automatically**.
 
-Additional mailboxes start with external AI automation disabled. Allow it for each address under **Connections → External AI automation for Gmail** before enabling cloud or CLI triage or setting up a [new mail agent](MCP.md#run-an-agent-on-new-mail). On-device sorting follows your Gmail triage preferences and continues when you turn off external automation.
+Additional mailboxes start with **MCP & cloud triage** turned off in **Connections**. Turn it on for an address to allow [MCP access and new mail agents](MCP.md#run-an-agent-on-new-mail) configured in **Agents** and cloud or CLI providers configured in **Triage**. On-device sorting works either way.
 
 Daybreak opens the local inbox before reading credentials. If macOS requires Keychain approval, choose **Allow Access** in the inbox or press ⌘R for **Sync Now**. You can continue reading local conversations while sync waits.
 
@@ -81,7 +81,7 @@ Daybreak queries the 40 most recently updated assignments, skips completed or ca
 
 ## Claude Code and Codex
 
-Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/DaybreakCore/Agent.swift) are required. Choose **Assistant for manual drafts** in **Settings → Agents → Drafting**. Expand a tool to choose its executable in Finder or enter an absolute path. Choose **Use Automatic Detection** to clear an override. Automatic detection prefers the copy of Codex inside ChatGPT when installed. Detection checks for a binary only. To use a signed-in CLI for priority and categories, choose it separately in [Settings → Triage](TRIAGE.md).
+Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/DaybreakCore/Agent.swift) are required. Choose your **Default assistant** under **Settings → Agents → Writing preferences**. Under **Agents → Advanced**, expand a tool to choose its executable in Finder or enter an absolute path. Choose **Use Automatic Detection** to clear an override. Automatic detection prefers the copy of Codex inside ChatGPT when installed. Detection checks for a binary only. To use a signed-in CLI for priority and categories, choose it separately in [Settings → Triage](TRIAGE.md).
 
 Manual requests include up to 20 recent messages and your writing preferences. The writing menu can include your current draft when revising it. Gmail’s **Suggest Reply** excludes drafts, team discussions and private notes.
 
@@ -97,13 +97,13 @@ Choose **Manage → Disconnect and Remove Data** to remove a credential, local i
 
 ## Conversation photos
 
-Daybreak checks for a custom photo set in **People → … → Choose Photo**, then a unique Apple Contacts match if enabled, then your own Google profile or a saved Google contact. It can also match photos by email address in Google’s **Other contacts**. Daybreak uses **Other contacts** only for photos. A person listed there can appear in suggestions independently if you’ve emailed them. Google may have no photo for a sender.
+Daybreak checks for a custom photo set in **People → … → Choose Photo**, then a unique Apple Contacts match if authorized, then your own Google profile or a saved Google contact. It can also match photos by email address in Google’s **Other contacts**. Daybreak uses **Other contacts** only for photos. A person listed there can appear in suggestions independently if you’ve emailed them. Google may have no photo for a sender.
 
 For an existing connection, choose **Settings → Connections → Gmail → Manage → Reconnect** and allow Other contacts. Daybreak refreshes Google contacts when you connect or open the app. Use **Manage → Refresh Contacts** to refresh manually.
 
-Apple Contacts photos are off by default, even if macOS already allows access. Turn on **Settings → Connections → Use photos from Apple Contacts** to match photos locally. If macOS blocks access, check **System Settings → Privacy & Security → Contacts**. Turning the switch off clears local photo matches and leaves Google Contacts and macOS permissions unchanged.
+Official releases ask for Apple Contacts access when you connect your first account. If you already have an account, the request can appear when you first open the upgraded app. Daybreak only asks if macOS has no previous decision. Change access in **System Settings → Privacy & Security → Contacts**. If you previously turned off Apple Contacts photos in Daybreak, that choice still applies even when macOS allows access. Local builds, Preview and sample-only inboxes skip Apple Contacts. Google Contacts permissions are separate.
 
-Enable **Show BIMI brand logos** in Connections to look up logos for incoming Gmail messages that pass DMARC and have no contact photo. Messages imported before this feature need their headers refreshed by Gmail sync before they qualify. This optional lookup can reveal the sender domain and request time to outside services. See [privacy and limitations](../SECURITY.md#brand-logos). Daybreak shows initials when a logo is unavailable.
+Daybreak automatically looks up BIMI logos for incoming Gmail messages that pass DMARC and have no contact photo. Messages imported before this feature need their headers refreshed by Gmail sync before they qualify. This lookup can reveal the sender domain and request time to outside services. See [privacy and limitations](../SECURITY.md#brand-logos). Daybreak shows initials when a logo is unavailable.
 
 ## Reading attachments
 

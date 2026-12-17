@@ -104,22 +104,13 @@ extension MailSignals {
     }
 }
 
-/// Preferences affect only the small Inbox view, never storage, trust or delivery.
-package enum AgentVisibility: String, Codable, CaseIterable, Sendable {
-    case decisions = "Decisions and alerts"
-    case all = "All agent reports"
-    case stream = "Stream only"
-}
-
 package struct InboxFocus: Equatable, Sendable {
-    private let agents: AgentVisibility
     let team: Set<String>
     let learning: PriorityLearning
 
     package init(_ inbox: Inbox) {
         learning = PriorityLearning(inbox.priorityCorrections)
-        agents = inbox.preferences.agentVisibility ?? .decisions
-        team = inbox.preferences.includeRecentTeam == false ? [] : Set(inbox.team.map(\.email))
+        team = Set(inbox.team.map(\.email))
     }
 
     package func includes(_ item: Item, at now: Date) -> Bool {
@@ -196,15 +187,6 @@ package struct InboxFocus: Equatable, Sendable {
     }
 
     private func baseline(_ item: Item, at now: Date) -> Bool {
-        guard item.inInbox else { return false }
-        if item.pinned == true { return true }
-        if item.isNotification {
-            switch agents {
-            case .all: return true
-            case .stream: return false
-            case .decisions: break
-            }
-        }
         return item.isPriority(at: now, team: team)
     }
 }

@@ -16,6 +16,12 @@ package final class InboxWriter: @unchecked Sendable {
         io.async { [self] in try? store.cache(batch) }
     }
 
+    package func clearEmbeddings() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            io.async { [self] in continuation.resume(with: Result { try store.clearEmbeddings() }) }
+        }
+    }
+
     package func enqueue(_ inbox: Inbox, onFailure: @escaping @MainActor @Sendable (String) -> Void) {
         io.async { [self] in
             do {

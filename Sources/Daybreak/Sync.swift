@@ -201,6 +201,13 @@ extension Model {
         syncTokens[connection] = nil
         lastIdleCheck[connection] = nil
         let firstConnection = db.mailboxes.isEmpty
+        // Older versions let people enable a service before connecting it.
+        // A hidden choice must not send imported mail to a provider on first connect.
+        if !db.connections.contains(where: { $0.source == source }),
+            updated.preferences.triageSources?.contains(source) == true
+        {
+            updated.preferences.triageSources?.remove(source)
+        }
         updated.setPaused(false, for: connection)
         updated.preferences.showSample = false
         db = updated
@@ -262,7 +269,6 @@ extension Model {
             if source == .gmail {
                 if db.mailboxes.isEmpty {
                     route.scope = nil
-                    useBrandLogos = false
                 }
                 updateBrandAccess()
             }

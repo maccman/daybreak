@@ -27,7 +27,7 @@ enum Page: String, Hashable {
         }
     }
 }
-enum SettingsSection: Hashable { case general, connections, agents, triage, skills }
+enum SettingsSection: Hashable { case general, connections, agents, triage }
 
 enum InboxScope: String, CaseIterable {
     case priority = "Priority"
@@ -105,7 +105,7 @@ extension Model {
         showMailboxPage(.search)
         focusSearch += 1
     }
-    // The main window can still be showing a sample when Settings hides or resets it.
+    // The main window can still be showing a sample when it is hidden or reset.
     func clearSampleNavigation() {
         if pendingSend?.sample == true { cancelPendingSend() }
         if customSnooze?.sample == true { customSnooze = nil }

@@ -136,7 +136,7 @@ extension Service {
         let email = try Address.email(profile.required("emailAddress"))
         if let previous, previous.email != email {
             throw Problem(
-                "Sign in with the Gmail account you’re reconnecting. To use a different address, choose Add Gmail Account."
+                "Sign in with the Gmail account you’re reconnecting. To use a different address, choose Add Account → Gmail."
             )
         }
         return try Mailbox(
