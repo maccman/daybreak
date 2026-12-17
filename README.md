@@ -53,7 +53,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 ### Mail and people
 
-Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. Daybreak imports the 20 newest Inbox conversations and every starred Inbox conversation per account. Later syncs pick up new mail and older Inbox conversations you star in Gmail. To import other older mail, press ⌘F and choose **Load Earlier Mail**. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
+Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It then downloads the last 30 days of Inbox and Sent in the background, checking for new mail and changes before each batch. To go further back, press ⌘F and choose **Load Earlier Mail**. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
 
 In **To** and **Cc**, Daybreak suggests people you’ve emailed from the selected account. It ranks them by how often and how recently you wrote to them, using sent mail already on this Mac. Google Contacts supplies additional names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
 

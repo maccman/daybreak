@@ -130,12 +130,25 @@ package struct Mailbox: Codable, Equatable, Sendable {
         let nextBatch: Date
     }
     var pending: Pending?
-    package var processed: Int? { pending?.processed }
-    package var nextBatch: Date? { pending?.nextBatch }
-    package var remaining: Int { pending?.ids.count ?? 0 }
+
+    // A separate checkpoint keeps older mail out of the live delivery queue.
+    // nil IDs are awaiting the listing. An empty array means the pass finished.
+    struct RecentHistory: Codable, Equatable, Sendable {
+        let window: DateInterval
+        var ids: [String]?
+        var processed = 0
+        var nextBatch: Date
+    }
+    var recentHistory: RecentHistory?
+    package var loadingRecent: Bool {
+        pending == nil && recentHistory != nil && recentHistory?.ids?.isEmpty != true
+    }
+    package var processed: Int? { pending?.processed ?? (loadingRecent ? recentHistory?.processed : nil) }
+    package var nextBatch: Date? { pending?.nextBatch ?? (loadingRecent ? recentHistory?.nextBatch : nil) }
+    package var remaining: Int { pending?.ids.count ?? recentHistory?.ids?.count ?? 0 }
     package var preparing: Bool { cursor.isEmpty || needsInitialPage == true }
     package var loadingOlder: Bool { pending?.older == true }
-    package var importing: Bool { preparing || pending != nil }
+    package var importing: Bool { preparing || pending != nil || loadingRecent }
 
     var hasAutomaticHistory: Bool { pending?.initial == true && !loadingOlder }
 

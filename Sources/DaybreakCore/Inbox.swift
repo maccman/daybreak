@@ -400,6 +400,7 @@ package struct Inbox: Codable, Sendable {
                     // A listing can return new mail before its history event.
                     if item.confirmedArrival == true, old.confirmedArrival != true {
                         items[i].confirmedArrival = true
+                        items[i].historyOnly = nil
                         items[i].initialGmailImport = nil
                         if old.decision == nil && old.mailSignals == nil && old.sentReviewRevision != old.revision {
                             changed.append(item.id)

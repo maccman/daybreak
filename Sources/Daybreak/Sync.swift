@@ -345,6 +345,7 @@ extension Model {
                 guard active(connection) else { return }
                 let finishingHistory = older || (db.mailbox(for: connection)?.loadingOlder == true)
                 integrate(incoming, batch: batch)
+                if let error = batch?.recentError { throw error }
                 db.synced[connection] = .now
                 issues[connection] = nil
                 retries[connection] = nil
@@ -357,6 +358,8 @@ extension Model {
                 } else if manual {
                     if let count = batch?.mailbox.remaining, count > 0 {
                         notify("Importing Gmail · \(count) threads remaining")
+                    } else if let mailbox = batch?.mailbox, mailbox.loadingRecent {
+                        notify(mailbox.importDescription)
                     } else {
                         notify("\(accountName(connection)) is up to date")
                     }
@@ -431,7 +434,7 @@ extension Model {
         var parents = [String: Bool]()
         for id in activity {
             guard let parent = index.parent[id], let child = lookup(id), child.historyOnly != true,
-                child.posts.last?.mine == false
+                initial || child.initialGmailImport != true, child.posts.last?.mine == false
             else { continue }
             // An imported discussion is part of the initial page. A later team
             // reply brings its parent back even when the parent revision is unchanged.

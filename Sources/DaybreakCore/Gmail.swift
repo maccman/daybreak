@@ -23,6 +23,8 @@ package struct MailBatch: Sendable {
     package var initial: Bool
     package var arrivals: Set<String> = []
     package var historyExpired = false
+    // A failed background request must not discard already fetched live mail.
+    package var recentError: (any Error)?
 }
 
 private struct MailChanges {
@@ -44,12 +46,13 @@ extension Service {
         return try Set(page["threads"].items.prefix(Self.initialInboxSize).map { try $0.required("id") })
     }
 
-    private func list(labels: [String], window: DateInterval? = nil) async throws -> [String] {
+    private func list(labels: [String] = [], window: DateInterval? = nil) async throws -> [String] {
         let filters = labels.map { URLQueryItem(name: "labelIds", value: $0) }
-        var params = ["maxResults": "100"]
+        var params = ["maxResults": labels.isEmpty ? "500" : "100"]
         if let window {
-            params["q"] =
+            let dates =
                 "after:\(Int(window.start.timeIntervalSince1970)) before:\(Int(window.end.timeIntervalSince1970))"
+            params["q"] = labels.isEmpty ? "{in:inbox in:sent} " + dates : dates
         }
         var ids: [String] = []
         repeat {
@@ -145,16 +148,49 @@ extension Service {
     static let continuationSize = 8
     static let continuationInterval: TimeInterval = 11
 
+    private func nextDownload(after count: Int, started: Date) -> Date {
+        let batches = ceil(Double(count) / Double(Self.continuationSize))
+        return started.addingTimeInterval(Self.continuationInterval * batches)
+    }
+
     private func importCheckpoint(
         _ ids: [String], processed: Int, batchSize: Int,
         arrivals: [String: Set<String>] = [:], sent: [String: Set<String>]? = nil, older: Bool = false,
         starredOnly: Set<String> = [], started: Date = .now
     ) -> Mailbox.Pending {
-        let interval = Self.continuationInterval * ceil(Double(batchSize) / Double(Self.continuationSize))
         return .init(
             ids: ids, initial: older, arrivals: arrivals, sent: sent,
             starredOnly: starredOnly.isEmpty ? nil : starredOnly, older: older, processed: processed,
-            nextBatch: started.addingTimeInterval(interval))
+            nextBatch: nextDownload(after: batchSize, started: started))
+    }
+
+    // A single Gmail query preserves the provider's order across both folders.
+    // Fetch only missing threads, using spare slots after live mail and stars.
+    private func recentBatch(
+        _ history: inout Mailbox.RecentHistory, known: Set<String>, live: Set<String>, limit: Int
+    ) async throws -> Set<String> {
+        guard live.count < limit else { return [] }
+        if history.ids == nil {
+            let ids = try await list(window: history.window)
+            var seen = known
+            history.ids = ids.filter { seen.insert($0).inserted }
+        }
+        guard let ids = history.ids else { return [] }
+        // A label change can also have fetched a listed thread. Keep its
+        // import status unless history confirms an actual delivery.
+        var result = live.intersection(ids).subtracting(known)
+        var available = limit - live.count
+        var consumed = 0
+        for id in ids {
+            consumed += 1
+            guard !known.contains(id), !live.contains(id) else { continue }
+            result.insert(id)
+            available -= 1
+            if available == 0 { break }
+        }
+        history.ids = Array(ids.dropFirst(consumed))
+        history.processed += consumed
+        return result
     }
 
     package func syncMail(previous: Mailbox?, known: Set<String>, older: Bool = false) async throws -> MailBatch {
@@ -162,6 +198,7 @@ extension Service {
         var mailbox = try await mailProfile(checking: previous)
         mailbox.localAutomationOnly = previous?.localAutomationOnly ?? false
         mailbox.starredInboxListed = previous?.starredInboxListed
+        mailbox.recentHistory = previous?.recentHistory
         mailbox.recoveryStart = previous?.recoveryStart
         mailbox.historyStart = previous?.earliest ?? mailbox.syncedAt
         if older {
@@ -242,11 +279,31 @@ extension Service {
         if connecting {
             limit = Self.initialInboxSize + Self.continuationSize
         } else {
-            limit = pending == nil ? Self.mailBatchSize : Self.continuationSize
+            limit = pending == nil && !mailbox.loadingRecent ? Self.mailBatchSize : Self.continuationSize
         }
         let batch = Set(queue.prefix(limit))
         let started = Date.now
         var items = try await fetchThreads(ids: batch, mailbox: mailbox)
+        var recent = Set<String>()
+        var recentError: (any Error)?
+        if mailbox.loadingRecent, var history = mailbox.recentHistory {
+            do {
+                recent = try await recentBatch(&history, known: known, live: batch, limit: limit)
+                let downloads = recent.subtracting(batch)
+                if !downloads.isEmpty {
+                    items += try await fetchThreads(ids: downloads, mailbox: mailbox)
+                }
+                if history.ids != nil, mailbox.recoveryStart == nil {
+                    mailbox.historyStart = min(mailbox.earliest, history.window.start)
+                }
+                history.nextBatch = nextDownload(after: batch.count + downloads.count, started: started)
+                mailbox.recentHistory = history
+            } catch {
+                guard !batch.isEmpty else { throw error }
+                try Task.checkCancellation()
+                recentError = error
+            }
+        }
         // Require the exact new INBOX or SENT message even after initial import. Label
         // changes and fetching a different revision of a thread are not deliveries.
         let fresh = items.filter { item in
@@ -260,7 +317,15 @@ extension Service {
         items = items.compactMap { item in
             guard case .gmail(let id, _, _, _) = item.destination, !delivered.contains(item.id) else { return item }
             var item = item
-            if starredOnly.contains(id), !known.contains(id) {
+            if recent.contains(id) {
+                if item.posts.contains(where: { $0.mail?.hints?.inbox == true }) {
+                    item.initialGmailImport = true
+                } else {
+                    // The thread may have left both folders since the listing.
+                    guard item.posts.contains(where: { $0.mine }) else { return nil }
+                    item.historyOnly = true
+                }
+            } else if starredOnly.contains(id), !known.contains(id) {
                 guard item.hasStarInInbox else { return nil }
                 item.initialGmailImport = true
             } else if historical.contains(id), !item.hasStarInInbox {
@@ -281,9 +346,17 @@ extension Service {
                 arrivals: arrivals, sent: sent.isEmpty ? nil : sent, older: loadingOlder,
                 starredOnly: starredOnly.subtracting(batch), started: started)
         }
+        // First make the recent Inbox and stars usable. Older installations
+        // schedule this same one-time pass on their next successful refresh.
+        if mailbox.recentHistory == nil, !loadingOlder {
+            let end = mailbox.syncedAt
+            mailbox.recentHistory = .init(
+                window: DateInterval(start: end.addingTimeInterval(-30 * 86400), end: end),
+                nextBatch: nextDownload(after: batch.count, started: started))
+        }
         return MailBatch(
             mailbox: mailbox, items: items, initial: connecting || loadingOlder, arrivals: delivered,
-            historyExpired: historyExpired)
+            historyExpired: historyExpired, recentError: recentError)
     }
 
     private func fetchThreads(ids: Set<String>, mailbox: Mailbox) async throws -> [Item] {

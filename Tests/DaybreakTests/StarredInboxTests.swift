@@ -21,6 +21,10 @@ import Testing
         case "profile": return Data(#"{"emailAddress":"work@example.org","historyId":"51"}"#.utf8)
         case "history": return Data(#"{"historyId":"52"}"#.utf8)
         case "threads":
+            if let search = query.first(where: { $0.name == "q" })?.value {
+                #expect(search.hasPrefix("{in:inbox in:sent} after:"))
+                return Data("{}".utf8)
+            }
             let labels = query.filter { $0.name == "labelIds" }.compactMap(\.value)
             let starred = labels.contains("STARRED")
             #expect(labels.contains("INBOX"))
