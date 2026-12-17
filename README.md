@@ -49,7 +49,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
 - **Talk to an agent.** Press **⇧⌘N** to start a conversation with Claude Code or Codex in Inbox. The CLI may use a cloud service.
-- **Sync.** By default, the running app checks connected accounts every ten minutes. Use **⌘R** to refresh immediately. Temporary failures retry with increasing delays. Open **Settings → Connections → Manage** to reconnect or pause a provider without losing local work. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
+- **Sync.** By default, Daybreak checks Gmail every 10 seconds while active, every minute in the background and as soon as you return or wake your Mac. Other services refresh every 10 minutes. Use **⌘R** to refresh immediately. Temporary failures retry with increasing delays. Open **Settings → Connections → Manage** to reconnect or pause a provider without losing local work. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
 
 ### Mail and people
 

@@ -12,6 +12,10 @@ The multi-account version starts with a fresh local inbox. Reconnect your accoun
 
 Choose **Add Gmail Account** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
 
+With **Settings → General → Check for messages → Automatically**, Daybreak checks Gmail every 10 seconds while active and every minute while running in the background. It also checks when you open Daybreak, return to it or wake your Mac. Other services refresh every 10 minutes. A paused account, a retry delay or a scheduled import batch keeps its own timing.
+
+You can choose **Manually** or a fixed interval for all accounts. On upgrade, the previous 10-minute setting becomes **Automatically**. Choose **Every 10 minutes** again to keep that interval. Other existing settings stay the same.
+
 Additional mailboxes start with cloud and CLI triage and automatic drafting disabled. Turn these features on or off for each address under **Connections → External AI automation for Gmail**, even if only one mailbox remains. On-device sorting follows your Gmail triage preferences and continues when you turn off external automation.
 
 Daybreak opens the local inbox before reading credentials. If macOS requires Keychain approval, choose **Allow Access** in the inbox or press ⌘R for **Sync Now**. You can continue reading local conversations while sync waits.

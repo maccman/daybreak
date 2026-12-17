@@ -106,14 +106,15 @@ func recentGmailResumesNewestFirstAndLetsLiveMailJumpTheQueue(triage: Bool) asyn
     let restored = Model(folder: folder, access: access, decisions: queue)
     defer { restored.stop() }
     #expect(restored.mailReview == nil)
-    restored.restoringGmail = false
+    #expect(restored.nextRefresh == nil)
+    await restored.restoreGmail { _, _ in Credential(token: "fixture") }
     await restored.prepareMail()
     #expect(queue.count == (triage ? 27 : 0))
     if triage {
         #expect(queue.existingMail?.processing == 1)
         #expect(queue.existingMail?.waiting == 26)
     }
-    #expect(restored.nextImport == history.mailbox.nextBatch)
+    #expect(restored.nextRefresh == history.mailbox.nextBatch)
     let mixed = try await sync(restored)
     #expect(mixed.items.first?.id == box.threadID("t998") && mixed.arrivals == [box.threadID("t998")])
     #expect(mixed.items.count == 8 && mixed.mailbox.processed == 15)

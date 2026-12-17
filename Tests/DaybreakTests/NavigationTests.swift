@@ -400,24 +400,25 @@ import Testing
     await withInbox { model in
         model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "")]
         let connection = model.db.mailboxes[0].id
-        #expect(model.nextImport != nil)
+        #expect(model.nextRefresh != nil)
         model.db.preferences.refreshMinutes = 0
-        #expect(model.nextImport == nil)
+        #expect(model.nextRefresh == nil)
         model.db.preferences.refreshMinutes = 10
         model.syncing.insert(connection)
-        #expect(model.nextImport == nil)
+        #expect(model.nextRefresh == nil)
         model.syncing = []
         model.db.setPaused(true, for: connection)
-        #expect(model.nextImport == nil)
+        #expect(model.nextRefresh == nil)
         model.db.setPaused(false, for: connection)
         model.keychainRequired.insert(connection)
-        #expect(model.nextImport == nil)
+        #expect(model.nextRefresh == nil)
         model.keychainRequired = []
         model.retries[connection, default: SyncRetry()].failed(SyncFailure.throttle(120), now: .now)
-        #expect(model.nextImport == nil)
+        #expect(model.nextRefresh == model.retries[connection]?.retryAt)
         model.retries = [:]
         model.db.mailboxes[0].cursor = "done"
-        #expect(model.nextImport == nil)
+        model.db.synced[connection] = model.clock
+        #expect(model.nextRefresh == model.clock.addingTimeInterval(60))
     }
 }
 
