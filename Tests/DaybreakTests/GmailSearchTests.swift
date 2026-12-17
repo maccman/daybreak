@@ -101,10 +101,12 @@ private final class SearchFixture: Sendable {
     }
 }
 
-@MainActor private func withSearch(_ run: (Model, SearchFixture) async throws -> Void) async throws {
+@MainActor private func withSearch(
+    semantic: SemanticSearch = SemanticSearch { nil }, _ run: (Model, SearchFixture) async throws -> Void
+) async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let fixture = SearchFixture()
-    let m = Model(folder: folder, access: fixture.access)
+    let m = Model(folder: folder, access: fixture.access, semantic: semantic)
     defer {
         fixture.resume()
         m.stop()
@@ -394,5 +396,56 @@ private final class SearchFixture: Sendable {
         m.selectedMatch = targets.adjacent(1)
         #expect(m.readerSearch?.current.author == "Ben")
         #expect(fixture.requests.withLock { $0.count } == before && m.db.items.count == 1)
+    }
+}
+
+private final class FixtureEncoder: SearchEncoder {
+    let modelID = "fixture"
+    let dimensions = 2
+    func vector(for text: String) -> [Float]? {
+        text.contains("refund") || text.contains("money back") ? [1, 0] : [0, 1]
+    }
+}
+
+@Test @MainActor func semanticResultsOpenEarlierMailWithoutContactingGmailOrChangingScope() async throws {
+    try await withSearch(semantic: SemanticSearch { FixtureEncoder() }) { m, fixture in
+        var hit = try fixture.cached(office)
+        hit.posts[0].text = "Your card was refunded."
+        var other = try fixture.cached(personal)
+        other.posts[0].text = "A full refund."
+        var exact = try fixture.cached(office, id: "literal")
+        exact.posts[0].text = "Get your money back."
+        m.db.items = [hit, other, exact]
+        m.filterMailbox(office.email)
+        m.showMailboxPage(.search, query: "money back")
+        await m.runSearch()
+        #expect(m.rows.map(\.id) == [exact.id])
+        await m.indexMessages()
+        await m.runSearch()
+        #expect(m.rows.map(\.id) == [exact.id, hit.id])
+        #expect(m.related.keys.sorted() == [hit.id])
+        #expect(m.matches(in: hit).first?.excerpt == hit.posts[0].text)
+        #expect(m.matches(in: exact).first?.excerpt == exact.posts[0].text)
+        m.open(hit.id)
+        #expect(m.readerSearch?.current.post == hit.posts[0])
+        await m.runSearch()
+        #expect(m.readerSearch?.current.post == hit.posts[0])
+        m.closeSearch()
+        m.toggleLookup()
+        let lookup = try #require(m.quickLookup)
+        lookup.query = "money back"
+        await lookup.search(in: m)
+        let rows = lookup.rows(in: m, compact: false)
+        #expect(rows.compactMap(\.conversationID) == [exact.id, hit.id])
+        let related = try #require(rows.last)
+        #expect(related.group == "Related by meaning")
+        m.performLookup(related)
+        #expect(m.quickLookup == nil && m.route.page == .search && m.route.filters.mailAccount == office.email)
+        #expect(m.readerSearch?.current.post == hit.posts[0])
+        m.edit(hit.id) { $0.posts[0].text = "Replacement" }
+        #expect(m.readerSearch == nil)
+        await m.runSearch()
+        #expect(m.rows.map(\.id) == [exact.id])
+        #expect(m.gmailSearch == nil && fixture.requests.withLock { $0.isEmpty })
     }
 }

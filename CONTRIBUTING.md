@@ -11,6 +11,8 @@ swift test --disable-keychain -Xswiftc -warnings-as-errors
 open build/Daybreak.app
 ```
 
+To include the offline MiniLM retrieval test, run `./scripts/search-model.sh` before `swift test`. The app build and CI run that script automatically. It caches the verified model under `.build/`. Use the packaged app to test related results. Running the executable directly from SwiftPM leaves search in word-only mode.
+
 Use fixture data and stub transports in tests. Avoid real credentials, raw inbox files and personal screenshots. For a new connector, cover both imports and outbound requests, verify the exact reply destination, and include at least one failure case. Keep Gmail delivery behind Send and the Undo countdown. Preserve the confirmation step for other live replies.
 
 For interface changes, check both appearances, keyboard navigation, sample reset, an empty list, a long subject and a resized window. Describe the behavior you verified and any remaining limitations.

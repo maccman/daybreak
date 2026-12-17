@@ -23,7 +23,7 @@ Use Xcode 26 with Swift 6.2 or newer. In the repository directory, run
 open build/Daybreak.app
 ```
 
-This produces an ad hoc signed app. Swift Package Manager resolves pinned versions of Sparkle and llama.cpp. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
+This produces an ad hoc signed app. Swift Package Manager resolves pinned versions of Sparkle and llama.cpp. The build script downloads and verifies a pinned 25 MB MiniLM model once and bundles it with the app. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
 
 For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./scripts/build-app.sh release --preview`. Both produce **Daybreak Preview** at the same build path with a separate inbox and Keychain service. The first build creates a local signing identity in your login keychain. Subsequent builds reuse it so Keychain can remember your approvals. See [local development](CONTRIBUTING.md#local-preview).
 
@@ -54,6 +54,8 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 ### Mail and people
 
 Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It then downloads the last 30 days of Inbox and Sent in the background, checking for new mail and changes before each batch. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
+
+Try **shipping status** in the sample inbox with **⌘F** or **⌘K**. Daybreak can find Parcel Post’s delivery message even though those words don’t appear in it. Word matches come first. **Related** results use an English model that runs offline on this Mac. Open one to jump to the relevant message. Related results fill in as Daybreak indexes your conversations in the background.
 
 To find older mail, press **⌘K** with **All** selected or **⌘F** and type a sender’s address or a phrase. Typing searches this Mac. In **⌘F**, select an excerpt to jump to that message. Use **⌘G** and **⇧⌘G** to move between matching messages in the conversation. **J** and **K** move between conversations. Choose **Search Gmail** (⇧⌘F) to send the query to the indicated Gmail accounts. Open a result to keep that conversation in local search. To import another 30 days, use **Load Earlier Mail** in ⌘F. [How Gmail search works](docs/CONNECTIONS.md#gmail-search)
 
@@ -170,6 +172,6 @@ swift test --disable-keychain -Xswiftc -warnings-as-errors
 ./scripts/build-app.sh debug
 ```
 
-`Sources/DaybreakCore` contains the model, rules, storage, connectors, report import and CLI runner. `Sources/DaybreakMetal` contains the optional model downloader and Metal runtime. `Sources/Daybreak` contains SwiftUI views, AppKit integration, Sparkle updates, Keychain and Google sign-in. The Swift Testing suite uses local API fixtures and temporary CLI executables. It needs no service credentials.
+`Sources/DaybreakCore` contains the model, rules, storage, connectors, report import and CLI runner. `Sources/DaybreakMetal` contains the local search encoder, optional d3 downloader and Metal runtime. `Sources/Daybreak` contains SwiftUI views, AppKit integration, Sparkle updates, Keychain and Google sign-in. The Swift Testing suite uses local API fixtures and temporary CLI executables. It needs no service credentials.
 
 Daybreak is an independent implementation inspired by [Dream Inbox](https://getdreaminbox.com/) and the native stack and release process of [Cue](https://github.com/maccman/cue). See [third-party credits](THIRD_PARTY.md) and [contributing](CONTRIBUTING.md).

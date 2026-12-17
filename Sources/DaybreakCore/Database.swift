@@ -91,6 +91,22 @@ package final class Persistence {
         }
     }
 
+    // Indexing may finish after a disconnect or edit. Only write vectors for
+    // messages that are still part of the committed inbox.
+    func cache(_ batch: [VectorCache.Entry]) throws {
+        guard hasBaseline else { return }
+        let db = try Database(url)
+        try db.write("PRAGMA secure_delete=ON")
+        try db.transaction {
+            try db.write(VectorCache.schema)
+            for entry in batch {
+                guard let current = previous[entry.id], current.posts == entry.posts, current.title == entry.title
+                else { continue }
+                try db.write("INSERT OR REPLACE INTO embeddings VALUES(?,?)", [entry.id], blob: entry.data)
+            }
+        }
+    }
+
     package func search(_ text: String) throws -> Set<String> {
         let tokens = text.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
         guard !tokens.isEmpty else { return [] }
@@ -104,6 +120,7 @@ package final class Persistence {
 private struct Changes {
     var updated: [Int] = []
     var removed: [String] = []
+    var obsoleteVectors: [String] = []
     var obsoleteIDs: [String] = []
     var searchable: [Int] = []
 
@@ -115,6 +132,7 @@ private struct Changes {
             if let old = previous[item.id] {
                 guard old != item else { continue }
                 updated.append(offset)
+                if old.title != item.title || old.posts != item.posts { obsoleteVectors.append(item.id) }
                 guard old.searchText != item.searchText else { continue }
                 obsoleteIDs.append(item.id)
             } else {
@@ -139,6 +157,8 @@ extension Database {
     }
 
     fileprivate func apply(_ changes: Changes, to items: [Item], encoder: JSONEncoder) throws {
+        try write(VectorCache.schema)
+        for id in changes.removed + changes.obsoleteVectors { try write("DELETE FROM embeddings WHERE id=?", [id]) }
         for id in changes.removed { try write("DELETE FROM threads WHERE id=?", [id]) }
         for offset in changes.updated {
             let item = items[offset]
@@ -157,6 +177,26 @@ extension Database {
             let item = items[offset]
             try write("INSERT INTO search(id,words) VALUES(?,?)", [item.id, item.searchText])
         }
+    }
+}
+
+/// Derived data in the same private file as the inbox. No message or query text.
+final class VectorCache {
+    static let schema = "CREATE TABLE IF NOT EXISTS embeddings(id TEXT PRIMARY KEY, data BLOB NOT NULL)"
+    struct Entry: Sendable {
+        let id: String
+        let title: String
+        let posts: [Post]
+        let data: Data
+    }
+    private let db: Database
+    init(_ url: URL) throws { db = try Database(url) }
+
+    func read(_ id: String) -> [String: Data] {
+        guard let data = try? db.query("SELECT data FROM embeddings WHERE id=?", [id]).first,
+            let vectors = try? PropertyListDecoder().decode([String: Data].self, from: data)
+        else { return [:] }
+        return vectors
     }
 }
 
