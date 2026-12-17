@@ -30,7 +30,7 @@ package struct MailSignals: Codable, Equatable, Sendable {
     // Old inboxes have only the two request hints. Missing evidence can never hide mail.
     var automated: Double?
     var important: Double?
-    // A separate, local-only score for inclusion in Priority, independent of category confidence.
+    // A separate score for inclusion in Priority, independent of category confidence.
     var priority: Double?
     // Older classifications predate the separate Gmail kind question.
     var kind: MailKind?
@@ -604,7 +604,8 @@ package struct Decisions: Sendable {
             return try NamedDecisions.decode(data, mail: mail)
         case .gemini, .geminiOAuth:
             let data = try await fetch(NamedDecisions.Gemini(evidence), api: api, credential: credential)
-            return try NamedDecisions.decode(data, mail: mail)
+            return try NamedDecisions.decode(
+                data, mail: mail, expectsPriority: NamedDecisions.Gemini.asksPriority(evidence))
         }
     }
 
