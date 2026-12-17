@@ -44,6 +44,16 @@ extension Inbox {
         return Exchange(conversation: conversation, messages: messages, target: post)
     }
 
+    package func newMessage(for item: Item, index: ConversationIndex) -> NewMessage? {
+        guard item.source == .gmail, !item.sample, item.confirmedArrival == true, item.inInbox,
+            let account = mailbox(for: item.mailAccount)?.id.key, let hook = preferences.messageHooks?[account],
+            mcpAccounts[account] == .update, let last = item.posts.last, !last.mine, last.id == item.revision,
+            let exchange = exchange(item, account: account, index: index, team: team),
+            exchange.target == last.id, exchange.messages.last?.id == last.id, exchange.excerpt(last) != nil
+        else { return nil }
+        return NewMessage(account: account, id: item.id, revision: item.revision, hook: hook)
+    }
+
     /// The server checks this policy even for direct local IPC requests. Writes return an updated
     /// item only. The app commits it with the rest of the live inbox in a single writer checkpoint.
     package func mcpCall(_ call: MCPCall, index: ConversationIndex, feed: inout MCPFeed, generation: Int) throws
@@ -140,7 +150,7 @@ private struct Exchange {
         return try encoder.encode(snapshot).sha256Hex
     }
 
-    private func excerpt(_ post: Post) -> String? {
+    func excerpt(_ post: Post) -> String? {
         let text = String(decoding: post.readableText.utf8.prefix(12_000), as: UTF8.self)
         return MailRoute.accessCode.matches(text) ? nil : text
     }

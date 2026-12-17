@@ -427,7 +427,13 @@ extension Model {
         // A reply can be scored before the teammate is added. Confirming its
         // delivery should surface the parent without queuing a second review.
         let listedArrivals = (arrivals ?? []).filter { lookup($0)?.initialGmailImport == true }
-        let changed = Set(db.merge(items, contacts: contacts, arrivals: arrivals ?? [], initial: initial))
+        var confirmed = [String]()
+        let changed = Set(
+            db.merge(items, contacts: contacts, arrivals: arrivals ?? [], initial: initial) {
+                confirmed.append($0)
+            })
+        // A listing may have been classified before Gmail history confirmed its delivery.
+        if !confirmed.isEmpty { messageHooks.enqueue(confirmed, in: self) }
         let activity = changed.union(listedArrivals.filter { lookup($0)?.initialGmailImport != true })
         guard !activity.isEmpty else { return }
         let index = conversations
@@ -461,6 +467,9 @@ extension Model {
         var remaining = 3
         for item in db.items where delivered.contains(item.id) && item.bucket == .needs && item.draft.isEmpty {
             guard item.posts.last?.mine == false else { continue }
+            if let box = db.mailbox(for: item.mailAccount), db.preferences.messageHooks?[box.id.key] != nil {
+                continue
+            }
             guard db.mailbox(for: item.mailAccount)?.localAutomationOnly != true, db.replyDraft(for: item) == nil else {
                 continue
             }

@@ -178,7 +178,7 @@ struct Connections: View {
                     Text("External AI automation for Gmail")
                 } footer: {
                     Text(
-                        "Allow cloud or CLI triage and automatic reply drafts when enabled in Settings. These can send message text to a provider. On-device sorting works either way."
+                        "Allow cloud or CLI triage, automatic drafts and agents on new mail when enabled in Settings. These can send message text to a provider. On-device sorting works either way."
                     )
                 }
             }

@@ -107,6 +107,8 @@ Open **Settings → Agents** to add Daybreak to Claude Desktop, ChatGPT Desktop 
 
 Every mailbox starts off. Select **Read only** or **Read and update** for each mailbox you want to share. All processes running as your Mac user share this access while the inbox window is open. Updates allow searchable tags, private notes, local archive and editable reply suggestions. Only you can send.
 
+To [run an agent on new mail](docs/MCP.md#run-an-agent-on-new-mail), choose **Read and update** for a Gmail mailbox, then select Codex, Claude Code or Antigravity in the same settings. Add instructions for that mailbox, such as “Use my billing skill and leave a private note if an invoice needs review.” Daybreak starts the agent when sync confirms a new incoming message. It stays off until you choose an agent.
+
 [Connect a client and try the sample inbox](docs/MCP.md)
 
 ### Notifications from local agents

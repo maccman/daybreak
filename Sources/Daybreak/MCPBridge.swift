@@ -141,15 +141,21 @@ final class MCPBridge {
         return output
     }
 
-    static func run() throws {
-        var session = MCPSession()
+    // This namespace only derives a socket name. No directory or inbox is created here.
+    static func endpoint(for token: UUID) -> URL {
+        URL(fileURLWithPath: "/daybreak/new-message/" + token.uuidString)
+    }
+
+    static func run(token: UUID? = nil) throws {
+        let folder = token.map(endpoint) ?? LocalPaths.support
+        var session = MCPSession(scoped: token != nil)
         var line = Data()
         while true {
             let chunk = FileHandle.standardInput.availableData
             if chunk.isEmpty { return }
             for byte in chunk {
                 if byte == 10 {
-                    if var data = try session.respond(line, call: { try request($0, folder: LocalPaths.support) }) {
+                    if var data = try session.respond(line, call: { try request($0, folder: folder) }) {
                         data.append(10)
                         try FileHandle.standardOutput.write(contentsOf: data)
                     }
@@ -179,9 +185,9 @@ extension Model {
         } catch { self.error = error.localizedDescription }
     }
 
-    func handleMCP(_ data: Data) throws -> Data {
+    func handleMCP(_ data: Data, message: NewMessage? = nil) throws -> Data {
         guard writable else { throw Problem("The inbox is unavailable.") }
-        let call = try MCPCall(data)
+        let call = try MCPCall(data, message: message)
         let result = try db.mcpCall(call, index: conversations, feed: &mcpFeed, generation: dbGeneration)
         if let change = result.change {
             guard jobs[change.id] == nil, outgoing(in: change) == nil,

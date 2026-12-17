@@ -17,8 +17,13 @@ enum Entry {
         }
         do {
             if args.first == "mcp" {
-                guard args == ["mcp"] else { throw Problem("Usage: daybreak mcp") }
-                try MCPBridge.run()
+                if args == ["mcp"] {
+                    try MCPBridge.run()
+                } else if args.count == 3, args[1] == "--new-message", let token = UUID(uuidString: args[2]) {
+                    try MCPBridge.run(token: token)
+                } else {
+                    throw Problem("Usage: daybreak mcp")
+                }
                 return
             }
             let notice = try AgentNotice.parse(args) {

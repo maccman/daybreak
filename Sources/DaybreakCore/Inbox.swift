@@ -189,7 +189,10 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
 }
 
 package struct Preferences: Codable, Sendable {
-    package var mcpAccess: [String: MCPAccess]?
+    package var mcpAccess: [String: MCPAccess]? {
+        didSet { messageHooks = messageHooks?.filter { mcpAccess?[$0.key] == .update } }
+    }
+    package var messageHooks: [String: MessageHook]?
     package var agent: Source = .claude
     package var paths: [String: String] = [:]
     // Missing in inboxes written when Apple Contacts was automatic. Only true opts in.
@@ -303,6 +306,7 @@ package struct Preferences: Codable, Sendable {
         let value = path.trimmed.isEmpty ? nil : path
         guard value != paths[source.rawValue] else { return }
         if triage.agent == source { triageSources = nil }
+        messageHooks = messageHooks?.filter { $0.value.agent.source != source }
         paths[source.rawValue] = value
     }
 }
@@ -371,7 +375,8 @@ package struct Inbox: Codable, Sendable {
     /// Local triage survives polling. Only a new provider revision can reopen an item.
     @discardableResult
     package mutating func merge(
-        _ incoming: [Item], contacts: Set<String> = [], arrivals: Set<String> = [], initial: Bool = false
+        _ incoming: [Item], contacts: Set<String> = [], arrivals: Set<String> = [], initial: Bool = false,
+        onArrival: (String) -> Void = { _ in }
     ) -> [String] {
         var changed: [String] = []
         guard !incoming.isEmpty else { return [] }
@@ -407,6 +412,7 @@ package struct Inbox: Codable, Sendable {
                         items[i].confirmedArrival = true
                         items[i].historyOnly = nil
                         items[i].initialGmailImport = nil
+                        onArrival(item.id)
                         if old.decision == nil && old.mailSignals == nil && old.sentReviewRevision != old.revision {
                             changed.append(item.id)
                         }
@@ -426,6 +432,7 @@ package struct Inbox: Codable, Sendable {
                 positions[item.id] = items.count
                 items.append(item)
             }
+            if item.confirmedArrival == true { onArrival(item.id) }
             changed.append(item.id)
         }
         return changed

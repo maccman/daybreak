@@ -11,6 +11,7 @@ import SwiftUI
             cachedList = nil
             cachedOverview = nil
             invalidateGmailSearch()
+            messageHooks.checkAccess(in: self)
             scheduleSave()
         }
     }
@@ -205,6 +206,7 @@ import SwiftUI
     let store: Persistence
     @ObservationIgnored var mcpBridge: MCPBridge?
     @ObservationIgnored var mcpFeed = MCPFeed()
+    let messageHooks = MessageHooks()
     var writable = true
     @ObservationIgnored private var saveJob: Task<Void, Never>?
     @ObservationIgnored private var noticeJob: Task<Void, Never>?
@@ -287,6 +289,7 @@ import SwiftUI
     }
     func stop() {
         gmailSearch = nil
+        messageHooks.stop()
         mcpBridge = nil
         mcpFeed = MCPFeed()
         cancelPendingSend()

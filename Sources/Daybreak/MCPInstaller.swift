@@ -6,7 +6,10 @@ struct MCPProcess: Sendable {
     let home: URL
     var environment: [String: String] = [:]
 
-    func run(_ executable: String, _ arguments: [String], input: String = "", directory: URL? = nil) async throws
+    func run(
+        _ executable: String, _ arguments: [String], input: String = "", directory: URL? = nil,
+        timeout: Duration = .seconds(15), captureOutput: Bool = true
+    ) async throws
         -> Data
     {
         let manager = FileManager.default
@@ -33,16 +36,17 @@ struct MCPProcess: Sendable {
         try Data(input.utf8).write(to: request)
         let reader = try FileHandle(forReadingFrom: request)
         defer { try? reader.close() }
+        try manager.removeItem(at: request)
         process.standardInput = reader
-        process.standardOutput = output
+        process.standardOutput = captureOutput ? output : FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try Task.checkCancellation()
         try process.run()
         do {
-            let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+            let deadline = ContinuousClock.now.advanced(by: timeout)
             while process.isRunning {
                 guard ContinuousClock.now < deadline else {
-                    throw Problem("Setup timed out. Check the app and try again.")
+                    throw Problem("The command timed out. Check the app and try again.")
                 }
                 try await Task.sleep(for: .milliseconds(50))
             }
