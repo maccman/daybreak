@@ -19,6 +19,39 @@ extension Item {
 }
 
 extension Conversation {
+    /// Forward a single external email. Never quote the merged timeline, notes or drafts.
+    package var forwardableEmail: Post? {
+        guard case .gmail = item.destination, !account.isEmpty,
+            item.posts.allSatisfy({ $0.mail?.teamReference == nil })
+        else { return nil }
+        let team = teamAddresses.union([account])
+        let latest = item.posts.lazy.filter { post in
+            guard let mail = post.mail else { return false }
+            return !mail.participants.isSubset(of: team)
+        }.max { $0.date < $1.date }
+        guard let mail = latest?.mail, mail.uncertainAudience != true, !mail.from.isEmpty else { return nil }
+        return latest
+    }
+
+    package func forwardDraft() -> MailDraft? {
+        guard let post = forwardableEmail, let mail = post.mail else { return nil }
+        var draft = MailDraft()
+        draft.from = account
+        let subject = (post.subject ?? item.title).singleLine
+        draft.subject = subject.lowercased().hasPrefix("fwd:") ? subject : "Fwd: " + subject
+        draft.text = """
+
+
+            ---------- Forwarded message ---------
+            From: \(mail.from)
+            Date: \(post.date.formatted())
+            Subject: \(subject)
+
+            \(post.messageText)
+            """
+        return draft
+    }
+
     /// Use the newest incoming external message, even if we replied or discussed it
     /// since. Never skip over an ambiguous sender to address a different person.
     package var latestReply: Audience? {

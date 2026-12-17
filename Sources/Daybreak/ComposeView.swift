@@ -44,6 +44,20 @@ struct ComposeView: View {
             }
         }
         .interactiveDismissDisabled()
+        .background {
+            // Commands inside a collapsed SwiftUI Menu don't receive key equivalents.
+            InboxKeyMonitor { event in
+                guard m.quickLookup == nil, m.composing?.id == draft.id, !event.isARepeat,
+                    event.modifierFlags.intersection([.command, .shift, .control, .option]) == [.command, .shift]
+                else { return false }
+                switch event.charactersIgnoringModifiers?.lowercased() {
+                case "a": attach()
+                case "c" where draft.record.update == nil: focusCc()
+                default: return false
+                }
+                return true
+            }
+        }
         .task(id: mailbox) {
             guard let mailbox else {
                 sent = RecipientHistory()
@@ -154,6 +168,7 @@ struct ComposeView: View {
         return HStack(alignment: .bottom, spacing: 10) {
             Menu {
                 Button("Attach Files…", systemImage: "paperclip", action: attach)
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
                 if draft.subject.isEmpty {
                     Button(showSubject ? "Hide Subject" : "Add Subject", systemImage: "textformat") {
                         showSubject.toggle()
@@ -281,6 +296,7 @@ struct ComposeView: View {
                 let blank = draft.isBlankReply(to: m.db.threadID(for: draft).flatMap(m.lookup))
                 Button(blank ? "Cancel" : "Save & Close", action: saveAndClose).keyboardShortcut(.cancelAction)
                 Button("Attach", systemImage: "paperclip", action: attach)
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
                 if draft.record.update == nil {
                     Menu {
                         moreActions
@@ -348,16 +364,21 @@ struct ComposeView: View {
         }
     }
 
+    private func focusCc() {
+        showCc = true
+        if draft.thread == nil { editRecipients = .cc } else { focus = .cc }
+    }
+
     @ViewBuilder private var moreActions: some View {
         if draft.cc.isEmpty {
             Button(showCc ? "Hide Cc" : "Add Cc") {
-                showCc.toggle()
                 if showCc {
-                    if draft.thread == nil { editRecipients = .cc } else { focus = .cc }
-                } else if editRecipients == .cc {
-                    editRecipients = .to
+                    showCc = false
+                    if editRecipients == .cc { editRecipients = .to }
+                } else {
+                    focusCc()
                 }
-            }
+            }.keyboardShortcut("c", modifiers: [.command, .shift])
         }
         Button {
             addRequest()

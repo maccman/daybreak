@@ -14,7 +14,6 @@ struct ConversationView: View {
     @State private var caret: TextSelection?
     @State private var restoring: Audience?
     @State private var insertionOffset: Int?
-    @State private var showingRecipients = false
     @State private var document = false
     @State private var reviewingAgent = false
     @State private var expanded = false
@@ -47,8 +46,9 @@ struct ConversationView: View {
                         systemImage: item.bucket == .closed ? "arrow.uturn.backward" : "archivebox"
                     ) {
                         m.move(item, to: item.bucket == .closed ? .needs : .closed)
-                    }.help(item.bucket == .closed ? "Reopen" : "Archive for me  E")
+                    }.help(item.bucket == .closed ? "Reopen  E" : "Archive in Daybreak  E")
                     Menu {
+                        Button(item.unread ? "Mark as Read" : "Mark as Unread") { m.toggleRead(item) }
                         if item.inInbox {
                             Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) }
                         }
@@ -65,6 +65,9 @@ struct ConversationView: View {
                             document = true
                         }
                         if !item.sample {
+                            if conversation.forwardableEmail != nil {
+                                Button("Forward Latest Email as Text…") { m.forwardEmail(item) }
+                            }
                             let saved = m.db.replyDraft(for: item)
                             if saved == nil || saved?.id != m.posting {
                                 Button(saved == nil ? "Open Full Email Editor…" : "Continue Saved Email…") {
@@ -213,10 +216,10 @@ struct ConversationView: View {
                 footer(c)
             }.background(Color.paper)
             .onChange(of: m.focusCompose, initial: true) { _, request in
-                guard request?.thread == item.id, let mode = request?.audience else { return }
+                guard let request, request.thread == item.id, let mode = request.audience else { return }
                 m.focusCompose = nil
                 reader.scrollTo("end", anchor: .bottom)
-                switchTo(mode)
+                if request.reviewRecipients { reviewRecipients(mode) } else { switchTo(mode) }
             }
             .task(id: writing) {
                 guard let writing, writing == c.suggestion?.audience else { return }
@@ -250,11 +253,17 @@ struct ConversationView: View {
         return date.formatted(date: .abbreviated, time: .omitted)
     }
 
+    // Bind the popover to the requested message even when the previous composer was Team.
+    private func reviewRecipients(_ mode: Audience) {
+        selection.select(mode)
+        m.recipientReview = .init(id: mode)
+    }
+
     private func switchTo(_ next: Audience) {
         issue = nil
         caret = nil
         insertionOffset = nil
-        showingRecipients = false
+        m.recipientReview = nil
         restoring = initialText(for: next).isEmpty ? nil : next
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.18)) { selection.select(next) }
         writing = next
@@ -319,7 +328,7 @@ struct ConversationView: View {
             }
             ComposerHeader(
                 m: m, c: c, mode: mode, reply: selection.reply(in: c),
-                recipients: recipients, showingRecipients: $showingRecipients, select: switchTo
+                recipients: recipients, review: { reviewRecipients(mode) }, select: switchTo
             ) {
                 value.wrappedValue = Conversation.ownershipNote
                 writing = .team
@@ -351,7 +360,7 @@ struct ConversationView: View {
                 }
             } else if let recipients {
                 if changed {
-                    Button("Recipients changed. Check recipients…") { showingRecipients = true }
+                    Button("Recipients changed. Check recipients…") { reviewRecipients(mode) }
                         .buttonStyle(.link).font(.callout)
                 } else if writing == mode {
                     MentionPicker(
@@ -415,14 +424,9 @@ struct ConversationView: View {
                 lineWidth: 1
             ).allowsHitTesting(false)
         }
-        .onChange(of: showingRecipients) { _, visible in
-            if visible { selection.select(mode) }
-        }
-        .popover(isPresented: $showingRecipients) {
-            RecipientPicker(m: m, c: c, mode: mode) {
-                issue = nil
-                showingRecipients = false
-                writing = mode
+        .popover(item: $m.recipientReview) { review in
+            RecipientPicker(m: m, c: c, mode: review.id) {
+                switchTo(review.id)
             }
         }
         .composerMargins()
@@ -441,7 +445,7 @@ struct ConversationView: View {
                 let live = m.db.conversation(for: current)
                 guard mode == selection.current(in: live) else { return }
                 if choose || live.recipientsChanged(for: mode) || (team && live.teamRecipients.isEmpty) {
-                    showingRecipients = true
+                    reviewRecipients(mode)
                     return
                 }
                 if let proposal {

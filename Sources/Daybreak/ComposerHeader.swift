@@ -28,7 +28,7 @@ struct ComposerHeader: View {
     let mode: Audience
     let reply: Audience?
     let recipients: ConversationRecipients?
-    @Binding var showingRecipients: Bool
+    let review: () -> Void
     let select: (Audience) -> Void
     let claim: () -> Void
 
@@ -83,9 +83,7 @@ struct ComposerHeader: View {
                     )
                     .font(.callout.weight(.medium)).foregroundStyle(.secondary).fixedSize()
                 }
-                Button {
-                    showingRecipients = true
-                } label: {
+                Button(action: review) {
                     HStack(spacing: 6) {
                         if mode == .team && reply != nil { Image(systemName: "lock.fill").font(.caption) }
                         Text(caption).lineLimit(1).truncationMode(.middle)
@@ -268,7 +266,7 @@ struct RecipientPicker: View {
                         item.setRecipients(keepRecipients ? proposed : nil, for: mode)
                     }
                     done()
-                }.buttonStyle(.borderedProminent).disabled(proposed == nil)
+                }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(proposed == nil)
             }
         }.padding(18).frame(width: 360)
     }

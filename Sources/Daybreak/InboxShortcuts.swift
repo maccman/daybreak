@@ -1,0 +1,110 @@
+import AppKit
+import DaybreakCore
+
+extension Model {
+    // Keep single keys local to the inbox. A menu key equivalent would also fire while typing.
+    func handleInboxKey(_ event: NSEvent, editor: NSText?) -> Bool {
+        guard quickLookup == nil, composing == nil, recipientReview == nil, customSnooze == nil, newAgent == nil,
+            !showKeys, error == nil,
+            event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        else { return false }
+
+        let enter = event.keyCode == 36 || event.keyCode == 76
+        let escape = event.keyCode == 53
+        if let editor, editor.isEditable {
+            guard (editor as? NSTextView)?.hasMarkedText() != true else { return false }
+            if route.page == .search, item == nil, enter, let first = active {
+                event.window?.makeFirstResponder(nil)
+                open(first.id)
+                return true
+            }
+            if escape, route.page != .people {
+                event.window?.makeFirstResponder(nil)
+                return true
+            }
+            return false
+        }
+
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        // Holding a key may scroll the list, but must never archive the next row too.
+        if event.isARepeat, ![125, 126].contains(event.keyCode), key != "j", key != "k" { return false }
+        if key == "z", let pendingSend {
+            undoSend(pendingSend.id)
+            return true
+        }
+        if firstMessage != nil {
+            guard escape else { return false }
+            leaveNewMessage()
+            return true
+        }
+        if event.characters == "?" {
+            showKeys = true
+            return true
+        }
+        if key == "c" {
+            compose()
+            return true
+        }
+        if key == "/" {
+            startSearch()
+            return true
+        }
+        guard route.page != .people else { return false }
+        if escape {
+            if route.thread == nil && route.filters != .init() {
+                route.filters = .init()
+            } else if route.thread != nil || route.page != .inbox {
+                back()
+            }
+            return true
+        }
+        if key == "z", reversal != nil {
+            undo()
+            return true
+        }
+        guard let target = active else { return false }
+        if event.keyCode == 125 || key == "j" {
+            step(1)
+        } else if event.keyCode == 126 || key == "k" {
+            step(-1)
+        } else if (enter || key == "o") && item == nil {
+            open(target.id)
+        } else {
+            // active falls back to the first row for navigation, even after a selection disappears.
+            guard (route.thread ?? selection) == target.id, let key else { return false }
+            return performThreadKey(key, shift: event.modifierFlags.contains(.shift), on: target)
+        }
+        return true
+    }
+
+    private func performThreadKey(_ key: String, shift: Bool, on item: Item) -> Bool {
+        switch key {
+        case "e": move(item, to: item.bucket == .closed ? .needs : .closed)
+        case "l" where shift: customSnooze = item
+        case "l": snooze(item, until: Snooze.tomorrow())
+        case "h" where item.bucket != .hidden: move(item, to: .hidden)
+        case "i" where shift:
+            if item.unread { toggleRead(item) }
+        case "i" where !item.inInbox || route.page.isMailSection:
+            move(item, to: item.bucket == .hidden || route.page.isMailSection ? .seeing : .needs)
+        case "u":
+            if !shift || !item.unread { toggleRead(item) }
+        case "s": edit(item.id) { $0.saved.toggle() }
+        case "p" where item.inInbox: togglePin(item)
+        case "y" where item.canSetFollowUp: setFollowUp(item, to: .yourTurn)
+        case "w" where item.canSetFollowUp: setFollowUp(item, to: .waiting)
+        case "d" where item.conversationFollowUp != nil: dismissFollowUp(item)
+        case "r", "t":
+            guard !item.isNotification else { return false }
+            focusComposer(for: item, team: key == "t")
+        case "a" where item.usesTimeline:
+            focusComposer(for: item, team: false, reviewRecipients: true)
+        case "v" where item.source == .gmail && !item.sample:
+            compose(reply: item)
+        case "f" where item.usesTimeline && !item.sample:
+            forwardEmail(item)
+        default: return false
+        }
+        return true
+    }
+}

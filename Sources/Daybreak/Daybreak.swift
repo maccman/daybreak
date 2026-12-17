@@ -264,7 +264,11 @@ struct RootView: View {
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate(ignoringOtherApps: true)
             }
-            .background { InboxKeyMonitor(handle: handle) }
+            .background {
+                InboxKeyMonitor { event in
+                    model.handleInboxKey(event, editor: event.window?.firstResponder as? NSText)
+                }
+            }
             .onDisappear { model.stop() }
             .onChange(of: model.db.unreadNotifications, initial: true) { _, count in
                 NSApp.dockTile.badgeLabel = count == 0 ? nil : String(count)
@@ -304,83 +308,10 @@ struct RootView: View {
                 }
             }
     }
-
-    private func handle(_ event: NSEvent) -> Bool {
-        guard model.quickLookup == nil, model.newMessage == nil, event.window == NSApp.mainWindow,
-            NSApp.mainWindow?.attachedSheet == nil,
-            event.modifierFlags.intersection([.command, .control, .option]).isEmpty
-        else { return false }
-        if let pending = model.pendingSend, event.charactersIgnoringModifiers?.lowercased() == "z",
-            !(NSApp.keyWindow?.firstResponder is NSText)
-        {
-            model.undoSend(pending.id)
-            return true
-        }
-        if model.firstMessage != nil {
-            if event.keyCode == 53 {
-                model.leaveNewMessage()
-                return true
-            }
-            return false
-        }
-        guard model.route.page != .people else { return false }
-        if NSApp.keyWindow?.firstResponder is NSText {
-            if model.route.page == .search && model.item == nil, [36, 76].contains(event.keyCode),
-                let first = model.active, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true
-            {
-                event.window?.makeFirstResponder(nil)
-                model.open(first.id)
-                return true
-            }
-            if event.keyCode == 53 {
-                NSApp.keyWindow?.makeFirstResponder(nil)
-                return true
-            }
-            return false
-        }
-        if event.keyCode == 53 {
-            if model.route.thread == nil && model.route.filters != .init() {
-                model.route.filters = .init()
-            } else if model.route.thread != nil || model.route.page != .inbox {
-                model.back()
-            }
-            return true
-        }
-        if model.route.page == .search && model.item == nil && ![125, 126, 36].contains(event.keyCode) { return false }
-        if event.charactersIgnoringModifiers?.lowercased() == "z", model.reversal != nil {
-            model.undo()
-            return true
-        }
-        if event.characters == "?" {
-            model.showKeys = true
-            return true
-        }
-        guard let item = model.active else { return false }
-        switch event.keyCode {
-        case 125: model.step(1)
-        case 126: model.step(-1)
-        case 36 where model.item == nil: model.open(item.id)
-        default:
-            let key = event.charactersIgnoringModifiers?.lowercased()
-            if let key, ["e", "l", "s"].contains(key), model.item == nil, model.selection != item.id { return false }
-            switch key {
-            case "j": model.step(1)
-            case "k": model.step(-1)
-            case "r", "t":
-                model.focusComposer(for: item, team: key == "t")
-            case "e": model.move(item, to: item.bucket == .closed ? .needs : .closed)
-            case "l" where event.modifierFlags.contains(.shift): model.customSnooze = item
-            case "l": model.snooze(item, until: Snooze.tomorrow())
-            case "s": model.edit(item.id) { $0.saved.toggle() }
-            default: return false
-            }
-        }
-        return true
-    }
 }
 
 /// A separate Settings window can be key while the inbox remains onscreen.
-/// Single-key inbox actions belong exclusively to the window hosting this view.
+/// Only dispatch shortcuts to the window hosting this view.
 struct InboxKeyMonitor: NSViewRepresentable {
     let handle: (NSEvent) -> Bool
 
@@ -396,7 +327,9 @@ struct InboxKeyMonitor: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
             [weak view, weak coordinator] event in
-            guard let window = view?.window, event.window === window else { return event }
+            guard let window = view?.window, event.window === window, window.isKeyWindow,
+                window.attachedSheet == nil
+            else { return event }
             return coordinator?.handle?(event) == true ? nil : event
         }
         return view
