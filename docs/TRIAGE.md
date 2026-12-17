@@ -4,7 +4,13 @@ Daybreak can classify incoming agent notifications and messages from Gmail, Slac
 
 ## How Daybreak sorts Gmail
 
-The **Priority** view of Inbox opens by default when you connect Gmail. Daybreak starts with the 20 newest Inbox conversations and every starred Inbox conversation, regardless of age. It then fills in the last 30 days of Inbox and Sent. Imported conversations appear in Priority if they're starred or if AI finds a request from the last seven days that still needs your attention. These requests also appear in **Follow-ups → Your turn**. A high relevance score alone keeps imported mail in **All**. Pin a conversation in **All** to add it to Priority. New mail and replies follow normal triage. The default shortlist shows up to 12 conversations and favors recent personal exchanges, direct requests and urgent alerts. Most Gmail threads drop out of Priority after seven days. Pinned conversations, drafts, returned snoozes and manual choices can stay longer. Other connected sources keep their normal routing. Choose **All** to see every active conversation in time order. Search includes Promotions, Hidden and Archive.
+**Priority** opens by default when you connect Gmail. Daybreak starts with the 20 newest Inbox conversations and every starred Inbox conversation, then fills in the last 30 days of Inbox and Sent. **All** shows every active conversation in time order. Search includes Promotions, Hidden and Archive.
+
+Priority shows up to 12 rows by default. An important reply can appear even when nobody needs to act. A routine reminder can stay in All even if it creates a follow-up. Completing a follow-up leaves Priority alone. Use **Not Priority** to remove a conversation from this view. Most Gmail conversations age out after seven days. Pins, stars, drafts, returned snoozes and manual choices can stay longer.
+
+Daybreak ranks recent reviewed mail, including imports, using the model’s relevance score when available. Sender history and previous replies inform ranking on your Mac. Apple’s general information label alone cannot promote an imported message. Imported mail stays local unless you explicitly review it with a cloud provider.
+
+In ranked Priority, repeated automated notices from the same authenticated sender in the same mailbox can share a row. The newest notice appears at the group’s highest position. Expand the row to see the rest. Reading, replying, archiving or correcting one conversation leaves the others separate. Unread counts include each conversation. Choose **Most recent** or **All** to see individual rows.
 
 New mail starts in **Following** unless a rule, a tracked request or your own activity takes precedence. Before AI review, Gmail categories, list headers and unsubscribe links help keep automated messages out of Priority. You can find these active messages in **All**. Words in the subject or body cannot move mail to Hidden or flag it as urgent. Your own phrase rules still apply.
 
@@ -24,7 +30,7 @@ A Gmail star on any message keeps the conversation in Priority unless you move i
 
 When Gmail supplies an [`OTP-Token` header](https://datatracker.ietf.org/doc/draft-goto-otp-token/) or the earlier [`One-Time-Code` header](https://datatracker.ietf.org/doc/html/draft-wells-origin-bound-one-time-codes-00), Daybreak skips cloud triage for that message. It saves only a flag for the header. The header also prevents automatic cold outreach filtering. The original subject and body may still contain the code. Daybreak checks the subject and full message text for recognizable passcodes before sending an excerpt. It rechecks after login or credential lookup and before a retry. Detection can still miss sensitive messages.
 
-If Settings → Triage shows that Gmail triage is paused after an upgrade from a version with keyword filters, turn Gmail on again to resume. Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, kind of email, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions.
+If Settings → Triage shows that Gmail triage is paused after an upgrade from a version with keyword filters, turn Gmail on again to resume. Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, kind of email, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions. For incoming Gmail, Gemini also scores whether the recipient would want this message in Priority. The extra question uses the same excerpt.
 
 ### Priority learning
 
@@ -32,11 +38,11 @@ For an unpinned Gmail conversation in Inbox, choose **Not Priority** or **Mark a
 
 **Undo** (Z) reverses the change and removes its influence on future mail. **Show fewer like this** or **Show more like this** gives that example twice the weight. Reading, pinning, archiving, snoozing and completing a follow-up never count as feedback.
 
-Daybreak compares incoming messages from the same sender in the same Gmail account and uses the kind of mail, such as an update or newsletter. It looks for recurring subjects by ignoring case, spacing and numbers. For example, “Build 42 succeeded” matches “Build 43 succeeded” and stays separate from “Build 44 failed”.
+Daybreak compares incoming messages from the same sender in the same Gmail account and uses the kind of mail, such as an update or newsletter. It looks for recurring subjects by ignoring case, spacing, numbers and email addresses. For example, “Build 42 succeeded” matches “Build 43 succeeded” and stays separate from “Build 44 failed”.
 
 - One example can adjust the order in Priority. Only one example per other conversation counts for each sender and kind. Opposite corrections cancel each other out.
 - Three positive votes can bring similar recent mail into Priority. Three negative votes can leave a recurring notice in All only when the subject pattern also matches and AI has identified an update or newsletter with at least 70% confidence. With Local Rules Only, unreviewed mail can move down the list.
-- Automatic demotions skip requests, ongoing exchanges, starred mail, important alerts identified by triage and explicit sorting choices. Learning leaves initial imports, archived mail and Hidden alone.
+- Three negative votes for the same pattern can lower the rank of noncritical automated requests while keeping them in Priority. Ongoing exchanges, starred mail, consequential alerts and explicit sorting choices are protected. Learning can apply to recent reviewed imports. It skips unreviewed imports, archived mail and Hidden.
 
 **Settings → Triage → Priority learning** compares corrections over the last two seven-day periods. A repeat means you corrected another conversation with the same sender, kind and subject pattern. A reversal means you corrected a placement that learning changed from the original prediction. The current impact counts conversations added to or removed from the full Priority list before the display limit. These numbers cannot tell you how many important messages went unnoticed.
 
@@ -60,6 +66,10 @@ Open **Settings → Triage → Sort with**. New inboxes offer **Gemini Decision 
 
 ### Gemini Decision 2
 
+Gemini answers a separate Priority question for incoming Gmail with both connection methods. Daybreak uses a 50% relevance threshold for personal correspondence, or 40% for a known sender or prior exchange. A substantive answer score of at least 85% also qualifies. Confident newsletter, promotion and cold pitch classifications stay out of the automatic shortlist.
+
+Automated notices need at least 50% relevance. They also need either an outstanding request score of at least 85% or a consequence score of at least 70% paired with 75% relevance or a 60% request score. Your explicit choices take precedence. Changing providers does not automatically resubmit previously reviewed mail.
+
 Choose **Google sign-in** and follow the [Cloud project and desktop client setup](GOOGLE.md#gemini-decision-2). Check the project ID, then click **Sign In with Google**. Daybreak tests a fictional message before saving the grant to Keychain. Google Cloud bills that project. Gmail sign-in stays separate. Switching from d3 unloads the local model and leaves the downloaded file on your Mac.
 
 For an [AI Studio key](https://aistudio.google.com/apikey), choose **API key** and click **Test and Save**. [Gemini API pricing](https://aistudio.google.com/docs/pricing#gemini-decision-2) applies, including the test. A successful test confirms access only. Check the project’s billing status before enabling sources. Under [Google’s unpaid service terms](https://aistudio.google.com/docs/terms#unpaid-services), reviewers may read inputs and Google may use them to improve products. Keep personal, confidential and sensitive information out of unpaid services.
@@ -82,9 +92,9 @@ Daybreak calls llama.cpp through Metal in the app. After setup, classification w
 
 For Gmail, d3 scores attention, category, kind of email, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. Only clear cold pitches leave the inbox for Promotions with d3.
 
-In Priority, your explicit choices and tracked work come first. For reviewed mail, the full d3 relevance score contributes up to six points. Action needed adds one point and time-sensitive work adds two. A prior reply from you adds one. Recency adds up to one point, declining over seven days. The most recent conversation wins a tie. Choose **Most recent** to sort by date instead.
+For Gemini and d3, the relevance score contributes up to six points. Personal correspondence gets one point. Material consequences, an established exchange with a substantive answer or request, and recency can each add up to one point. Recency declines over seven days. A tie favors the newest conversation. Pins and explicit Priority choices outrank predictions.
 
-A message needs an actionable label, at least 15% relevance and at least 80% combined probability of urgent or action needed to enter Needs you. A strong outstanding request score (at least 85%) lowers that action threshold to 70%. Other reviewed messages qualify for Priority at 50% relevance or an 85% substantive answer score. Follow-ups also requires at least 60% confidence that a request is outstanding.
+A message needs an actionable label, at least 15% relevance and at least 80% combined probability of urgent or action needed to enter Needs you. A strong outstanding request score (at least 85%) lowers that action threshold to 70%. Follow-ups also requires at least 60% confidence that a request is outstanding.
 
 ### Other cloud providers
 
@@ -143,7 +153,11 @@ Each eligible incoming thread gets a priority and category. With Gmail, the clas
 | For information | 2 | Following | Following |
 | Routine update | 1 | Following by default. Low-risk Gmail can go to Promotions or Hidden. | Following |
 
-For providers with numeric confidence scores, Daybreak uses a category at 70% confidence or higher. For cloud providers it applies priority and routing at 80% confidence or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. Separately from cold outreach, cloud providers can hide routine mail when all of these checks pass.
+For providers with numeric confidence scores, Daybreak uses a category at 70% confidence or higher. Cloud routing to Needs you or Following normally requires 80% confidence in the attention label. Priority is assessed separately.
+
+For incoming Gmail, Gemini can also route a message to Needs you and suggest a follow-up when it chooses Action needed or Time-sensitive and scores the outstanding request at least 85%. This applies to both Gemini connection methods. Sent mail still requires 80% attention confidence for a cloud follow-up.
+
+Separately from cold outreach, cloud providers can hide routine mail when all of these checks pass.
 
 - Routine and automated each score at least 95%.
 - A consequential miss scores at most 5%. A direct request and a substantive answer each score at most 10%.

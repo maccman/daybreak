@@ -619,3 +619,39 @@ import Testing
         #expect(model.rows.count == 2)
     }
 }
+
+@Test @MainActor func priorityPagesAndKeyboardStepsUseExpandableNoticeGroups() async {
+    await withInbox { m in
+        let box = Mailbox(email: "me@example.org", cursor: "1")
+        m.db.mailboxes = [box]
+        m.db.preferences.inboxLimit = 1
+        let items = (1...3).map { n in
+            let title = n == 3 ? "Other alert" : "Review build \(n)"
+            var post = Post("Builds", title, at: m.clock - Double(n), id: "m\(n)")
+            post.mail = Envelope(
+                from: "builds@example.org", to: [box.email], cc: [], replyTo: [], messageID: post.id,
+                references: [], attachments: [])
+            post.mail?.authenticated = true
+            var item = Item(
+                id: box.threadID(post.id), source: .gmail, sender: "Builds", title: title, posts: [post],
+                destination: .gmail(thread: post.id, to: "", messageID: post.id, subject: title), revision: post.id)
+            item.mailAccount = box.email
+            item.mailSignals = MailSignals(request: 0.9, response: 0, automated: 0.95, important: 0.9, priority: 0.9)
+            return item
+        }
+        m.db.items = items
+        #expect(m.rows == [items[0]] && m.priorityRemainder == 1)
+        #expect(m.priorityNotices[items[0].id] == [items[1]])
+        m.route.expandedNotices.insert(items[0].id)
+        #expect(m.rows == Array(items.prefix(2)) && m.priorityRemainder == 1)
+        m.selection = items[1].id
+        m.step(1)
+        #expect(m.rows == items && m.selection == items[2].id)
+        m.chooseScope(.all)
+        #expect(m.rows == items && m.priorityNotices.isEmpty)
+        m.openFromLookup(items[1])
+        #expect(m.inboxScope == .priority && m.rows.contains { $0.id == items[1].id })
+        #expect(m.item?.id == items[1].id && m.item?.unread == false)
+        #expect(m.lookup(items[0].id)?.unread == true)
+    }
+}

@@ -48,7 +48,7 @@ private func notice(
     #expect(impact.removed == 1 && impact.added == 0)
     #expect(focus.includes(notice(6, subject: "Deployment 6 failed"), at: now))
     #expect(focus.includes(notice(6, account: "other@example.org"), at: now))
-    #expect(focus.includes(notice(6, kind: .newsletter), at: now))
+    #expect(focus.includes(notice(6, kind: .other), at: now))
     #expect(focus.includes(notice(6, sender: "another@example.org"), at: now))
     let data = try JSONEncoder().encode(db.priorityCorrections)
     let text = String(decoding: data, as: UTF8.self)
@@ -103,7 +103,7 @@ private func notice(
     #expect(InboxFocus(db).includes(notice(3), at: now))
 }
 
-@Test func positiveSenderPreferenceDecaysAndNeverBoostsBackfillOrOtherAccounts() {
+@Test func positiveSenderPreferenceDecaysAndAppliesToReviewedImportsInTheSameAccount() {
     var db = Inbox()
     let box = Mailbox(email: "me@example.org", cursor: "1")
     db.mailboxes = [box]
@@ -124,7 +124,11 @@ private func notice(
     corrected.correctPriority(fresh, to: false, at: now)
     #expect(PriorityMetrics(corrected, from: now, until: now + day).unwantedByLearning == 1)
     fresh.initialGmailImport = true
-    #expect(!focus.includes(fresh, at: now))
+    #expect(focus.includes(fresh, at: now))
+    var unreviewed = fresh
+    unreviewed.mailSignals = nil
+    #expect(!focus.includes(unreviewed, at: now))
+    #expect(!focus.includes(fresh, at: now + 8 * day))
     fresh.initialGmailImport = nil
     for age in [31.0, 61, 90] {
         let later = now + age * day
@@ -172,4 +176,80 @@ private func notice(
     db.correctPriority(mail, to: true, at: now)
     let event = try #require(db.priorityCorrections?.last)
     #expect(event.baseline && event.personalized)
+}
+
+@Test func priorityWeighsConsequencesAndKeepsRoutineNoticesInAll() {
+    var item = notice(1)
+    item.mailSignals = MailSignals(
+        request: 0.1, response: 0.04, automated: 0.99, important: 0.9, priority: 0.8, kind: .update, kindConfidence: 0.9
+    )
+    for imported in [true, false] {
+        item.initialGmailImport = imported
+        #expect(item.isPriority(at: now))
+        var routine = item
+        routine.mailSignals?.important = 0.1
+        #expect(!routine.isPriority(at: now) && routine.inInbox)
+        routine.mailSignals?.kind = .newsletter
+        #expect(!routine.isPriority(at: now))
+        var request = item
+        request.mailSignals = .init(request: 0.95, response: 0, automated: 0.91, important: 0.5, priority: 0.6)
+        #expect(request.isPriority(at: now))
+        request.mailSignals?.priority = 0.2
+        #expect(!request.isPriority(at: now))
+        request.pinned = true
+        #expect(request.isPriority(at: now))
+    }
+}
+
+@Test func priorityGroupsOnlyRelatedAuthenticatedNoticesAndKeepsEveryThread() {
+    var older = notice(1, subject: "Order 422 pending after 2 hours")
+    older.posts[0].mail?.authenticated = true
+    older.posts[0].date = now - 3600
+    var newer = notice(2, subject: "Order 422 pending after 4 hours")
+    newer.posts[0].mail?.authenticated = true
+    let other = notice(3, subject: "Order 422 completed")
+    let list = PriorityList([older, other, newer])
+    #expect(list.rows == [newer, other])
+    #expect(list.related[newer.id] == [older])
+    #expect(list.visible(limit: 1, expanded: []) == [newer])
+    #expect(list.visible(limit: 1, expanded: [newer.id]) == [newer, older])
+    for protect: (inout Item) -> Void in [
+        { $0.pinned = true }, { $0.priorityOverride = true }, { $0.draft = "My draft" },
+        { $0.mailAccount = "other@example.org" }, { $0.posts[0].mail?.authenticated = false },
+        {
+            $0.posts[0].mail?.hints = .init(
+                promoted: false, list: false, automated: true, important: false, starred: true)
+        },
+        { $0.posts.insert(Post("Me", "Checking", mine: true), at: 0) },
+        { $0.mailSignals?.kind = .other }, { $0.title = "Order 422 failed after 4 hours" },
+    ] {
+        var copy = newer
+        protect(&copy)
+        #expect(PriorityList([older, copy]).rows.count == 2)
+    }
+    var signup = newer
+    signup.title = "Registration for one@example.org"
+    older.title = "Registration for two@example.org"
+    #expect(PriorityList([signup, older]).rows.count == 1)
+}
+
+@Test func repeatedFeedbackLowersSimilarAutomatedRequestsWithoutHidingWork() {
+    var db = Inbox()
+    db.items = (1...4).map { id in
+        var item = notice(id, subject: "Account review \(id)")
+        item.mailSignals = .init(
+            request: 0.91, response: 0.02, automated: 0.95, important: 0.6, priority: 0.7,
+            kind: .update, kindConfidence: 0.9)
+        item.initialGmailImport = true
+        item.bucket = id == 4 ? .needs : .seeing
+        return item
+    }
+    for i in 0..<3 {
+        #expect(db.correctPriority(db.items[i], to: false, at: now) == true)
+    }
+    var next = db.items[3]
+    let focus = InboxFocus(db)
+    #expect(focus.includes(next, at: now) && focus.assess(next, at: now).adjustment < 0)
+    next.mailSignals?.important = 0.95
+    #expect(focus.assess(next, at: now).adjustment == 0)
 }

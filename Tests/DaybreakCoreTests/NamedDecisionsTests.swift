@@ -24,6 +24,7 @@ private let mail = """
 
 private let geminiMail = """
     {"answers":{
+      "priority":{"type":"noul","noul":0.88,"confidence":0.88},
       "request":{"type":"noul","noul":0.997,"confidence":0.997},
       "attention":{"type":"choice","choice":"action","confidence":0.95,"probabilities":{"action":0.95,"urgent":0.05}},
       "response":{"type":"noul","noul":0.004,"confidence":0.996},
@@ -137,10 +138,10 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
             let questions = try #require(body["questions"].value as? [String: Any])
             #expect(
                 Set(questions.keys) == [
-                    "attention", "category", "kind", "request", "response", "automated", "important",
+                    "attention", "category", "kind", "request", "response", "automated", "important", "priority",
                 ])
             #expect(body["questions"]["kind"]["criteria"]["update"].text == MailKind.update.instruction)
-            for name in ["request", "response", "automated", "important"] {
+            for name in ["request", "response", "automated", "important", "priority"] {
                 let question = body["questions"][name]
                 #expect(question["type"].text == "noul" && !question["instructions"].text.isEmpty)
                 #expect(question["criteria"].value == nil)
@@ -151,13 +152,49 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
     #expect(
         result.signals
             == MailSignals(
-                request: 0.997, response: 0.004, automated: 0, important: 1, kind: .other, kindConfidence: 0.95))
+                request: 0.997, response: 0.004, automated: 0, important: 1, priority: 0.88, kind: .other,
+                kindConfidence: 0.95))
     #expect(db.apply(result, for: candidate) == true)
     #expect(db.items[0].bucket == .needs && db.items[0].reason == "Gemini · Action needed")
     #expect(db.items[0].followUpRevision == db.items[0].revision)
     let incomplete = Decisions(transport: Transport { _ in Data(report.utf8) })
     await #expect(throws: DecisionError.invalid) {
         try await incomplete.classify(candidate, credential: .key("synthetic"))
+    }
+}
+
+@Test(arguments: [TriageEngine.gemini, .geminiOAuth])
+func geminiStrongRequestsReachFollowUpsDespiteSplitAttention(_ engine: TriageEngine) throws {
+    for (attention, confidence, priority) in [(InboxDecision.Attention.action, 0.49, 3), (.urgent, 0.79, 4)] {
+        var db = namedInbox(engine)
+        db.items[0].initialGmailImport = true
+        let input = try #require(db.candidate(db.items[0]))
+        let decision = InboxDecision(
+            attention: attention, category: .review, confidence: confidence, categoryConfidence: 0.91,
+            signals: MailSignals(request: 0.85, response: 0, priority: 0.2))
+        #expect(db.apply(decision, for: input) == true)
+        let item = db.items[0]
+        #expect(item.bucket == .needs && item.priority == priority)
+        #expect(item.awaitingMe && !item.isPriority(at: .now))
+        #expect(item.decision == decision)
+    }
+}
+
+@Test func lowConfidenceRoutingRequiresBothGeminiActionAndAStrongRequest() throws {
+    for (engine, attention, request) in [
+        (TriageEngine.gemini, InboxDecision.Attention.action, 0.849),
+        (.geminiOAuth, .information, 0.99), (.gemini, .routine, 0.99),
+        (.jev, .action, 0.99), (.api, .urgent, 0.99),
+    ] {
+        var db = namedInbox(engine)
+        db.items[0].initialGmailImport = true
+        let input = try #require(db.candidate(db.items[0]))
+        let decision = InboxDecision(
+            attention: attention, category: .review, confidence: 0.79, categoryConfidence: 0.91,
+            signals: MailSignals(request: request, response: 0))
+        #expect(db.apply(decision, for: input) == true)
+        let item = db.items[0]
+        #expect(item.bucket == .seeing && !item.awaitingMe && !item.isPriority(at: .now))
     }
 }
 
@@ -379,4 +416,53 @@ func namedProviderFailuresStayLocalAndIdentifyTheCorrectProvider(_ engine: Triag
             #"{"installed":{"client_id":"test.apps.googleusercontent.com","client_secret":"sample","project_id":"test-cloud"}}"#
                 .utf8))
     #expect(client.projectID == "test-cloud")
+}
+
+@Test func geminiOnlyAsksForPriorityOnIncomingMailAndRequiresAValidScore() throws {
+    var evidence = DecisionInput.Evidence(source: "Gmail", subject: "Review", message: "Here is the draft.")
+    evidence.sent = true
+    let body = try JSON(data: JSONEncoder().encode(NamedDecisions.Gemini(evidence)))
+    #expect(body["questions"]["priority"].value == nil)
+    #expect(body["questions"]["request"]["instructions"].text == MailSignals.sentRequestQuestion)
+    let negative = geminiMail.replacingOccurrences(of: "\"noul\":0.88", with: "\"noul\":0.12")
+    let decoded = try NamedDecisions.decode(Data(negative.utf8), mail: true, expectsPriority: true)
+    #expect(decoded.signals?.priority == 0.12)
+    for invalid in [
+        mail, geminiMail.replacingOccurrences(of: "\"noul\":0.88", with: "\"noul\":1.1"),
+        geminiMail.replacingOccurrences(of: "\"noul\":0.88", with: "\"choice\":\"yes\""),
+    ] {
+        #expect(throws: DecisionError.invalid) {
+            try NamedDecisions.decode(Data(invalid.utf8), mail: true, expectsPriority: true)
+        }
+    }
+}
+
+@Test(arguments: [TriageEngine.gemini, .geminiOAuth])
+func priorityCanLeadWithAnImportedReplyWithoutAnOpenTask(_ engine: TriageEngine) throws {
+    var db = namedInbox(engine, count: 2)
+    db.items[0].initialGmailImport = true
+    db.items[0].posts.insert(Post("You", "Could you send the details?", mine: true), at: 0)
+    let reply = try #require(db.candidate(db.items[0]))
+    let signature = try #require(db.candidate(db.items[1]))
+    let answer = InboxDecision(
+        attention: .information, category: .other, confidence: 0.47, categoryConfidence: 0.35,
+        signals: MailSignals(request: 0.04, response: 0.97, automated: 0.02, important: 0.86, priority: 0.87))
+    let automated = InboxDecision(
+        attention: .action, category: .decision, confidence: 0.94, categoryConfidence: 0.91,
+        signals: MailSignals(request: 0.95, response: 0, automated: 0.94, important: 0.89, priority: 0.93))
+    #expect(db.apply(answer, for: reply) == true)
+    #expect(db.apply(automated, for: signature) == true)
+    let now = Date.now
+    #expect(db.items[0].decision == nil && !db.items[0].awaitingMe)
+    #expect(db.items[1].awaitingMe)
+    #expect(db.filtered(priorityAt: now).map(\.id) == [reply.id, signature.id])
+    let score = db.items[0].priorityRank(at: now)
+    db.items[0].followUpRevision = db.items[0].revision
+    db.items[0].bucket = .needs
+    db.items[0].priority = 4
+    #expect(db.items[0].priorityRank(at: now) == score)
+    #expect(db.filtered(priorityAt: now).map(\.id) == [reply.id, signature.id])
+    #expect(db.correctPriority(db.items[0], to: false, at: now) == true)
+    #expect(db.filtered(priorityAt: now).map(\.id) == [signature.id])
+    #expect(db.filtered().count == 2)
 }

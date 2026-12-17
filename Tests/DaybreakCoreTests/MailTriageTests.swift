@@ -553,7 +553,7 @@ private func existingInbox() throws -> Inbox {
     }
 }
 
-@Test func importedPriorityRequiresARecentOutstandingRequestOrExplicitChoice() throws {
+@Test func importedPriorityUsesRelevanceIndependentlyOfFollowUpState() throws {
     let box = Mailbox(email: "me@example.org", cursor: "1")
     var mail = try box.localItem(incoming())
     mail.posts[0].mail?.authenticated = true
@@ -569,23 +569,26 @@ private func existingInbox() throws -> Inbox {
     #expect(!focus.includes(db.items[0], at: mail.date))
     var info = db
     #expect(info.apply(prediction(action: 0.05, waiting: 0.03, priority: 0.99), for: input) == true)
-    #expect(!focus.includes(info.items[0], at: mail.date))
+    #expect(focus.includes(info.items[0], at: mail.date))
+    #expect(!info.items[0].awaitingMe)
     #expect(db.apply(prediction(action: 0.99, waiting: 0.99, priority: 0.99), for: input) == true)
     #expect(db.items[0].inInbox && db.items[0].awaitingMe)
     #expect(focus.includes(db.items[0], at: mail.date))
     #expect(!focus.includes(db.items[0], at: mail.date - 1))
     #expect(!focus.includes(db.items[0], at: mail.date + 7 * 86400 + 1))
     for change: (inout Item) -> Void in [
-        { $0.ignoredSuggestion = $0.revision }, { $0.priorityOverride = false },
-        { $0.followUpRevision = "stale" }, { $0.posts[0].mine = true },
+        { $0.priorityOverride = false }, { $0.posts[0].mine = true },
         { $0.bucket = .later }, { $0.bucket = .closed }, { $0.historyOnly = true },
     ] {
         var item = db.items[0]
         change(&item)
         #expect(!focus.includes(item, at: mail.date))
     }
+    db.items[0].ignoredSuggestion = db.items[0].revision
+    db.items[0].followUpRevision = nil
+    #expect(!db.items[0].awaitingMe && focus.includes(db.items[0], at: mail.date))
     db.items[0].receiveTeamReply(isNew: false)
-    #expect(!focus.includes(db.items[0], at: mail.date))
+    #expect(focus.includes(db.items[0], at: mail.date))
     db.items[0].receiveTeamReply()
     #expect(focus.includes(db.items[0], at: mail.date))
 }
