@@ -16,21 +16,51 @@ extension Item {
             || reason == "Request for you" || reason == "Reply ready for review"
     }
 
-    // Use the full model score for ordering. Explicit choices outrank
-    // predictions. Only unscored mail falls back to delivery metadata.
+    private var priorExchange: Bool { posts.contains(where: \.mine) }
+
+    // Use the same evidence for imported and new messages. Sender history
+    // stays on the Mac. A task assignment is not a relevance score.
+    private func relevant(_ signals: MailSignals, score: Double) -> Bool {
+        if (signals.kindConfidence ?? 0) >= 0.7,
+            signals.kind == .newsletter || signals.kind == .promotion || signals.kind == .outreach
+        {
+            return false
+        }
+        // Apple uses a binary flag for all non-routine mail. Avoid flooding
+        // Priority with generic correspondence during a historical import.
+        if decision?.categorical == true && initialGmailImport == true {
+            return signals.possibleRequest || signals.possibleAnswer
+                || (priorExchange && !signals.isAutomatedNotice && score >= 0.5)
+        }
+        guard signals.isAutomatedNotice else {
+            let familiar = priorExchange || knownCorrespondent == true
+            return score >= (familiar ? 0.4 : 0.5) || signals.possibleAnswer
+        }
+        // Automated mail needs a concrete ask or a material consequence.
+        // On-device providers don't estimate consequences separately.
+        guard let important = signals.important else {
+            return signals.worthSeeing
+                && (decision?.categorical != true || signals.possibleRequest || signals.possibleAnswer)
+        }
+        return score >= 0.5
+            && (signals.possibleRequest || (important >= 0.7 && (score >= 0.75 || signals.request >= 0.6)))
+    }
+
     package func priorityRank(at now: Date) -> Double {
         if pinned == true { return 12 }
         guard source == .gmail, !sample else { return Double(priority * 2) }
         if priorityOverride == true || keepInPriority { return 11 }
         let freshness = 1 - min(1, max(0, now.timeIntervalSince(date) / (7 * 86400)))
-        let exchange = posts.contains(where: \.mine)
-        if let score = mailSignals?.priority {
-            // Six points for relevance, up to two for urgency and one each
-            // for an established exchange and recency.
-            return 6 * score + Double(max(0, priority - 2)) + (exchange ? 1 : 0) + freshness
+        if let signals = mailSignals, let score = signals.priority {
+            let personal = signals.isAutomatedNotice ? 0.0 : 1.0
+            // A substantive reply gets more of the thread boost than a courtesy acknowledgment.
+            let exchange = priorExchange ? max(signals.request, signals.response, signals.important ?? 0) : 0
+            return 6 * score + (signals.important ?? 0) + personal + exchange + freshness
         }
-        if bucket == .needs { return Double(priority * 2) + freshness }
-        if exchange || mailSignals?.possibleAnswer == true { return 6 + freshness }
+        if priorExchange || mailSignals?.possibleAnswer == true { return 6 + freshness }
+        if let signals = mailSignals {
+            return 5 * (signals.important ?? 0) + signals.request + freshness
+        }
         if hasAutomationHints { return 1 + freshness }
         return (mailRoute == .correspondence ? 4 : 3) + freshness
     }
@@ -42,27 +72,35 @@ extension Item {
         if isNotification, reportAttention == .fyi, bucket == .seeing { return keepInPriority }
         guard source == .gmail, !sample else { return true }
         if let priorityOverride { return priorityOverride }
-        let recentIncoming = posts.last?.mine == false && now.timeIntervalSince(date) <= 7 * 86400
-        if initialGmailImport == true {
-            // Use the same outstanding request as Follow-ups, including its revision
-            // and dismissal checks. Relevance or a sender hint alone isn't enough.
-            return userPriority || (recentIncoming && date <= now && followUpRevision == revision && awaitingMe)
+        if userPriority { return true }
+        if initialGmailImport != true {
+            if keepInPriority { return true }
+            if let mail = posts.last?.mail, mail.authenticated == true,
+                team.contains(mail.from), let account = mailAccount, mail.to.contains(account),
+                now.timeIntervalSince(date) < 3 * 86400
+            {
+                return true
+            }
         }
-        if keepInPriority { return true }
-        if let mail = posts.last?.mail, mail.authenticated == true,
-            team.contains(mail.from), let account = mailAccount, mail.to.contains(account),
-            now.timeIntervalSince(date) < 3 * 86400
-        {
-            return true
+        guard posts.last?.mine == false, initialGmailImport != true || date <= now,
+            now.timeIntervalSince(date) <= 7 * 86400
+        else { return false }
+        if let signals = mailSignals {
+            if let score = signals.priority { return relevant(signals, score: score) }
+            // Older results and providers without a dedicated Priority question.
+            if signals.possibleAnswer || (signals.important ?? 0) >= 0.8 { return true }
+            if decision?.actionable == true && (decision?.confidence ?? 0) >= 0.8 { return true }
         }
-        guard recentIncoming else { return false }
-        if bucket == .needs { return true }
-        if let signals = mailSignals, signals.priority != nil { return signals.worthSeeing }
-        if let decision, decision.confidence >= 0.8, decision.actionProbability == nil {
-            return decision.signals?.possibleAnswer == true || (decision.signals?.important ?? 0) >= 0.8
-        }
-        if posts.contains(where: \.mine) { return true }
+        if priorExchange { return true }
+        guard initialGmailImport != true else { return false }
+        if let decision, decision.actionProbability == nil, decision.confidence >= 0.8 { return decision.actionable }
         return !hasAutomationHints && mailRoute != .mixed && mailRoute != .bulk
+    }
+}
+
+extension MailSignals {
+    var isAutomatedNotice: Bool {
+        (automated ?? 0) >= 0.5 || (kind == .update && (kindConfidence ?? 0) >= 0.7)
     }
 }
 
@@ -92,8 +130,10 @@ package struct InboxFocus: Equatable, Sendable {
             return Assessment(
                 included: choice, reason: choice ? "Marked as Priority by you" : "Removed from Priority by you")
         }
-        guard !learning.isEmpty, item.initialGmailImport != true, !item.keepInPriority, item.bucket == .seeing,
-            now.timeIntervalSince(item.date) <= 7 * 86400, let mail = item.posts.last?.mail,
+        guard !learning.isEmpty, !item.keepInPriority, item.posts.last?.mine == false,
+            item.initialGmailImport != true || item.mailSignals != nil,
+            item.initialGmailImport != true || item.date <= now, now.timeIntervalSince(item.date) <= 7 * 86400,
+            let mail = item.posts.last?.mail,
             !team.contains(mail.from)
         else { return original }
         let match = learning.match(item, at: now)
@@ -103,22 +143,29 @@ package struct InboxFocus: Equatable, Sendable {
             let include = original.included || match.score >= 3
             guard include else { return original }
             return Assessment(
-                included: true, adjustment: min(1.5, match.score * 0.5),
+                included: true, adjustment: min(1.5, match.score * 0.5, 10.5 - item.priorityRank(at: now)),
                 reason: "You’ve prioritized similar mail from this sender")
         }
 
-        // A sender preference can lower rank slightly. Only a repeated subject pattern
-        // on a reviewed notice can remove it from Priority. Never demote conversations,
-        // consequential mail, or a possible request or answer.
         let signals = item.mailSignals
         guard original.included, item.posts.count == 1, mail.references.isEmpty,
-            mail.hints?.important != true, item.priority <= 2,
+            mail.hints?.important != true, item.decision?.attention != .urgent
+        else { return original }
+        // Repeated corrections can move a noncritical automated request
+        // down the list. Never remove a possible request on that basis.
+        if match.pattern <= -3, item.priorityKind == .update, let consequence = signals?.important,
+            consequence < 0.8, (signals?.request ?? 0) >= 0.6, (signals?.response ?? 0) < 0.3,
+            item.decision?.category != .blocker
+        {
+            return Assessment(included: true, adjustment: -1.5, reason: "You’ve removed similar mail from Priority")
+        }
+        guard item.priority <= 2,
             item.decision?.actionable != true, item.decision?.category != .blocker,
             (signals?.important ?? 0) < 0.3, (signals?.request ?? 0) < 0.3, (signals?.response ?? 0) < 0.3
         else { return original }
         let recurring =
-            match.pattern <= -3 && signals?.kind == item.mailKind
-            && (signals?.kindConfidence ?? 0) >= 0.7 && [.update, .newsletter].contains(item.mailKind)
+            match.pattern <= -3 && signals?.kind == item.priorityKind
+            && (signals?.kindConfidence ?? 0) >= 0.7 && [.update, .newsletter].contains(item.priorityKind)
         return Assessment(
             included: !recurring, adjustment: max(match.pattern < 0 ? -1.5 : -0.3, match.score * 0.5),
             reason: "You’ve removed similar mail from Priority")
@@ -141,5 +188,64 @@ package struct InboxFocus: Equatable, Sendable {
 
     private func baseline(_ item: Item, at now: Date) -> Bool {
         return item.isPriority(at: now, team: team)
+    }
+}
+
+/// Group related notices only after ranking. The newest notice represents
+/// the group in the highest-ranked slot. Each conversation keeps its own ID.
+package struct PriorityList {
+    package private(set) var rows = [Item]()
+    package private(set) var related = [String: [Item]]()
+
+    private struct Key: Hashable {
+        let account: String
+        let sender: String
+        let pattern: String
+
+        init?(_ item: Item) {
+            guard item.canCorrectPriority, item.priorityOverride == nil, !item.keepInPriority,
+                !item.hasMailWorkInProgress, item.requestRouting == nil,
+                item.mailSignals?.isAutomatedNotice == true,
+                let account = item.mailAccount, let mail = item.posts.last?.mail, !mail.from.isEmpty,
+                mail.authenticated == true, mail.hasPasscodeHeader != true,
+                item.posts.allSatisfy({ !$0.mine && $0.mail?.from == mail.from && $0.mail?.teamReference == nil }),
+                let pattern = item.subjectPattern
+            else { return nil }
+            self.account = account
+            sender = mail.from.lowercased()
+            self.pattern = pattern
+        }
+    }
+
+    package init(_ ranked: [Item], groupNotices: Bool = true) {
+        guard groupNotices else {
+            rows = ranked
+            return
+        }
+        var positions = [Key: Int]()
+        var groups = [Int: [Item]]()
+        for item in ranked {
+            if let key = Key(item) {
+                if let position = positions[key] {
+                    groups[position, default: []].append(item)
+                    continue
+                }
+                positions[key] = rows.count
+            }
+            rows.append(item)
+        }
+        for (position, others) in groups {
+            let ordered = ([rows[position]] + others).sorted { $0.date > $1.date }
+            rows[position] = ordered[0]
+            related[ordered[0].id] = Array(ordered.dropFirst())
+        }
+    }
+
+    package func visible(limit: Int, expanded: Set<String>) -> [Item] {
+        let page = rows.prefix(limit)
+        guard !expanded.isEmpty else { return limit >= rows.count ? rows : Array(page) }
+        return page.flatMap { item in
+            expanded.contains(item.id) ? [item] + (related[item.id] ?? []) : [item]
+        }
     }
 }

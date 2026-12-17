@@ -94,10 +94,12 @@ func recentGmailResumesNewestFirstAndLetsLiveMailJumpTheQueue(triage: Bool) asyn
         appleIntelligence: { evidence in
             reviewed.withLock { $0.append(evidence.subject) }
             let request = evidence.subject == "Recordt22"
-            return AppleTriage.Review(
+            let initial = AppleTriage.Review(
                 purpose: .correspondence, outstanding: request, attention: request ? .action : .information,
                 category: "Review"
             ).decision(mail: true)
+            let check: AppleTriage.Disposition = request ? .directRequest : .personalReply
+            return check.verifying(initial)
         },
         credential: { _ in
             Issue.record("Unexpected cloud review")

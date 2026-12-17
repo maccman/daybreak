@@ -37,12 +37,19 @@ extension Item {
         return mail.from.lowercased()
     }
 
+    // A reviewed alert keeps the same feedback history when its task state changes.
+    var priorityKind: MailKind {
+        if mailSignals?.isAutomatedNotice == true, mailSignals?.kind == .update { return .update }
+        return mailKind
+    }
+
     // Match recurring notices across order/build numbers. Keep the differing words in
     // "build failed" and "build passed". Never add raw subjects or bodies to history.
-    fileprivate var subjectPattern: String? {
+    var subjectPattern: String? {
         let subject = posts.last?.subject ?? title
         guard subject != "(No subject)", subject.contains(where: \.isLetter) else { return nil }
-        let normalized = subject.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let normalized = subject.lowercased().split(whereSeparator: \.isWhitespace)
+            .map { $0.contains("@") ? "@" : String($0) }.joined(separator: " ")
             .replacingOccurrences(of: "[0-9]+", with: "#", options: .regularExpression)
         return Data(normalized.utf8).sha256Hex
     }
@@ -78,7 +85,7 @@ struct PriorityLearning: Equatable, Sendable {
 
     func match(_ item: Item, at now: Date) -> Match {
         guard !history.isEmpty, let account = item.mailAccount, let sender = item.learningSender,
-            let examples = history[Key(account: account, sender: sender, kind: item.mailKind)]
+            let examples = history[Key(account: account, sender: sender, kind: item.priorityKind)]
         else { return Match() }
         let pattern = item.subjectPattern
         var result = Match()
@@ -118,7 +125,7 @@ extension Inbox {
             baseline: old?.baseline ?? uncorrected.isPriority(at: now, team: focus.team),
             personalized: old?.personalized ?? focus.includes(uncorrected, at: now),
             repeated: old?.repeated ?? focus.learning.match(current, at: now).repeated,
-            sender: sender, kind: current.mailKind, pattern: sender == nil ? nil : current.subjectPattern)
+            sender: sender, kind: current.priorityKind, pattern: sender == nil ? nil : current.subjectPattern)
         history.removeAll { $0 == old || $0.weight(at: now) == 0 }
         history.append(example)
         priorityCorrections = Array(history.suffix(500))

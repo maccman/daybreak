@@ -30,12 +30,13 @@ package struct MailSignals: Codable, Equatable, Sendable {
     // Old inboxes have only the two request hints. Missing evidence can never hide mail.
     var automated: Double?
     var important: Double?
-    // A separate, local-only score for inclusion in Priority, independent of category confidence.
+    // A separate score for inclusion in Priority, independent of category confidence.
     var priority: Double?
     // Older classifications predate the separate Gmail kind question.
     var kind: MailKind?
     var kindConfidence: Double?
     var distinguishesPromotions: Bool?
+    var applePriorityChecked: Bool?
 
     var lowRisk: Bool {
         guard let automated, let important else { return false }
@@ -109,6 +110,8 @@ package struct DecisionInput: Equatable, Sendable {
         var requestQuestion: String { sent ? MailSignals.sentRequestQuestion : MailSignals.requestQuestion }
         package var gmailContext: String?
         package var previousMessage: String?
+        // Only the on-device Apple review can reuse a previous classification.
+        var unverifiedAppleDecision: InboxDecision?
         private enum CodingKeys: String, CodingKey { case source, subject, message }
 
         package init(source: String, subject: String, message: String) {
@@ -190,6 +193,7 @@ package struct DecisionInput: Equatable, Sendable {
         // The classifiers already judge the recipient's obligation. On sent
         // mail the recipient is someone else. Omit inbox-specific context.
         if source == .gmail && engine.runsOnMac && !sent {
+            if engine == .appleIntelligence { excerpted.unverifiedAppleDecision = item.unverifiedAppleDecision }
             var hints = [String]()
             if let mail = post.mail?.hints {
                 if mail.promoted { hints.append("Gmail promotions") }
@@ -290,6 +294,11 @@ extension Inbox {
             items[index] = item
             return true
         }
+        // Gemini can be confident there's an outstanding request even when
+        // it's uncertain which attention label fits. Keep the original scores.
+        let strongGeminiRequest =
+            item.source == .gmail && (input.engine == .gemini || input.engine == .geminiOAuth)
+            && result.actionable && result.signals?.possibleRequest == true
         if result.signals?.kind == .outreach, (result.signals?.kindConfidence ?? 0) >= 0.85,
             item.canBeColdOutreach,
             !MailRoute.protectFromOutreach(subject: input.evidence.subject, message: input.evidence.message),
@@ -319,7 +328,7 @@ extension Inbox {
                 item.priority = max(item.priority, result.attention == .urgent ? 4 : 3)
                 item.reason = provider + " · " + result.label
             }
-        } else if result.confidence >= 0.8 && item.requestRouting == nil {
+        } else if (result.confidence >= 0.8 || strongGeminiRequest) && item.requestRouting == nil {
             switch result.attention {
             case .urgent, .action:
                 item.bucket = .needs
@@ -343,7 +352,7 @@ extension Inbox {
             // revision. Local keywords and manual bucket moves never qualify.
             let confidence = input.engine.runsOnMac ? result.actionProbability ?? 0 : result.confidence
             let waiting =
-                item.bucket == .needs && result.actionable && confidence >= 0.70
+                item.bucket == .needs && result.actionable && (confidence >= 0.70 || strongGeminiRequest)
                 && (result.signals?.request ?? 0) >= 0.60
             item.followUpRevision = waiting ? item.revision : nil
         }
@@ -599,7 +608,8 @@ package struct Decisions: Sendable {
             return try NamedDecisions.decode(data, mail: mail)
         case .gemini, .geminiOAuth:
             let data = try await fetch(NamedDecisions.Gemini(evidence), api: api, credential: credential)
-            return try NamedDecisions.decode(data, mail: mail)
+            return try NamedDecisions.decode(
+                data, mail: mail, expectsPriority: NamedDecisions.Gemini.asksPriority(evidence))
         }
     }
 

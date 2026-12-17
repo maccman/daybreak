@@ -97,6 +97,9 @@ func cloudSentMailIsASeparateRevocablePermission(_ engine: TriageEngine) async t
     var allowed = db
     #expect(allowed.apply(review(), for: input) == true)
     #expect(allowed.items[0].followUps.map(\.section) == [.waiting])
+    var uncertain = db
+    #expect(uncertain.apply(review(action: 0.79, request: 0.99), for: input) == true)
+    #expect(uncertain.items[0].followUps.isEmpty)
     for change: (inout Inbox) -> Void in [
         { $0.preferences.reviewSentMail = false }, { $0.mailboxes[0].localAutomationOnly = true },
         { $0.items[0].posts[0].mail?.hasPasscodeHeader = true },
