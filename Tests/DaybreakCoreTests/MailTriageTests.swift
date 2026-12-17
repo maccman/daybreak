@@ -573,6 +573,7 @@ private func existingInbox() throws -> Inbox {
     #expect(db.apply(prediction(action: 0.99, waiting: 0.99, priority: 0.99), for: input) == true)
     #expect(db.items[0].inInbox && db.items[0].awaitingMe)
     #expect(focus.includes(db.items[0], at: mail.date))
+    #expect(!focus.includes(db.items[0], at: mail.date - 1))
     #expect(!focus.includes(db.items[0], at: mail.date + 7 * 86400 + 1))
     for change: (inout Item) -> Void in [
         { $0.ignoredSuggestion = $0.revision }, { $0.priorityOverride = false },

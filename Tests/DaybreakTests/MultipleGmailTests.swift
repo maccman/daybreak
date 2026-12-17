@@ -138,6 +138,11 @@ private final class FakeGmail: Sendable {
         #expect(model.mailReview != single)
         model.db.setPaused(true, for: second.id)
         #expect(model.mailReview == single)
+        var future = try #require(model.db.items.first { $0.mailAccount == first.email })
+        future.posts[0].date = model.clock + 86400
+        future.destination = .gmail(thread: "future", to: future.correspondent, messageID: "", subject: future.title)
+        model.merge([future], arrivals: [], initial: true)
+        #expect(model.decisions.count == 0)
         // Stop on the main actor before the classifier starts.
         await model.prepareMail()
         #expect(model.decisions.count == 1)

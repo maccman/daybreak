@@ -10,6 +10,11 @@ extension Model {
     struct MailReview: Equatable {
         let engine: TriageEngine
         let accounts: Set<String>
+
+        func includes(_ item: Item, in window: ClosedRange<Date>) -> Bool {
+            guard let account = item.mailAccount else { return false }
+            return accounts.contains(account) && window.contains(item.date)
+        }
     }
 
     // A full scan is needed on launch, enable, resume or recovery, even if Gmail
@@ -22,16 +27,25 @@ extension Model {
         return MailReview(engine: db.preferences.triage, accounts: Set(ready.map(\.email)))
     }
 
-    private var reviewStart: Date { clock.addingTimeInterval(-30 * 86400) }
+    // A batch can arrive between UI clock ticks. Capture the actual end once
+    // per scan so newly downloaded threads qualify, but future timestamps don't.
+    private var reviewWindow: ClosedRange<Date> {
+        let end = Date.now
+        return end.addingTimeInterval(-30 * 86400)...end
+    }
 
     func prepareMail() async {
         // Stop must survive a new sync. Starting a manual subset must not
         // change the task identity and enqueue the rest of the inbox.
         guard let review = mailReview, decisions.existingMail?.stopped != true else { return }
-        let inputs = await db.existingMail(contacts: [], automaticSince: reviewStart)
-            .filter { review.accounts.contains($0.account ?? "") }
-        guard !Task.isCancelled, review == mailReview, !inputs.isEmpty else { return }
-        try? triageExistingMail(inputs, automatic: true)
+        let window = reviewWindow
+        let inputs = await db.existingMail(contacts: [], automaticSince: window.lowerBound)
+        guard !Task.isCancelled, review == mailReview else { return }
+        let eligible = inputs.filter { input in
+            guard let item = lookup(input.id) else { return false }
+            return review.includes(item, in: window)
+        }
+        if !eligible.isEmpty { try? triageExistingMail(eligible, automatic: true) }
     }
 
     // Render the local inbox before attempting any Keychain or network access.
@@ -465,9 +479,9 @@ extension Model {
         if let review = mailReview, decisions.existingMail?.stopped != true {
             // The 30-day download mixes imported threads with live arrivals.
             // Only the first page of the connection has batch.initial set.
+            let window = reviewWindow
             let history = eligible.subtracting(delivered).compactMap(lookup).filter {
-                $0.initialGmailImport == true && $0.date >= reviewStart
-                    && review.accounts.contains($0.mailAccount ?? "")
+                $0.initialGmailImport == true && review.includes($0, in: window)
             }
             .sorted { $0.date > $1.date }
             let inputs = history.compactMap { db.candidate($0) }

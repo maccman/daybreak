@@ -9,6 +9,7 @@ struct ExistingMailTriage: View {
     @State private var problem: String?
 
     private var running: Bool { m.decisions.existingMail?.running == true }
+    private var coolingDown: Bool { m.decisions.retryAfter > m.clock }
     private var provider: String {
         let engine = m.db.preferences.triage
         return engine.decisionAPI?.displayName ?? engine.agent?.rawValue ?? "this Mac"
@@ -64,21 +65,30 @@ struct ExistingMailTriage: View {
                 let skipped = candidates.count { m.decisions.wasRefused($0) }
                 let waiting = candidates.count - skipped
                 VStack(alignment: .leading, spacing: 3) {
-                    if waiting == 0 {
+                    if candidates.isEmpty {
                         Text("No existing mail awaiting triage")
-                    } else {
+                    } else if waiting > 0 {
                         Text(
                             waiting == 1 ? "1 conversation awaiting triage" : "\(waiting) conversations awaiting triage"
                         )
-                        Text(
-                            m.decisions.existingMail?.stopped == true
-                                ? "Triage stopped" : "Existing mail triage is idle"
-                        )
-                        .foregroundStyle(.secondary)
                     }
                     if skipped > 0 {
-                        Text("Apple Intelligence skipped \(skipped). You can retry them manually.")
-                            .foregroundStyle(.secondary)
+                        Text(
+                            skipped == 1
+                                ? "Apple Intelligence skipped 1 conversation"
+                                : "Apple Intelligence skipped \(skipped) conversations"
+                        )
+                    }
+                    if !candidates.isEmpty {
+                        Group {
+                            if m.decisions.existingMail?.stopped == true {
+                                Text("Triage stopped")
+                            } else if coolingDown {
+                                Text("Triage paused after an error")
+                            } else if waiting > 0 {
+                                Text("Existing mail triage is idle")
+                            }
+                        }.foregroundStyle(.secondary)
                     }
                     if let pass = m.decisions.existingMail, pass.sorted > 0 {
                         Text("Last run · \(pass.sorted) sorted · \(pass.hidden) hidden").foregroundStyle(.secondary)
@@ -88,6 +98,7 @@ struct ExistingMailTriage: View {
                 Spacer()
                 if !candidates.isEmpty {
                     Button(waiting == 0 ? "Retry Skipped Mail…" : "Triage Existing Mail…") { review = candidates }
+                        .disabled(coolingDown)
                 }
             } else {
                 ProgressView().controlSize(.small)

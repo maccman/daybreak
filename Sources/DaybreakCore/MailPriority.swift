@@ -46,7 +46,7 @@ extension Item {
         if initialGmailImport == true {
             // Use the same outstanding request as Follow-ups, including its revision
             // and dismissal checks. Relevance or a sender hint alone isn't enough.
-            return userPriority || (recentIncoming && followUpRevision == revision && awaitingMe)
+            return userPriority || (recentIncoming && date <= now && followUpRevision == revision && awaitingMe)
         }
         if keepInPriority { return true }
         if let mail = posts.last?.mail, mail.authenticated == true,
