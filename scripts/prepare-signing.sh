@@ -35,6 +35,15 @@ app=build/Daybreak.app
 codesign --verify --strict --deep "$app"
 plist="$app/Contents/Info.plist"
 check() { test "$(plutil -extract "$1" raw "$plist")" = "$2" || { echo "Unexpected $1" >&2; exit 1; }; }
+if [[ -n "${CI_BUILD_NUMBER:-}" ]]; then
+  # CI ships a test app with updates off. Verify its identity before replacing
+  # its plist with the release configuration from the tagged source.
+  check CFBundleIdentifier org.daybreak.inbox
+  check CFBundleExecutable Daybreak
+  check DaybreakRepository maccman/daybreak
+  check CFBundleVersion "$CI_BUILD_NUMBER"
+  ./scripts/write-info-plist.sh "$VERSION" "$BUILD_NUMBER"
+fi
 check CFBundleIdentifier org.daybreak.inbox
 check CFBundleExecutable Daybreak
 check CFBundleShortVersionString "$VERSION"

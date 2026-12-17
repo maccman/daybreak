@@ -39,7 +39,10 @@ fi
 cd build
 files=()
 if ((zip)); then
-  ditto -c -k --sequesterRsrc --keepParent Daybreak.app "$stem.zip"
+  # Test archives must contain only Daybreak.app, without __MACOSX sidecars.
+  resources=--sequesterRsrc
+  if [[ "$identity" == "-" && -z "${UPDATE_REPOSITORY:-}" ]]; then resources=--norsrc; fi
+  ditto -c -k "$resources" --keepParent Daybreak.app "$stem.zip"
   files+=("$stem.zip")
 fi
 if ((dmg)); then

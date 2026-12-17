@@ -2,16 +2,16 @@
 
 ## Automatic releases
 
-Merging a pull request into `maccman/daybreak` on `main` schedules a patch release once [Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml) passes on the merged commit. The workflow also runs on PRs and direct pushes. Its 14-day test builds have automatic updates turned off.
+Merging a pull request into `maccman/daybreak` on `main` schedules a patch release once [Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml) passes on the merged commit. Swift tests and release packaging run in parallel on separate Macs. Both jobs must pass. The workflow also runs on PRs and direct pushes. Its 14-day test builds have automatic updates turned off.
 
 [Schedule release](https://github.com/maccman/daybreak/actions/workflows/schedule-release.yml) checks the successful main push against GitHub's merged PR record. It ignores direct pushes, PR test builds, stale commits and previously tagged commits. If several PRs land before CI finishes, the newest passing main build includes the earlier merges. Once a tag exists, its version is reserved even while signing is in progress.
 
 The scheduler increments the highest stable tag by one patch, for example `v0.8.0` to `v0.8.1`. Each component ranges from 0 to 999. Patch 999 rolls over to the next minor version. `scripts/version.sh` computes the Sparkle build number as `major × 1,000,000 + minor × 1,000 + patch + 1`. Run `./scripts/next-release.sh` from an up-to-date checkout with all tags to preview the decision without writing to GitHub.
 
-[Release](https://github.com/maccman/daybreak/actions/workflows/release.yml) runs entirely in Daybreak. Three GitHub-hosted Macs handle the build, Apple signing and publication separately.
+[Release](https://github.com/maccman/daybreak/actions/workflows/release.yml) runs entirely in Daybreak. Three GitHub-hosted Macs handle build preparation, Apple signing and publication separately.
 
-1. The build job checks the tag, main history, exact commit's CI result and version order. It runs the tests and builds an app without signing secrets.
-2. The signing job validates the archive and app settings, stamps the source revision, and signs, notarizes and staples the app and DMG. Official builds require the configured Apple team.
+1. The first job checks the tag, main history and version order. It retrieves the app from the successful `ci.yml` push to `main` for the exact tagged commit. It verifies GitHub's artifact digest and the ZIP checksum. PR builds are ineligible.
+2. The signing job checks the archive paths, signature, bundle identity and CI build number. It applies the tagged version, build number and update settings, verifies them and stamps the source revision before importing the Apple identity. It then signs, notarizes and staples the app and DMG. Official builds require the configured Apple team.
 3. The publishing job verifies both packages, signs and verifies the Sparkle update and compares all four asset digests with GitHub before publishing the draft as latest.
 
 ### Scheduling credentials
@@ -30,7 +30,9 @@ git pull --ff-only
 
 If scheduling failed before a tag was created, rerun **Schedule release** for the current passing main commit. If the tag exists, rerun **Release** on that tag. A retry can reuse an unpublished workflow draft targeting that exact commit. Inspect any other draft manually. Never move a published tag or rerun an older version after a newer release has shipped.
 
-Run `./scripts/test-release.sh` to exercise scheduling and draft checks against a temporary local repository and stubbed GitHub calls.
+If the main build is missing or expired, or main CI needed multiple attempts, Release tests and rebuilds from the tag without signing credentials. It still requires successful main CI. A provenance or digest mismatch stops the release. Investigate the mismatch before retrying.
+
+Run `./scripts/test-release.sh` to exercise scheduling, artifact selection and draft checks against a temporary local repository and stubbed GitHub calls. On Daybreak CI this also checks the actual test ZIP through signing preparation without Apple credentials.
 
 ## Update signing
 
