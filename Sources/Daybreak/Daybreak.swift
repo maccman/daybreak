@@ -245,6 +245,7 @@ struct RootView: View {
                 }
             }
             .sheet(item: replySheet) { draft in ComposeView(m: model, draft: draft) }
+            .sheet(item: $model.customSnooze) { item in SnoozeSheet(m: model, item: item) }
             .sheet(item: $model.newAgent) { source in NewChat(m: model, agent: source) }
             .sheet(isPresented: $model.showKeys) { KeysView() }
             .alert("Daybreak", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } }))
@@ -368,7 +369,8 @@ struct RootView: View {
             case "r", "t":
                 model.focusComposer(for: item, team: key == "t")
             case "e": model.move(item, to: item.bucket == .closed ? .needs : .closed)
-            case "l": model.move(item, to: .later, until: model.tomorrow())
+            case "l" where event.modifierFlags.contains(.shift): model.customSnooze = item
+            case "l": model.snooze(item, until: Snooze.tomorrow())
             case "s": model.edit(item.id) { $0.saved.toggle() }
             default: return false
             }
