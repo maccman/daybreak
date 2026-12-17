@@ -97,11 +97,11 @@ Choose **Manage → Disconnect and Remove Data** to remove a credential, local i
 
 ## Conversation photos
 
-Daybreak checks for a custom photo set in **People → … → Choose Photo**, then a unique Apple Contacts match if enabled, then your own Google profile or a saved Google contact. It can also match photos by email address in Google’s **Other contacts**. Daybreak uses **Other contacts** only for photos. A person listed there can appear in suggestions independently if you’ve emailed them. Google may have no photo for a sender.
+Daybreak checks for a custom photo set in **People → … → Choose Photo**, then a unique Apple Contacts match if authorized, then your own Google profile or a saved Google contact. It can also match photos by email address in Google’s **Other contacts**. Daybreak uses **Other contacts** only for photos. A person listed there can appear in suggestions independently if you’ve emailed them. Google may have no photo for a sender.
 
 For an existing connection, choose **Settings → Connections → Gmail → Manage → Reconnect** and allow Other contacts. Daybreak refreshes Google contacts when you connect or open the app. Use **Manage → Refresh Contacts** to refresh manually.
 
-Apple Contacts photos are off by default, even if macOS already allows access. Turn on **Settings → Connections → Use photos from Apple Contacts** to match photos locally. If macOS blocks access, check **System Settings → Privacy & Security → Contacts**. Turning the switch off clears local photo matches and leaves Google Contacts and macOS permissions unchanged.
+Official releases ask for Apple Contacts access when you connect your first account. If you already have an account, the request can appear when you first open the upgraded app. Daybreak only asks if macOS has no previous decision. Change access in **System Settings → Privacy & Security → Contacts**. If you previously turned off Apple Contacts photos in Daybreak, that choice still applies even when macOS allows access. Local builds, Preview and sample-only inboxes skip Apple Contacts. Google Contacts permissions are separate.
 
 Daybreak automatically looks up BIMI logos for incoming Gmail messages that pass DMARC and have no contact photo. Messages imported before this feature need their headers refreshed by Gmail sync before they qualify. This lookup can reveal the sender domain and request time to outside services. See [privacy and limitations](../SECURITY.md#brand-logos). Daybreak shows initials when a logo is unavailable.
 

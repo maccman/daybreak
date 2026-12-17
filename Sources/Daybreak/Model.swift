@@ -243,7 +243,8 @@ import SwiftUI
     @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
 
     init(
-        folder: URL = LocalPaths.support, contactPermission: ContactPhotoPermission = .init(),
+        folder: URL = LocalPaths.support,
+        contactPermission: ContactPhotoPermission? = ContactPhotoPermission.production(),
         summaries: SummaryQueue = SummaryQueue(), access: AccountAccess = AccountAccess(),
         semantic: SemanticSearch? = nil, decisions: DecisionQueue? = nil
     ) {
@@ -286,12 +287,12 @@ import SwiftUI
     }
 
     var useMacPhotos: Bool {
-        get { db.preferences.useMacPhotos == true }
-        set {
-            db.preferences.useMacPhotos = newValue
-            photos.updateLocalAccess(enabled: newValue)
-            if newValue { Task { await photos.requestLocalPhotos() } }
-        }
+        photos.supportsAppleContacts && db.preferences.useMacPhotos != false && !db.connections.isEmpty
+    }
+
+    func refreshContactPhotos() async {
+        photos.updateLocalAccess(enabled: useMacPhotos)
+        if appActive { await photos.requestLocalPhotos() }
     }
 
     func scheduleSave() {

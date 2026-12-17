@@ -317,10 +317,12 @@ struct RootView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 model.becameActive()
-                model.photos.updateLocalAccess(enabled: model.useMacPhotos)
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                 model.appActive = false
+            }
+            .task(id: model.useMacPhotos ? model.appActive : nil) {
+                await model.refreshContactPhotos()
             }
             .task(id: model.nextRefresh) { await model.waitForRefresh() }
             .task(id: model.mailReview) { await model.prepareMail() }

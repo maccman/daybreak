@@ -1,5 +1,4 @@
 import AppKit
-import Contacts
 import DaybreakCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -162,35 +161,27 @@ struct Connections: View {
                     }
                 }
             } footer: {
-                if !m.db.mailboxes.isEmpty {
-                    Text(
-                        "External AI lets agents and cloud triage share mail with providers. Choose what they can do in Agents and Triage. On-device sorting works either way."
-                    )
-                } else {
+                if m.db.mailboxes.isEmpty {
                     Text("Daybreak stores credentials in Keychain.")
-                }
-            }
-
-            Section {
-                Toggle("Use photos from Apple Contacts", isOn: $m.useMacPhotos)
-                if !m.restoringGmail
-                    && m.db.activeMailboxes.contains(where: {
-                        !m.keychainRequired.contains($0.id) && m.photos.google[$0.email]?.hasOtherContactsAccess != true
-                    })
-                {
-                    Text("For photos of unsaved senders, choose Gmail → Manage → Reconnect and allow Other contacts.")
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Sender photos")
-            } footer: {
-                if m.useMacPhotos && m.photos.localAccess != .authorized {
-                    Text("Allow Daybreak to access Contacts in System Settings → Privacy & Security → Contacts.")
-                }
-                if !m.db.mailboxes.isEmpty {
-                    Text(
-                        "For missing photos, Daybreak looks up authenticated sender domains with Google Public DNS. Brand certificate hosts can see your IP address and when you view mail."
-                    )
+                } else {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(
+                            "External AI lets agents and cloud triage share mail with providers. Choose what they can do in Agents and Triage. On-device sorting works either way."
+                        )
+                        if !m.restoringGmail
+                            && m.db.activeMailboxes.contains(where: {
+                                !m.keychainRequired.contains($0.id)
+                                    && m.photos.google[$0.email]?.hasOtherContactsAccess != true
+                            })
+                        {
+                            Text(
+                                "For photos of unsaved senders, choose Gmail → Manage → Reconnect and allow Other contacts."
+                            )
+                        }
+                        Text(
+                            "For missing photos, Daybreak looks up authenticated sender domains with Google Public DNS. Brand certificate hosts can see your IP address and when you view mail."
+                        )
+                    }
                 }
             }
 

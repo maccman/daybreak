@@ -206,7 +206,7 @@ package struct Preferences: Codable, Sendable {
     package var messageHooks: [String: MessageHook]?
     package var agent: Source = .claude
     package var paths: [String: String] = [:]
-    // Missing in inboxes written when Apple Contacts was automatic. Only true opts in.
+    // Preserve explicit opt-outs from the retired Apple Contacts switch. Missing means no prior choice.
     package var useMacPhotos: Bool?
     // Inboxes from before automatic summaries default to the on-device experience.
     package var automaticSummaries: Bool?

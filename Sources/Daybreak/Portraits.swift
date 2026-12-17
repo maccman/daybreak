@@ -63,6 +63,16 @@ private enum Thumbnails {
 
 @MainActor
 struct ContactPhotoPermission {
+    // Only prepare-signing.sh stamps the official app. Local release builds can
+    // have the same bundle ID, and Preview can also be built with optimizations.
+    static func production(in info: [String: Any]? = Bundle.main.infoDictionary) -> Self? {
+        guard info?["CFBundleIdentifier"] as? String == "org.daybreak.inbox",
+            let revision = info?["DaybreakSourceRevision"] as? String,
+            revision.utf8.count == 40, revision.allSatisfy(\.isHexDigit)
+        else { return nil }
+        return Self()
+    }
+
     var status: () -> CNAuthorizationStatus = { CNContactStore.authorizationStatus(for: .contacts) }
     var request: () async throws -> Bool = { try await CNContactStore().requestAccess(for: .contacts) }
 }
@@ -86,7 +96,9 @@ struct ContactPhotoPermission {
     var loading: Bool { google.values.contains(where: \.loading) }
     private(set) var revision = 0
     private(set) var localAccess: CNAuthorizationStatus?
-    private let permission: ContactPhotoPermission
+    var supportsAppleContacts: Bool { permission != nil }
+    private let permission: ContactPhotoPermission?
+    private var requestedLocalAccess = false
     @ObservationIgnored private var jobs = [String: Task<Void, Never>]()
     @ObservationIgnored private var cache = NSCache<NSString, NSImage>()
     @ObservationIgnored private var logos: [String: (expires: Date, task: Task<Data?, Never>)] = [:]
@@ -100,7 +112,7 @@ struct ContactPhotoPermission {
     }
     private let base: URL
     init(
-        folder: URL, permission: ContactPhotoPermission,
+        folder: URL, permission: ContactPhotoPermission?,
         loadLogo: @escaping @Sendable (String) async -> Data? = BrandLogo.load
     ) {
         self.permission = permission
@@ -143,16 +155,17 @@ struct ContactPhotoPermission {
         rebuildDirectory()
     }
 
-    // Only the switch can trigger a prompt. Activation just refreshes a prior opt-in.
     func requestLocalPhotos() async {
-        guard localAccess == .notDetermined else { return }
+        // A system prompt can itself cause the app to resign and regain focus.
+        guard let permission, localAccess == .notDetermined, !requestedLocalAccess, !Task.isCancelled else { return }
+        requestedLocalAccess = true
         _ = try? await permission.request()
-        guard localAccess != nil else { return }  // Switched off while the prompt was open.
+        guard localAccess != nil else { return }  // Last account disconnected while the prompt was open.
         updateLocalAccess(enabled: true)
     }
 
     func updateLocalAccess(enabled: Bool) {
-        let status = enabled ? permission.status() : nil
+        let status = enabled ? permission?.status() : nil
         guard status != localAccess else { return }
         let wasAuthorized = localAccess == .authorized
         localAccess = status
