@@ -36,14 +36,14 @@ extension Model {
 
     /// Capture only the fields this action changed. A team reply, snooze wake or agent
     /// can change the same revision in the background, so check each value before restoring.
-    func undoableEdit<each Value: Equatable>(
-        _ item: Item, removingRule: UUID? = nil, fields: repeat WritableKeyPath<Item, each Value>,
+    func undoableEdit<each Value: Equatable & Sendable>(
+        _ item: Item, removingRule: UUID? = nil, fields: repeat (WritableKeyPath<Item, each Value> & Sendable),
         change: (inout Item) -> Void
     ) -> Reversal {
         var updated = item
         change(&updated)
-        var restores: [@MainActor (inout Item) -> Bool] = []
-        @MainActor func record<T: Equatable>(_ field: WritableKeyPath<Item, T>) {
+        var restores: [@Sendable (inout Item) -> Bool] = []
+        func record<T: Equatable & Sendable>(_ field: WritableKeyPath<Item, T> & Sendable) {
             let before = item[keyPath: field]
             let after = updated[keyPath: field]
             guard before != after else { return }
@@ -70,8 +70,8 @@ extension Model {
         }
     }
 
-    func change<Value: Equatable>(
-        _ item: Item, _ field: WritableKeyPath<Item, Value>, to value: Value, notice: String
+    func change<Value: Equatable & Sendable>(
+        _ item: Item, _ field: WritableKeyPath<Item, Value> & Sendable, to value: Value, notice: String
     ) {
         guard let current = visibleItem(item.id), current.revision == item.revision,
             current[keyPath: field] == item[keyPath: field], value != current[keyPath: field]
