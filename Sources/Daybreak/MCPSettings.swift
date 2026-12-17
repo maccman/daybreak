@@ -393,7 +393,7 @@ private struct MCPSetupSheet: View {
             }
         } else {
             Text(
-                "This app can use the mailboxes already enabled under Mailbox access. Turn them off there to try samples only."
+                "This app can use mailboxes enabled under MCP access. Turn them off to try samples only."
             ).fontWeight(.medium)
         }
         Text(

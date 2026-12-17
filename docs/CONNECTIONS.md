@@ -16,7 +16,7 @@ With **Settings → General → Check for messages → Automatically**, Daybreak
 
 Choose **Manually** to check only on request. On upgrade, manual sync stays manual and fixed intervals become **Automatically**.
 
-Additional mailboxes start with external AI automation disabled. Allow it for each address under **Connections → External AI** before enabling cloud or CLI triage or setting up a [new mail agent](MCP.md#run-an-agent-on-new-mail). On-device sorting follows your Gmail triage preferences and continues when you turn off external automation.
+Additional mailboxes start with **MCP & cloud triage** turned off in **Connections**. Turn it on for an address to allow [MCP access and new mail agents](MCP.md#run-an-agent-on-new-mail) configured in **Agents** and cloud or CLI providers configured in **Triage**. On-device sorting works either way.
 
 Daybreak opens the local inbox before reading credentials. If macOS requires Keychain approval, choose **Allow Access** in the inbox or press ⌘R for **Sync Now**. You can continue reading local conversations while sync waits.
 

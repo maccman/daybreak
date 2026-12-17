@@ -49,6 +49,8 @@ struct Connections: View {
     @State private var selected: Setup?
     @State private var removing: Connection?
     @State private var openingInbox = false
+    @State private var accountInfo = false
+    private let accessWidth: CGFloat = 130
     @Environment(\.dismiss) private var dismiss
 
     func externalAutomation(for connection: Connection) -> Binding<Bool> {
@@ -101,8 +103,9 @@ struct Connections: View {
                 ProgressView().controlSize(.small)
             }
             if let account {
-                Toggle("External AI for \(account)", isOn: externalAutomation(for: connection))
-                    .labelsHidden().frame(width: 82)
+                Toggle("MCP access and cloud triage for \(account)", isOn: externalAutomation(for: connection))
+                    .labelsHidden().frame(width: accessWidth)
+                    .help("Use the permissions set in Agents and the cloud provider selected in Triage.")
             }
             Menu("Manage") {
                 if !m.paused(connection) {
@@ -136,6 +139,27 @@ struct Connections: View {
         }.padding(.vertical, 3)
     }
 
+    private var accountDetails: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("MCP & cloud triage").font(.headline)
+            Text(
+                "Apps can use this mailbox through MCP with the permissions you set in Agents. Cloud triage sends excerpts to your provider. On-device sorting works either way."
+            )
+            Divider()
+            Text("Sender photos").font(.headline)
+            if !m.restoringGmail
+                && m.db.activeMailboxes.contains(where: {
+                    !m.keychainRequired.contains($0.id) && m.photos.google[$0.email]?.hasOtherContactsAccess != true
+                })
+            {
+                Text("For photos of unsaved senders, choose Manage → Reconnect and allow Other contacts.")
+            }
+            Text(
+                "For brand logos, Daybreak checks sender domains with Google Public DNS. Certificate hosts can see your IP address and when you view mail."
+            )
+        }.padding(16).frame(width: 320).fixedSize(horizontal: false, vertical: true)
+    }
+
     var body: some View {
         Form {
             Section {
@@ -153,34 +177,21 @@ struct Connections: View {
                 }.fixedSize()
             } header: {
                 HStack(spacing: 12) {
-                    Text("Accounts")
+                    HStack(spacing: 6) {
+                        Text("Accounts")
+                        if !m.db.mailboxes.isEmpty {
+                            Button("About mailbox access and sender photos", systemImage: "info.circle") {
+                                accountInfo = true
+                            }
+                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                            .help("About mailbox access and sender photos")
+                            .popover(isPresented: $accountInfo) { accountDetails }
+                        }
+                    }
                     Spacer()
                     if !m.db.mailboxes.isEmpty {
-                        Text("External AI").frame(width: 82)
+                        Text("MCP & cloud triage").frame(width: accessWidth)
                         Color.clear.frame(width: 92, height: 1)
-                    }
-                }
-            } footer: {
-                if m.db.mailboxes.isEmpty {
-                    Text("Daybreak stores credentials in Keychain.")
-                } else {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(
-                            "External AI lets agents and cloud triage share mail with providers. Choose what they can do in Agents and Triage. On-device sorting works either way."
-                        )
-                        if !m.restoringGmail
-                            && m.db.activeMailboxes.contains(where: {
-                                !m.keychainRequired.contains($0.id)
-                                    && m.photos.google[$0.email]?.hasOtherContactsAccess != true
-                            })
-                        {
-                            Text(
-                                "For photos of unsaved senders, choose Gmail → Manage → Reconnect and allow Other contacts."
-                            )
-                        }
-                        Text(
-                            "For missing photos, Daybreak looks up authenticated sender domains with Google Public DNS. Brand certificate hosts can see your IP address and when you view mail."
-                        )
                     }
                 }
             }
@@ -189,8 +200,7 @@ struct Connections: View {
                 Section {
                     TextField("Slack search", text: $m.db.preferences.slackSearch, prompt: Text("to:me"))
                         .textFieldStyle(.roundedBorder)
-                } footer: {
-                    Text("This query controls which Slack messages appear in your inbox.")
+                        .help("Choose which Slack messages appear in your inbox.")
                 }
             }
         }.sheet(
@@ -263,7 +273,7 @@ struct AccountSheet: View {
             if source == .gmail {
                 if reconnecting == nil, !m.db.mailboxes.isEmpty {
                     Text(
-                        "Choose another Google account. Its mail will appear in the same inbox. Cloud triage and agents on new mail are off for this account until you allow them in Connections."
+                        "Mail from this account will appear in the same inbox. MCP access and cloud triage are off by default."
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 }

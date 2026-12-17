@@ -157,7 +157,7 @@ private struct MessageHookSettings: View {
                 HStack(spacing: 12) {
                     Text("Samples")
                     Spacer()
-                    MailboxAccess(m: m, label: "Sample mailbox access", account: Inbox.sampleAccount)
+                    MailboxAccess(m: m, label: "MCP access for samples", account: Inbox.sampleAccount)
                         .labelsHidden().frame(width: 160)
                     Color.clear.frame(width: 149, height: 1)
                 }
@@ -166,7 +166,7 @@ private struct MessageHookSettings: View {
             HStack(spacing: 12) {
                 Text("Gmail")
                 Spacer()
-                Text("Mailbox access").frame(width: 160, alignment: .leading)
+                Text("MCP access").frame(width: 160, alignment: .leading)
                 Text("On new mail").frame(width: 119, alignment: .leading)
                 Color.clear.frame(width: 18, height: 1)
             }
@@ -192,7 +192,7 @@ private struct AgentMailbox: View {
             HStack(spacing: 12) {
                 Text(verbatim: box.email).lineLimit(1).truncationMode(.middle).help(box.email)
                 Spacer()
-                MailboxAccess(m: m, label: "Mailbox access for \(box.email)", account: account, available: available)
+                MailboxAccess(m: m, label: "MCP access for \(box.email)", account: account, available: available)
                     .labelsHidden().frame(width: 160)
                 Picker(
                     "On new mail for \(box.email)",
@@ -243,7 +243,7 @@ private struct AgentMailbox: View {
             }
             if !available {
                 HStack {
-                    Text(m.db.paused(box.id) ? "Sync paused" : "External AI off").foregroundStyle(.secondary)
+                    Text(m.db.paused(box.id) ? "Sync paused" : "MCP & cloud triage off").foregroundStyle(.secondary)
                     Button("Connections…") { m.settingsSection = .connections }
                 }
             } else if let hook {

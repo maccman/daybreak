@@ -89,7 +89,7 @@ struct SkillsView: View {
                 Text("Daybreak inbox")
             } footer: {
                 Text(
-                    "Connect your app and choose mailbox access in Settings → Agents. Installing a skill grants no access."
+                    "Connect your app and choose MCP access in Settings → Agents. Installing a skill grants no access."
                 )
             }
             Section {
