@@ -146,8 +146,16 @@ private func appleInbox() -> Inbox {
     for _ in 0..<200 where queue.count > 0 { try await Task.sleep(for: .milliseconds(5)) }
     #expect(queue.count == 0 && queue.issue == nil && queue.skippedCount == 0)
     #expect(queue.existingMail?.sorted == 1 && queue.existingMail?.remaining == 0)
+    #expect(queue.existingMail?.refused == 1 && queue.wasRefused(inputs[0]))
     #expect(db.items[0].decision == nil && db.items[0].inInbox)
     #expect(db.items[1].awaitingMe)
+    try queue.submitExistingMail(
+        [inputs[0]], automatic: true, current: db.isCurrent, deliver: { _, _ in Issue.record("Unexpected retry") })
+    #expect(queue.count == 0)
+    try queue.submitExistingMail(
+        [inputs[0]], current: db.isCurrent, deliver: { _, _ in Issue.record("Unexpected decision") })
+    #expect(queue.count == 1)
+    queue.stopExistingMail()
 }
 
 @Test @MainActor func appleUnavailableLeavesLocalRoutingAndAllowsRetry() async throws {

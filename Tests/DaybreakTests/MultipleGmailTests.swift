@@ -116,6 +116,39 @@ private final class FakeGmail: Sendable {
     try await run(model, server, first, second)
 }
 
+@Test @MainActor func localCatchUpTracksEachAvailableAccountAndHonorsStop() async throws {
+    try await withMailboxes { model, _, first, second in
+        for i in model.db.items.indices {
+            model.db.items[i].posts[0].date = model.clock
+        }
+        for engine in [TriageEngine.api, .claude] {
+            model.db.preferences.selectTriage(engine)
+            model.db.preferences.triageSources = [.gmail]
+            #expect(model.mailReview == nil)
+            await model.prepareMail()
+            #expect(model.decisions.count == 0)
+        }
+
+        model.db.preferences.selectTriage(.onDevice)
+        model.db.preferences.triageSources = [.gmail]
+        model.keychainRequired.insert(second.id)
+        let single = try #require(model.mailReview)
+        #expect(single.accounts == [first.email])
+        model.keychainRequired.remove(second.id)
+        #expect(model.mailReview != single)
+        model.db.setPaused(true, for: second.id)
+        #expect(model.mailReview == single)
+        // Stop on the main actor before the classifier starts.
+        await model.prepareMail()
+        #expect(model.decisions.count == 1)
+        model.decisions.stopExistingMail()
+        model.db.setPaused(false, for: second.id)
+        #expect(model.mailReview?.accounts == [first.email, second.email])
+        await model.prepareMail()
+        #expect(model.decisions.count == 0)
+    }
+}
+
 @Test @MainActor func freshInboxLeavesEarlierFilesAndCredentialsUntouched() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

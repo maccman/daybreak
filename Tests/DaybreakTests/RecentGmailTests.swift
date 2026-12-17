@@ -5,7 +5,8 @@ import Testing
 @testable import Daybreak
 @testable import DaybreakCore
 
-@Test @MainActor func recentGmailResumesNewestFirstAndLetsLiveMailJumpTheQueue() async throws {
+@Test(arguments: [false, true]) @MainActor
+func recentGmailResumesNewestFirstAndLetsLiveMailJumpTheQueue(triage: Bool) async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let total = 1016
@@ -79,11 +80,39 @@ import Testing
     #expect(history.arrivals.isEmpty && history.mailbox.processed == 8)
     #expect(Set(history.items.map(\.id)) == Set((20..<28).map { box.threadID("t\($0)") }))
     #expect(history.mailbox.remaining == total - 21 - 8)
+    // Simulate an upgrade with an enabled provider, unsorted local mail, and
+    // an unfinished 30-day download. No subsequent settings change is needed.
+    if triage {
+        model.db.preferences.selectTriage(.appleIntelligence)
+        model.db.preferences.triageSources = [.gmail]
+    }
     model.save()
     model.stop()
 
-    let restored = Model(folder: folder, access: access)
+    let reviewed = Mutex<[String]>([])
+    let queue = DecisionQueue(
+        appleIntelligence: { evidence in
+            reviewed.withLock { $0.append(evidence.subject) }
+            let request = evidence.subject == "Recordt22"
+            return AppleTriage.Review(
+                purpose: .correspondence, outstanding: request, attention: request ? .action : .information,
+                category: "Review"
+            ).decision(mail: true)
+        },
+        credential: { _ in
+            Issue.record("Unexpected cloud review")
+            throw DecisionError.noKey
+        })
+    let restored = Model(folder: folder, access: access, decisions: queue)
     defer { restored.stop() }
+    #expect(restored.mailReview == nil)
+    restored.restoringGmail = false
+    await restored.prepareMail()
+    #expect(queue.count == (triage ? 27 : 0))
+    if triage {
+        #expect(queue.existingMail?.processing == 1)
+        #expect(queue.existingMail?.waiting == 26)
+    }
     #expect(restored.nextImport == history.mailbox.nextBatch)
     let mixed = try await sync(restored)
     #expect(mixed.items.first?.id == box.threadID("t998") && mixed.arrivals == [box.threadID("t998")])
@@ -92,6 +121,14 @@ import Testing
         let batch = try await sync(restored)
         #expect(batch.arrivals.isEmpty && batch.items.count <= 8)
     }
+    for _ in 0..<1000 where queue.count > 0 { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(queue.count == 0)
+    let subjects = reviewed.withLock { $0 }
+    let expected = Set((0..<total).filter { $0 < 20 || $0 % 4 != 0 }.map { "Recordt\($0)" })
+    #expect(Set(subjects) == (triage ? expected : []))
+    #expect(subjects.count == Set(subjects).count)
+    await restored.prepareMail()
+    #expect(queue.count == 0)
     restored.save()
     let saved = try restored.store.load()
     let complete = try #require(saved.mailboxes.first)
@@ -103,8 +140,9 @@ import Testing
     #expect(restored.rows.contains { $0.id == box.threadID("t1015") })
     #expect(!restored.rows.contains { $0.id == box.threadID("t1012") })
     restored.chooseScope(.priority)
-    #expect(Set(restored.rows.map(\.id)) == Set(["t5", "t45", "old", "t998"].map(box.threadID)))
-    #expect(restored.overview.priorityUnread == 4)
+    let priority = ["t5", "t45", "old", "t998"] + (triage ? ["t22"] : [])
+    #expect(Set(restored.rows.map(\.id)) == Set(priority.map(box.threadID)))
+    #expect(restored.overview.priorityUnread == priority.count)
     let historical = try #require(restored.lookup(box.threadID("t21")))
     restored.togglePin(historical)
     #expect(restored.rows.contains { $0.id == historical.id })

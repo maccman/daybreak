@@ -7,16 +7,30 @@ extension Model {
             && db.activeMailboxes.contains { !keychainRequired.contains($0.id) }
     }
 
-    var shouldReviewMail: Bool {
-        canPrepareMail && db.preferences.triage.runsOnMac
-            && db.preferences.triageSources?.contains(.gmail) == true
+    struct MailReview: Equatable {
+        let engine: TriageEngine
+        let accounts: Set<String>
     }
 
+    // A full scan is needed on launch, enable, resume or recovery, even if Gmail
+    // has no changes. Ordinary imports append just their new rows below.
+    var mailReview: MailReview? {
+        guard canPrepareMail, db.preferences.triage.runsOnMac, db.canTriageExistingMail,
+            decisions.retryAfter <= clock
+        else { return nil }
+        let ready = db.activeMailboxes.filter { !keychainRequired.contains($0.id) }
+        return MailReview(engine: db.preferences.triage, accounts: Set(ready.map(\.email)))
+    }
+
+    private var reviewStart: Date { clock.addingTimeInterval(-30 * 86400) }
+
     func prepareMail() async {
-        // Resume only on this Mac. A stopped pass stays stopped for this session.
-        guard shouldReviewMail, decisions.existingMail?.stopped != true else { return }
-        let inputs = await db.existingMail(contacts: [], automaticSince: clock.addingTimeInterval(-30 * 86400))
-        guard !Task.isCancelled, shouldReviewMail, !inputs.isEmpty else { return }
+        // Stop must survive a new sync. Starting a manual subset must not
+        // change the task identity and enqueue the rest of the inbox.
+        guard let review = mailReview, decisions.existingMail?.stopped != true else { return }
+        let inputs = await db.existingMail(contacts: [], automaticSince: reviewStart)
+            .filter { review.accounts.contains($0.account ?? "") }
+        guard !Task.isCancelled, review == mailReview, !inputs.isEmpty else { return }
         try? triageExistingMail(inputs, automatic: true)
     }
 
@@ -448,12 +462,14 @@ extension Model {
         let delivered = arrivals.map { roots.intersection($0) } ?? roots
         let eligible = roots.filter { index.discussions[$0] == nil }
         classify(eligible.intersection(delivered))
-        if initial, db.preferences.triage.runsOnMac,
-            db.preferences.triageSources?.contains(.gmail) == true
-        {
-            let since = clock.addingTimeInterval(-30 * 86400)
-            let history = eligible.subtracting(delivered).compactMap(lookup).filter { $0.date >= since }
-                .sorted { $0.date > $1.date }
+        if let review = mailReview, decisions.existingMail?.stopped != true {
+            // The 30-day download mixes imported threads with live arrivals.
+            // Only the first page of the connection has batch.initial set.
+            let history = eligible.subtracting(delivered).compactMap(lookup).filter {
+                $0.initialGmailImport == true && $0.date >= reviewStart
+                    && review.accounts.contains($0.mailAccount ?? "")
+            }
+            .sorted { $0.date > $1.date }
             let inputs = history.compactMap { db.candidate($0) }
             if !inputs.isEmpty { try? triageExistingMail(inputs, automatic: true) }
         }

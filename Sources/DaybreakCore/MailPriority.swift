@@ -42,7 +42,12 @@ extension Item {
         if isNotification, reportAttention == .fyi, bucket == .seeing { return keepInPriority }
         guard source == .gmail, !sample else { return true }
         if let priorityOverride { return priorityOverride }
-        if initialGmailImport == true { return userPriority }
+        let recentIncoming = posts.last?.mine == false && now.timeIntervalSince(date) <= 7 * 86400
+        if initialGmailImport == true {
+            // Use the same outstanding request as Follow-ups, including its revision
+            // and dismissal checks. Relevance or a sender hint alone isn't enough.
+            return userPriority || (recentIncoming && followUpRevision == revision && awaitingMe)
+        }
         if keepInPriority { return true }
         if let mail = posts.last?.mail, mail.authenticated == true,
             team.contains(mail.from), let account = mailAccount, mail.to.contains(account),
@@ -50,7 +55,7 @@ extension Item {
         {
             return true
         }
-        guard posts.last?.mine == false, now.timeIntervalSince(date) <= 7 * 86400 else { return false }
+        guard recentIncoming else { return false }
         if bucket == .needs { return true }
         if let signals = mailSignals, signals.priority != nil { return signals.worthSeeing }
         if let decision, decision.confidence >= 0.8, decision.actionProbability == nil {

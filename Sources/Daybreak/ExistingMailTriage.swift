@@ -46,32 +46,48 @@ struct ExistingMailTriage: View {
             if let pass = m.decisions.existingMail, pass.running {
                 ProgressView(value: Double(pass.total - pass.remaining), total: Double(pass.total))
                     .progressViewStyle(.circular).controlSize(.small)
-                Text("AI triage · \(pass.remaining) of \(pass.total) left")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(pass.processing > 0 ? "Sorting existing mail" : "Existing mail queued")
+                    Text("\(pass.processing) in progress · \(pass.waiting) waiting · \(pass.sorted) sorted")
+                        .foregroundStyle(.secondary).monospacedDigit()
+                    if pass.refused > 0 {
+                        Text("\(pass.refused) skipped by the model").foregroundStyle(.secondary)
+                    }
+                }
                 Spacer()
                 Button("Stop") { m.decisions.stopExistingMail() }
                     .help("Keep completed results and stop sorting existing mail")
             } else if m.db.activeMailboxes.isEmpty {
                 Text("Resume Gmail sync to sort existing mail.").foregroundStyle(.secondary)
-            } else if let candidates {
+            } else if let inputs = candidates {
+                let candidates = inputs.filter { !m.decisions.liveGmailIDs.contains($0.id) }
+                let skipped = candidates.count { m.decisions.wasRefused($0) }
+                let waiting = candidates.count - skipped
                 VStack(alignment: .leading, spacing: 3) {
-                    if let pass = m.decisions.existingMail {
-                        Text("\(pass.sorted) sorted · \(pass.hidden) hidden")
-                    }
-                    if candidates.isEmpty {
-                        Text("No existing mail needs triage.").foregroundStyle(.secondary)
+                    if waiting == 0 {
+                        Text("No existing mail awaiting triage")
                     } else {
                         Text(
-                            candidates.count == 1
-                                ? "1 existing conversation to sort"
-                                : "\(candidates.count) existing conversations to sort"
+                            waiting == 1 ? "1 conversation awaiting triage" : "\(waiting) conversations awaiting triage"
+                        )
+                        Text(
+                            m.decisions.existingMail?.stopped == true
+                                ? "Triage stopped" : "Existing mail triage is idle"
                         )
                         .foregroundStyle(.secondary)
+                    }
+                    if skipped > 0 {
+                        Text("Apple Intelligence skipped \(skipped). You can retry them manually.")
+                            .foregroundStyle(.secondary)
+                    }
+                    if let pass = m.decisions.existingMail, pass.sorted > 0 {
+                        Text("Last run · \(pass.sorted) sorted · \(pass.hidden) hidden").foregroundStyle(.secondary)
                     }
                     if let problem { Text(problem).foregroundStyle(.orange) }
                 }
                 Spacer()
                 if !candidates.isEmpty {
-                    Button("Triage Existing Mail…") { review = candidates }
+                    Button(waiting == 0 ? "Retry Skipped Mail…" : "Triage Existing Mail…") { review = candidates }
                 }
             } else {
                 ProgressView().controlSize(.small)

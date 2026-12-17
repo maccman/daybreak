@@ -120,7 +120,7 @@ package struct DecisionInput: Equatable, Sendable {
     package let id: String
     package let source: Source
     let revision: String
-    let account: String?
+    package let account: String?
     let postID: String
     package var sent: Bool { evidence.sent }
     let bucket: Bucket
