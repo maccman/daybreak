@@ -61,7 +61,10 @@ import Testing
     let access = AccountAccess(transport: transport)
     let model = Model(folder: folder, access: access)
     model.db = Inbox()
-    let box = try await Service(token: "fixture", transport: transport).verifiedMailbox(previous: nil)
+    var box = try await Service(token: "fixture", transport: transport).verifiedMailbox(previous: nil)
+    // Include mail from the part of the last second before the sign-in cursor.
+    let second = Int(Date.now.timeIntervalSince1970)
+    box.syncedAt = Date(timeIntervalSince1970: Double(second) + 0.75)
     model.db.mailboxes = [box]
     @discardableResult
     func sync(_ model: Model) async throws -> MailBatch {
@@ -108,7 +111,7 @@ import Testing
     let idle = try await sync(restored)
     #expect(idle.items.isEmpty && !idle.mailbox.importing)
     let dates =
-        "after:\(Int(complete.earliest.timeIntervalSince1970)) before:\(Int(box.syncedAt.timeIntervalSince1970))"
+        "after:\(Int(complete.earliest.timeIntervalSince1970)) before:\(second + 1)"
     #expect(listings.withLock { $0 == Array(repeating: "{in:inbox in:sent} " + dates, count: 3) })
     #expect(downloads.withLock { $0.count == total + 1 && Set($0).count == $0.count })
 }

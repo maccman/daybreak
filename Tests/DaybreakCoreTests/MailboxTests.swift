@@ -860,6 +860,38 @@ private func starredThread(_ id: String) -> String {
     #expect(db.items.first?.historyOnly == nil && db.items.first?.confirmedArrival == true)
 }
 
+@Test func expiredCursorDuringRecentImportSavesRecoveryBeforeRetryingHistory() async throws {
+    var box = Mailbox(email: mailboxUser, cursor: "old", syncedAt: .now.addingTimeInterval(-10 * 86400))
+    box.starredInboxListed = true
+    box.recentHistory = .init(window: box.earlierWindow, ids: ["older"], nextBatch: .now)
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"101"}"#
+        case "history" where query["startHistoryId"] == "old": throw MailError.missing
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return "{}"
+        case "older": throw SyncFailure.throttle(60)
+        default: throw Problem("Unexpected request during recovery")
+        }
+    }
+    let reset = try await api.syncMail(previous: box, known: [])
+    #expect(reset.historyExpired && reset.mailbox.cursor == "101" && reset.recentError == nil)
+    #expect(reset.mailbox.recoveryStart == box.syncedAt && reset.mailbox.remaining == 1)
+    let restored = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(reset.mailbox))
+    let resume = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"102"}"#
+        case "history" where query["startHistoryId"] == "101":
+            return
+                #"{"historyId":"102","history":[{"messagesAdded":[{"message":{"threadId":"new","id":"mnew","labelIds":["INBOX"]}}]}]}"#
+        case "new", "older": return fixture(path)
+        default: throw Problem("Unexpected request after recovery")
+        }
+    }
+    let next = try await resume.syncMail(previous: restored, known: [])
+    #expect(next.arrivals == [box.threadID("new")] && next.items.count == 2)
+    #expect(!next.mailbox.importing && next.mailbox.earliest == reset.mailbox.syncedAt)
+}
+
 @Test func recentGmailRetriesWithoutLosingLiveChangesOrRepeatingOlderImports() async throws {
     var box = Mailbox(email: mailboxUser, cursor: "10")
     box.starredInboxListed = true
