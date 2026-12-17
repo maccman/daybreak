@@ -14,6 +14,7 @@ struct MessageBody: View, Equatable {
     var mentions: Set<String> = []
     var content: Content = .compact
     @State private var original = false
+    @Environment(\.messageSearch) private var phrase
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.post == rhs.post && lhs.speaker == rhs.speaker && lhs.mentions == rhs.mentions
@@ -35,7 +36,9 @@ struct MessageBody: View, Equatable {
         let styled = speaker == nil && post.mail != nil
         VStack(alignment: .leading, spacing: 6) {
             Group {
-                if styled || !mentions.isEmpty {
+                if let phrase {
+                    Text(searchText(compact, styled: styled, phrase: phrase))
+                } else if styled || !mentions.isEmpty {
                     Text(MailTypography.message(compact, mentions: mentions, bubble: !styled))
                 } else {
                     Text(verbatim: compact)
@@ -78,6 +81,20 @@ struct MessageBody: View, Equatable {
                 }
             }.frame(minWidth: 420, idealWidth: 620, minHeight: 260, idealHeight: 450)
         }
+    }
+
+    private func searchText(_ compact: String, styled: Bool, phrase: SearchPhrase) -> AttributedString {
+        let displayed = MailTypography.message(compact, mentions: mentions, bubble: !styled)
+        let text = String(displayed.characters)
+        // The local index includes folded quotes and signatures. Reveal them only
+        // when needed, without exposing Daybreak's transport record as message text.
+        if phrase.range(in: text, from: text.startIndex) == nil {
+            let full = post.messageText
+            if phrase.range(in: full, from: full.startIndex) != nil {
+                return phrase.highlighted(AttributedString(full))
+            }
+        }
+        return phrase.highlighted(displayed)
     }
 
     private func copy() {

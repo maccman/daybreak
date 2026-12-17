@@ -171,13 +171,17 @@ extension Model {
             selection = nil
         }
     }
-    func open(_ id: String) {
+    func open(_ id: String, match: MessageMatch.ID? = nil) {
         gmailSearch?.cancelOpening()
         guard let root = lookup(id) else {
             gmailSearch?.open(id, in: self)
             return
         }
         leaveNewMessage()
+        if route.thread == id, let match {
+            selectedMatch = match
+            return
+        }
         recentIDs.removeAll { $0 == id }
         recentIDs.insert(id, at: 0)
         recentIDs = Array(recentIDs.prefix(8))
@@ -196,6 +200,7 @@ extension Model {
             next.thread = id
             navigate(next)
         }
+        selectedMatch = match ?? matches(in: root).first?.id
     }
     func step(_ delta: Int) {
         var list = rows

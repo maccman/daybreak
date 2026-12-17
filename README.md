@@ -55,7 +55,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It then downloads the last 30 days of Inbox and Sent in the background, checking for new mail and changes before each batch. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
 
-To find older mail, press **⌘K** with **All** selected or **⌘F** and type a sender’s address or a phrase. Typing searches this Mac. Choose **Search Gmail** (⇧⌘F) to send the query to the indicated Gmail accounts. Open a result to keep that conversation in local search. To import another 30 days, use **Load Earlier Mail** in ⌘F. [How Gmail search works](docs/CONNECTIONS.md#gmail-search)
+To find older mail, press **⌘K** with **All** selected or **⌘F** and type a sender’s address or a phrase. Typing searches this Mac. In **⌘F**, select an excerpt to jump to that message. Use **⌘G** and **⇧⌘G** to move between matching messages in the conversation. **J** and **K** move between conversations. Choose **Search Gmail** (⇧⌘F) to send the query to the indicated Gmail accounts. Open a result to keep that conversation in local search. To import another 30 days, use **Load Earlier Mail** in ⌘F. [How Gmail search works](docs/CONNECTIONS.md#gmail-search)
 
 In **To** and **Cc**, Daybreak suggests people you’ve emailed from the selected account. It ranks them by how often and how recently you wrote to them, using sent mail already on this Mac. Google Contacts supplies additional names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
 
@@ -73,7 +73,7 @@ For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its ru
 
 ### Reading email
 
-Conversations open at the bottom. In threads with six or more messages, Daybreak shows the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results, follow-ups and conversations with an inline draft include the full history. Click the recipients beside a sender to check addresses. The composer starts on the most recent incoming email unless the last message was a team post. External replies default to **Reply All**. Click the reply arrow on an earlier email to answer that message instead.
+Conversations open at the bottom unless you open a search match. In threads with six or more messages, Daybreak shows the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results, follow-ups and conversations with an inline draft include the full history. Click the recipients beside a sender to check addresses. The composer starts on the most recent incoming email unless the last message was a team post. External replies default to **Reply All**. Click the reply arrow on an earlier email to answer that message instead.
 
 Daybreak folds recognized signatures and quoted replies. Click **•••** below a message or right-click and choose **Show Original** to read the full text without losing your place. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
 
@@ -149,6 +149,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⌘[ / ⌘] | Back / forward |
 | ⌘K / Tab | Open Quick Lookup / show actions for a conversation |
 | / or ⌘F | Search local conversations |
+| ⌘G / ⇧⌘G | Next / previous matching message in the open search result |
 | ⇧⌘F | Send the current search to Gmail from Search or Quick Lookup → All |
 | ⌃⌘S / ⌘R | Toggle the avatar sidebar / sync |
 | ⌘1 / ⌘2 / ⌘3 | Priority / All / Archive |

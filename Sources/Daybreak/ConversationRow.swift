@@ -70,12 +70,13 @@ struct ConversationRow: View {
     let layout: ConversationLayout
     var previewOnly = false
     let showPreviews: Bool
+    var hit: MessageMatch?
     @State private var hovering = false
 
     private var compact: Bool { layout == .compact }
     private var avatarSize: CGFloat { compact && !avatarsOnly ? 32 : 44 }
 
-    private var date: Date { last?.date ?? item.date }
+    private var date: Date { match?.date ?? last?.date ?? item.date }
     private var excerpt: String {
         guard item.usesTimeline, let last else { return item.preview }
         let body = last.readableText.singleLine
@@ -88,7 +89,19 @@ struct ConversationRow: View {
     }
 
     var subtitle: String {
-        let preview = showPreviews && !previewOnly ? match?.readableText.singleLine ?? excerpt : ""
+        if let hit { return showPreviews ? hit.excerpt : "" }
+        if let phrase = m.searchPhrase {
+            // The index also covers metadata, drafts and terms spread across posts.
+            // Don't present an unrelated message (or a private draft) as the hit.
+            if let address = match?.mail?.from { return address }
+            if layout == .subject { return sender }
+            if let title = phrase.excerpt(in: item.title) { return title }
+            if let subject = item.posts.lazy.compactMap(\.subject).compactMap({ phrase.excerpt(in: $0) }).first {
+                return subject
+            }
+            return item.title
+        }
+        let preview = showPreviews && !previewOnly ? excerpt : ""
         if preview.isEmpty { return layout == .subject ? sender : item.title }
         return layout == .subject ? sender + " · " + preview : preview
     }
@@ -101,16 +114,21 @@ struct ConversationRow: View {
     }
 
     private var selected: Bool {
-        m.firstMessage == nil && m.newMessage == nil
-            && (m.gmailSearch?.openingID ?? m.route.thread ?? m.selection) == item.id
+        guard m.firstMessage == nil && m.newMessage == nil,
+            (m.gmailSearch?.openingID ?? m.route.thread ?? m.selection) == item.id
+        else { return false }
+        guard let hit else { return true }
+        return hit.id == (m.route.thread == item.id ? m.readerSearch?.current.id : m.matches(in: item).first?.id)
     }
 
-    private var match: Post? { m.route.page == .search ? item.matchingSender(m.route.query) : nil }
-    private var sender: String { match?.author ?? item.sender }
+    private var match: Post? { m.route.page == .search && hit == nil ? item.matchingSender(m.route.query) : nil }
+    private var sender: String { hit?.author ?? match?.author ?? item.sender }
     @ViewBuilder private var avatar: some View {
         if previewOnly {
             // No contact photo or brand lookup for undownloaded Gmail results.
             ContactAvatar(name: sender, size: avatarSize)
+        } else if let hit {
+            ContactAvatar(name: hit.author, email: hit.post.mail?.from, agent: hit.agent, size: avatarSize)
         } else if let match {
             ContactAvatar(name: sender, email: match.mail?.from, size: avatarSize)
         } else {
@@ -120,7 +138,7 @@ struct ConversationRow: View {
 
     var body: some View {
         Button {
-            m.open(item.id)
+            m.open(item.id, match: hit?.id)
         } label: {
             if avatarsOnly {
                 avatar.padding(5)
@@ -131,7 +149,7 @@ struct ConversationRow: View {
                     .frame(width: 64, height: 57).contentShape(.rect)
                     .help(sender + " · " + item.title)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(sender + ", " + item.title)
+                    .accessibilityLabel([sender, hit?.context, item.title].compactMap { $0 }.joined(separator: ", "))
                     .accessibilityValue(item.unread ? "Unread" : "")
             } else {
                 HStack(spacing: 0) {
@@ -139,7 +157,11 @@ struct ConversationRow: View {
                         .frame(width: 7, height: 7).accessibilityHidden(!item.unread).accessibilityLabel("Unread")
                         .frame(width: 15)
                     avatar.help(details)
-                    content.padding(.leading, 10)
+                    if let hit {
+                        matchContent(hit).padding(.leading, 10)
+                    } else {
+                        content.padding(.leading, 10)
+                    }
                 }.padding(.trailing, 10).frame(minHeight: compact ? 55 : 76)
                     .contentShape(.rect).accessibilityHint(details)
             }
@@ -147,7 +169,7 @@ struct ConversationRow: View {
         .buttonStyle(Hover(active: selected && !avatarsOnly))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
-            Button("Open") { m.open(item.id) }
+            Button("Open") { m.open(item.id, match: hit?.id) }
             if !previewOnly {
                 PriorityButton(m: m, item: item)
                 if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
@@ -159,7 +181,7 @@ struct ConversationRow: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if hovering && !avatarsOnly && !previewOnly {
+            if hovering && !avatarsOnly && !previewOnly && hit == nil {
                 actions.padding(.top, compact ? 9 : 8).padding(.trailing, 6)
             }
         }
@@ -184,10 +206,31 @@ struct ConversationRow: View {
         return lines.joined(separator: "\n")
     }
 
+    private func matchContent(_ hit: MessageMatch) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(verbatim: hit.author).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                if hit.audience == .team || hit.audience == .privateNote {
+                    Image(systemName: "lock.fill").font(.caption2).accessibilityHidden(true)
+                }
+                Spacer(minLength: 0)
+                Text(age).font(.caption).foregroundStyle(.secondary).fixedSize()
+            }
+            Text(hit.audience == .message ? item.source.rawValue : hit.context)
+                .font(.callout.weight(.medium)).foregroundStyle(.secondary)
+            if showPreviews {
+                Text(subtitle, highlighting: m.searchPhrase)
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+            }
+        }
+        .padding(.vertical, 7)
+    }
+
     private var content: some View {
         VStack(alignment: .leading, spacing: compact ? 2 : 4) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(verbatim: layout == .subject ? item.title : sender)
+                Text(layout == .subject ? item.title : sender, highlighting: m.searchPhrase)
                     .font(.system(size: compact ? 13 : 14, weight: .semibold))
                 if item.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
                 if let tags = item.tags, !tags.isEmpty {
@@ -211,7 +254,7 @@ struct ConversationRow: View {
             {
                 Text(verbatim: account).lineLimit(1).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
             }
-            Text(verbatim: subtitle)
+            Text(subtitle, highlighting: m.searchPhrase)
                 .font(.system(size: compact ? 12 : 13)).foregroundStyle(.secondary)
                 .lineLimit(compact || !showPreviews ? 1 : 2)
                 .multilineTextAlignment(.leading)
@@ -258,7 +301,9 @@ struct ConversationRow: View {
     }
 
     private var age: String {
-        if let date = item.wake { return date.formatted(.dateTime.month(.abbreviated).day().hour().minute()) }
+        if hit == nil, let date = item.wake {
+            return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        }
         if m.route.page == .search {
             if previewOnly && date.timeIntervalSince1970 == 0 { return "" }
             if !Calendar.current.isDate(date, equalTo: m.clock, toGranularity: .year) {
@@ -274,5 +319,51 @@ struct ConversationRow: View {
         if calendar.isDateInYesterday(date) { return "Yesterday" }
         if now.timeIntervalSince(date) < 604800 { return date.formatted(.dateTime.weekday(.wide)) }
         return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+}
+
+/// Keep one conversation in the paginated list and in J/K navigation. Within
+/// that group every matching message has its own button and scroll identity.
+struct SearchResultGroup: View {
+    struct Target: Hashable {
+        let thread: String
+        let match: MessageMatch.ID
+    }
+
+    let m: Model
+    let item: Item
+    let compact: Bool
+    let layout: ConversationLayout
+    let showPreviews: Bool
+
+    var body: some View {
+        let hits = m.matches(in: item)
+        if hits.isEmpty {
+            ConversationRow(
+                avatarsOnly: compact, m: m, item: item, last: m.conversations.latest(in: item), layout: layout,
+                showPreviews: showPreviews)
+        } else {
+            if !compact {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(item.title, highlighting: m.searchPhrase).lineLimit(1).help(item.title)
+                        Text(hits.count == 1 ? "· 1 match" : "· \(hits.count) matches").fixedSize()
+                    }.font(.callout.weight(.semibold))
+                    if !item.sample, let account = item.mailAccount, m.db.mailboxes.count > 1,
+                        m.route.filters.mailAccount == nil
+                    {
+                        Text(verbatim: account).lineLimit(1).font(.caption).truncationMode(.middle)
+                    }
+                }
+                .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
+            }
+            ForEach(hits) { hit in
+                ConversationRow(
+                    avatarsOnly: compact, m: m, item: item, last: hit.post, layout: layout,
+                    showPreviews: showPreviews, hit: hit
+                ).id(Target(thread: item.id, match: hit.id))
+            }
+        }
     }
 }

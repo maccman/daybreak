@@ -32,7 +32,7 @@ struct UnreadDivider: View {
 struct ReadingPosition: ViewModifier {
     let reader: ScrollViewProxy
     let posts: [Post]
-    var searchMatch: String?
+    var searchMatch: MessageMatch.ID?
     var outgoingID: String?
     @State private var following = true
     @State private var additions = 0
@@ -55,11 +55,11 @@ struct ReadingPosition: ViewModifier {
     func body(content: Content) -> some View {
         content
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .onAppear {
-                // A sender search can explicitly target an older email.
-                if outgoingID == nil, let searchMatch, searchMatch != posts.last?.id {
-                    reader.scrollTo(searchMatch, anchor: .top)
-                }
+            .task(id: searchMatch) {
+                guard let searchMatch else { return }
+                // Let the safe-area inset and any newly revealed history lay out first.
+                await Task.yield()
+                if !Task.isCancelled { reader.scrollTo(searchMatch, anchor: .top) }
             }
             .onChange(of: outgoingID) { _, id in
                 guard id != nil else { return }
@@ -69,7 +69,7 @@ struct ReadingPosition: ViewModifier {
             }
             .onScrollGeometryChange(for: Viewport.self, of: { Viewport($0) }) { old, new in
                 // Keep the last line above a growing summary or composer only if it was visible.
-                if old.size != new.size, old.atBottom, !new.atBottom {
+                if searchMatch == nil, old.size != new.size, old.atBottom, !new.atBottom {
                     reader.scrollTo("end", anchor: .bottom)
                 }
                 following = new.nearBottom
@@ -79,7 +79,7 @@ struct ReadingPosition: ViewModifier {
                 guard let last = posts.last, old.last != last.id, last.id != outgoingID, new.count > old.count else {
                     return
                 }
-                if following || last.mine {
+                if searchMatch == nil && (following || last.mine) {
                     reader.scrollTo("end", anchor: .bottom)
                 } else {
                     additions += new.count - old.count

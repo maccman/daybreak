@@ -61,7 +61,7 @@ struct ReaderTitle: View {
             avatar(34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: name).font(.system(size: 14, weight: .semibold))
-                Text(verbatim: subject).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(subject, highlighting: m.searchPhrase).font(.system(size: 12)).foregroundStyle(.secondary)
             }.lineLimit(1).truncationMode(.tail)
         }.frame(maxWidth: 315, alignment: .leading)
     }
@@ -197,6 +197,9 @@ struct Sidebar: View {
         let headings = followUpHeadings
         let index = m.conversations
         let selected = m.newMessage?.id.uuidString ?? m.gmailSearch?.openingID ?? m.route.thread ?? m.selection
+        let target = m.readerSearch.flatMap { search in
+            selected == search.thread ? SearchResultGroup.Target(thread: search.thread, match: search.current.id) : nil
+        }
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: compact ? 4 : 1) {
@@ -221,12 +224,19 @@ struct Sidebar: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, 13).padding(.top, 10).padding(.bottom, 4)
                         }
-                        ConversationRow(
-                            avatarsOnly: compact, m: m, item: item, last: index.latest(in: item), layout: layout,
-                            previewOnly: m.gmailSearch != nil && m.lookup(item.id) == nil,
-                            showPreviews: showPreviews
-                        )
-                        .id(item.id)
+                        let preview = m.gmailSearch != nil && m.lookup(item.id) == nil
+                        if m.searchPhrase != nil && !preview {
+                            SearchResultGroup(
+                                m: m, item: item, compact: compact, layout: layout, showPreviews: showPreviews
+                            )
+                            .id(item.id)
+                        } else {
+                            ConversationRow(
+                                avatarsOnly: compact, m: m, item: item, last: index.latest(in: item), layout: layout,
+                                previewOnly: preview, showPreviews: showPreviews
+                            )
+                            .id(item.id)
+                        }
                     }
                     if m.priorityRemainder > 0 {
                         Button(compact ? "More" : "Show \(m.priorityRemainder) more") {
@@ -247,7 +257,12 @@ struct Sidebar: View {
             }.scrollIndicators(.hidden)
                 .task(id: selected) {
                     await Task.yield()
-                    if let selected { proxy.scrollTo(selected) }
+                    if let selected, !Task.isCancelled { proxy.scrollTo(selected) }
+                }
+                .task(id: target) {
+                    guard let target else { return }
+                    await Task.yield()
+                    if !Task.isCancelled { proxy.scrollTo(target) }
                 }
         }
     }

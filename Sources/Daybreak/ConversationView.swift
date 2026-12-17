@@ -122,7 +122,7 @@ struct ConversationView: View {
             ?? ReaderHistory(
                 posts: posts, unread: m.unreadRange(for: item)?.first,
                 showAll: searching || m.route.page == .followUps || item.hasConversationDraft)
-        let earlier = window.earlier(in: posts)
+        let earlier = searching ? 0 : window.earlier(in: posts)
         return VStack(spacing: 0) {
             ReaderBar(m: m, conversation: c, earlier: earlier, showingEarlier: $showingEarlier)
             messages(c, window: window, earlier: earlier, searching: searching)
@@ -130,6 +130,9 @@ struct ConversationView: View {
     }
 
     private func messages(_ c: Conversation, window: ReaderHistory, earlier: Int, searching: Bool) -> some View {
+        let search = m.readerSearch
+        let current = search?.current.id
+        let sender = m.searchPhrase.flatMap { item.matchingSender($0.text) }
         let outgoing = m.outgoing(in: item)
         let unread = m.unreadRange(for: item)
         let status = outgoing.map { OutgoingStatus(m: m, outgoing: $0) }
@@ -164,7 +167,8 @@ struct ConversationView: View {
                         if c.internalPost(post) && !c.internalOnly {
                             TeamMessage(m: m, c: c, post: post, status: preview ? status : nil) {
                                 switchTo(.team)
-                            }.padding(.top, 12)
+                            }.searchTarget(.post(post.id), current: current)
+                                .padding(.top, 12)
                                 .transition(preview ? .outgoingMessage : .identity)
                         } else if c.internalPost(post) {
                             let person = c.contact(post)
@@ -179,6 +183,7 @@ struct ConversationView: View {
                                 mentions: Mention.sentHandles(in: post, people: c.members),
                                 outgoingStatus: preview ? status : nil
                             )
+                            .searchTarget(.post(post.id), current: current)
                             .padding(.top, first ? 16 : 3)
                             .transition(preview ? .outgoingMessage : .identity)
                             if let mail = post.mail, !mail.attachments.isEmpty {
@@ -199,12 +204,13 @@ struct ConversationView: View {
                                 outgoingStatus: preview ? status : nil
                             ) {
                                 switchTo(target)
-                            }.padding(.top, newDay ? 14 : 19)
+                            }.searchTarget(.post(post.id), current: current)
+                                .padding(.top, newDay ? 14 : 19)
                                 .transition(preview ? .outgoingMessage : .identity)
                         }
                     }
                     .animation(reduceMotion || outgoing == nil ? nil : .messageArrival, value: outgoing?.post.id)
-                    AgentNotes(notes: item.notes)
+                    AgentNotes(notes: item.notes, current: current)
                     if let draft = m.db.replyDraft(for: item), draft.id != m.posting {
                         Button("Continue saved email…") { m.compose(reply: item) }.padding(.top, 16)
                     }
@@ -212,10 +218,11 @@ struct ConversationView: View {
                 }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.top, 8).frame(
                     maxWidth: .infinity)
             }
+            .environment(\.messageSearch, search?.phrase)
             .defaultScrollAnchor(.bottom, for: .alignment)
             .modifier(
                 ReadingPosition(
-                    reader: reader, posts: c.posts, searchMatch: item.matchingSender(m.route.query)?.id,
+                    reader: reader, posts: c.posts, searchMatch: current ?? sender.map { .post($0.id) },
                     outgoingID: outgoing?.post.id)
             )
             .onAppear { history = window }

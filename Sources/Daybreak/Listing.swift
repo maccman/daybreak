@@ -73,6 +73,7 @@ struct ConversationSearchBar: View {
                         .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
                 }
             }.padding(.horizontal, 10).frame(height: 29).background(.primary.opacity(0.055), in: .capsule)
+            if let search = m.readerSearch { MatchControls(m: m, search: search) }
             Button("Done") { m.closeSearch() }.buttonStyle(.link)
         }
         .padding(.horizontal, 20).padding(.vertical, 8)
