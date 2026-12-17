@@ -22,6 +22,19 @@ extension Model {
         else { return false }
 
         let key = event.charactersIgnoringModifiers?.lowercased()
+        if key == "z", modifiers == .command || modifiers.subtracting(.shift).isEmpty {
+            guard !event.isARepeat else { return false }
+            if let editor, editor.isEditable {
+                // Send keeps the next-message field focused. Once typing starts, leave undo to AppKit.
+                guard modifiers == .command, let pendingSend,
+                    firstMessage != nil || pendingSend.outgoing.belongs(to: item),
+                    editor.string.isEmpty, (editor as? NSTextView)?.hasMarkedText() != true
+                else { return false }
+            }
+            guard pendingSend != nil || (firstMessage == nil && !undoHistory.isEmpty) else { return false }
+            undo()
+            return true
+        }
         if key == "g", modifiers == .command || modifiers == [.command, .shift],
             editor?.isEditable != true, firstMessage == nil, gmailSearch?.openingID == nil,
             let search = readerSearch, search.matches.count > 1
@@ -49,10 +62,6 @@ extension Model {
 
         // Holding a key may scroll the list, but must never archive the next row too.
         if event.isARepeat, ![125, 126].contains(event.keyCode), key != "j", key != "k" { return false }
-        if key == "z", let pendingSend {
-            undoSend(pendingSend.id)
-            return true
-        }
         if firstMessage != nil {
             guard escape else { return false }
             leaveNewMessage()
@@ -77,10 +86,6 @@ extension Model {
             } else if route.thread != nil || route.page != .inbox {
                 back()
             }
-            return true
-        }
-        if key == "z", reversal != nil {
-            undo()
             return true
         }
         guard let target = active else { return false }

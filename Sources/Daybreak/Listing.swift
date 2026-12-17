@@ -245,7 +245,12 @@ struct MoveOptions: View {
             Toggle(
                 "Only alert on changes",
                 isOn: Binding(
-                    get: { item.changesOnly != false }, set: { enabled in m.edit(item.id) { $0.changesOnly = enabled } }
+                    get: { item.changesOnly != false },
+                    set: { enabled in
+                        m.change(
+                            item, \.changesOnly, to: enabled,
+                            notice: enabled ? "Alert on changes only" : "Alert on every report")
+                    }
                 ))
         }
         if (!item.source.agent || item.isNotification) && !item.sample {

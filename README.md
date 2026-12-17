@@ -33,7 +33,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 2. Choose **Reply All** in the composer. Review the suggested reply, then edit or dismiss it. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Go → Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
 4. In **Inbox**, choose **Priority** for a shortlist of up to 12 conversations by default, or **All** for every active conversation, newest first. For Gmail, choose **Not Priority** or **Mark as Priority** (⇧P) to [teach Daybreak](docs/TRIAGE.md#priority-learning) what belongs there. **Pin to Priority** keeps a conversation at the top across replies. **Settings → General** controls the list size, recent team mail and which agent reports reach Priority.
-5. Press **E** to archive a conversation in Daybreak and **Z** to undo. Archived conversations leave both inbox views and stay searchable. Click the **Inbox** heading to open **Archive**, **Later**, **Hidden** and other mailboxes.
+5. Press **E** to archive a conversation in Daybreak and **⌘Z** to undo. Archived conversations leave both inbox views and stay searchable. Click the **Inbox** heading to open **Archive**, **Later**, **Hidden** and other mailboxes.
 6. Press **⌘K** and search for Anna. Press **Tab** for actions such as **Discuss with Team**, or **Return** to open the conversation. **⌘F** opens a search field above the reading pane for the full local history. Use **View options** in the sidebar toolbar to filter by account, source, category, unread status or agent reports. Use **View → Layout** to change the row layout or hide previews.
 7. Click the sidebar button or press **⌃⌘S** to switch between the full list and avatars. **View → Sidebar → Automatic** switches to avatars below 1,000 points. Choose **Daybreak → Settings** or press **⌘,** to open Settings. Press **⌘4** for Connections. Connecting an account hides the samples. Show or reset them in **Settings → General**. The **Go** menu includes Follow-ups, Promotions, Later and Hidden.
 
@@ -131,7 +131,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | Keys | Action |
 | --- | --- |
 | E | Archive and advance to the next conversation, or reopen an archived one |
-| Z | Undo a pending send, otherwise undo the last move, read, pin or follow-up change |
+| ⌘Z or Z | Cancel a pending send or undo the last local action |
 | U / ⇧I / ⇧U | Toggle read status / mark read / mark unread in Daybreak |
 | L / ⇧L | Snooze until tomorrow at 9 AM / pick a date and time |
 | H / I | Hide / move back to Inbox |
@@ -156,6 +156,10 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⌘4 / ⌘5 / ⌘6 | Connections / Drafts & saved / Follow-ups |
 | ⌘7 / ⌘8 / ⌘9 | Newsletters / Updates / Promotions |
 | ⇧⌘N / ⌘, | New agent conversation / Settings |
+
+Press **⌘Z** repeatedly to undo up to 30 recent actions in this session. This includes moves, snoozes, read status, pins, Priority corrections, follow-ups, discarded drafts, workspace documents and contact changes.
+
+For five seconds after Send, **⌘Z** cancels the send from the empty message field. Once you start typing the next message, **⌘Z** undoes text edits. You can still click **Undo** on the pending message during the countdown.
 
 Archive and read shortcuts only affect Daybreak. To change read status in Gmail, use **More actions → Gmail Read Status**. Follow-up keys apply to conversations and leave assigned requests alone.
 

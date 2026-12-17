@@ -55,17 +55,6 @@ extension InboxFilters {
     }
 }
 
-struct Reversal {
-    var item: Item
-    var route: Route
-    var rule: UUID?
-    var readFlagOnly = false
-    var pinOnly = false
-    var followUpOnly = false
-    var priorityHistory: [PriorityCorrection]?
-    var prioritySelection: String?
-}
-
 /// The selected thread and keyboard focus do not change the list behind a conversation.
 struct ListRequest: Equatable {
     let page: Page
@@ -125,10 +114,7 @@ extension Model {
         backStack.removeAll { $0.thread.map(ids.contains) == true }
         forwardStack.removeAll { $0.thread.map(ids.contains) == true }
         if backStack.last == route { backStack.removeLast() }
-        if reversal?.item.sample == true {
-            reversal = nil
-            message = nil
-        }
+        forgetUndo { $0.sample || $0.route.thread.map(ids.contains) == true }
     }
 
     // An implicit inbox scope follows the current preference. History should keep the view we left.
@@ -217,17 +203,27 @@ extension Model {
     }
     func toggleRead(_ item: Item) {
         guard let current = lookup(item.id), current.revision == item.revision else { return }
-        let undo = Reversal(item: current, route: route, readFlagOnly: true)
-        edit(current.id) { $0.unread.toggle() }
+        change(current, \.unread, to: !current.unread, notice: current.unread ? "Marked as read" : "Marked as unread")
         if selection == current.id && route.filters.unreadOnly && current.unread { selection = nil }
-        notify(current.unread ? "Marked as read" : "Marked as unread", undo: undo)
     }
 
     func correctPriority(_ item: Item, to priority: Bool) {
         guard let current = visibleItem(item.id), current.revision == item.revision else { return }
-        let undo = Reversal(
-            item: current, route: route, priorityHistory: db.priorityCorrections ?? [],
-            prioritySelection: selection)
+        let history = db.priorityCorrections
+        let id = current.id
+        let revision = current.revision
+        let previous = current.priorityOverride
+        let undo = Reversal(route: route, selection: selection, priorityID: id) { model in
+            model.db.priorityCorrections = history
+            // A linked team reply clears the override without changing the parent Gmail ID.
+            guard let latest = model.visibleItem(id), latest.revision == revision, latest.priorityOverride == priority
+            else {
+                model.notify("Feedback undone. New mail kept in place.")
+                return false
+            }
+            model.edit(id) { $0.priorityOverride = previous }
+            return true
+        }
         let advance = !priority && inboxScope == .priority && (route.thread ?? selection) == current.id
         let position = advance ? rows.firstIndex { $0.id == current.id } : nil
         guard db.correctPriority(current, to: priority, at: clock) else { return }
@@ -243,17 +239,16 @@ extension Model {
 
     func togglePin(_ item: Item) {
         guard let current = visibleItem(item.id), current.inInbox else { return }
-        let undo = Reversal(item: current, route: route, pinOnly: true)
-        edit(current.id) { $0.pinned = current.pinned == true ? nil : true }
-        notify(current.pinned == true ? "Unpinned" : "Pinned to Priority", undo: undo)
+        change(
+            current, \.pinned, to: current.pinned == true ? nil : true,
+            notice: current.pinned == true ? "Unpinned" : "Pinned to Priority")
     }
 
     func setFollowUp(_ item: Item, to section: FollowUp.Section?) {
         guard let current = lookup(item.id), current.revision == item.revision, current.canSetFollowUp,
             section != .history, section != current.conversationFollowUp
         else { return }
-        let undo = Reversal(item: current, route: route, followUpOnly: true)
-        edit(item.id) {
+        let undo = undoableEdit(current, fields: \.manualFollowUp, \.ignoredSuggestion) {
             $0.manualFollowUp = section
             $0.ignoredSuggestion = section == nil ? current.revision : nil
         }
@@ -282,12 +277,15 @@ extension Model {
     }
 
     func move(_ item: Item, to bucket: Bucket, until: Date? = nil, rule: Rule? = nil, advance: Bool = false) {
+        guard let current = visibleItem(item.id), current.revision == item.revision else { return }
         decisions.cancel(id: item.id)
-        let undo = Reversal(item: item, route: route, rule: rule?.id)
         let list = rows
         let pos = list.firstIndex { $0.id == item.id } ?? 0
         if let rule { db.rules.append(rule) }
-        edit(item.id) { $0.move(to: bucket, until: until) }
+        let undo = undoableEdit(
+            current, removingRule: rule?.id, fields: \.bucket, \.wake, \.priority, \.reason,
+            \.historyOnly, \.priorityOverride, \.pinned, \.unread
+        ) { $0.move(to: bucket, until: until) }
         if advance {
             // Search refreshes asynchronously. Search and Saved can still include the archived thread.
             let candidates = searchRequest == nil ? rows : list
@@ -307,51 +305,5 @@ extension Model {
         let unsnoozed = item.bucket == .later && bucket == .needs
         let destination = restored || unsnoozed ? "Inbox" : bucket.label
         notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(destination)", undo: undo)
-    }
-    func undo() {
-        guard let previous = reversal else { return }
-        let current = lookup(previous.item.id)
-        if let history = previous.priorityHistory {
-            db.priorityCorrections = history.isEmpty ? nil : history
-            // A linked team reply clears the override without changing the parent Gmail ID.
-            guard current?.revision == previous.item.revision, current?.priorityOverride != nil else {
-                notify("Feedback undone. New mail kept in place.")
-                return
-            }
-        } else if current?.revision != previous.item.revision {
-            notify("This conversation changed. Review the latest message.")
-            return
-        }
-        if let id = previous.rule { db.rules.removeAll { $0.id == id } }
-        edit(previous.item.id) {
-            if previous.priorityHistory != nil {
-                $0.priorityOverride = previous.item.priorityOverride
-                return
-            }
-            if previous.followUpOnly {
-                $0.manualFollowUp = previous.item.manualFollowUp
-                $0.ignoredSuggestion = previous.item.ignoredSuggestion
-                return
-            }
-            if previous.pinOnly {
-                $0.pinned = previous.item.pinned
-                return
-            }
-            $0.unread = previous.item.unread
-            // Background triage can reclassify the same revision after a read toggle.
-            guard !previous.readFlagOnly else { return }
-            $0.pinned = previous.item.pinned
-            $0.ignoredSuggestion = previous.item.ignoredSuggestion
-            $0.historyOnly = previous.item.historyOnly
-            $0.priorityOverride = previous.item.priorityOverride
-            $0.priority = previous.item.priority
-            $0.bucket = previous.item.bucket
-            $0.reason = previous.item.reason
-            $0.wake = previous.item.wake
-        }
-        route = previous.route
-        selection = previous.priorityHistory == nil ? previous.item.id : previous.prioritySelection
-        reversal = nil
-        message = nil
     }
 }

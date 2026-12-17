@@ -366,7 +366,7 @@ struct ConversationView: View {
                     Label("Suggested reply · \(proposal.author)", systemImage: "sparkles")
                     Spacer()
                     Button("Dismiss suggestion", systemImage: "xmark") {
-                        m.edit(item.id) { $0.replyProposal = nil }
+                        m.change(item, \.replyProposal, to: nil, notice: "Suggestion dismissed")
                     }.labelStyle(.iconOnly).buttonStyle(.plain)
                 }.font(.callout.weight(.medium)).foregroundStyle(.tint)
             } else if team, let suggestion = c.suggestion, m.db.replyDraft(for: item) == nil {

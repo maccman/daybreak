@@ -378,3 +378,269 @@ extension Model {
         #expect(!m.press("G", flags: [.command, .shift]))
     }
 }
+
+@Test @MainActor func commandZWalksBackLocalActionsAcrossNoticesAndNavigation() async throws {
+    try await withInbox { m in
+        m.chooseScope(.all)
+        let first = try #require(m.rows.first)
+        m.selection = first.id
+        var snapshots = [Item]()
+        for key in ["p", "u", "e"] {
+            snapshots.append(try #require(m.lookup(first.id)))
+            #expect(m.press(key))
+        }
+        #expect(m.lookup(first.id)?.bucket == .closed)
+        m.showMailboxPage(.archive)
+        m.notify("Sync complete")
+        #expect(m.reversal == nil)
+        for expected in snapshots.reversed() {
+            #expect(m.press("z", flags: .command))
+            #expect(m.lookup(first.id) == expected)
+            #expect(m.route.page == .inbox && m.selection == first.id)
+        }
+        #expect(!m.press("z", flags: .command))
+        #expect(!m.press("z"))
+    }
+}
+
+@Test @MainActor func commandZLeavesEditorsModifiersAndOverlaysAlone() async throws {
+    try await withInbox { m in
+        let first = try #require(m.rows.first)
+        m.togglePin(first)
+        let editor = NSTextView()
+        editor.isEditable = true
+        #expect(!m.press("z", flags: .command, editor: editor))
+        editor.string = "typing"
+        #expect(!m.press("z", flags: .command, editor: editor))
+        #expect(!m.press("z", flags: .command, repeating: true))
+        for extra in [NSEvent.ModifierFlags.option, .control, .shift] {
+            #expect(!m.press("z", flags: [.command, extra]))
+        }
+        m.toggleLookup()
+        #expect(!m.press("z", flags: .command))
+        m.toggleLookup()
+        m.compose()
+        #expect(!m.press("z", flags: .command))
+        m.leaveNewMessage()
+        m.customSnooze = first
+        #expect(!m.press("z", flags: .command))
+        m.customSnooze = nil
+        #expect(m.lookup(first.id)?.pinned != first.pinned)
+        editor.isEditable = false
+        #expect(m.press("Z", flags: [.command, .capsLock], editor: editor))
+        #expect(m.lookup(first.id) == first)
+    }
+}
+
+@Test @MainActor func commandZCancelsReplyFromEmptyComposerWithoutConsumingEarlierHistory() async throws {
+    try await withInbox { m in
+        var mail = Samples.support()
+        mail.write("Team update", for: .team)
+        m.db.items = [mail]
+        m.open(mail.id)
+        m.togglePin(try #require(m.item))
+        let draft = try m.db.conversation(for: mail).draft(for: .team)
+        try m.queueSend(draft, delay: .seconds(60))
+        let pending = try #require(m.pendingSend)
+        let editor = NSTextView()
+        editor.isEditable = true
+        #expect(!m.press("z", editor: editor))
+        editor.string = "Another message"
+        #expect(!m.press("z", flags: .command, editor: editor))
+        #expect(m.pendingSend?.id == pending.id)
+        editor.string = ""
+        #expect(m.press("z", flags: .command, editor: editor))
+        #expect(m.pendingSend == nil && pending.job.isCancelled)
+        #expect(m.item?.text(for: .team) == "Team update" && m.focusCompose?.audience == .team)
+        #expect(m.item?.pinned != mail.pinned)
+        #expect(m.press("z", flags: .command))
+        #expect(m.item?.pinned == mail.pinned)
+        #expect(m.item?.posts == mail.posts)
+    }
+}
+
+@Test @MainActor func commandZCancelsFirstMessageEvenWithFocusedEditor() async throws {
+    try await withInbox { m in
+        var draft = MailDraft()
+        draft.from = "me@example.org"
+        draft.to = "reader@example.org"
+        draft.subject = "Hello"
+        draft.text = "First message"
+        m.db.mailboxes = [Mailbox(email: draft.from, cursor: "1")]
+        try m.queueSend(draft, delay: .seconds(60)) {
+            Issue.record("Unexpected send")
+            throw Problem("Unexpected send")
+        }
+        m.previewSendID = draft.id
+        let pending = try #require(m.pendingSend)
+        let editor = NSTextView()
+        editor.isEditable = true
+        #expect(m.firstMessage != nil)
+        #expect(m.press("z", flags: .command, editor: editor))
+        await pending.job.value
+        #expect(m.pendingSend == nil && m.firstMessage == nil && m.newMessage == draft)
+        #expect(m.db.drafts == [draft])
+        #expect(!m.press("z", flags: .command, editor: editor))
+    }
+}
+
+@Test @MainActor func commandZDoesNotOverwriteNewerMailOrReapplyExpiredSnoozes() async throws {
+    try await withInbox { m in
+        let first = try #require(m.rows.first)
+        let second = try #require(m.rows.dropFirst().first)
+        m.togglePin(first)
+        m.move(second, to: .closed, rule: Rule(second.source, sender: second.sender, bucket: .closed))
+        m.edit(second.id) { $0.receiveTeamReply() }
+        let updated = m.lookup(second.id)
+        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(second.id) == updated && m.db.rules.isEmpty)
+        let wake = Date.now.addingTimeInterval(60)
+        m.snooze(second, until: wake)
+        m.db.wakeDue(wake)
+        let awake = try #require(m.lookup(second.id))
+        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(second.id) == awake && awake.wake == nil)
+        m.togglePin(awake)
+        m.edit(second.id) { $0.revision += "-new" }
+        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(second.id)?.pinned != awake.pinned)
+        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(first.id) == first)
+    }
+}
+
+@Test @MainActor func commandZRestoresPeopleAndKeepsTeamMembershipInStep() async throws {
+    try await withInbox { m in
+        m.showMailboxPage(.people)
+        let original = m.db.directory
+        let team = m.db.teammates
+        let contact = try #require(Samples.members.first)
+        m.updatePeople([contact], teammates: [contact.email], notice: "Contact saved")
+        m.updatePeople([], teammates: [], notice: "Contact removed")
+        #expect(m.press("z", flags: .command))
+        #expect(m.db.people == [contact] && m.db.teammates == [contact.email])
+        #expect(m.press("z", flags: .command))
+        let restored = try m.store.load()
+        #expect(restored.directory == original && restored.teammates == team)
+    }
+}
+
+@Test @MainActor func commandZRestoresOnlyTheEditedFieldsAndIgnoresResetSamples() async throws {
+    try await withInbox { m in
+        let first = try #require(m.rows.first)
+        let ask = Ask(owner: "me@example.org", title: "Check totals")
+        m.edit(first.id) {
+            $0.draft = "A draft"
+            $0.draftedBy = "Test"
+            $0.privateAsks = ["request": [ask]]
+            $0.linkedResponses = ["response": ask.id]
+            $0.tags = ["Red", "Blue"]
+        }
+        let before = try #require(m.lookup(first.id))
+        m.discardReply(before)
+        m.setDocument(before, to: "Document")
+        m.stopTracking(ask.id, in: before)
+        m.change(before, \.tags, to: ["Red"], notice: "Tag removed")
+        let rule = Rule(before.source, phrase: "Total", bucket: .needs)
+        m.addRule(rule)
+        #expect(m.press("z", flags: .command))
+        #expect(!m.db.rules.contains(rule))
+        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(first.id)?.tags == before.tags)
+        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(first.id)?.linkedResponses == before.linkedResponses)
+        #expect(m.lookup(first.id)?.privateAsks == before.privateAsks)
+        #expect(m.lookup(first.id)?.document == "Document")
+        #expect(m.press("z", flags: .command))
+        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(first.id) == before)
+        m.discardReply(before)
+        m.write("New typing", for: first.id)
+        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(first.id)?.draft == "New typing")
+        m.toggleRead(before)
+        m.togglePin(before)
+        m.clearSampleNavigation()
+        #expect(!m.press("z", flags: .command))
+    }
+}
+
+@Test @MainActor func commandZRestoresDiscardedDraftAndAttachmentsWithoutSchedulingDelivery() async throws {
+    try await withInbox { m in
+        var draft = MailDraft()
+        draft.text = "Keep me"
+        draft.files = [MailFile(name: "example.txt", data: Data("Example".utf8))]
+        m.showMailboxPage(.workspace)
+        m.db.keep(draft)
+        m.discardDraft(draft)
+        #expect(m.db.drafts.isEmpty)
+        #expect(m.press("z", flags: .command))
+        let restored = try m.store.load()
+        #expect(restored.drafts == [draft])
+        #expect(m.pendingSend == nil && m.delivering == nil)
+
+        draft.attempted = .now
+        m.db.keep(draft)
+        m.discardDraft(draft)
+        #expect(!m.press("z", flags: .command))
+        #expect(m.db.drafts.isEmpty)
+    }
+}
+
+@Test @MainActor func commandZHistoryIsBoundedAndSharedWithPlainZ() async throws {
+    try await withInbox { m in
+        let first = try #require(m.rows.first)
+        for _ in 0..<31 { m.togglePin(first) }
+        #expect(m.press("z"))
+        for _ in 0..<29 { #expect(m.press("z", flags: .command)) }
+        #expect(!m.press("z", flags: .command))
+        #expect(m.lookup(first.id)?.pinned != first.pinned)
+    }
+}
+
+@Test @MainActor func commandZRestoresFollowUpsAndKeepsLaterEdits() async throws {
+    try await withInbox { m in
+        var item = Samples.support()
+        item.destination = .gmail(thread: "invoice", to: "anna@pine.example", messageID: "1", subject: item.title)
+        m.db.items = [item]
+        m.setFollowUp(item, to: .waiting)
+        m.showMailboxPage(.followUps)
+        m.open(item.id)
+        let waiting = try #require(m.item)
+        m.dismissFollowUp(waiting)
+        m.edit(item.id) { $0.document = "New document" }
+        #expect(m.press("z", flags: .command))
+        #expect(m.item?.conversationFollowUp == .waiting && m.item?.document == "New document")
+        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(item.id)?.manualFollowUp == item.manualFollowUp)
+        #expect(m.lookup(item.id)?.document == "New document")
+    }
+}
+
+@Test @MainActor func commandZRespectsPriorityResetAndTreatsEmphasisAsOneAction() async throws {
+    try await withInbox { m in
+        let box = Mailbox(email: "me@example.org", cursor: "1")
+        var mail = Samples.support()
+        mail.mailAccount = box.email
+        mail.id = box.threadID("1")
+        mail.destination = .gmail(thread: "1", to: "anna@pine.example", messageID: "1", subject: mail.title)
+        mail.posts = [mail.posts[0]]
+        m.db.mailboxes = [box]
+        m.db.items = [mail]
+        let priority = !m.inboxFocus.includes(mail, at: m.clock)
+        m.correctPriority(mail, to: priority)
+        let undo = try #require(m.reversal)
+        m.db.emphasizePriority(mail)
+        m.notify("Preference strengthened", undo: undo)
+        #expect(m.press("z", flags: .command))
+        #expect(m.db.priorityCorrections == nil && m.lookup(mail.id) == mail)
+        #expect(!m.press("z", flags: .command))
+        m.correctPriority(mail, to: priority)
+        m.togglePin(mail)
+        m.db.priorityCorrections = nil
+        m.forgetUndo { $0.priorityID != nil }
+        #expect(m.press("z", flags: .command))
+        #expect(!m.press("z", flags: .command))
+        #expect(m.db.priorityCorrections == nil && m.lookup(mail.id)?.priorityOverride == priority)
+    }
+}

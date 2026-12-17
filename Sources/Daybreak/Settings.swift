@@ -600,7 +600,7 @@ struct KeysView: View {
                     section(
                         "Organize in Daybreak",
                         [
-                            ("Archive or reopen", "E"), ("Undo send or move", "Z"),
+                            ("Archive or reopen", "E"), ("Undo action or send", "⌘Z  or  Z"),
                             ("Toggle read status", "U"), ("Mark read / unread", "⇧I / ⇧U"),
                             ("Mark or remove Priority", "⇧P"), ("Pin or unpin in Priority", "P"),
                             ("Toggle bookmark", "S"),
