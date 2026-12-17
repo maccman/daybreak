@@ -2,9 +2,19 @@ import DaybreakCore
 import SwiftUI
 
 extension Mailbox {
+    var importTitle: String {
+        if loadingOlder { return "Earlier mail" }
+        if preparing { return "Importing Gmail" }
+        if loadingRecent { return "Syncing 30 days" }
+        return "Updating Gmail"
+    }
+
     var importDescription: String {
         if loadingOlder { return "Loading earlier mail · \(remaining) left" }
         if preparing { return "Finding recent and starred Inbox conversations…" }
+        if loadingRecent {
+            return remaining == 0 ? "Finding the last 30 days of mail…" : "Syncing the last 30 days · \(remaining) left"
+        }
         return "Updating Gmail · \(remaining) left"
     }
 }
@@ -24,11 +34,10 @@ struct MailActivity: View {
     var body: some View {
         if let mailbox = m.activeImport {
             let manual = m.db.preferences.refreshMinutes == 0 && !m.syncing.contains(mailbox.id)
-            let title = mailbox.loadingOlder ? "Earlier mail" : mailbox.preparing ? "Importing Gmail" : "Updating Gmail"
             Button {
                 if manual { m.refresh(manual: true, only: mailbox.id) } else { m.showSettings(.connections) }
             } label: {
-                status(manual ? "Continue Import" : title, remaining: mailbox.remaining) {
+                status(manual ? "Continue Import" : mailbox.importTitle, remaining: mailbox.remaining) {
                     if manual {
                         Image(systemName: "play.fill")
                     } else if let processed = mailbox.processed, mailbox.remaining > 0 {

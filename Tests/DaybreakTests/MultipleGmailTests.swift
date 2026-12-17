@@ -100,6 +100,10 @@ private final class FakeGmail: Sendable {
     try await model.connect(.gmail, credential: Credential(token: home), slackQuery: nil)
     try await model.connect(.gmail, credential: Credential(token: work), slackQuery: nil)
     try await waitForSync(model)
+    #expect(model.db.mailboxes.allSatisfy { $0.loadingRecent })
+    #expect(model.nextImport != nil)
+    model.refresh(manual: true)
+    try await waitForSync(model)
     let first = try #require(model.db.mailbox(for: home))
     let second = try #require(model.db.mailbox(for: work))
     try #require(model.issues.isEmpty && model.db.items.count == 2)
@@ -159,7 +163,7 @@ private final class FakeGmail: Sendable {
         #expect(model.db.mailbox(for: home)?.importing == false)
         #expect(model.db.mailboxes.count == 2 && model.db.items.count == 2)
         #expect(server.requests.withLock { $0.filter { $0.hasSuffix("/same") }.count } == 2)
-        #expect(server.requests.withLock { $0.filter { $0.hasSuffix("/threads") }.count } == 4)
+        #expect(server.requests.withLock { $0.filter { $0.hasSuffix("/threads") }.count } == 6)
     }
 }
 
