@@ -4,7 +4,7 @@ import SwiftUI
 extension Mailbox {
     var importDescription: String {
         if loadingOlder { return "Loading earlier mail · \(remaining) left" }
-        if preparing { return "Finding recent Inbox conversations…" }
+        if preparing { return "Finding recent and starred Inbox conversations…" }
         return "Updating Gmail · \(remaining) left"
     }
 }

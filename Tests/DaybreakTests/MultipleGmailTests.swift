@@ -39,7 +39,9 @@ private final class FakeGmail: Sendable {
         case "profile":
             return Data(#"{"emailAddress":"\#(email)","historyId":"\#(cursor)"}"#.utf8)
         case "threads":
-            if url.query?.contains("before:") == true { return Data("{}".utf8) }
+            if url.query?.contains("before:") == true || url.query?.contains("labelIds=STARRED") == true {
+                return Data("{}".utf8)
+            }
             #expect(url.query?.contains("maxResults=20") == true && url.query?.contains("labelIds=INBOX") == true)
             return Data(#"{"threads":[{"id":"same"}]}"#.utf8)
         case "history":
@@ -157,7 +159,7 @@ private final class FakeGmail: Sendable {
         #expect(model.db.mailbox(for: home)?.importing == false)
         #expect(model.db.mailboxes.count == 2 && model.db.items.count == 2)
         #expect(server.requests.withLock { $0.filter { $0.hasSuffix("/same") }.count } == 2)
-        #expect(server.requests.withLock { $0.filter { $0.hasSuffix("/threads") }.count } == 2)
+        #expect(server.requests.withLock { $0.filter { $0.hasSuffix("/threads") }.count } == 4)
     }
 }
 

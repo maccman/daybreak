@@ -7,6 +7,7 @@ struct MailHints: Codable, Equatable, Sendable {
     let automated: Bool
     let important: Bool
     var starred: Bool?
+    var inbox: Bool?
     var unread: Bool?
     var unsubscribe: Bool?
 }
@@ -132,6 +133,11 @@ extension Item {
 
     var hasGmailStar: Bool {
         posts.contains { $0.mail?.hints?.starred == true }
+    }
+
+    // A star can be on an earlier message than the one in the Inbox.
+    var hasStarInInbox: Bool {
+        hasGmailStar && posts.contains { $0.mail?.hints?.inbox == true }
     }
 
     /// An earlier build could hide a message before d3 saw it. Only an untouched

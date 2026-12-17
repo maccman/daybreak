@@ -113,7 +113,8 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             return try Data(
                 handler(
-                    url.lastPathComponent, Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value ?? "") })
+                    url.lastPathComponent,
+                    Dictionary(query.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { $0 + "," + $1 })
                 ).utf8)
         })
 }
@@ -203,9 +204,11 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
     #expect(reply.parent == "<first@example.org>")
 }
 
-@Test func expiredGmailHistoryResetsWithoutListingOrRefreshingTheCache() async throws {
+@Test func expiredGmailHistoryRechecksStarsWithoutImportingOtherHistory() async throws {
     let api = service { path, query in
         switch path {
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return #"{"threads":[{"id":"missed-star"}]}"#
+        case "missed-star": return starredThread(path)
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"550"}"#
         case "history":
             if query["startHistoryId"] == "stale" { throw MailError.missing }
@@ -216,9 +219,11 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
         default: throw Problem("Unexpected download on recovery")
         }
     }
-    let stale = Mailbox(email: mailboxUser, cursor: "stale")
+    var stale = Mailbox(email: mailboxUser, cursor: "stale")
+    stale.starredInboxListed = true
     let reset = try await api.syncMail(previous: stale, known: ["old"])
-    #expect(reset.historyExpired && reset.items.isEmpty && reset.mailbox.cursor == "550")
+    #expect(reset.historyExpired && reset.arrivals.isEmpty && reset.mailbox.cursor == "550")
+    #expect(reset.items.map(\.id) == [stale.threadID("missed-star")])
     #expect(!reset.mailbox.importing && reset.mailbox.earlierWindow.end == reset.mailbox.syncedAt)
     let next = try await api.syncMail(previous: reset.mailbox, known: ["old"])
     #expect(!next.historyExpired && next.arrivals == [stale.threadID("new")])
@@ -243,6 +248,7 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
     let stale = Mailbox(email: mailboxUser, cursor: "old", syncedAt: .now.addingTimeInterval(-31 * 86400))
     let api = service { path, query in
         switch path {
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return "{}"
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"42"}"#
         case "history":
             if query["startHistoryId"] == "old" { throw MailError.missing }
@@ -269,6 +275,7 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
 @Test func splitGmailEventsOnlyFetchLabelsOnNewMessagesOrKnownThreads() async throws {
     let api = service { path, query in
         switch path {
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return "{}"
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"7"}"#
         case "history":
             if query["pageToken"] == "second" {
@@ -317,6 +324,7 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
 @Test func incrementalCursorSkipsDuplicatesAndRefusesAccountSwitch() async throws {
     let api = service { path, query in
         switch path {
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return "{}"
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"550"}"#
         case "history":
             #expect(query["startHistoryId"] == "88")
@@ -486,6 +494,7 @@ private actor DelayedSent {
     let ids = (0..<count).map { #"{"id":"t\#($0)"}"# }.joined(separator: ",")
     let api = service { path, query in
         switch path {
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return "{}"
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"500"}"#
         case "threads":
             if query["labelIds"] == "SENT" { return #"{"threads":[{"id":"t0"}]}"# }
@@ -620,6 +629,7 @@ private actor DelayedSent {
     let ids = (1...21).map { #"{"id":"t\#($0)"}"# }.joined(separator: ",")
     let api = service { path, query in
         switch path {
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return "{}"
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"501"}"#
         case "threads":
             #expect(query == ["labelIds": "INBOX", "maxResults": "20"])
@@ -658,9 +668,164 @@ private actor DelayedSent {
     #expect(rest.mailbox.earliest == first.mailbox.earliest)
 }
 
+private func starredThread(_ id: String) -> String {
+    // Old star, different Inbox message, and a sent reply at the end.
+    """
+    {"messages":[{"id":"s\(id)","labelIds":["STARRED"],"internalDate":"1000"},
+      {"id":"m\(id)","labelIds":["INBOX"],"internalDate":"2000"},
+      {"id":"r\(id)","labelIds":["SENT"],"internalDate":"3000"}]}
+    """
+}
+
+@Test func gmailStarsPaginateIndependentlyAndResumeBehindLiveMail() async throws {
+    let recent = (1...20).map { #"{"id":"t\#($0)"}"# }.joined(separator: ",")
+    let stars = (1...9).map { #"{"id":"old\#($0)"}"# }.joined(separator: ",")
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"21"}"#
+        case "threads" where query["labelIds"] == "INBOX":
+            #expect(query["pageToken"] == nil && query["maxResults"] == "20")
+            return #"{"threads":[\#(recent)],"nextPageToken":"unused"}"#
+        case "threads":
+            #expect(query["labelIds"] == "INBOX,STARRED" && query["q"] == nil)
+            if query["pageToken"] == "more" {
+                return #"{"threads":[{"id":"old9"},{"id":"removed"},{"id":"archived"}]}"#
+            }
+            return #"{"threads":[{"id":"t1"},\#(stars)],"nextPageToken":"more"}"#
+        default: return path == "t1" || path.hasPrefix("old") ? starredThread(path) : fixture(path)
+        }
+    }
+    let first = try await api.syncMail(previous: nil, known: [])
+    #expect(first.initial && first.arrivals.isEmpty)
+    #expect(first.items.count == 28 && first.mailbox.remaining == 3)
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
+    var db = Inbox()
+    db.mailboxes = [first.mailbox]
+    db.merge(first.items, initial: first.initial)
+    try store.save(db)
+    db = try store.load()
+    let box = try #require(db.mailboxes.first)
+    #expect(db.items.filter { $0.isPriority(at: .now) }.count == 9)
+    let live = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"22"}"#
+        case "history":
+            #expect(query["startHistoryId"] == "21")
+            return """
+                {"historyId":"22","history":[{"messagesAdded":[
+                  {"message":{"threadId":"live","id":"mlive","labelIds":["INBOX"]}}]}]}
+                """
+        case "live", "removed": return fixture(path)
+        case "archived": return #"{"messages":[{"id":"a","labelIds":["STARRED"]}]}"#
+        case "old9": return starredThread(path)
+        default: throw Problem("Unexpected second listing or duplicate download")
+        }
+    }
+    let rest = try await live.syncMail(previous: box, known: db.gmailThreadIDs(for: box))
+    #expect(!rest.mailbox.importing && rest.arrivals == [box.threadID("live")])
+    #expect(Set(rest.items.map(\.id)) == [box.threadID("live"), box.threadID("old9")])
+    db.merge(rest.items, arrivals: rest.arrivals, initial: rest.initial)
+    #expect(db.items.count == 30 && db.items.filter { $0.isPriority(at: .now) }.count == 10)
+    #expect(db.items.first { $0.id == box.threadID("old9") }?.initialGmailImport == true)
+}
+
+@Test func upgradingExistingGmailFetchesStarsOnceAndKeepsLocalMoves() async throws {
+    let old = Mailbox(email: mailboxUser, cursor: "1")
+    var db = Inbox()
+    db.mailboxes = [old]
+    for id in ["cached", "closed", "snoozed"] {
+        var item = try #require(Service.parseThread(JSON(data: Data(fixture(id).utf8)), id: id, account: mailboxUser))
+        item.historyOnly = id == "cached"
+        db.merge([item])
+    }
+    db.items[1].move(to: .closed)
+    db.items[2].move(to: .later, until: .distantFuture)
+    let known = db.gmailThreadIDs(for: old)
+    let failed = service { path, _ in
+        if path == "profile" { return #"{"emailAddress":"alex@example.org","historyId":"2"}"# }
+        if path == "history" { return #"{"historyId":"2"}"# }
+        throw SyncFailure.throttle(60)
+    }
+    await #expect(throws: SyncFailure.self) { try await failed.syncMail(previous: old, known: known) }
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"2"}"#
+        case "history":
+            #expect(query["startHistoryId"] == "1")
+            return #"{"historyId":"2"}"#
+        case "threads":
+            #expect(query["labelIds"] == "INBOX,STARRED" && query["q"] == nil)
+            return #"{"threads":[{"id":"cached"},{"id":"closed"},{"id":"snoozed"},{"id":"outside"}]}"#
+        default: return fixture(path).replacingOccurrences(of: #""INBOX""#, with: #""INBOX","STARRED""#)
+        }
+    }
+    let batch = try await api.syncMail(previous: old, known: known)
+    #expect(batch.arrivals.isEmpty && batch.mailbox.earliest == old.earliest)
+    db.merge(batch.items, arrivals: batch.arrivals, initial: batch.initial)
+    #expect(db.items.count == 4)
+    #expect(
+        Set(db.items.filter { $0.isPriority(at: .now) }.map(\.id)) == [old.threadID("cached"), old.threadID("outside")])
+    #expect(db.items[1].bucket == .closed && db.items[2].bucket == .later)
+    let restored = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(batch.mailbox))
+    let idle = service { path, _ in
+        if path == "profile" { return #"{"emailAddress":"alex@example.org","historyId":"3"}"# }
+        if path == "history" { return #"{"historyId":"3"}"# }
+        throw Problem("Unexpected second backfill")
+    }
+    let next = try await idle.syncMail(previous: restored, known: db.gmailThreadIDs(for: restored))
+    #expect(next.items.isEmpty && next.mailbox.cursor == "3")
+}
+
+@Test func starringAnOlderInboxThreadImportsItWithoutConfirmingDelivery() async throws {
+    var box = Mailbox(email: mailboxUser, cursor: "10")
+    box.starredInboxListed = true
+    let api = service { path, query in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"12"}"#
+        case "history":
+            #expect(query["startHistoryId"] == "10")
+            return """
+                {"historyId":"11","history":[{"labelsAdded":[
+                  {"message":{"threadId":"old","id":"sold"},"labelIds":["STARRED"]},
+                  {"message":{"threadId":"old","id":"mold"},"labelIds":["STARRED"]},
+                  {"message":{"threadId":"archive","id":"a"},"labelIds":["STARRED"]},
+                  {"message":{"threadId":"spam","id":"b"},"labelIds":["STARRED"]},
+                  {"message":{"threadId":"ignore","id":"other"},"labelIds":["IMPORTANT"]}]}]}
+                """
+        case "old": return starredThread(path)
+        case "archive": return #"{"messages":[{"id":"a","labelIds":["STARRED"]}]}"#
+        case "spam": return #"{"messages":[{"id":"b","labelIds":["STARRED","SPAM","INBOX"]}]}"#
+        default: throw Problem("Unexpected historical download")
+        }
+    }
+    let first = try await api.syncMail(previous: box, known: [])
+    #expect(first.arrivals.isEmpty && first.items.map(\.id) == [box.threadID("old")])
+    var db = Inbox()
+    db.mailboxes = [first.mailbox]
+    db.merge(first.items, arrivals: first.arrivals, initial: first.initial)
+    #expect(db.items.first?.isPriority(at: .now) == true && db.items.first?.confirmedArrival != true)
+    let remove = service { path, _ in
+        switch path {
+        case "profile": return #"{"emailAddress":"alex@example.org","historyId":"12"}"#
+        case "history":
+            return
+                #"{"historyId":"12","history":[{"labelsRemoved":[{"message":{"threadId":"old"},"labelIds":["STARRED"]}]}]}"#
+        case "old": return starredThread(path).replacingOccurrences(of: "STARRED", with: "IMPORTANT")
+        default: throw Problem("Unexpected second listing")
+        }
+    }
+    let second = try await remove.syncMail(previous: first.mailbox, known: ["old"])
+    #expect(second.arrivals.isEmpty)
+    db.merge(second.items, arrivals: second.arrivals, initial: second.initial)
+    #expect(db.items.count == 1 && !db.items[0].isPriority(at: .now))
+}
+
 @Test func emptyInboxDoesNotFallBackToSentOrHistory() async throws {
     let api = service { path, query in
         switch path {
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return "{}"
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"5"}"#
         case "threads":
             #expect(query == ["labelIds": "INBOX", "maxResults": "20"])
@@ -696,8 +861,9 @@ private actor DelayedSent {
     let resumed = inbox.mailboxes[0]
     #expect(resumed.pending?.ids == live && resumed.processed == 0 && !resumed.preparing)
     #expect(resumed.earlierWindow.end == old.syncedAt)
-    let api = service { path, _ in
+    let api = service { path, query in
         switch path {
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return "{}"
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"9"}"#
         case "history": return #"{"historyId":"9"}"#
         default:
@@ -724,6 +890,7 @@ private actor DelayedSent {
     let ids = (1...17).map { #"{"id":"old\#($0)"}"# }.joined(separator: ",")
     let api = service { path, query in
         switch path {
+        case "threads" where query["labelIds"] == "INBOX,STARRED": return "{}"
         case "profile": return #"{"emailAddress":"alex@example.org","historyId":"45"}"#
         case "threads":
             #expect(

@@ -104,6 +104,9 @@ package struct Mailbox: Codable, Equatable, Sendable {
     package var cursor: String
     // Persist the sign-in cursor even if the first page fails or the app quits.
     var needsInitialPage: Bool?
+    // Absent on existing connections. Commit the first star listing together
+    // with its downloaded threads and any remaining work.
+    var starredInboxListed: Bool?
     package var syncedAt: Date
     // The lower bound is independent of the incremental history cursor.
     package var historyStart: Date?
@@ -118,6 +121,9 @@ package struct Mailbox: Codable, Equatable, Sendable {
         let initial: Bool
         var arrivals: [String: Set<String>] = [:]
         var sent: [String: Set<String>]?
+        // These IDs were discovered solely by a star. Recheck both labels
+        // before importing them, even after a restart.
+        var starredOnly: Set<String>?
         var needsListing = false
         var older = false
         let processed: Int

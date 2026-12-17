@@ -85,7 +85,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     var knownCorrespondent: Bool?
     // Set only for this exact Gmail history event or a confirmed send.
     var confirmedArrival: Bool?
-    // The first Inbox page stays star-only in Priority until a new delivery.
+    // Initial and backfilled mail stays star-only in Priority until a new delivery.
     package internal(set) var initialGmailImport: Bool?
     var outreachCheckedRevision: String?
     var mailRoute: MailRoute?
@@ -390,6 +390,12 @@ package struct Inbox: Codable, Sendable {
                         items[i].mailAccount = item.mailAccount
                     } else {
                         items[i].refreshMailMetadata(from: item)
+                    }
+                    // A label change can surface an older search result without
+                    // a new message. Keep local routing and read state intact.
+                    if old.historyOnly == true, item.hasStarInInbox {
+                        items[i].historyOnly = nil
+                        items[i].initialGmailImport = true
                     }
                     // A listing can return new mail before its history event.
                     if item.confirmedArrival == true, old.confirmedArrival != true {

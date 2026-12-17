@@ -25,6 +25,14 @@ package struct MailBatch: Sendable {
     package var historyExpired = false
 }
 
+private struct MailChanges {
+    var cursor: String
+    var ids = Set<String>()
+    var starred = Set<String>()
+    var arrivals = [String: Set<String>]()
+    var sent = [String: Set<String>]()
+}
+
 extension Service {
     static let google = "https://gmail.googleapis.com/gmail/v1/users/me"
 
@@ -36,31 +44,28 @@ extension Service {
         return try Set(page["threads"].items.prefix(Self.initialInboxSize).map { try $0.required("id") })
     }
 
-    private func list(label: String, window: DateInterval) async throws -> [String] {
-        var params = [
-            "labelIds": label, "maxResults": "100",
-            "q": "after:\(Int(window.start.timeIntervalSince1970)) before:\(Int(window.end.timeIntervalSince1970))",
-        ]
+    private func list(labels: [String], window: DateInterval? = nil) async throws -> [String] {
+        let filters = labels.map { URLQueryItem(name: "labelIds", value: $0) }
+        var params = ["maxResults": "100"]
+        if let window {
+            params["q"] =
+                "after:\(Int(window.start.timeIntervalSince1970)) before:\(Int(window.end.timeIntervalSince1970))"
+        }
         var ids: [String] = []
         repeat {
             try Task.checkCancellation()
-            let page = try await request(Self.google + "/threads", parameters: params)
+            let page = try await request(Self.google + "/threads", parameters: params, additionalQuery: filters)
             for entry in page["threads"].items { ids.append(try entry.required("id")) }
             params["pageToken"] = page["nextPageToken"].text
         } while params["pageToken"] != ""
         return ids
     }
 
-    private func changes(_ cursor: String, known: Set<String>) async throws -> (
-        Set<String>, String, [String: Set<String>], [String: Set<String>]
-    ) {
+    private func changes(_ cursor: String, known: Set<String>) async throws -> MailChanges {
         var params = ["startHistoryId": cursor, "maxResults": "500"]
-        var ids = Set<String>()
-        var arrivals = [String: Set<String>]()
+        var result = MailChanges(cursor: cursor)
         var addedMessages = Set<String>()
         var labeledMessages: [String: String] = [:]
-        var sent = [String: Set<String>]()
-        var next = cursor
         repeat {
             try Task.checkCancellation()
             let page = try await request(Self.google + "/history", parameters: params)
@@ -71,15 +76,15 @@ extension Service {
                     let labels = message["labelIds"].items.map(\.text)
                     let messageID = message["id"].text
                     if labels.isEmpty || known.contains(id) || labels.contains("INBOX") || labels.contains("SENT") {
-                        ids.insert(id)
+                        result.ids.insert(id)
                     } else if !messageID.isEmpty {
                         addedMessages.insert(messageID)
                     }
                     guard !messageID.isEmpty else { continue }
                     if labels.contains("SENT") {
-                        sent[id, default: []].insert(messageID)
+                        result.sent[id, default: []].insert(messageID)
                     } else if labels.contains("INBOX") {
-                        arrivals[id, default: []].insert(messageID)
+                        result.arrivals[id, default: []].insert(messageID)
                     }
                 }
                 // A new message and its Inbox or Sent label can appear on
@@ -87,22 +92,29 @@ extension Service {
                 for change in event["labelsAdded"].items {
                     let message = change["message"]
                     let id = try message.required("threadId")
-                    let labels = (message["labelIds"].items + change["labelIds"].items).map(\.text)
-                    if known.contains(id) { ids.insert(id) }
+                    let added = change["labelIds"].items.map(\.text)
+                    let labels = message["labelIds"].items.map(\.text) + added
+                    if known.contains(id) {
+                        result.ids.insert(id)
+                    } else if added.contains("STARRED") || (added.contains("INBOX") && labels.contains("STARRED")) {
+                        // A star can be the only event for an older conversation.
+                        // The full thread determines whether it's still in Inbox.
+                        result.starred.insert(id)
+                    }
                     if labels.contains("INBOX") || labels.contains("SENT") {
                         labeledMessages[message["id"].text] = id
                     }
                 }
                 for change in event["labelsRemoved"].items {
                     let id = try change["message"].required("threadId")
-                    if known.contains(id) { ids.insert(id) }
+                    if known.contains(id) { result.ids.insert(id) }
                 }
             }
-            next = try page.required("historyId")
+            result.cursor = try page.required("historyId")
             params["pageToken"] = page["nextPageToken"].text
         } while params["pageToken"] != ""
-        ids.formUnion(addedMessages.compactMap { labeledMessages[$0] })
-        return (ids, next, arrivals, sent)
+        result.ids.formUnion(addedMessages.compactMap { labeledMessages[$0] })
+        return result
     }
 
     private func mailProfile(checking previous: Mailbox?) async throws -> Mailbox {
@@ -136,12 +148,12 @@ extension Service {
     private func importCheckpoint(
         _ ids: [String], processed: Int, batchSize: Int,
         arrivals: [String: Set<String>] = [:], sent: [String: Set<String>]? = nil, older: Bool = false,
-        started: Date = .now
+        starredOnly: Set<String> = [], started: Date = .now
     ) -> Mailbox.Pending {
-        let interval = Self.continuationInterval * (batchSize > Self.continuationSize ? 2 : 1)
+        let interval = Self.continuationInterval * ceil(Double(batchSize) / Double(Self.continuationSize))
         return .init(
             ids: ids, initial: older, arrivals: arrivals, sent: sent,
-            older: older, processed: processed,
+            starredOnly: starredOnly.isEmpty ? nil : starredOnly, older: older, processed: processed,
             nextBatch: started.addingTimeInterval(interval))
     }
 
@@ -149,6 +161,7 @@ extension Service {
         let previous = previous?.withoutAutomaticHistory(known: known)
         var mailbox = try await mailProfile(checking: previous)
         mailbox.localAutomationOnly = previous?.localAutomationOnly ?? false
+        mailbox.starredInboxListed = previous?.starredInboxListed
         mailbox.recoveryStart = previous?.recoveryStart
         mailbox.historyStart = previous?.earliest ?? mailbox.syncedAt
         if older {
@@ -156,8 +169,8 @@ extension Service {
                 throw Problem("Wait for the current Gmail import to finish.")
             }
             let window = previous.earlierWindow
-            async let incoming = list(label: "INBOX", window: window)
-            async let outgoing = list(label: "SENT", window: window)
+            async let incoming = list(labels: ["INBOX"], window: window)
+            async let outgoing = list(labels: ["SENT"], window: window)
             var seen = previous.recoveryStart == nil ? known : Set<String>()
             if let start = previous.recoveryStart, window.start <= start { mailbox.recoveryStart = nil }
             let ids = try await (incoming + outgoing).filter { seen.insert($0).inserted }
@@ -172,48 +185,65 @@ extension Service {
             }
             var items = try await fetchThreads(ids: Set(ids.prefix(Self.mailBatchSize)), mailbox: mailbox)
             for i in items.indices {
-                if case .gmail(let id, _, _, _) = items[i].destination, !known.contains(id) {
+                if case .gmail(let id, _, _, _) = items[i].destination, !known.contains(id), !items[i].hasStarInInbox {
                     items[i].historyOnly = true
                 }
             }
             return MailBatch(mailbox: mailbox, items: items, initial: true)
         }
-        guard let previous, !previous.preparing else {
-            // Gmail may deliver mail between sign-in and this page, even over a
-            // failed download. Replay from the original cursor on the next sync.
+        let connecting = previous?.preparing ?? true
+        let pending = previous?.pending
+        var arrivals = pending?.arrivals ?? [:]
+        var sent = pending?.sent ?? [:]
+        var delta = MailChanges(cursor: mailbox.cursor)
+        var historyExpired = false
+        if let previous, !connecting {
+            do {
+                delta = try await changes(previous.cursor, known: known)
+                mailbox.cursor = delta.cursor
+                arrivals.merge(delta.arrivals) { $0.union($1) }
+                sent.merge(delta.sent) { $0.union($1) }
+            } catch MailError.missing {
+                // Refresh the star list after a gap. Other missed history still
+                // requires an explicit Load Earlier Mail request.
+                historyExpired = true
+                mailbox.recoveryStart = previous.recoveryStart ?? previous.syncedAt
+                mailbox.historyStart = mailbox.syncedAt
+            }
+        } else {
+            // Replay deliveries during sign-in from the original profile cursor.
             if let previous, !previous.cursor.isEmpty {
                 mailbox.cursor = previous.cursor
                 mailbox.syncedAt = previous.syncedAt
             } else {
-                // Legacy sign-ins had no cursor until the first successful page.
                 mailbox.historyStart = mailbox.syncedAt
             }
-            let items = try await fetchThreads(ids: recentInbox(), mailbox: mailbox)
-            return MailBatch(mailbox: mailbox, items: items, initial: true)
+            delta.ids = try await recentInbox()
         }
-        let loadingOlder = previous.loadingOlder
-        var arrivals = previous.pending?.arrivals ?? [:]
-        var sent = previous.pending?.sent ?? [:]
-        var queue: [String] = []
-        var historyExpired = false
-        do {
-            let (changed, cursor, added, outgoing) = try await changes(previous.cursor, known: known)
-            mailbox.cursor = cursor
-            arrivals.merge(added) { $0.union($1) }
-            sent.merge(outgoing) { $0.union($1) }
-            // A new arrival should not wait behind a large historical import.
-            queue = changed.sorted()
-        } catch MailError.missing {
-            // Keep the current profile cursor. Let the user choose whether to
-            // recover the gap via Load Earlier Mail, starting at this reset.
-            historyExpired = true
-            mailbox.recoveryStart = previous.recoveryStart ?? previous.syncedAt
-            mailbox.historyStart = mailbox.syncedAt
+
+        // Live changes take precedence over any queued imports. Preserve why
+        // a thread was queued so an unstar or archive while waiting is safe.
+        let queued = pending?.ids ?? []
+        var queue = delta.ids.sorted() + delta.starred.sorted() + queued
+        if connecting || mailbox.starredInboxListed != true || historyExpired {
+            let listed = try await list(labels: ["INBOX", "STARRED"])
+            queue += listed
+            delta.starred.formUnion(listed)
+            mailbox.starredInboxListed = true
         }
-        if let pending = previous.pending { queue.append(contentsOf: pending.ids) }
+        var starredOnly = pending?.starredOnly ?? []
+        starredOnly.formUnion(delta.starred.subtracting(queued))
+        starredOnly.subtract(delta.ids)
         var seen = Set<String>()
         queue = queue.filter { seen.insert($0).inserted }
-        let limit = previous.pending == nil ? Self.mailBatchSize : Self.continuationSize
+
+        // Keep the newest 20 intact and include a small first batch of older stars.
+        let limit: Int
+        if connecting {
+            limit = Self.initialInboxSize + Self.continuationSize
+        } else {
+            limit = pending == nil ? Self.mailBatchSize : Self.continuationSize
+        }
         let batch = Set(queue.prefix(limit))
         let started = Date.now
         var items = try await fetchThreads(ids: batch, mailbox: mailbox)
@@ -224,18 +254,19 @@ extension Service {
             let messages = item.posts.last?.mine == true ? sent[thread] : arrivals[thread]
             return messages?.contains(item.revision) == true
         }
-        if loadingOlder, let pending = previous.pending {
-            // Live arrivals can span several batches too. Only the exact new
-            // message IDs above can promote an older thread into the inbox.
-            let historical = Set(pending.ids).subtracting(known)
-            let delivered = Set(fresh.map(\.id))
-            for i in items.indices {
-                if case .gmail(let id, _, _, _) = items[i].destination, historical.contains(id),
-                    !delivered.contains(items[i].id)
-                {
-                    items[i].historyOnly = true
-                }
+        let loadingOlder = previous?.loadingOlder == true
+        let delivered = Set(fresh.map(\.id))
+        let historical = loadingOlder ? Set(queued).subtracting(known) : []
+        items = items.compactMap { item in
+            guard case .gmail(let id, _, _, _) = item.destination, !delivered.contains(item.id) else { return item }
+            var item = item
+            if starredOnly.contains(id), !known.contains(id) {
+                guard item.hasStarInInbox else { return nil }
+                item.initialGmailImport = true
+            } else if historical.contains(id), !item.hasStarInInbox {
+                item.historyOnly = true
             }
+            return item
         }
         // Save pending arrivals alongside their thread IDs and cursor so they
         // survive a quit without treating the rest of the import as new.
@@ -244,14 +275,14 @@ extension Service {
                 arrivals[thread] = nil
                 sent[thread] = nil
             }
-            let prior = previous.pending?.processed ?? 0
+            let prior = pending?.processed ?? 0
             mailbox.pending = importCheckpoint(
                 Array(queue.dropFirst(batch.count)), processed: prior + batch.count, batchSize: limit,
                 arrivals: arrivals, sent: sent.isEmpty ? nil : sent, older: loadingOlder,
-                started: started)
+                starredOnly: starredOnly.subtracting(batch), started: started)
         }
         return MailBatch(
-            mailbox: mailbox, items: items, initial: loadingOlder, arrivals: Set(fresh.map(\.id)),
+            mailbox: mailbox, items: items, initial: connecting || loadingOlder, arrivals: delivered,
             historyExpired: historyExpired)
     }
 
@@ -452,6 +483,7 @@ extension Service {
                     || labels.contains("CATEGORY_UPDATES") || labels.contains("CATEGORY_SOCIAL"),
                 important: labels.contains("STARRED") || labels.contains("IMPORTANT"),
                 starred: labels.contains("STARRED"),
+                inbox: labels.contains("INBOX"),
                 unread: unread,
                 unsubscribe: MailRoute.unsubscribe.matches(body) || html.contains(where: MailRoute.unsubscribe.matches))
             let tag = header("x-daybreak-team-v1")
