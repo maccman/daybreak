@@ -3,6 +3,18 @@ import Testing
 
 @testable import DaybreakCore
 
+@Test func outgoingAvatarUsesOnlyASingleToRecipient() throws {
+    var draft = MailDraft()
+    draft.from = "me@example.org"
+    draft.to = "avery@example.org"
+    draft.cc = "casey@example.org"
+    let post = try draft.outgoingPost()
+    #expect(post.avatarEmail == "avery@example.org")
+
+    draft.to += ", jamie@example.org"
+    #expect(try draft.outgoingPost().avatarEmail == nil)
+}
+
 @Test func openingSkipsReadGmailRepliesAndSentMail() throws {
     let messages: [[String: Any]] = [
         ["id": "one", "labelIds": ["UNREAD"]],

@@ -33,6 +33,12 @@ package struct Post: Identifiable, Codable, Sendable, Equatable {
     package var mine: Bool
     package var subject: String?
     package var mail: Envelope?
+    package var avatarEmail: String? {
+        guard let mail else { return nil }
+        if mine { return mail.to.count == 1 ? mail.to.first : nil }
+        return mail.from.isEmpty ? nil : mail.from
+    }
+
     package init(
         _ author: String, _ text: String, at date: Date = .now, mine: Bool = false, id: String = UUID().uuidString
     ) {
@@ -128,11 +134,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         (posts.last?.readableText ?? "").singleLine
     }
     package var date: Date { posts.last?.date ?? .distantPast }
-    package var avatarEmail: String? {
-        guard let last = posts.last, let mail = last.mail else { return nil }
-        if last.mine { return mail.to.count == 1 ? mail.to.first : nil }
-        return mail.from.isEmpty ? nil : mail.from
-    }
+    package var avatarEmail: String? { posts.last?.avatarEmail }
     package var correspondent: String {
         if case .gmail(_, let email, _, _) = destination { return email }
         return sender
