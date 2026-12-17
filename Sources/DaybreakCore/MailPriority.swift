@@ -6,11 +6,14 @@ extension Item {
         return hints?.automated == true || hints?.promoted == true || hints?.list == true || hasUnsubscribeLink
     }
 
-    private var keepInPriority: Bool {
+    private var userPriority: Bool {
         saved || hasConversationDraft || !draft.isEmpty || reason == Triage.moved
-            || reason == "Team reply" || reason == "Snooze ended" || reason.hasPrefix("Your rule for ")
+            || reason == "Snooze ended" || hasGmailStar
+    }
+
+    private var keepInPriority: Bool {
+        userPriority || reason == "Team reply" || reason.hasPrefix("Your rule for ")
             || reason == "Request for you" || reason == "Reply ready for review"
-            || hasGmailStar
     }
 
     // Use the full model score for ordering. Explicit choices outrank
@@ -33,12 +36,19 @@ extension Item {
     }
 
     /// A view over the inbox, never a move. Explicit FYIs stay in All and Following.
-    package func isPriority(at now: Date) -> Bool {
+    package func isPriority(at now: Date, team: Set<String> = []) -> Bool {
         guard inInbox else { return false }
         if pinned == true { return true }
         if isNotification, reportAttention == .fyi, bucket == .seeing { return keepInPriority }
         guard source == .gmail, !sample else { return true }
+        if initialGmailImport == true { return userPriority }
         if keepInPriority { return true }
+        if let mail = posts.last?.mail, mail.authenticated == true,
+            team.contains(mail.from), let account = mailAccount, mail.to.contains(account),
+            now.timeIntervalSince(date) < 3 * 86400
+        {
+            return true
+        }
         guard posts.last?.mine == false, now.timeIntervalSince(date) <= 7 * 86400 else { return false }
         if bucket == .needs { return true }
         if let signals = mailSignals, signals.priority != nil { return signals.worthSeeing }
@@ -76,12 +86,6 @@ package struct InboxFocus: Equatable, Sendable {
             case .decisions: break
             }
         }
-        if item.source == .gmail, let mail = item.posts.last?.mail, mail.authenticated == true,
-            team.contains(mail.from), let account = item.mailAccount, mail.to.contains(account),
-            now.timeIntervalSince(item.date) < 3 * 86400
-        {
-            return true
-        }
-        return item.isPriority(at: now)
+        return item.isPriority(at: now, team: team)
     }
 }

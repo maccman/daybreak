@@ -85,6 +85,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     var knownCorrespondent: Bool?
     // Set only for this exact Gmail history event or a confirmed send.
     var confirmedArrival: Bool?
+    // The first Inbox page stays star-only in Priority until a new delivery.
+    package internal(set) var initialGmailImport: Bool?
     var outreachCheckedRevision: String?
     var mailRoute: MailRoute?
     // Older mail requested from Search should not count as a new inbox arrival.
@@ -362,8 +364,9 @@ package struct Inbox: Codable, Sendable {
 
     /// Local triage survives polling. Only a new provider revision can reopen an item.
     @discardableResult
-    package mutating func merge(_ incoming: [Item], contacts: Set<String> = [], arrivals: Set<String> = []) -> [String]
-    {
+    package mutating func merge(
+        _ incoming: [Item], contacts: Set<String> = [], arrivals: Set<String> = [], initial: Bool = false
+    ) -> [String] {
         var changed: [String] = []
         guard !incoming.isEmpty else { return [] }
         var positions = itemPositions
@@ -390,6 +393,7 @@ package struct Inbox: Codable, Sendable {
                     // A listing can return new mail before its history event.
                     if item.confirmedArrival == true, old.confirmedArrival != true {
                         items[i].confirmedArrival = true
+                        items[i].initialGmailImport = nil
                         if old.decision == nil && old.mailSignals == nil && old.sentReviewRevision != old.revision {
                             changed.append(item.id)
                         }
@@ -401,6 +405,10 @@ package struct Inbox: Codable, Sendable {
                 item.mergeLocalState(from: old, rules: rules, protectedMail: protected)
                 items[i] = item
             } else {
+                // Earlier-mail batches can also contain live deliveries and search-only history.
+                if initial, item.source == .gmail, !item.sample, item.historyOnly != true, !arrivals.contains(item.id) {
+                    item.initialGmailImport = true
+                }
                 Triage.sort(&item, rules: rules, protectedMail: protected)
                 positions[item.id] = items.count
                 items.append(item)

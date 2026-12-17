@@ -18,7 +18,7 @@ Daybreak opens the local inbox before reading credentials. If macOS requires Key
 
 The first import uses Gmail’s unread labels. Opening, archiving and snoozing in Daybreak are local actions. To explicitly change read status for an entire Gmail thread, open **More actions → Gmail Read Status**. Reconnect older read/send-only accounts for that capability.
 
-When you connect a Gmail account, Daybreak downloads up to 20 of its newest Inbox conversations across all categories. Each conversation includes the full thread. Later syncs check for new incoming and sent mail and update conversations already on this Mac. Reconnecting keeps your place. Adding a label to an old conversation in Gmail won’t import it.
+When you connect a Gmail account, Daybreak downloads up to 20 of its newest Inbox conversations across all categories. Each conversation includes the full thread. A star on any message in one of those threads puts it in **Priority**. Gmail’s Important label alone doesn’t qualify. Choose **All** to see every active conversation. Later syncs check for new incoming and sent mail and update conversations already on this Mac. Reconnecting keeps your place. Adding a label to an old conversation in Gmail won’t import it.
 
 To import older conversations, press ⌘F, select the account at the bottom of Search and choose **Load Earlier Mail**. Review the dates and confirm. The first window covers the 30 days before connection. Each additional confirmation goes back another 30 days. Daybreak searches Inbox and Sent and normally skips conversations already on this Mac. Your search terms stay local. Earlier mail stays in Search and out of unread counts and AI triage until you move it to Inbox or receive a reply.
 
