@@ -58,8 +58,11 @@ extension Service {
         let filters = labels.map { URLQueryItem(name: "labelIds", value: $0) }
         var params = ["maxResults": labels.isEmpty ? "500" : "100"]
         if let window {
-            let dates =
-                "after:\(Int(window.start.timeIntervalSince1970)) before:\(Int(window.end.timeIntervalSince1970))"
+            // The recent snapshot can include mail from the same second as
+            // the profile cursor. Include that second in Gmail's exclusive bound.
+            let end = window.end.timeIntervalSince1970
+            let before = labels.isEmpty ? ceil(end) : end
+            let dates = "after:\(Int(window.start.timeIntervalSince1970)) before:\(Int(before))"
             params["q"] = labels.isEmpty ? "{in:inbox in:sent} " + dates : dates
         }
         var ids: [String] = []
@@ -296,7 +299,11 @@ extension Service {
         var recentError: (any Error)?
         if mailbox.loadingRecent, var history = mailbox.recentHistory {
             do {
-                recent = try await recentBatch(&history, known: known, live: batch, limit: limit)
+                // Commit the replacement cursor before another request can
+                // fail, even when no starred threads needed refreshing.
+                if !historyExpired {
+                    recent = try await recentBatch(&history, known: known, live: batch, limit: limit)
+                }
                 let downloads = recent.subtracting(batch)
                 if !downloads.isEmpty {
                     items += try await fetchThreads(ids: downloads, mailbox: mailbox)
