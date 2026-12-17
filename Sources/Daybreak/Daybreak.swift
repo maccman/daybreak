@@ -229,6 +229,14 @@ struct RootView: View {
                 if model.pendingSend == nil, let message = model.message {
                     HStack(spacing: 16) {
                         Text(message).lineLimit(1)
+                        if let undo = model.reversal, undo.priorityHistory != nil,
+                            let example = model.db.priorityCorrections?.last, example.canEmphasize
+                        {
+                            Button(example.priority ? "Show more like this" : "Show fewer like this") {
+                                model.db.emphasizePriority(undo.item)
+                                model.notify("Preference strengthened", undo: undo)
+                            }.buttonStyle(.plain)
+                        }
                         if model.reversal != nil {
                             Button("Undo") { model.undo() }.fontWeight(.semibold).buttonStyle(.plain)
                         }

@@ -100,6 +100,8 @@ enum LookupAction: String, CaseIterable {
     case open = "Open Conversation"
     case reply = "Reply"
     case team = "Discuss with Team"
+    case priority = "Mark as Priority"
+    case notPriority = "Not Priority"
     case pin = "Pin to Priority"
     case unpin = "Unpin"
     case archive = "Archive"
@@ -109,6 +111,8 @@ enum LookupAction: String, CaseIterable {
         case .open: "bubble.left"
         case .reply: "arrowshape.turn.up.left"
         case .team: "person.2"
+        case .priority: "arrow.up.circle"
+        case .notPriority: "arrow.down.circle"
         case .pin: "pin"
         case .unpin: "pin.slash"
         case .archive: "archivebox"
@@ -216,7 +220,7 @@ struct LookupRow: Identifiable {
         var rows: [LookupRow] = []
         if scope != .commands {
             guard completed == key else { return [] }
-            let focus = InboxFocus(m.db)
+            let focus = m.inboxFocus
             let ids = initial ? m.recentIDs + hits : hits
             var seen: Set<String> = []
             for id in ids where seen.insert(id).inserted {
@@ -258,6 +262,11 @@ extension Model {
         quickLookup = quickLookup == nil ? Lookup() : nil
     }
 
+    func priorityAction(_ item: Item) -> LookupAction? {
+        guard item.canCorrectPriority else { return nil }
+        return inboxFocus.includes(item, at: clock) ? .notPriority : .priority
+    }
+
     func choices(_ row: LookupRow?) -> [LookupAction] {
         guard let id = row?.conversationID, let item = visibleItem(id) else { return [] }
         var choices: [LookupAction] = [.open]
@@ -270,6 +279,7 @@ extension Model {
         } else if !item.isNotification {
             choices.append(.reply)
         }
+        if let action = priorityAction(item) { choices.append(action) }
         if item.inInbox { choices.append(item.pinned == true ? .unpin : .pin) }
         choices.append(item.bucket == .closed ? .restore : .archive)
         return choices
@@ -310,6 +320,7 @@ extension Model {
             case .open, .reply, .team:
                 openFromLookup(item)
                 if action != .open { focusComposer(for: item, team: action == .team) }
+            case .priority, .notPriority: correctPriority(item, to: action == .priority)
             case .pin, .unpin: togglePin(item)
             case .archive: move(item, to: .closed)
             case .restore: move(item, to: .needs)

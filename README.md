@@ -32,7 +32,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team** and click **Simulate send**. Your message appears in the thread immediately. Click **Undo** beneath it within five seconds to keep editing.
 2. Choose **Reply All** in the composer. Review the suggested reply, then edit or dismiss it. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Go → Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
-4. In **Inbox**, choose **Priority** for a shortlist of up to 12 conversations by default, or **All** for every active conversation, newest first. Right-click a conversation and choose **Pin to Priority** to keep it at the top of the shortlist. **Settings → General** controls the list size, recent team mail and which agent reports reach Priority.
+4. In **Inbox**, choose **Priority** for a shortlist of up to 12 conversations by default, or **All** for every active conversation, newest first. For Gmail, choose **Not Priority** or **Mark as Priority** (⇧P) to [teach Daybreak](docs/TRIAGE.md#priority-learning) what belongs there. **Pin to Priority** keeps a conversation at the top across replies. **Settings → General** controls the list size, recent team mail and which agent reports reach Priority.
 5. Press **E** to archive a conversation in Daybreak and **Z** to undo. Archived conversations leave both inbox views and stay searchable. Click the **Inbox** heading to open **Archive**, **Later**, **Hidden** and other mailboxes.
 6. Press **⌘K** and search for Anna. Press **Tab** for actions such as **Discuss with Team**, or **Return** to open the conversation. **⌘F** opens a search field above the reading pane for the full local history. Use **View options** in the sidebar toolbar to filter by account, source, category, unread status or agent reports. Use **View → Layout** to change the row layout or hide previews.
 7. Click the sidebar button or press **⌃⌘S** to switch between the full list and avatars. **View → Sidebar → Automatic** switches to avatars below 1,000 points. Choose **Daybreak → Settings** or press **⌘,** to open Settings. Press **⌘4** for Connections. Connecting an account hides the samples. Show or reset them in **Settings → General**. The **Go** menu includes Follow-ups, Later and Hidden.
@@ -136,6 +136,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | L / ⇧L | Snooze until tomorrow at 9 AM / pick a date and time |
 | H / I | Hide / move back to Inbox |
 | S / P | Toggle a bookmark / pin or unpin in Priority |
+| ⇧P | Mark a Gmail conversation as Priority or remove it from Priority |
 | Y / W / D | Set a conversation follow-up to Your turn / Waiting on others / Done |
 | C or ⌘N | New message |
 | R / A / T | Reply / review Reply All or Sender Only for the latest incoming email / focus team chat |

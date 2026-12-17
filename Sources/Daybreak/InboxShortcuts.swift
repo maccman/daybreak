@@ -105,6 +105,9 @@ extension Model {
         case "u":
             if !shift || !item.unread { toggleRead(item) }
         case "s": edit(item.id) { $0.saved.toggle() }
+        case "p" where shift:
+            guard let action = priorityAction(item) else { return false }
+            correctPriority(item, to: action == .priority)
         case "p" where item.inInbox: togglePin(item)
         case "y" where item.canSetFollowUp: setFollowUp(item, to: .yourTurn)
         case "w" where item.canSetFollowUp: setFollowUp(item, to: .waiting)

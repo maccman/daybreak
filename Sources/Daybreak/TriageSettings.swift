@@ -207,6 +207,7 @@ struct TriageSettings: View {
                 }
             }
 
+            PriorityLearningSettings(m: m)
             Section("Sorting rules") {
                 if m.db.rules.isEmpty {
                     Text("Use the ••• menu in a conversation to create a rule for a sender or phrase.")
@@ -621,5 +622,70 @@ struct TriageSettings: View {
             testResult = nil
             key = ""
         } catch { failure = error.localizedDescription }
+    }
+}
+
+private struct PriorityLearningSettings: View {
+    let m: Model
+    @State private var resetting = false
+
+    var body: some View {
+        Section {
+            Text(
+                "Use Mark as Priority or Not Priority on Gmail conversations. Daybreak learns separately for each account on this Mac."
+            )
+            if m.db.priorityCorrections?.isEmpty == false {
+                let impact = m.inboxFocus.impact(in: m.db, index: m.conversations, at: m.clock)
+                let end = Date.now
+                let week: TimeInterval = 7 * 86400
+                let current = PriorityMetrics(m.db, from: end - week, until: end)
+                let previous = PriorityMetrics(m.db, from: end - 2 * week, until: end - week)
+                Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 6) {
+                    GridRow {
+                        Color.clear.frame(height: 0)
+                        Text("Last 7 days")
+                        Text("Prior 7 days")
+                    }.foregroundStyle(.secondary)
+                    metric("Removed from Priority", current.removed, previous.removed)
+                    metric("Marked as Priority", current.promoted, previous.promoted)
+                    metric("Repeat corrections", current.repeated, previous.repeated)
+                    metric("Learned removals you reversed", current.missedByLearning, previous.missedByLearning)
+                    metric("Learned additions you reversed", current.unwantedByLearning, previous.unwantedByLearning)
+                }.monospacedDigit()
+                Text(
+                    "Learning currently adds \(impact.added) to Priority and leaves \(impact.removed) in All. Weekly counts cover only messages you corrected."
+                )
+                .font(.callout).foregroundStyle(.secondary)
+                Button("Reset Priority Learning…", role: .destructive) { resetting = true }
+                    .alert("Reset Priority learning for all accounts?", isPresented: $resetting) {
+                        Button("Reset Learning", role: .destructive) {
+                            m.db.priorityCorrections = nil
+                            if m.reversal?.priorityHistory != nil {
+                                m.reversal = nil
+                                m.message = nil
+                            }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text(
+                            "This clears learned preferences and correction history. Individual messages keep the priority you chose."
+                        )
+                    }
+            }
+        } header: {
+            Text("Priority learning")
+        } footer: {
+            Text(
+                "Reading, archiving, pinning and completing follow-ups don’t teach Daybreak. Older feedback gradually loses influence."
+            )
+        }
+    }
+
+    private func metric(_ title: String, _ current: Int, _ previous: Int) -> some View {
+        GridRow {
+            Text(title).frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(current)")
+            Text("\(previous)")
+        }
     }
 }
