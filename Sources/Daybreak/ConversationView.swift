@@ -161,6 +161,7 @@ struct ConversationView: View {
                             TeamMessage(m: m, c: c, post: post, status: preview ? status : nil) {
                                 switchTo(.team)
                             }.padding(.top, 12)
+                                .transition(preview ? .outgoingMessage : .identity)
                         } else if c.internalPost(post) {
                             let person = c.contact(post)
                             let first =
@@ -175,6 +176,7 @@ struct ConversationView: View {
                                 outgoingStatus: preview ? status : nil
                             )
                             .padding(.top, first ? 16 : 3)
+                            .transition(preview ? .outgoingMessage : .identity)
                             if let mail = post.mail, !mail.attachments.isEmpty {
                                 MailAttachments(m: m, account: item.mailAccount ?? "", mail: mail, post: post.id)
                                     .padding(.leading, 40)
@@ -194,20 +196,23 @@ struct ConversationView: View {
                             ) {
                                 switchTo(target)
                             }.padding(.top, newDay ? 14 : 19)
+                                .transition(preview ? .outgoingMessage : .identity)
                         }
                     }
+                    .animation(reduceMotion || outgoing == nil ? nil : .messageArrival, value: outgoing?.post.id)
                     AgentNotes(notes: item.notes)
                     if let draft = m.db.replyDraft(for: item), draft.id != m.posting {
                         Button("Continue saved email…") { m.compose(reply: item) }.padding(.top, 16)
                     }
-                    Color.clear.frame(height: item.notes.isEmpty ? 25 : 44).id("end")
-                }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 4).frame(
+                    Color.clear.frame(height: item.notes.isEmpty ? 29 : 48).id("end")
+                }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.top, 8).frame(
                     maxWidth: .infinity)
-            }.modifier(
+            }
+            .defaultScrollAnchor(.bottom, for: .alignment)
+            .modifier(
                 ReadingPosition(
-                    reader: reader, posts: c.posts,
-                    latestUnread: item.matchingSender(m.route.query)?.id ?? unread?.latest,
-                    startAtEnd: false, outgoingID: outgoing?.post.id)
+                    reader: reader, posts: c.posts, searchMatch: item.matchingSender(m.route.query)?.id,
+                    outgoingID: outgoing?.post.id)
             )
             .onAppear { history = window }
             .onChange(of: showingEarlier) { _, _ in
@@ -296,9 +301,7 @@ struct ConversationView: View {
     @ViewBuilder
     private func footer(_ c: Conversation) -> some View {
         if let mode = selection.current(in: c) {
-            if m.outgoing(in: item)?.message.intent?.audience != mode {
-                composer(c, mode: mode)
-            }
+            composer(c, mode: mode)
         } else if !item.sample {
             Button("Open Full Email Editor…", systemImage: "envelope") { m.compose(reply: item) }
                 .buttonStyle(.glass).composerMargins()
@@ -307,21 +310,28 @@ struct ConversationView: View {
 
     private func composer(_ c: Conversation, mode: Audience) -> some View {
         let team = mode == .team
-        let recipients = c.displayedRecipients(for: mode)
+        let outgoing = m.outgoing(in: item).flatMap { $0.message.intent?.audience == mode ? $0 : nil }
+        let recipients = outgoing?.replyRecipients ?? c.displayedRecipients(for: mode)
         let changed = c.recipientsChanged(for: mode)
-        let pending = m.db.drafts.contains {
-            $0.intent?.root == item.id && $0.intent?.audience == mode && $0.attempted != nil
-        }
-        let proposal = c.suggestion.flatMap { $0.audience == mode && m.db.replyDraft(for: item) == nil ? $0 : nil }
-        let value = Binding<String>(
-            get: { proposal?.text ?? m.lookup(item.id)?.text(for: mode) ?? "" },
-            set: { newValue in
-                // AppKit can commit an unchanged field when focus moves between audiences.
-                guard newValue != (proposal?.text ?? m.lookup(item.id)?.text(for: mode)) else { return }
-                selection.select(mode)
-                m.edit(item.id) { $0.write(newValue, for: mode, recipients: recipients) }
+        let pending =
+            outgoing == nil
+            && m.db.drafts.contains {
+                $0.intent?.root == item.id && $0.intent?.audience == mode && $0.attempted != nil
             }
-        )
+        let proposal = c.suggestion.flatMap { $0.audience == mode && m.db.replyDraft(for: item) == nil ? $0 : nil }
+        let value =
+            outgoing.map { m.nextMessage(after: $0) }
+            ?? Binding<String>(
+                get: { proposal?.text ?? m.lookup(item.id)?.text(for: mode) ?? "" },
+                set: { newValue in
+                    // AppKit can commit an unchanged field when focus moves between audiences.
+                    guard m.outgoing(in: item)?.message.intent?.audience != mode,
+                        newValue != (proposal?.text ?? m.lookup(item.id)?.text(for: mode))
+                    else { return }
+                    selection.select(mode)
+                    m.edit(item.id) { $0.write(newValue, for: mode, recipients: recipients) }
+                }
+            )
         return VStack(alignment: .leading, spacing: 8) {
             if let owner = c.replyOwner {
                 Label("\(owner) will reply to the customer", systemImage: "person.crop.circle.badge.checkmark")
@@ -329,7 +339,7 @@ struct ConversationView: View {
             }
             ComposerHeader(
                 m: m, c: c, mode: mode, reply: selection.reply(in: c),
-                recipients: recipients, review: { reviewRecipients(mode) }, select: switchTo
+                recipients: recipients, sending: outgoing != nil, review: { reviewRecipients(mode) }, select: switchTo
             ) {
                 value.wrappedValue = Conversation.ownershipNote
                 writing = .team
@@ -360,10 +370,10 @@ struct ConversationView: View {
                     Button("View delivery") { m.navigate(Route(page: .workspace)) }
                 }
             } else if let recipients {
-                if changed {
+                if changed && outgoing == nil {
                     Button("Recipients changed. Check recipients…") { reviewRecipients(mode) }
                         .buttonStyle(.link).font(.callout)
-                } else if writing == mode {
+                } else if writing == mode && outgoing == nil {
                     MentionPicker(
                         m: m, account: c.account, recipients: recipients.to + recipients.cc + recipients.bcc,
                         conversation: c, teamOnly: team, text: value.wrappedValue, selection: caret
@@ -439,7 +449,7 @@ struct ConversationView: View {
         let team = mode == .team
         let choose = changed || (team && c.teamRecipients.isEmpty)
         let label = choose ? "Recipients" : item.sample ? "Simulate send" : "Send"
-        let disabled = empty || (!choose && (m.posting != nil || m.checking != nil))
+        let disabled = empty || m.posting != nil || (!choose && m.checking != nil)
         return Button {
             guard let current = m.item, current.id == item.id else { return }
             do {
@@ -454,15 +464,23 @@ struct ConversationView: View {
                 } else {
                     try m.queueSend(live.draft(for: mode))
                 }
-                writing = nil
+                selection.select(mode)
+                caret = nil
+                restoring = nil
+                writing = mode
                 issue = nil
             } catch { issue = error.localizedDescription }
         } label: {
-            Text(label).font(.body.weight(.medium)).fixedSize()
-                .padding(.horizontal, 13).frame(height: 30)
-                .foregroundStyle(disabled ? Color.secondary : .white)
-                .background(disabled ? Color.secondary.opacity(0.12) : Color.accentColor, in: .capsule)
+            if choose || item.sample {
+                Text(label).font(.body.weight(.medium)).fixedSize()
+                    .padding(.horizontal, 13).frame(height: 30)
+                    .foregroundStyle(disabled ? Color.secondary : .white)
+                    .background(disabled ? Color.secondary.opacity(0.12) : Color.accentColor, in: .capsule)
+            } else {
+                SendArrow(disabled: disabled)
+            }
         }.buttonStyle(.plain)
+            .accessibilityLabel(label)
             .help(
                 (choose
                     ? "Choose recipients"

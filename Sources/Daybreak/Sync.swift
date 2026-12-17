@@ -407,6 +407,9 @@ extension Model {
                     edit(intent.root) { root in
                         if root.text(for: intent.audience) == draft.text { root.write("", for: intent.audience) }
                     }
+                    if let delivering, delivering.message.id == draft.id {
+                        continueWriting(after: delivering, in: intent.root)
+                    }
                     continue
                 }
                 edit(matched.id) {
