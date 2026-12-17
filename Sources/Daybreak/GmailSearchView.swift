@@ -23,7 +23,6 @@ struct SearchGmailButton: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain).font(.callout)
-        .keyboardShortcut("f", modifiers: [.shift, .command])
         .help("Send this query to Gmail for " + addresses.joined(separator: ", "))
     }
 }

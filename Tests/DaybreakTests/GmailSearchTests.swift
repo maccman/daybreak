@@ -339,3 +339,37 @@ private final class SearchFixture: Sendable {
         #expect(m.quickLookup == nil && m.gmailSearch == nil && fixture.requests.withLock { $0.isEmpty })
     }
 }
+
+@Test @MainActor func gmailShortcutRequiresTheCurrentFieldAndNeverFallsThroughCommands() async throws {
+    try await withSearch { m, fixture in
+        let editor = NSTextView()
+        editor.isFieldEditor = true
+        let key = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+                timestamp: 0, windowNumber: 0, context: nil, characters: "F", charactersIgnoringModifiers: "F",
+                isARepeat: false, keyCode: 3))
+        m.filterMailbox(office.email)
+        m.showMailboxPage(.search, query: "compose")
+        m.toggleLookup()
+        let lookup = try #require(m.quickLookup)
+        lookup.scope = .commands
+        editor.string = "compose"
+        lookup.query = editor.string
+        #expect(!m.handleInboxKey(key, editor: editor))
+        lookup.scope = .all
+        lookup.query = address
+        #expect(!m.handleInboxKey(key, editor: editor))
+        #expect(m.gmailSearch == nil && fixture.requests.withLock { $0.isEmpty })
+        editor.string = address
+        #expect(m.handleInboxKey(key, editor: editor))
+        await m.gmailSearch?.loading?.value
+        #expect(m.quickLookup == nil && m.gmailSearch?.query.text == address)
+        m.route.query = "from:" + address
+        editor.string = m.route.query
+        #expect(m.handleInboxKey(key, editor: editor))
+        await m.gmailSearch?.loading?.value
+        #expect(m.gmailSearch?.query.text == "from:" + address)
+        #expect(fixture.requests.withLock { $0.filter { $0.url?.lastPathComponent == "threads" }.count } == 2)
+    }
+}
