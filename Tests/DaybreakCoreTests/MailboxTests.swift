@@ -118,6 +118,63 @@ private func service(_ handler: @Sendable @escaping (String, [String: String]) t
         })
 }
 
+@Test func closingAndReloadingAnEmptyReplyKeepsOnlyRealDrafts() async throws {
+    let dir = try temp()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("inbox.sqlite")
+    var db = Inbox()
+    let box = try db.addMailbox(Mailbox(email: mailboxUser, cursor: "1"))
+    let api = service { path, _ in fixture(path, sent: true) }
+    let item = box.localItem(try #require(await api.thread("example", account: mailboxUser)))
+    db.items = [item]
+    let blank = try MailDraft(reply: item, from: mailboxUser, all: true)
+    var edited = blank
+    edited.text = "Follow-up"
+    db.keep(edited)
+    #expect(db.replyDraft(for: item) == edited)
+    edited.text = " \n"
+    db.keep(edited)
+    #expect(db.drafts.isEmpty)
+
+    var drafts = [MailDraft]()
+    func preserve(_ edit: (inout MailDraft) -> Void) {
+        var draft = blank
+        draft.id = UUID()
+        edit(&draft)
+        drafts.insert(draft, at: 0)
+        db.keep(draft)
+    }
+    preserve { $0.to = "someone@example.org" }
+    preserve { $0.cc = "" }
+    preserve { $0.subject = "Different subject" }
+    preserve { $0.revision = "missing" }
+    preserve { $0.text = "Written reply" }
+    preserve { $0.files = [MailFile(name: "report.txt", data: Data("Report".utf8))] }
+    preserve { $0.record.asks = [Ask(owner: "cfo@example.org", title: "Review")] }
+    preserve { $0.attempted = .now }
+    preserve { $0.accepted = "sent" }
+    preserve { $0.from = "second@example.org" }
+    var newMessage = MailDraft()
+    newMessage.to = "recipient@example.org"
+    db.keep(newMessage)
+    #expect(db.drafts == [newMessage] + drafts)
+    // Simulate an untouched reply persisted by the previous app version.
+    db.outbox?.insert(blank, at: 0)
+    try Persistence(url: file).save(db)
+    let restored = try Persistence(url: file).load()
+    #expect(restored.drafts == [newMessage] + drafts && restored.items == [item])
+
+    let incoming = service { path, _ in fixture(path) }
+    var updated = try #require(await incoming.thread("reply", account: mailboxUser))
+    updated.posts.insert(contentsOf: item.posts, at: 0)
+    updated.destination = .gmail(
+        thread: "example", to: "person@example.org", messageID: "<reply@example.org>", subject: "Re: Budget")
+    #expect(blank.isBlankReply(to: updated))
+    var addressed = blank
+    addressed.to = "person@example.org"
+    #expect(!addressed.isBlankReply(to: updated))
+}
+
 @Test func earlierMailPaginatesBothFoldersAndPreservesReplyDetails() async throws {
     let api = service { path, query in
         switch path {

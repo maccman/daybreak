@@ -263,7 +263,8 @@ struct ComposeView: View {
             issue
             Divider()
             HStack {
-                Button("Save & Close", action: saveAndClose).keyboardShortcut(.cancelAction)
+                let blank = draft.isBlankReply(to: m.db.threadID(for: draft).flatMap(m.lookup))
+                Button(blank ? "Cancel" : "Save & Close", action: saveAndClose).keyboardShortcut(.cancelAction)
                 Button("Attach", systemImage: "paperclip", action: attach)
                 if draft.record.update == nil {
                     Menu {

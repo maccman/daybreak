@@ -224,6 +224,27 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     }
     package init() {}
 
+    /// A full reply starts with addresses and a subject. Preserve even a recipient-only
+    /// edit, and keep the draft if we can't reconstruct the original defaults.
+    package func isBlankReply(to item: Item?) -> Bool {
+        guard var item, item.mailAccount == from,
+            intent == nil, attempted == nil, accepted == nil, missingFromSentAt == nil,
+            text.trimmed.isEmpty, files.isEmpty, record.empty
+        else { return false }
+        // If a reply arrived before the upgrade, compare against the message
+        // that originally supplied the addresses, never the newer sender.
+        if item.revision != revision {
+            guard case .gmail(let id, _, _, let subject) = item.destination,
+                let original = item.posts.last(where: { $0.id == revision }), let mail = original.mail
+            else { return false }
+            item.posts = [original]
+            item.destination = .gmail(thread: id, to: "", messageID: mail.messageID, subject: subject)
+        }
+        guard let initial = try? MailDraft(reply: item, from: from, all: true) else { return false }
+        return thread == initial.thread && parent == initial.parent && references == initial.references
+            && to == initial.to && cc == initial.cc && subject == initial.subject
+    }
+
     /// A local rendering of a prepared message. Blind copies stay on the sender's draft.
     package func outgoingPost() throws -> Post {
         var post = Post("You", body, mine: true, id: id.uuidString)

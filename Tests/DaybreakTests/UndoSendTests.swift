@@ -307,3 +307,60 @@ private func unexpectedService() async throws -> Service {
         #expect(model.lookup(model.db.mailboxes[0].threadID("reply"))?.posts.last?.id == "sent")
     }
 }
+
+@Test @MainActor func newMessageOpensWithAnInlineFollowUpAndUndoRestoresIt() async throws {
+    try await withInbox { model in
+        let box = Mailbox(email: "me@example.org", cursor: "1")
+        model.db.mailboxes = [box]
+        var draft = MailDraft()
+        draft.from = box.email
+        draft.to = "sam@example.org"
+        draft.text = "Are you free tomorrow?"
+        draft.subject = draft.conversationSubject
+        try model.queueSend(draft, delay: .zero) {
+            Service(
+                token: "fixture",
+                transport: Transport { request in
+                    if request.url?.path.hasSuffix("/settings/sendAs") == true {
+                        return Data(
+                            #"{"sendAs":[{"sendAsEmail":"me@example.org","isPrimary":true,"displayName":"Me"}]}"#.utf8)
+                    }
+                    if request.httpMethod == "POST" { return Data(#"{"id":"sent","threadId":"chat"}"#.utf8) }
+                    #expect(request.url?.path.hasSuffix("/threads/chat") == true)
+                    return Data(
+                        """
+                        {"messages":[{"id":"sent","labelIds":["SENT"],"snippet":"Are you free tomorrow?",
+                        "payload":{"headers":[{"name":"From","value":"Me <me@example.org>"},
+                        {"name":"To","value":"sam@example.org"},{"name":"Subject","value":"Are you free tomorrow?"},
+                        {"name":"Message-ID","value":"<first@example.org>"}]}}]}
+                        """.utf8)
+                })
+        }
+        model.previewSendID = draft.id
+        let pending = try #require(model.pendingSend)
+        await pending.job.value
+        let sent = try #require(model.item)
+        #expect(sent.id == box.threadID("chat") && sent.posts.map(\.text) == [draft.text])
+        #expect(model.error == nil && model.db.drafts.isEmpty)
+        let c = model.db.conversation(for: sent)
+        let mode = try #require(ComposerSelection().current(in: c))
+        #expect(c.latestReply == nil && c.replyContext == nil)
+        model.focusComposer(for: sent, team: false)
+        #expect(model.focusCompose?.audience == mode)
+        model.compose(reply: sent)
+        model.db.keep(try #require(model.composing))
+        model.composing = nil
+        #expect(model.db.replyDraft(for: sent) == nil && model.visibleDrafts.isEmpty)
+        model.edit(sent.id) { $0.write("How about noon?", for: mode, recipients: c.recipients(for: mode)) }
+        let reply = try model.db.conversation(for: #require(model.item)).draft(for: mode)
+        #expect(reply.to == draft.to && reply.cc.isEmpty && reply.bcc.isEmpty)
+        #expect(reply.thread == "chat" && reply.parent == "<first@example.org>")
+        #expect(reply.references == ["<first@example.org>"] && reply.subject == "Re: " + draft.subject)
+        try model.queueSend(reply, service: unexpectedService)
+        let followUp = try #require(model.pendingSend)
+        model.undoSend(followUp.id)
+        await followUp.job.value
+        #expect(model.item?.text(for: mode) == "How about noon?" && model.item?.posts == sent.posts)
+        #expect(model.focusCompose?.audience == mode && model.db.drafts.isEmpty)
+    }
+}
