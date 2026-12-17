@@ -36,8 +36,15 @@ package struct RecipientSearch {
         let needle = String(remainder).trimmed
         query = needle
         typedAddress = (try? Address.resolve(needle, people: people))?.first
-        var seen = Set((try? Address.resolve(prefix, people: people)) ?? [])
-        seen.formUnion((try? Address.resolve(otherField, people: people)) ?? [])
+        // The user may switch fields halfway through a name. Keep completed addresses
+        // excluded independently, while submission still validates the entire field.
+        func completed(_ value: String) -> [String] {
+            value.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }).compactMap {
+                try? Address.resolve(String($0), people: people).first
+            }
+        }
+        var seen = Set(completed(prefix))
+        seen.formUnion(completed(otherField))
         var saved: [Match] = []
         func matches(_ name: String, _ email: String) -> Bool {
             needle.isEmpty || name.localizedStandardContains(needle) || email.localizedStandardContains(needle)

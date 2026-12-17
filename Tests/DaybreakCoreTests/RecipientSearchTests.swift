@@ -144,13 +144,17 @@ private func thread(_ posts: [Post], owner: Mailbox = account) -> Item {
 @Test func selectedRecipientsStayOutOfTheOtherFieldsSuggestions() {
     let history = RecipientHistory(
         mailbox: account, items: [thread([sent(["ana@example.org", "ana.lee@example.org"])])], now: now)
-    let other = "ANA@example.org, @maya, sam@example.org"
+    let other = "ANA@example.org, @maya, sam@example.org, unfinished name"
     for query in ["", "ana", "example"] {
         let search = RecipientSearch(query, people: people, contacts: contacts, history: history, otherField: other)
         #expect(search.recent([]).map(\.email) == ["ana.lee@example.org"])
         #expect(search.matches.allSatisfy { ["ana.lee@example.org", "help@example.org"].contains($0.email) })
     }
     #expect(RecipientSearch("@maya", people: people, contacts: contacts, otherField: other).matches.isEmpty)
+    let partial = RecipientSearch(
+        "ana@example.org, unfinished, ana", people: people, contacts: contacts, history: history)
+    #expect(partial.matches.map(\.email) == ["ana.lee@example.org"])
+    #expect(partial.submitting(highlighted: nil) == "ana@example.org, unfinished, ana.lee@example.org")
 }
 
 @Test func gmailNamesSurviveSyncAndOnlyEnrichPreviousRecipients() async throws {
