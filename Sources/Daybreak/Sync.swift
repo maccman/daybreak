@@ -264,6 +264,10 @@ extension Model {
     }
     func paused(_ connection: Connection) -> Bool { db.paused(connection) }
 
+    private func historyDeadline(_ connection: Connection) -> Date {
+        db.synced[connection]?.addingTimeInterval(600) ?? .distantPast
+    }
+
     // A foreground check can bypass the ordinary delay, never a retry or an
     // import checkpoint. The same deadlines drive the timer and event handlers.
     func nextSync(_ connection: Connection, immediateGmail: Bool = false) -> Date? {
@@ -275,11 +279,10 @@ extension Model {
             guard let date = retry.retryAt else { return nil }
             return max(date, box?.nextBatch ?? .distantPast)
         }
-        if let box {
-            if box.importing { return box.nextBatch ?? .distantPast }
-            if immediateGmail && db.preferences.refreshSchedule == .automatic { return .distantPast }
-        }
-        return lastSync(connection)?.addingTimeInterval(interval(connection)) ?? .distantPast
+        if let box, box.importing { return box.nextBatch ?? .distantPast }
+        let deadline = lastSync(connection)?.addingTimeInterval(interval(connection)) ?? .distantPast
+        guard box != nil, db.preferences.refreshSchedule == .automatic else { return deadline }
+        return immediateGmail ? .distantPast : min(deadline, historyDeadline(connection))
     }
 
     var nextRefresh: Date? {
@@ -295,6 +298,13 @@ extension Model {
             } catch { return }
         }
         guard !Task.isCancelled else { return }
+        refresh(manual: false)
+    }
+
+    func periodicCheck() {
+        tick()
+        importReports()
+        // Recheck wall-clock deadlines if the system clock jumped during a sleep.
         refresh(manual: false)
     }
 
@@ -371,7 +381,7 @@ extension Model {
                 // minutes, even when every intervening profile check is idle.
                 let poll =
                     !manual && connection.source == .gmail && db.preferences.refreshSchedule == .automatic
-                    && Date.now.timeIntervalSince(db.synced[connection] ?? .distantPast) < 600
+                    && historyDeadline(connection) > .now
                 let (incoming, batch) = try await collect(connection, token: token, older: older, poll: poll)
                 guard active(connection) else { return }
                 if poll && batch == nil {

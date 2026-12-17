@@ -534,3 +534,27 @@ private final class FakeGmail: Sendable {
         #expect(model.retries[first.id] == nil)
     }
 }
+
+@Test @MainActor func idleChecksCannotPostponeHistoryAndPeriodicCheckCatchesOverdueTimers() async throws {
+    try await withMailboxes { model, server, first, second in
+        let last = Date.now.addingTimeInterval(-600)
+        model.db.synced[first.id] = last
+        model.lastIdleCheck[first.id] = last.addingTimeInterval(599)
+        #expect(model.nextRefresh == last.addingTimeInterval(600))
+        server.requests.withLock { $0.removeAll() }
+        await model.waitForRefresh()
+        try await waitForSync(model)
+        #expect(server.requests.withLock { $0 } == [home + "/profile", home + "/history"])
+        #expect(model.lastIdleCheck[first.id] == nil)
+        #expect(model.db.synced[first.id] != last)
+
+        // Simulate the wall clock passing one account's deadline before the timer wakes.
+        model.db.preferences.refreshSchedule = .minutes(60)
+        model.db.synced[second.id] = .now.addingTimeInterval(-3601)
+        server.requests.withLock { $0.removeAll() }
+        model.periodicCheck()
+        #expect(model.syncing == [second.id])
+        try await waitForSync(model)
+        #expect(server.requests.withLock { $0 } == [work + "/profile", work + "/history"])
+    }
+}

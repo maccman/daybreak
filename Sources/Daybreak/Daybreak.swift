@@ -313,8 +313,7 @@ struct RootView: View {
                 network.start(queue: .main)
                 defer { network.cancel() }
                 while !Task.isCancelled {
-                    model.tick()
-                    model.importReports()
+                    model.periodicCheck()
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 }
             }
