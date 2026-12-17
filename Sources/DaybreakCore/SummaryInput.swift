@@ -1,6 +1,6 @@
 import Foundation
 
-/// The reader and the inbox share a result only for the same filtered message text.
+/// Key cached summaries by conversation, account, latest message and filtered text.
 /// Never retain the full item (including attachments or local drafts) in the queue.
 package struct SummaryInput: Equatable, Sendable {
     package let id: String
@@ -56,12 +56,7 @@ package struct SummaryInput: Equatable, Sendable {
         account = conversation.account
         latest = newest
         text = String(decoding: data, as: UTF8.self)
-        // A short standalone message is already a better preview than a paraphrase.
+        // Skip automatic summaries for short standalone messages.
         automatic = excerpts.count > 1 || longMessage
-    }
-
-    /// Leave a newer team update, sent reply or attachment-only message visible in the list.
-    package func canPreview(_ last: Post?) -> Bool {
-        automatic && last?.id == latest && last?.mine == false
     }
 }

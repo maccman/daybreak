@@ -117,16 +117,7 @@ struct RootView: View {
     }
 
     @ViewBuilder private var reader: some View {
-        if let first = model.firstMessage {
-            ScrollView {
-                ChatBubble(
-                    post: first.post, name: "You", agent: false,
-                    mentions: Mention.sentHandles(in: first.post, people: model.db.people),
-                    outgoingStatus: OutgoingStatus(m: model, outgoing: first)
-                )
-                .frame(maxWidth: 750).padding(26).frame(maxWidth: .infinity)
-            }.defaultScrollAnchor(.bottom)
-        } else if let draft = model.newMessage {
+        if let draft = model.newMessage ?? model.firstMessage?.message {
             ComposeView(m: model, draft: draft).id(draft.id)
         } else if let item = model.item {
             if item.usesTimeline {
@@ -157,6 +148,9 @@ struct RootView: View {
                             .help(name + "  ⌃⌘S")
                     }
                     ToolbarItem(placement: .primaryAction) {
+                        ViewOptionsMenu(m: model)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
                         Button("New Message", systemImage: "square.and.pencil") { model.compose() }
                             .help("New message  ⌘N")
                     }
@@ -172,6 +166,9 @@ struct RootView: View {
                 VStack(spacing: 0) {
                     if model.route.page == .inbox && model.newMessage == nil {
                         InboxNotices(m: model)
+                    }
+                    if model.route.page == .search {
+                        ConversationSearchBar(m: model)
                     }
                     reader.frame(maxWidth: .infinity, maxHeight: .infinity)
                     if let pending = model.pendingSend, model.firstMessage == nil,
@@ -233,6 +230,14 @@ struct RootView: View {
                 if model.pendingSend == nil, let message = model.message {
                     HStack(spacing: 16) {
                         Text(message).lineLimit(1)
+                        if let undo = model.reversal, undo.priorityHistory != nil,
+                            let example = model.db.priorityCorrections?.last, example.canEmphasize
+                        {
+                            Button(example.priority ? "Show more like this" : "Show fewer like this") {
+                                model.db.emphasizePriority(undo.item)
+                                model.notify("Preference strengthened", undo: undo)
+                            }.buttonStyle(.plain)
+                        }
                         if model.reversal != nil {
                             Button("Undo") { model.undo() }.fontWeight(.semibold).buttonStyle(.plain)
                         }

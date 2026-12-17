@@ -11,6 +11,7 @@ struct ThreadView: View {
     @State private var rulePhrase = ""
     @State private var ruleBucket = Bucket.needs
     @FocusState private var focus: Field?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     enum Field { case reply, question }
     private var busy: Bool { m.jobs[item.id] != nil }
     private var agent: Source { Source.agents.contains(item.source) ? item.source : m.db.preferences.agent }
@@ -18,6 +19,9 @@ struct ThreadView: View {
 
     var body: some View {
         let outgoing = m.outgoing(in: item)
+        // Local and chat replies are appended directly, without a Gmail preview.
+        let sent = item.posts.last.flatMap { $0.mine && (item.source != .gmail || item.sample) ? $0.id : nil }
+        let arrival = outgoing?.post.id ?? sent
         let unread = m.unreadRange(for: item)
         VStack(spacing: 0) {
             ReaderBar(
@@ -31,6 +35,7 @@ struct ThreadView: View {
                         ForEach(item.posts) { post in
                             if unread?.first == post.id { UnreadDivider() }
                             postView(post, agent: item.source.agent && !post.mine)
+                                .transition(post.id == sent ? .outgoingMessage : .identity)
                             if let mail = post.mail {
                                 MailAttachments(
                                     m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
@@ -60,6 +65,7 @@ struct ThreadView: View {
                         }
                         if let outgoing {
                             messageCard(outgoing.post, agent: false, outgoing: outgoing)
+                                .transition(.outgoingMessage)
                         } else if let saved = m.db.replyDraft(for: item) {
                             HStack {
                                 Image(systemName: saved.attempted == nil ? "doc" : "paperplane")
@@ -80,20 +86,18 @@ struct ThreadView: View {
                                 Button("Stop") { m.jobs[item.id]?.cancel() }
                             }.padding(.vertical, 8)
                         }
-                        Color.clear.frame(height: 1).id("end")
-                    }.frame(maxWidth: 750, alignment: .leading).padding(.horizontal, 32).padding(.vertical, 20)
-                        .frame(maxWidth: .infinity)
+                        Color.clear.frame(height: 21).id("end")
+                    }
+                    .animation(reduceMotion || arrival == nil ? nil : .messageArrival, value: arrival)
+                    .frame(maxWidth: 750, alignment: .leading).padding(.horizontal, 32).padding(.top, 20)
+                    .frame(maxWidth: .infinity)
                 }
-                .modifier(
-                    ReadingPosition(
-                        reader: reader, posts: item.posts, latestUnread: unread?.latest,
-                        startAtEnd: item.isNotification && item.posts.count > 1, outgoingID: outgoing?.post.id)
-                )
+                .modifier(ReadingPosition(reader: reader, posts: item.posts, outgoingID: arrival))
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if item.source.agent && !item.isNotification {
                         agentBar
-                    } else if !item.source.agent && m.db.replyDraft(for: item) == nil {
-                        composer
+                    } else if !item.source.agent && (outgoing != nil || m.db.replyDraft(for: item) == nil) {
+                        composer(outgoing)
                     }
                 }
             }
@@ -259,8 +263,13 @@ struct ThreadView: View {
         return "Reply to " + reply.to + (reply.cc.isEmpty ? "" : " · Cc " + reply.cc)
     }
 
-    var composer: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func composer(_ outgoing: OutgoingMessage?) -> some View {
+        let text =
+            outgoing.map { m.nextMessage(after: $0) }
+            ?? Binding(
+                get: { m.lookup(item.id)?.draft ?? "" },
+                set: { m.write($0, for: item.id) })
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Color.dim)
                 Text(replyTitle).fontWeight(.medium).lineLimit(1).help(replyTitle)
@@ -269,16 +278,11 @@ struct ThreadView: View {
                     Tool("paperclip", "Compose with attachments") { m.compose(reply: item) }
                 }
                 Spacer()
-                if !item.draft.isEmpty { Tool("doc.on.doc", "Copy draft") { copy(item.draft) } }
+                if !text.wrappedValue.isEmpty { Tool("doc.on.doc", "Copy draft") { copy(text.wrappedValue) } }
             }.frame(height: 40).padding(.horizontal, 16)
-            TextField(
-                "Write a reply…",
-                text: Binding(
-                    get: { m.lookup(item.id)?.draft ?? "" },
-                    set: { m.write($0, for: item.id) }), axis: .vertical
-            )
-            .textFieldStyle(.plain).lineLimit(2...7).font(.system(size: 15)).lineSpacing(2)
-            .padding(.horizontal, 18).padding(.bottom, 16).focused($focus, equals: .reply).disabled(sending)
+            TextField("Write a reply…", text: text, axis: .vertical)
+                .textFieldStyle(.plain).lineLimit(2...7).font(.system(size: 15)).lineSpacing(2)
+                .padding(.horizontal, 18).padding(.bottom, 16).focused($focus, equals: .reply).disabled(sending)
             HStack(spacing: 11) {
                 Menu {
                     if item.document == nil {
@@ -310,12 +314,12 @@ struct ThreadView: View {
                         Image(systemName: "chevron.down").font(.caption2)
                     }
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.dim).fixedSize().disabled(
-                    busy || sending
+                    busy || sending || outgoing != nil
                 )
                 .help("Send the thread and draft to \(agent.rawValue) for writing help")
                 Spacer()
-                Button("Discard") { m.write("", for: item.id) }.buttonStyle(.plain).foregroundStyle(Color.dim).disabled(
-                    item.draft.isEmpty || sending)
+                Button("Discard") { text.wrappedValue = "" }.buttonStyle(.plain).foregroundStyle(Color.dim).disabled(
+                    text.wrappedValue.isEmpty || sending)
                 Button {
                     guard let current = m.item, current.id == item.id, !current.draft.trimmed.isEmpty else { return }
                     if current.source == .gmail || current.sample {

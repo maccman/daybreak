@@ -497,8 +497,8 @@ private struct GeneralSettings: View {
                 Toggle("Summarize messages automatically", isOn: $m.automaticSummaries)
                 Text(
                     m.summaries.available()
-                        ? "Apple Intelligence summarizes inbox previews and conversations on this Mac."
-                        : "Apple Intelligence is unavailable. Daybreak will show the original previews."
+                        ? "Apple Intelligence summarizes conversations on this Mac when you open them."
+                        : "Apple Intelligence is unavailable on this Mac."
                 )
                 .font(.callout).foregroundStyle(.secondary)
                 Toggle("Show sample inbox", isOn: $m.db.preferences.showSample)
@@ -602,7 +602,8 @@ struct KeysView: View {
                         [
                             ("Archive or reopen", "E"), ("Undo send or move", "Z"),
                             ("Toggle read status", "U"), ("Mark read / unread", "⇧I / ⇧U"),
-                            ("Pin or unpin in Priority", "P"), ("Toggle bookmark", "S"),
+                            ("Mark or remove Priority", "⇧P"), ("Pin or unpin in Priority", "P"),
+                            ("Toggle bookmark", "S"),
                             ("Snooze until 9 AM tomorrow", "L"), ("Pick a snooze date and time", "⇧L"),
                             ("Hide", "H"), ("Move to Inbox", "I"),
                         ])

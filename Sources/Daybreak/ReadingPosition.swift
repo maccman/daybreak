@@ -1,6 +1,19 @@
 import DaybreakCore
 import SwiftUI
 
+extension Animation {
+    static var messageArrival: Animation { .smooth(duration: 0.28) }
+}
+
+extension AnyTransition {
+    static var outgoingMessage: AnyTransition {
+        .asymmetric(
+            insertion: .offset(y: 20).combined(with: .scale(scale: 0.97, anchor: .bottomTrailing))
+                .combined(with: .opacity),
+            removal: .identity)
+    }
+}
+
 struct UnreadDivider: View {
     var body: some View {
         HStack(spacing: 10) {
@@ -19,10 +32,8 @@ struct UnreadDivider: View {
 struct ReadingPosition: ViewModifier {
     let reader: ScrollViewProxy
     let posts: [Post]
-    let latestUnread: String?
-    let startAtEnd: Bool
+    var searchMatch: String?
     var outgoingID: String?
-    @State private var openingTarget: String?
     @State private var following = true
     @State private var additions = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,38 +54,31 @@ struct ReadingPosition: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
             .onAppear {
-                if outgoingID != nil {
-                    reader.scrollTo("end", anchor: .bottom)
-                } else if let latestUnread, posts.contains(where: { $0.id == latestUnread }) {
-                    openingTarget = latestUnread
-                    reader.scrollTo(latestUnread, anchor: .top)
-                } else if startAtEnd {
+                // A sender search can explicitly target an older email.
+                if outgoingID == nil, let searchMatch, searchMatch != posts.last?.id {
+                    reader.scrollTo(searchMatch, anchor: .top)
+                }
+            }
+            .onChange(of: outgoingID) { _, id in
+                guard id != nil else { return }
+                withAnimation(reduceMotion ? nil : .messageArrival) {
                     reader.scrollTo("end", anchor: .bottom)
                 }
             }
-            .onScrollPhaseChange { _, phase in
-                if phase == .interacting { openingTarget = nil }
-            }
-            .onChange(of: outgoingID) { _, id in
-                openingTarget = nil
-                if id != nil { reader.scrollTo("end", anchor: .bottom) }
-            }
             .onScrollGeometryChange(for: Viewport.self, of: { Viewport($0) }) { old, new in
-                if old.size != new.size {
-                    // A summary loading above a short reply can push it behind the composer.
-                    if let openingTarget, old.atBottom, !new.atBottom {
-                        reader.scrollTo(openingTarget, anchor: .top)
-                    } else if outgoingID != nil, old.nearBottom, !new.nearBottom {
-                        reader.scrollTo("end", anchor: .bottom)
-                    }
+                // Keep the last line above a growing summary or composer only if it was visible.
+                if old.size != new.size, old.atBottom, !new.atBottom {
+                    reader.scrollTo("end", anchor: .bottom)
                 }
                 following = new.nearBottom
                 if new.nearBottom { additions = 0 }
             }
             .onChange(of: posts.map(\.id)) { old, new in
-                openingTarget = nil
-                guard let last = posts.last, old.last != last.id, new.count > old.count else { return }
+                guard let last = posts.last, old.last != last.id, last.id != outgoingID, new.count > old.count else {
+                    return
+                }
                 if following || last.mine {
                     reader.scrollTo("end", anchor: .bottom)
                 } else {

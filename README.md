@@ -32,9 +32,9 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 1. Open **November invoice** in the sample inbox. If you have older examples, **Settings → General → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team** and click **Simulate send**. Your message appears in the thread immediately. Click **Undo** beneath it within five seconds to keep editing.
 2. Choose **Reply All** in the composer. Review the suggested reply, then edit or dismiss it. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply and choose **Simulate send**. Both sample actions stay on this Mac.
 3. Open **Go → Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
-4. In **Inbox**, choose **Priority** for a shortlist of up to 12 conversations by default, or **All** for every active conversation, newest first. Right-click a conversation and choose **Pin to Priority** to keep it at the top of the shortlist. **Settings → General** controls the list size, recent team mail and which agent reports reach Priority.
+4. In **Inbox**, choose **Priority** for a shortlist of up to 12 conversations by default, or **All** for every active conversation, newest first. For Gmail, choose **Not Priority** or **Mark as Priority** (⇧P) to [teach Daybreak](docs/TRIAGE.md#priority-learning) what belongs there. **Pin to Priority** keeps a conversation at the top across replies. **Settings → General** controls the list size, recent team mail and which agent reports reach Priority.
 5. Press **E** to archive a conversation in Daybreak and **Z** to undo. Archived conversations leave both inbox views and stay searchable. Click the **Inbox** heading to open **Archive**, **Later**, **Hidden** and other mailboxes.
-6. Press **⌘K** and search for Anna. Press **Tab** for actions such as **Discuss with Team**, or **Return** to open the conversation. **⌘F** searches the full local history in the sidebar. The magnifying glass opens filters for account, source, category, unread status and agent reports. Use **View → Layout** to change the row layout or hide previews.
+6. Press **⌘K** and search for Anna. Press **Tab** for actions such as **Discuss with Team**, or **Return** to open the conversation. **⌘F** opens a search field above the reading pane for the full local history. Use **View options** in the sidebar toolbar to filter by account, source, category, unread status or agent reports. Use **View → Layout** to change the row layout or hide previews.
 7. Click the sidebar button or press **⌃⌘S** to switch between the full list and avatars. **View → Sidebar → Automatic** switches to avatars below 1,000 points. Choose **Daybreak → Settings** or press **⌘,** to open Settings. Press **⌘4** for Connections. Connecting an account hides the samples. Show or reset them in **Settings → General**. The **Go** menu includes Follow-ups, Promotions, Later and Hidden.
 
 [How team discussions and customer replies travel over Gmail](docs/CONVERSATIONS.md)
@@ -43,7 +43,7 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 - **Newsletters, Updates and Promotions.** Press **⌘7** for newsletters and digests, **⌘8** for receipts and account notices, or **⌘9** for cold pitches and marketing campaigns. These lists use [AI triage and local delivery hints](docs/TRIAGE.md#how-daybreak-sorts-gmail) and show the newest mail first. Choose **Move to Inbox** to take a conversation out of a list.
 - **Triage.** Gmail starts in Following unless a rule, a tracked request or your own activity takes precedence. AI can flag work and important updates. Gmail labels, list headers and unsubscribe links help sort the initial view. Open a thread to see the reason. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in **Settings → Triage**.
-- **Summaries.** When Apple Intelligence is available, Daybreak automatically summarizes longer messages and conversations on this Mac. Generated previews appear in italics. Hover over one to see the original preview or open the conversation to check the messages. Turn off **Summarize messages automatically** in **Settings → General**.
+- **Previews and summaries.** The sidebar shows a snippet of the latest message. When you open a conversation, Apple Intelligence can summarize it on this Mac. Turn off **Summarize messages automatically** in **Settings → General**.
 - **Snooze.** Click the clock on a conversation or in the reader. Choose a preset or **Pick Date & Time…**. In **Go → Later**, the conversations due back soonest appear first. Use the clock again to change the time or choose **Unsnooze**. When the snooze ends, the conversation returns to your inbox unread.
 - **Draft.** Select a signed-in Claude Code or Codex CLI in **Settings → Agents**. Use the writing menu to draft, shorten or revise. Automatic drafting and style matching are separate opt-ins. Review live replies before sending.
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
@@ -73,11 +73,11 @@ For a teammate agent, sync `daybreak-mail` under **Settings → Skills**. Its ru
 
 ### Reading email
 
-Conversations with six or more messages open on the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results, follow-ups and conversations with an inline draft open with the full history. Click the recipients beside a sender to check addresses. The composer starts on the most recent incoming email unless the last message was a team post. External replies default to **Reply All**. Click the reply arrow on an earlier email to answer that message instead.
+Conversations open at the bottom. In threads with six or more messages, Daybreak shows the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results, follow-ups and conversations with an inline draft include the full history. Click the recipients beside a sender to check addresses. The composer starts on the most recent incoming email unless the last message was a team post. External replies default to **Reply All**. Click the reply arrow on an earlier email to answer that message instead.
 
 Daybreak folds recognized signatures and quoted replies. Click **•••** below a message or right-click and choose **Show Original** to read the full text without losing your place. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
 
-A Gmail forward that repeats a visible email can fold into one row. Added comments stay visible. Click the row to see the full forward and its files. Daybreak compares filenames, types and sizes for remote files so it can group likely copies without downloading them.
+When someone adds a note above a forwarded email, Daybreak keeps the note visible. Click **Show forwarded message** to read the rest in place. A forward with no note stays open unless it repeats a visible email. Only then can Daybreak group likely copies of attachments by filename, type and size without downloading them.
 
 An **External email summary** at the top of a conversation covers recent external mail only. Click the heading to hide or show it. Team discussions, drafts and attachments stay out of the summary. When automatic summaries are off, you can still choose **Summarize** in long email conversations on Macs with Apple Intelligence.
 
@@ -136,6 +136,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | L / ⇧L | Snooze until tomorrow at 9 AM / pick a date and time |
 | H / I | Hide / move back to Inbox |
 | S / P | Toggle a bookmark / pin or unpin in Priority |
+| ⇧P | Mark a Gmail conversation as Priority or remove it from Priority |
 | Y / W / D | Set a conversation follow-up to Your turn / Waiting on others / Done |
 | C or ⌘N | New message |
 | R / A / T | Reply / review Reply All or Sender Only for the latest incoming email / focus team chat |

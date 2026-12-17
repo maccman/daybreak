@@ -111,6 +111,8 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var notes: [Post] = []
     package var saved = false
     package var pinned: Bool?
+    // Like manualFollowUp, this belongs only to this revision. Never copy to a new reply.
+    package var priorityOverride: Bool?
     package var inInbox: Bool { historyOnly != true && [.needs, .active, .seeing].contains(bucket) }
     package var isNotification: Bool { id.hasPrefix("report:") || id.hasPrefix("notification:") }
     package var sample: Bool { destination == .sample }
@@ -327,6 +329,7 @@ package struct InboxFilters: Equatable, Sendable {
 package struct Inbox: Codable, Sendable {
     package var items: [Item] = []
     package var rules: [Rule] = []
+    package var priorityCorrections: [PriorityCorrection]?
     package var preferences = Preferences()
     package var services: [Source] = []
     package var synced: [Connection: Date] = [:]
@@ -447,6 +450,7 @@ package struct Inbox: Codable, Sendable {
     ) -> [Item] {
         // Sort lightweight keys, avoiding repeated timeline lookups and copies of full items.
         var matches: [(position: Int, priority: Double, date: Date)] = []
+        let focus = priorityAt.map { _ in InboxFocus(self) }
         let words = search.split(whereSeparator: \.isWhitespace)
         for (position, item) in items.enumerated() {
             guard isVisible(item, index: index), bucket == nil || bucket == item.bucket,
@@ -456,7 +460,14 @@ package struct Inbox: Codable, Sendable {
                 let text = item.searchText
                 guard words.allSatisfy({ text.localizedCaseInsensitiveContains($0) }) else { continue }
             }
-            let rank = priorityAt.map { item.priorityRank(at: $0) } ?? Double(item.priority)
+            let rank: Double
+            if let focus, let priorityAt {
+                let assessment = focus.assess(item, at: priorityAt)
+                guard assessment.included else { continue }
+                rank = item.priorityRank(at: priorityAt) + assessment.adjustment
+            } else {
+                rank = Double(item.priority)
+            }
             matches.append((position, rank, index?.latestDate(in: item) ?? item.date))
         }
         matches.sort {
@@ -512,6 +523,7 @@ extension Item {
 extension Item {
     package mutating func move(to bucket: Bucket, until: Date? = nil) {
         self.historyOnly = nil
+        priorityOverride = nil
         self.bucket = bucket
         if bucket == .closed || bucket.isFiltered { self.pinned = nil }
         self.wake = until

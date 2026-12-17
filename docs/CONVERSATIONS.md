@@ -10,15 +10,17 @@ In **People**, add a colleague or agent, verify the exact email address and sele
 
 ## Reading a conversation
 
-When you open an unread thread, Daybreak brings the newest unread message into view. Scroll up to the **New messages** divider to see where the unread messages start. If another message arrives while you’re reading further up, Daybreak keeps your place. Use the new-message button to catch up.
+Conversations open at the bottom with the latest message above the composer. Scroll up to the **New messages** divider to see where unread messages start. If another message arrives while you’re reading further up, Daybreak keeps your place. Use the new-message button to catch up. When you search for a sender’s email address, Daybreak takes you to their last matching message.
 
 Each email starts with the sender, recipients and time. Daybreak highlights changes to the audience. Click the recipient names to check the full addresses and access private tracking. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Hover over the reply arrow beside the timestamp to see the recipient’s name.
 
-Use **earlier messages** to expand long threads. A forward that repeats an email above it has its own disclosure, so you can check the forwarded text and attachments. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
+Use **earlier messages** to expand long threads. Click **Show forwarded message** below the sender’s note to read the full forward in place, even when the original email is in another thread. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
 
-When Apple Intelligence is available, Daybreak summarizes the latest external email on this Mac. It uses excerpts from up to nine earlier external messages to clarify what the reply refers to. The reader and Inbox share the same one-sentence summary. If the latest activity is a team post or a message you sent, the Inbox keeps its original preview. The reader labels the summary **External email summary** so you can tell which part of the conversation it covers. Check the original messages before acting. Summaries never become part of a reply.
+The sidebar shows a snippet of the latest message, including team posts and your own replies. To hide snippets, turn off **Show Previews** in the **View** menu.
 
-Daybreak generates summaries as messages arrive, as older Inbox rows appear and when you open a conversation. It skips short standalone messages of 60 characters or fewer. You see the usual preview while a summary is loading or if generation fails. Turn off **Summarize messages automatically** in **Settings → General** to return to manual summaries in email conversations with six or more messages.
+When you open a conversation, Apple Intelligence can summarize the latest external email on this Mac. It uses excerpts from up to nine earlier external messages for context. The **External email summary** appears above the messages in the reader. Check the original messages before acting. Summaries never become part of a reply.
+
+Daybreak skips short standalone messages of 60 characters or fewer. Turn off **Summarize messages automatically** in **Settings → General** to return to manual summaries in email conversations with six or more messages.
 
 ## Write to the right audience
 
@@ -30,7 +32,8 @@ The composer opens on the latest incoming email. If you started the conversation
 - Type `@` in a message to find someone by name or handle. The list starts with people in the conversation and recent contacts. Check the address, then click a suggestion or use the arrow keys and press Return or Tab. Escape closes the list. Choosing a suggestion adds the recipient and shows their handle in blue while you write and in the thread after you send. The email itself stays plain text. Pasting text never adds recipients.
 - Mentioning a teammate adds them to the conversation team. Choosing **Switch to external** moves the current Team draft to email. The people you choose receive the text you’re writing, without past messages or notes. Any existing customer draft stays separate. In an email reply, new external recipients go on Cc.
 - Check the recipients before sending. Editing the handle in the text doesn’t remove the recipient. Click the × next to an added external address to remove it, or edit the conversation team from the recipient list. Everyone who receives the email can read the handles in the message body.
-- Click **Send** or press **⌘Return** in the field. Your reply appears in the thread immediately. Daybreak waits five seconds before sending it. Click **Undo** beneath the reply or press **Z** outside a text field to return to the same draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window.
+- Click the up arrow or press **⌘Return**. Your reply slides into the thread and you can start typing the next message immediately. Send becomes available again when delivery finishes.
+- Daybreak waits five seconds before sending. Click **Undo** beneath the reply or press **Z** outside a text field to restore the original draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window. If you’ve started another message, Undo saves that text separately in **Drafts & saved** without recipients.
 - For attachments or to type addresses directly, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft once you make changes. Press Escape to close an untouched reply without saving a draft.
 
 For an eligible customer email, choose **Suggest Reply** from the conversation menu and confirm the assistant. Daybreak provides the assistant with the customer exchange and your writing preferences. Private team messages, local notes and unsent drafts stay out of that prompt. The assistant may use a cloud service. Automatic drafting is optional in **Settings → Agents**.

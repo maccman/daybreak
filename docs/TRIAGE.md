@@ -26,6 +26,22 @@ When Gmail supplies an [`OTP-Token` header](https://datatracker.ietf.org/doc/dra
 
 If Settings → Triage shows that Gmail triage is paused after an upgrade from a version with keyword filters, turn Gmail on again to resume. Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, kind of email, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions.
 
+### Priority learning
+
+For an unpinned Gmail conversation in Inbox, choose **Not Priority** or **Mark as Priority** from the row, reader toolbar or Quick Lookup. Press ⇧P to do the same from the keyboard. The change applies to the current message. It leaves the conversation in **All** and keeps its read status, follow-ups and Gmail labels intact. A new reply gets a fresh review. Use **Pin to Priority** (P) to keep a conversation at the top across replies.
+
+**Undo** (Z) reverses the change and removes its influence on future mail. **Show fewer like this** or **Show more like this** gives that example twice the weight. Reading, pinning, archiving, snoozing and completing a follow-up never count as feedback.
+
+Daybreak compares incoming messages from the same sender in the same Gmail account and uses the kind of mail, such as an update or newsletter. It looks for recurring subjects by ignoring case, spacing and numbers. For example, “Build 42 succeeded” matches “Build 43 succeeded” and stays separate from “Build 44 failed”.
+
+- One example can adjust the order in Priority. Only one example per other conversation counts for each sender and kind. Opposite corrections cancel each other out.
+- Three positive votes can bring similar recent mail into Priority. Three negative votes can leave a recurring notice in All only when the subject pattern also matches and AI has identified an update or newsletter with at least 70% confidence. With Local Rules Only, unreviewed mail can move down the list.
+- Automatic demotions skip requests, ongoing exchanges, starred mail, important alerts identified by triage and explicit sorting choices. Learning leaves initial imports, archived mail and Hidden alone.
+
+**Settings → Triage → Priority learning** compares corrections over the last two seven-day periods. A repeat means you corrected another conversation with the same sender, kind and subject pattern. A reversal means you corrected a placement that learning changed from the original prediction. The current impact counts conversations added to or removed from the full Priority list before the display limit. These numbers cannot tell you how many important messages went unnoticed.
+
+Daybreak keeps up to 500 corrections on this Mac across accounts. Each includes message and account identifiers, time, the two predictions, your choice and, for eligible incoming mail, the sender, kind and a hash of the normalized subject. The history contains no message bodies or raw subjects. It stays out of provider requests. Feedback carries half weight after 30 days, a quarter after 60 and no weight after 90. The next correction discards expired history. Disconnecting an account removes its feedback. **Reset Priority Learning** clears history and measurements for all accounts while keeping individual placements.
+
 ### Cold outreach
 
 Gmail AI triage moves clear unsolicited sales, recruiting, partnership or fundraising pitches to **Promotions**. Previously filtered pitches move there on upgrade without another model request. A shared background, a personal greeting or a question about scheduling an introduction can all be part of a pitch. The model is instructed to keep referrals, requested proposals, customer inquiries and uncertain cases visible.

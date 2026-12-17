@@ -5,7 +5,7 @@ extension Model {
     // Keep single keys local to the inbox. A menu key equivalent would also fire while typing.
     func handleInboxKey(_ event: NSEvent, editor: NSText?) -> Bool {
         // Only send the query in the focused search field. In particular, a
-        // command in Quick Lookup must never submit a sidebar search behind it.
+        // command in Quick Lookup must never submit a conversation search behind it.
         if event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .shift],
             event.charactersIgnoringModifiers?.lowercased() == "f"
         {
@@ -105,6 +105,9 @@ extension Model {
         case "u":
             if !shift || !item.unread { toggleRead(item) }
         case "s": edit(item.id) { $0.saved.toggle() }
+        case "p" where shift:
+            guard let action = priorityAction(item) else { return false }
+            correctPriority(item, to: action == .priority)
         case "p" where item.inInbox: togglePin(item)
         case "y" where item.canSetFollowUp: setFollowUp(item, to: .yourTurn)
         case "w" where item.canSetFollowUp: setFollowUp(item, to: .waiting)

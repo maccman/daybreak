@@ -7,6 +7,8 @@ struct OutgoingMessage {
     let message: MailDraft
     let post: Post
     let threadID: String?
+    let nextDraftID = UUID()
+    let replyRecipients: ConversationRecipients?
     var reconciled = false
 
     func belongs(to item: Item?) -> Bool {
@@ -36,14 +38,50 @@ struct PendingSend: Identifiable {
 
 extension Model {
     var visibleDrafts: [MailDraft] {
-        guard let email = route.filters.mailAccount else { return db.drafts }
-        return db.drafts.filter { $0.from == email }
+        let next = (pendingSend?.outgoing ?? delivering)?.nextDraftID
+        let email = route.filters.mailAccount
+        return db.drafts.filter { $0.id != next && (email == nil || $0.from == email) }
     }
 
     func outgoing(in item: Item) -> OutgoingMessage? {
         guard let outgoing = pendingSend?.outgoing ?? delivering, !outgoing.reconciled, outgoing.belongs(to: item)
         else { return nil }
         return outgoing
+    }
+
+    // Keep typing separate from the exact draft revalidated at delivery. Undo, failure or
+    // a restart leaves this as an unaddressed draft, never part of the earlier message.
+    func nextMessage(after outgoing: OutgoingMessage) -> Binding<String> {
+        Binding(
+            get: { self.db.drafts.first { $0.id == outgoing.nextDraftID }?.text ?? "" },
+            set: { text in
+                guard let current = self.pendingSend?.outgoing ?? self.delivering,
+                    current.nextDraftID == outgoing.nextDraftID,
+                    !current.reconciled || self.firstMessage?.nextDraftID == outgoing.nextDraftID
+                else { return }
+                var draft = MailDraft()
+                draft.id = outgoing.nextDraftID
+                draft.from = outgoing.message.from
+                draft.text = text
+                self.db.keep(draft)
+            })
+    }
+
+    // Reattach only to a verified audience. A different or occupied draft stays untouched.
+    func continueWriting(after outgoing: OutgoingMessage, in id: String) {
+        guard let next = db.drafts.first(where: { $0.id == outgoing.nextDraftID }),
+            let root = lookup(id), root.mailAccount == outgoing.message.from
+        else { return }
+        let conversation = db.conversation(for: root)
+        guard let mode = outgoing.message.intent?.audience ?? conversation.defaultAudience,
+            root.text(for: mode).isEmpty, !conversation.recipientsChanged(for: mode),
+            let recipients = outgoing.replyRecipients ?? conversation.displayedRecipients(for: mode),
+            recipients.to == outgoing.post.mail?.to, recipients.cc == outgoing.post.mail?.cc,
+            recipients.bcc == outgoing.message.bcc
+        else { return }
+        if let saved = root.draftRecipients?[mode.key], saved != recipients { return }
+        edit(id) { $0.write(next.text, for: mode, recipients: recipients) }
+        db.outbox?.removeAll { $0.id == next.id }
     }
 
     func markMail(_ item: Item, thread: String, read: Bool) {
@@ -191,7 +229,10 @@ extension Model {
         try checkDelivery(message)
         _ = try message.raw()
         let outgoing = OutgoingMessage(
-            message: message, post: try message.outgoingPost(), threadID: db.threadID(for: message))
+            message: message, post: try message.outgoingPost(), threadID: db.threadID(for: message),
+            replyRecipients: message.intent.flatMap { intent in
+                lookup(intent.root).flatMap { db.conversation(for: $0).displayedRecipients(for: intent.audience) }
+            })
         var updated = db
         if draft.intent == nil { updated.keep(draft) }
         try writer.save(updated)
@@ -208,8 +249,9 @@ extension Model {
                         throw Problem("Sample no longer available.")
                     }
                     try self.db.items[index].simulate(message)
+                    self.continueWriting(after: outgoing, in: self.db.items[index].id)
                     self.save()
-                    self.notify("Sample reply saved locally")
+                    if !outgoing.belongs(to: self.item) { self.notify("Sample reply saved locally") }
                     return
                 }
                 self.delivering = outgoing
@@ -241,6 +283,9 @@ extension Model {
     func undoSend(_ id: UUID) {
         guard let pending = pendingSend, pending.id == id else { return }
         cancelPendingSend()
+        if db.drafts.contains(where: { $0.id == pending.outgoing.nextDraftID }) {
+            notify("Next message saved in Drafts & saved")
+        }
         if let intent = pending.message.intent {
             if route.thread != intent.root { open(intent.root) }
             focusCompose = ComposeFocus(thread: intent.root, audience: intent.audience)
@@ -287,12 +332,20 @@ extension Model {
                 let item = owner.localItem(remote)
                 reconcile([item])
                 merge([item], arrivals: item.posts.last.map(frozen.matches) == true ? [item.id] : [])
+                if message.intent == nil, let delivering, item.posts.last.map(frozen.matches) == true {
+                    continueWriting(after: delivering, in: item.id)
+                }
                 if previewSendID == message.id, let sent = visibleItem(item.id) {
                     openFromLookup(sent)
+                    focusComposer(for: sent, team: false)
                 }
             }
             save()
-            notify("Sent with Gmail")
+            if let delivering, db.drafts.contains(where: { $0.id == delivering.nextDraftID }) {
+                notify("Next message saved in Drafts & saved")
+            } else if delivering?.belongs(to: item) != true && item?.posts.contains(where: frozen.matches) != true {
+                notify("Sent with Gmail")
+            }
         } catch {
             self.error =
                 frozen.accepted == nil

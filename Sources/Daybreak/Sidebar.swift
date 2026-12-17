@@ -67,37 +67,47 @@ struct ReaderTitle: View {
     }
 }
 
-struct Sidebar: View {
+struct ViewOptionsMenu: View {
     @Bindable var m: Model
+
+    var body: some View {
+        Menu {
+            if m.route.page.supportsAccountFilter {
+                ConversationFilterMenu(m: m)
+                Divider()
+                if m.inboxScope == .priority {
+                    Picker("Sort", selection: $m.newest) {
+                        Text("Importance").tag(false)
+                        Text("Most recent").tag(true)
+                    }
+                }
+            }
+            ConversationLayoutMenu()
+            Divider()
+            Button("Connections…") { m.showSettings(.connections) }
+            Button("Sync Now") { m.refresh(manual: true) }
+            Button("Keyboard Shortcuts") { m.showKeys = true }
+        } label: {
+            Label(
+                "View options",
+                systemImage: m.route.filters == .init()
+                    ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+        .accessibilityLabel("View options")
+        .help("View options")
+    }
+}
+
+struct Sidebar: View {
+    let m: Model
     var compact = false
     @AppStorage(ConversationLayout.preference) private var layout: ConversationLayout = .sender
     @AppStorage(ConversationLayout.previews) private var showPreviews = true
-    @FocusState private var searching: Bool
-
-    private var query: Binding<String> {
-        Binding(
-            get: { m.route.page == .search ? m.route.query : "" },
-            set: { value in
-                // AppKit commits text again on blur. Don't reopen the results over a selected chat.
-                guard value != m.route.query else { return }
-                if value.isEmpty, m.route.page == .search {
-                    m.closeSearch()
-                } else if m.route.page == .search {
-                    m.leaveNewMessage()
-                    m.route.thread = nil
-                    m.route.query = value
-                    m.selection = nil
-                } else if !value.isEmpty {
-                    m.showMailboxPage(.search, query: value)
-                }
-            })
-    }
 
     var body: some View {
         VStack(spacing: 0) {
             if !compact {
                 mailboxHeader
-                searchBar
                 if let search = m.gmailSearch {
                     GmailSearchStatus(m: m, search: search, count: search.rows(in: m).count)
                         .padding(.horizontal, 20).padding(.bottom, 8)
@@ -119,25 +129,13 @@ struct Sidebar: View {
             conversations
             MailActivity(m: m, compact: compact)
         }
-        .onChange(of: m.focusSearch) { searching = true }
-        .task {
-            if !compact && m.route.page == .search && m.route.thread == nil {
-                await Task.yield()
-                searching = true
-            }
-        }
-        .onChange(of: m.route.thread) { if m.route.thread != nil { searching = false } }
     }
 
     private var mailboxHeader: some View {
         HStack(spacing: 8) {
             if m.route.page == .search {
-                Text("Search").font(.system(size: 19, weight: .bold))
+                Text("Search Results").font(.system(size: 19, weight: .bold))
                 Spacer()
-                Button("Done") {
-                    searching = false
-                    m.closeSearch()
-                }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
             } else {
                 Menu {
                     destination(.inbox, "tray")
@@ -159,9 +157,7 @@ struct Sidebar: View {
                     .help("Mailboxes").accessibilityLabel("Mailboxes, " + m.route.page.rawValue)
                 Spacer(minLength: 4)
                 if m.route.page == .inbox {
-                    Picker("Inbox view", selection: Binding(get: { m.inboxScope }, set: { m.chooseScope($0) })) {
-                        ForEach(InboxScope.allCases, id: \.self) { scope in Text(scope.rawValue).tag(scope) }
-                    }.labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
+                    InboxScopePicker(selection: Binding(get: { m.inboxScope }, set: { m.chooseScope($0) }))
                 } else {
                     Button {
                         m.showMailboxPage(.inbox)
@@ -173,61 +169,12 @@ struct Sidebar: View {
                     }.buttonStyle(.plain).foregroundStyle(Color.accentColor).accessibilityLabel("Back to Inbox")
                 }
             }
-        }.frame(height: 28).padding(.leading, 19).padding(.trailing, 15).padding(.top, 4).padding(.bottom, 9)
+        }.frame(height: 30).padding(.leading, 19).padding(.trailing, 15).padding(.top, 3).padding(.bottom, 8)
     }
 
     private func destination(_ page: Page, _ symbol: String) -> some View {
         Button(page.rawValue, systemImage: symbol) { m.showMailboxPage(page) }
             .disabled(m.route.page == page)
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 6) {
-            Menu {
-                if m.route.page.supportsAccountFilter {
-                    ConversationFilterMenu(m: m)
-                    Divider()
-                    if m.inboxScope == .priority {
-                        Picker("Sort", selection: $m.newest) {
-                            Text("Importance").tag(false)
-                            Text("Most recent").tag(true)
-                        }
-                    }
-                }
-                ConversationLayoutMenu()
-                Divider()
-                Button("Connections…") { m.showSettings(.connections) }
-                Button("Sync Now") { m.refresh(manual: true) }
-                Button("Keyboard Shortcuts") { m.showKeys = true }
-            } label: {
-                Image(
-                    systemName: m.route.filters == .init()
-                        ? "magnifyingglass" : "line.3.horizontal.decrease.circle.fill")
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
-                .help("View options").accessibilityLabel("View options")
-            TextField(
-                m.route.filters.mailAccount == nil ? "Search all conversations" : "Search this account", text: query
-            )
-            .textFieldStyle(.plain).focused($searching)
-            .onExitCommand {
-                m.closeSearch()
-                searching = false
-            }
-            .onSubmit { if let item = m.active { m.open(item.id) } }
-            if !query.wrappedValue.isEmpty {
-                Button("Clear Search", systemImage: "xmark.circle.fill") { m.closeSearch() }
-                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-            } else {
-                Button {
-                    m.toggleLookup()
-                } label: {
-                    Text("⌘K").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 5))
-                }.buttonStyle(.plain).help("Quick Lookup  ⌘K").accessibilityLabel("Quick Lookup")
-            }
-        }.padding(.horizontal, 10).frame(height: 29).background(.primary.opacity(0.055), in: .capsule)
-            .padding(.horizontal, 15).padding(.bottom, 8)
     }
 
     // A thread may have requests in both sections. Show it once, at
@@ -274,13 +221,10 @@ struct Sidebar: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, 13).padding(.top, 10).padding(.bottom, 4)
                         }
-                        let last = index.latest(in: item)
                         ConversationRow(
-                            avatarsOnly: compact, m: m, item: item, last: last, layout: layout,
+                            avatarsOnly: compact, m: m, item: item, last: index.latest(in: item), layout: layout,
                             previewOnly: m.gmailSearch != nil && m.lookup(item.id) == nil,
-                            showPreviews: showPreviews,
-                            input: !compact && showPreviews && m.route.page == .inbox
-                                ? m.previewInput(for: item, last: last) : nil
+                            showPreviews: showPreviews
                         )
                         .id(item.id)
                     }
@@ -306,6 +250,71 @@ struct Sidebar: View {
                     if let selected { proxy.scrollTo(selected) }
                 }
         }
+    }
+}
+
+private struct InboxScopePicker: View {
+    @Binding var selection: InboxScope
+    @Namespace private var positions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.layoutDirection) private var direction
+    @FocusState private var focused: InboxScope?
+    @State private var hovered: InboxScope?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(InboxScope.allCases, id: \.self) { scope in
+                tab(scope)
+            }
+        }
+        .background {
+            Capsule().fill(.white.opacity(scheme == .light ? 0.42 : 0.09))
+                .glassEffect(.regular, in: .capsule)
+                .overlay { if contrast == .increased { Capsule().strokeBorder(.primary) } }
+                .matchedGeometryEffect(id: selection, in: positions, isSource: false)
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: selection)
+        .padding(2).background(.primary.opacity(0.07), in: .capsule)
+        .fixedSize()
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { key in
+            let leading = (key.key == .leftArrow) == (direction == .leftToRight)
+            let scope: InboxScope = leading ? .priority : .all
+            focused = scope
+            if selection != scope { selection = scope }
+            return .handled
+        }
+        .accessibilityRepresentation {
+            Picker("Inbox view", selection: $selection) {
+                ForEach(InboxScope.allCases, id: \.self) { scope in Text(scope.rawValue).tag(scope) }
+            }.pickerStyle(.segmented)
+        }
+    }
+
+    private func tab(_ scope: InboxScope) -> some View {
+        let selected = selection == scope
+        let tint: Color = scope == .priority ? .orange : .accentColor
+        return Button {
+            if !selected { selection = scope }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: scope == .priority ? "sun.horizon" : "tray.full")
+                    .symbolVariant(selected ? .fill : .none)
+                    .foregroundStyle(selected ? tint : .primary)
+                    .frame(width: 16)
+                Text(scope.rawValue)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .opacity(selected || hovered == scope || contrast == .increased ? 1 : 0.7)
+            .padding(.horizontal, 12).frame(height: 26).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .focused($focused, equals: scope)
+        .background(.primary.opacity(hovered == scope && !selected ? 0.05 : 0), in: .capsule)
+        .onHover { hovered = $0 ? scope : nil }
+        .matchedGeometryEffect(id: scope, in: positions)
+        .help(scope == .priority ? "Priority  ⌘1" : "All  ⌘2")
     }
 }
 

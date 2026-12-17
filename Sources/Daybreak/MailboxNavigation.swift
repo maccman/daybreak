@@ -80,7 +80,7 @@ extension Model {
         case .promotions: page = Route(page: .promotions)
         default:
             page =
-                InboxFocus(db).includes(item, at: clock)
+                inboxFocus.includes(item, at: clock)
                 ? Route(scope: .priority, expandedPriority: true) : Route(scope: .all)
         }
         var destination = item.historyOnly == true ? Route(page: .search, query: item.title) : page

@@ -48,6 +48,20 @@ struct ConversationAvatar: View {
 
 }
 
+struct PriorityButton: View {
+    let m: Model
+    let item: Item
+
+    var body: some View {
+        if let action = m.priorityAction(item) {
+            Button(action.rawValue, systemImage: action.symbol) {
+                m.correctPriority(item, to: action == .priority)
+            }
+            .help(action.rawValue + "  ⇧P")
+        }
+    }
+}
+
 struct ConversationRow: View {
     let avatarsOnly: Bool
     let m: Model
@@ -56,16 +70,10 @@ struct ConversationRow: View {
     let layout: ConversationLayout
     var previewOnly = false
     let showPreviews: Bool
-    let input: SummaryInput?
     @State private var hovering = false
-    @State private var job: SummaryQueue.Job?
 
     private var compact: Bool { layout == .compact }
     private var avatarSize: CGFloat { compact && !avatarsOnly ? 32 : 44 }
-    private var summary: String? {
-        guard let input, let job, job.input == input, case .ready(let summary) = job.state else { return nil }
-        return summary
-    }
 
     private var date: Date { last?.date ?? item.date }
     private var excerpt: String {
@@ -77,6 +85,12 @@ struct ConversationRow: View {
         }
         if last.mine { return "You: " + body }
         return last.author == item.sender ? body : last.author + ": " + body
+    }
+
+    var subtitle: String {
+        let preview = showPreviews && !previewOnly ? match?.readableText.singleLine ?? excerpt : ""
+        if preview.isEmpty { return layout == .subject ? sender : item.title }
+        return layout == .subject ? sender + " · " + preview : preview
     }
 
     private var hasSuggestion: Bool {
@@ -135,6 +149,7 @@ struct ConversationRow: View {
         .contextMenu {
             Button("Open") { m.open(item.id) }
             if !previewOnly {
+                PriorityButton(m: m, item: item)
                 if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
                 FollowUpMenu(m: m, item: item)
                 Button(readLabel) { m.toggleRead(item) }
@@ -149,20 +164,11 @@ struct ConversationRow: View {
             }
         }
         .onHover { hovering = $0 }
-        .task(id: input) {
-            guard let input else {
-                job = nil
-                return
-            }
-            // Avoid queuing messages that only flash past during a fast scroll.
-            try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled { job = m.summaries.request(input) }
-        }
     }
 
     private var details: String {
         if previewOnly { return "Open from Gmail and keep in local search" }
-        var lines = [item.source.rawValue, "Priority \(item.priority) of 4"]
+        var lines = [item.source.rawValue, "Attention \(item.priority) of 4"]
         if m.db.mailboxes.count > 1, let account = item.mailAccount { lines.append(account) }
         if let decision = item.decision {
             if decision.categorical == true {
@@ -174,6 +180,7 @@ struct ConversationRow: View {
         }
         if let tags = item.tags { lines.append(tags.joined(separator: ", ")) }
         if !item.reason.isEmpty { lines.append(item.reason) }
+        if let reason = m.inboxFocus.assess(item, at: m.clock).reason { lines.append(reason) }
         return lines.joined(separator: "\n")
     }
 
@@ -204,14 +211,11 @@ struct ConversationRow: View {
             {
                 Text(verbatim: account).lineLimit(1).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
             }
-            let fallback = layout == .subject ? sender : item.title
-            let preview = showPreviews && !previewOnly ? summary ?? match?.readableText.singleLine ?? excerpt : ""
-            Text(verbatim: preview.isEmpty ? fallback : layout == .subject ? sender + " · " + preview : preview)
+            Text(verbatim: subtitle)
                 .font(.system(size: compact ? 12 : 13)).foregroundStyle(.secondary)
-                .italic(summary != nil && showPreviews)
                 .lineLimit(compact || !showPreviews ? 1 : 2)
                 .multilineTextAlignment(.leading)
-                .help(summary == nil ? item.title : "On-device summary. Original preview: " + excerpt)
+                .help(item.title)
         }
     }
 
@@ -219,6 +223,11 @@ struct ConversationRow: View {
 
     private var actions: some View {
         HStack(spacing: 0) {
+            if let choice = m.priorityAction(item) {
+                action(choice.rawValue, key: "⇧P", icon: choice.symbol) {
+                    m.correctPriority(item, to: choice == .priority)
+                }
+            }
             action(readLabel, key: "U", icon: item.unread ? "envelope.open" : "envelope") { m.toggleRead(item) }
             if item.inInbox || m.route.page.isMailSection || item.bucket == .later {
                 SnoozeMenu(m: m, item: item)

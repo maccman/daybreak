@@ -305,6 +305,14 @@ import SwiftUI
         return index
     }
 
+    @ObservationIgnored private var cachedFocus: (generation: Int, value: InboxFocus)?
+    var inboxFocus: InboxFocus {
+        if let cachedFocus, cachedFocus.generation == dbGeneration { return cachedFocus.value }
+        let value = InboxFocus(db)
+        cachedFocus = (dbGeneration, value)
+        return value
+    }
+
     var overview: InboxOverview {
         if let cachedOverview, cachedOverview.generation == dbGeneration, cachedOverview.clock == clock {
             return cachedOverview.value
@@ -370,11 +378,10 @@ import SwiftUI
         }
         let key = ListRequest(route, newest: newest, scope: inboxScope, now: clock)
         if let cachedList, cachedList.generation == dbGeneration, cachedList.key == key { return cachedList.items }
-        let focus = InboxFocus(db)
         let items = db.filtered(
             bucket: key.page.bucket, filters: key.filters,
             newest: key.newest, index: conversations, priorityAt: key.scope == .priority ? clock : nil,
-            including: { key.includes($0, focus: focus) })
+            including: { key.includes($0) })
         cachedList = (dbGeneration, key, items)
         return items
     }

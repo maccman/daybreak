@@ -105,7 +105,10 @@ extension Item {
     /// A teammate can bring an automatically filtered conversation back.
     /// Manual hides, saved rules and snoozes remain in force.
     package mutating func receiveTeamReply(isNew: Bool = true) {
-        if isNew { initialGmailImport = nil }
+        if isNew {
+            initialGmailImport = nil
+            priorityOverride = nil
+        }
         unread = true
         guard bucket != .later else { return }
         guard !bucket.isFiltered || automaticallyFiltered else { return }
@@ -128,7 +131,7 @@ extension Item {
 
     // Delivery hints protect placement, including on older imports with a stale route.
     var canHideAsRoutine: Bool {
-        source == .gmail && mailRoute?.unresolved == true && knownCorrespondent != true
+        source == .gmail && priorityOverride == nil && mailRoute?.unresolved == true && knownCorrespondent != true
             && posts.last?.mail?.hints?.important != true && !hasGmailStar && !hasCorrespondenceHints
     }
 

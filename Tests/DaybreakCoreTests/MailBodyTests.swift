@@ -29,6 +29,88 @@ private func parsedMail(_ body: String, html: Bool = false, files: [[String: Any
     #expect(input.evidence.message == "All set.")
 }
 
+@Test func standaloneGmailForwardKeepsOnlyTheNoteInPreviewsAndSummaries() throws {
+    let note = "Could we move this form into the app?\nI’d like to have it ready for January."
+    let text = """
+        \(note)
+
+        ---------- Forwarded message ---------
+        From: <sender@example.org>
+        Date: Wed, Dec 16, 2026 at 2:47 PM
+        Subject: Re: Feedback on the form To: <taylor@example.com>
+
+        Here are my notes.
+
+        1. Why do I need to fill this in?
+        2. Can I save my progress?
+
+        On Tuesday, Taylor wrote:
+        > Try the new form.
+        """.replacingOccurrences(of: "\n", with: "\r\n")
+    let item = try parsedMail(text)
+    let conversation = Conversation(item: item, linked: [], team: [])
+    let disclosure = try #require(conversation.forwardDisclosure(at: 0, startingAt: 0))
+    #expect(disclosure.introduction == note)
+    #expect(disclosure.quotedText.hasPrefix("---------- Forwarded message"))
+    #expect(disclosure.quotedText.hasSuffix("> Try the new form."))
+    #expect(disclosure.repeatedParts.isEmpty)
+    #expect(item.posts[0].readableText == note)
+    #expect(item.posts[0].readableText(includingForward: true) == text)
+    #expect(item.preview == note.singleLine)
+    #expect(item.posts[0].text == text)
+    #expect(item.searchText.contains("save my progress"))
+    let summary = try #require(SummaryInput(conversation))
+    #expect(summary.text.contains("move this form"))
+    #expect(!summary.text.contains("save my progress"))
+}
+
+@Test func htmlForwardDisclosureRestoresTheQuoteAndProtectsBottomReplies() throws {
+    let html = """
+        <div>Please check this.</div><div class="gmail_quote">---------- Forwarded message ---------<br>\
+        From: Casey &lt;casey@example.org&gt;<br>Subject: A question<br><br>Earlier message.</div>
+        """
+    let item = try parsedMail(html, html: true)
+    let conversation = Conversation(item: item, linked: [], team: [])
+    let disclosure = try #require(conversation.forwardDisclosure(at: 0, startingAt: 0))
+    #expect(disclosure.introduction == "Please check this.")
+    #expect(disclosure.quotedText.contains("Earlier message."))
+
+    let reply = try parsedMail(html + "<div>And call me.</div>", html: true)
+    #expect(reply.preview == "Please check this. And call me.")
+    #expect(Conversation(item: reply, linked: [], team: []).forwardDisclosure(at: 0, startingAt: 0) == nil)
+}
+
+@Test func forwardedHeadersCanWrapAndVaryByMailClient() {
+    for divider in ["  ----- FORWARDED MESSAGE ----- ", "Begin forwarded message:"] {
+        let text = """
+            Please take a look.
+
+            \(divider)
+
+            From: Casey <casey@example.org>
+            Subject: A long subject that wraps
+            onto another line
+            Date: Friday
+            To: Taylor <taylor@example.com>
+
+            Earlier message.
+            """
+        #expect(MailBody.visible(text) == "Please take a look.")
+    }
+}
+
+@Test func forwardWithoutANoteOrRecognizableHeadersStaysReadable() {
+    let divider = "---------- Forwarded message ---------"
+    for text in [
+        "\(divider)\nFrom: sam@example.org\nDate: Friday\nSubject: Plans\n\nOnly message",
+        "I used this divider:\n\(divider)\nKeep this paragraph.",
+        "Intro\n\(divider)\nFrom: Pat\n\nKeep this paragraph.",
+        "Is this a forwarded message?\nFrom: sam@example.org\nSubject: Plans\n\nKeep this paragraph.",
+    ] {
+        #expect(MailBody.visible(text) == text)
+    }
+}
+
 @Test func preservesAnswersBetweenAndAfterQuotes() {
     let original = "On Monday Taylor wrote:\n> First?\nYes.\n> And the second?\nNo.\n\nSent from my iPhone"
     #expect(MailBody.visible(original) == "Yes.\nNo.")

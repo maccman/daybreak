@@ -24,7 +24,7 @@ extension Item {
     // The absence of a sent message isn't evidence of a pitch by itself.
     // Attachments and Gmail's predicted importance aren't evidence of a relationship either.
     var canBeColdOutreach: Bool {
-        guard source == .gmail, !sample, inInbox, bucket != .active,
+        guard source == .gmail, !sample, inInbox, bucket != .active, priorityOverride == nil,
             knownCorrespondent != true, !hasMailEdits, !posts.contains(where: \.mine),
             let mail = posts.last?.mail, !mail.from.isEmpty, !hasGmailStar, pinned != true,
             lastReadPostID != posts.last?.id,

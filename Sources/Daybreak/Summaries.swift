@@ -26,7 +26,7 @@ enum ThreadDigest {
     }
 }
 
-/// One model call at a time. A reader can promote a waiting preview without starting a second request.
+/// Run one model call at a time, prioritizing the most recently opened conversation.
 @MainActor final class SummaryQueue {
     @Observable @MainActor final class Job {
         enum State: Equatable {
@@ -54,12 +54,12 @@ enum ThreadDigest {
     }
 
     @discardableResult
-    func request(_ input: SummaryInput, reader: Bool = false, retry: Bool = false) -> Job {
+    func request(_ input: SummaryInput, retry: Bool = false) -> Job {
         if let index = recent.firstIndex(where: { $0.input.id == input.id }) {
             let job = recent.remove(at: index)
             if job.input == input && !(retry && job.state == .failed) {
                 recent.append(job)
-                if reader, let i = pending.firstIndex(where: { $0 === job }) {
+                if let i = pending.firstIndex(where: { $0 === job }) {
                     pending.remove(at: i)
                     pending.insert(job, at: 0)
                 }
@@ -74,7 +74,7 @@ enum ThreadDigest {
             let evicted = recent.remove(at: recent.first === running?.job ? 1 : 0)
             if evicted.state == .waiting { discard(evicted) }
         }
-        if reader { pending.insert(job, at: 0) } else { pending.append(job) }
+        pending.insert(job, at: 0)
         startNext()
         return job
     }
@@ -130,27 +130,6 @@ extension Model {
         set {
             db.preferences.automaticSummaries = newValue
             summaries.clear()
-        }
-    }
-
-    func previewInput(for item: Item, last: Post?) -> SummaryInput? {
-        guard automaticSummaries, item.inInbox, last?.mine == false, summaries.available(),
-            last?.id == item.posts.last?.id,
-            let input = SummaryInput(Conversation(item: item, linked: [], team: db.team)),
-            input.canPreview(last)
-        else { return nil }
-        return input
-    }
-
-    // Limit bursts from newly connected services. Older previews fill in as their rows appear.
-    func summarizeArrivals(_ ids: Set<String>) {
-        guard !ids.isEmpty, automaticSummaries, summaries.available() else { return }
-        let index = conversations
-        let items = ids.compactMap(lookup).filter(\.inInbox).sorted { $0.date > $1.date }
-        for item in items.prefix(40) {
-            if let input = previewInput(for: item, last: index.latest(in: item)) {
-                summaries.request(input)
-            }
         }
     }
 }

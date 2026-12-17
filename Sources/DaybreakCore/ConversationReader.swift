@@ -1,7 +1,7 @@
 import Foundation
 
-/// Capture both ends before opening marks the thread read. The divider and history
-/// disclosure use the first unread message, while the reader opens on the latest.
+/// Capture the unread range before opening marks the thread read. The divider
+/// and history disclosure use its start independently of the scroll position.
 package struct UnreadRange {
     package let thread: String
     package let first: String
@@ -50,13 +50,15 @@ package struct ReaderHistory {
 }
 
 /// A reversible display hint. The original post, recipients and file references stay intact.
-package struct RepeatedForward: Equatable {
+package struct ForwardDisclosure: Equatable {
     package let introduction: String
+    package let quotedText: Substring
     package let repeatedParts: Set<String>
 
-    init(introduction: String, forwarded: Envelope, original: Envelope) {
-        self.introduction = introduction
-        var remaining = original.attachments
+    init(_ forward: ForwardedEmail, forwarded: Envelope, original: Envelope?) {
+        introduction = forward.introduction
+        quotedText = forward.quotedText
+        var remaining = original?.attachments ?? []
         var matches = Set<String>()
         for part in forwarded.attachments {
             // Gmail gives every forwarded attachment a fresh ID. Match one-to-one,
@@ -75,19 +77,33 @@ package struct RepeatedForward: Equatable {
 }
 
 extension Conversation {
-    /// Never collapse a forward when the source isn't visible, or across team and external mail.
-    package func repeatedForward(at index: Int, startingAt start: Int) -> RepeatedForward? {
+    /// The note can stand alone even if the original is outside this thread.
+    /// Only a complete match against visible external mail can group attachments.
+    package func forwardDisclosure(at index: Int, startingAt start: Int) -> ForwardDisclosure? {
         let post = posts[index]
-        guard index > start, let mail = post.mail, !internalPost(post), mail.record == nil,
-            let forward = ForwardedEmail(post.messageText)
+        guard index >= start, let mail = post.mail, !internalPost(post), mail.record == nil,
+            var forward = ForwardedEmail(post.messageText)
         else { return nil }
+        // A balanced HTML quote may have a fresh reply after it. Prefer that
+        // reading copy if the plain-text split would hide part of the reply.
+        if let cleaned = mail.unquotedHTMLText, !forward.introduction.contains(cleaned),
+            ForwardedEmail(cleaned) == nil
+        {
+            return nil
+        }
+        var edited = false
         for earlier in posts[start..<index].reversed() {
             guard let original = earlier.mail, original.from == forward.sender, !internalPost(earlier),
-                forward.matches(earlier, threadTitle: item.title)
+                forward.matchesSubject(earlier.subject ?? item.title)
             else { continue }
-            return RepeatedForward(introduction: forward.introduction, forwarded: mail, original: original)
+            if forward.matchesBody(earlier.messageText) {
+                return ForwardDisclosure(forward, forwarded: mail, original: original)
+            }
+            // A postscript or inline edit to a known message could be part of the reply.
+            edited = true
         }
-        return nil
+        guard !edited, !forward.introduction.isEmpty else { return nil }
+        return ForwardDisclosure(forward, forwarded: mail, original: nil)
     }
 
     package func audienceChanged(at index: Int) -> Bool {
@@ -97,39 +113,60 @@ extension Conversation {
     }
 }
 
-private struct ForwardedEmail {
+struct ForwardedEmail {
     let introduction: String
+    let quotedText: Substring
     let sender: String
-    let subject: String
-    let body: String
+    private let subject: String
+    private let body: Substring
+    private lazy var canonicalBody = Self.canonical(String(body))
+
+    private static let divider = try! NSRegularExpression(
+        pattern: #"(?im)^\h*(?:-{2,}\h*forwarded\h+message\h*-{2,}|begin forwarded message:)\h*$"#)
 
     init?(_ raw: String) {
-        guard raw.contains("Forwarded message") else { return nil }
-        let lines = raw.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        guard
-            let marker = lines.firstIndex(where: {
-                $0.trimmingCharacters(in: .whitespaces) == "---------- Forwarded message ---------"
-            }), let end = lines[(marker + 1)...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty })
+        guard let match = Self.divider.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)),
+            let marker = Range(match.range, in: raw)
+        else { return nil }
+        // Bound header parsing even for very long forwarded conversations.
+        let lines = raw[marker.upperBound...].split(
+            maxSplits: 40, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        guard let start = lines.firstIndex(where: { !$0.allSatisfy(\.isWhitespace) }),
+            let end = lines[start...].firstIndex(where: { $0.allSatisfy(\.isWhitespace) }),
+            let firstBody = lines[(end + 1)...].first(where: { !$0.allSatisfy(\.isWhitespace) })
         else { return nil }
         var headers: [String: String] = [:]
-        for line in lines[(marker + 1)..<end] {
-            guard let colon = line.firstIndex(of: ":") else { return nil }
-            let key = line[..<colon].lowercased()
-            guard ["from", "date", "to", "cc", "subject"].contains(key), headers[key] == nil else { return nil }
-            headers[key] = String(line[line.index(after: colon)...]).trimmed
+        var previous: String?
+        for line in lines[start..<end] {
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            let key = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
+            if parts.count == 2, ["from", "date", "sent", "to", "cc", "subject", "reply-to"].contains(key) {
+                guard headers[key] == nil else { return nil }
+                headers[key] = String(parts[1]).trimmed
+                previous = key
+            } else if let previous {
+                // Gmail can hard-wrap long subjects and recipient lists in text/plain.
+                headers[previous, default: ""] += " " + line.trimmingCharacters(in: .whitespaces)
+            } else {
+                return nil
+            }
         }
         guard let from = headers["from"], let subject = headers["subject"], !subject.isEmpty else { return nil }
         let senders = Address.parse(from, strict: true)
         guard senders.count == 1 else { return nil }
-        introduction = lines[..<marker].joined(separator: "\n").trimmed
+        introduction = String(raw[..<marker.lowerBound]).replacingOccurrences(of: "\r\n", with: "\n").trimmed
         sender = senders[0]
         self.subject = Self.baseSubject(subject)
-        body = Self.canonical(lines[(end + 1)...].joined(separator: "\n"))
+        quotedText = raw[marker.lowerBound...]
+        body = raw[firstBody.startIndex...]
     }
 
-    func matches(_ original: Post, threadTitle: String) -> Bool {
-        !body.isEmpty && Self.baseSubject(original.subject ?? threadTitle) == subject
-            && Self.canonical(original.messageText) == body
+    func matchesSubject(_ original: String) -> Bool {
+        Self.baseSubject(original) == subject
+    }
+
+    mutating func matchesBody(_ original: String) -> Bool {
+        Self.canonical(original) == canonicalBody
     }
 
     private static func baseSubject(_ raw: String) -> String {
