@@ -23,6 +23,7 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           swift --version
+          ./scripts/search-model.sh
           swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
 
   mac:
