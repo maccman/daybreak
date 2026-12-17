@@ -101,7 +101,7 @@ struct ConversationView: View {
                 Button("Suggest Reply") { m.suggestReply(in: conversation) }
             } message: {
                 Text(
-                    "The agent’s configured model receives the subject, messages visible to this customer and your writing preferences. Team discussions and private notes stay out. You review the reply before sending."
+                    "The agent receives the subject, messages visible to this customer and your writing preferences. If style matching is on, it also receives up to three recent replies to this person from this account. Team discussions and private notes stay out. You review the reply before sending."
                 )
             }
             .sheet(isPresented: $document) { DocumentEditor(m: m, item: item) }

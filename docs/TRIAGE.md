@@ -78,7 +78,7 @@ Apple Intelligence returns labels. Daybreak shows the category without a confide
 2. Click **Test** for a fictional Gmail message. The first run loads the model. Later messages reuse it until five minutes of inactivity.
 3. Enable **Gmail** or other sources individually. To delete the weights, click **Remove…**. This disables all sources for d3 and preserves prior results.
 
-Daybreak calls llama.cpp through Metal in the app. After setup, classification works offline. There is no API key, server or provider fallback. Gmail synchronization and optional drafting are separate. Leave automatic drafting off if you want to avoid sharing mail with a writing assistant.
+Daybreak calls llama.cpp through Metal in the app. After setup, classification works offline. There is no API key, server or provider fallback. Gmail synchronization and optional drafting are separate. Leave **Run an agent on new mail** off to avoid automatic sharing with a writing assistant.
 
 For Gmail, d3 scores attention, category, kind of email, outstanding requests, substantive answers and relevance to Priority. Delivery hints inform the model. A mailing-list header or unsubscribe link cannot veto its result. Only clear cold pitches leave the inbox for Promotions with d3.
 
@@ -150,7 +150,7 @@ For providers with numeric confidence scores, Daybreak uses a category at 70% co
 - The category is Update, Finance or Other with at least 70% confidence.
 - The thread is still eligible when the answer arrives. Daybreak won’t hide a message as routine if it recognizes the sender or conversation, sees a star or Important label, or finds an attachment.
 
-These scores are thresholds for routing. They do not guarantee accuracy. The model cannot hide agent notifications, close threads, mark mail as read, grant approval, start an agent or send replies. Automatic drafting is a separate setting. For Gmail, only explicit requests and user rules that put a message in Needs you at import can trigger it. AI classifications do not start a writing assistant.
+These scores are thresholds for routing. They do not guarantee accuracy. The model cannot hide agent notifications, close threads, mark mail as read, grant approval, start an agent or send replies. For automatic suggestions, [run an agent on new mail](MCP.md#run-an-agent-on-new-mail) for a Gmail mailbox. New deliveries trigger the agent independently of triage and Priority.
 
 Matching rules, snoozes, sample threads, private agent conversations and your own replies skip classification. A new message can reopen a previously closed thread. Daybreak discards stale results when the thread changes or you move it. A burst of queued reports for the same task yields one decision for the latest report at import.
 

@@ -21,6 +21,7 @@ package final class Persistence {
             }
             let decoder = JSONDecoder()
             var state = try decoder.decode(Inbox.self, from: packed)
+            state.preferences.autoDraft = false
             state.items = try db.query("SELECT data FROM threads ORDER BY rowid").map {
                 try decoder.decode(Item.self, from: $0)
             }

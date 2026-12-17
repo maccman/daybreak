@@ -281,7 +281,6 @@ import Testing
         model.decisions.cancel()
         model.merge([mail], arrivals: [mail.id])
         #expect(model.decisions.count == 0)
-        model.db.preferences.autoDraft = true
         model.db.rules = [Rule(.gmail, sender: "sam@example.org", bucket: .needs, mailAccount: mailbox.email)]
         for inline in [true, false] {
             post.mine = true

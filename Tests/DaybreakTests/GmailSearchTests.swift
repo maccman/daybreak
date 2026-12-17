@@ -116,7 +116,6 @@ private final class SearchFixture: Sendable {
     m.db.mailboxes = [personal, office]
     m.db.preferences.selectTriage(.api)
     m.db.preferences.triageSources = [.gmail]
-    m.db.preferences.autoDraft = true
     try await run(m, fixture)
 }
 

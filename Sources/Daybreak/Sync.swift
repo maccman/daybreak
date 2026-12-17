@@ -564,25 +564,5 @@ extension Model {
             let inputs = history.compactMap { db.candidate($0) }
             if !inputs.isEmpty { try? triageExistingMail(inputs, automatic: true) }
         }
-        guard !initial, db.preferences.autoDraft else { return }
-        var remaining = 3
-        for item in db.items where delivered.contains(item.id) && item.bucket == .needs && item.draft.isEmpty {
-            guard item.posts.last?.mine == false else { continue }
-            if let box = db.mailbox(for: item.mailAccount), db.preferences.messageHooks?[box.id.key] != nil {
-                continue
-            }
-            guard db.mailbox(for: item.mailAccount)?.localAutomationOnly != true, db.replyDraft(for: item) == nil else {
-                continue
-            }
-            if item.usesTimeline {
-                let conversation = Conversation(item: item, linked: index.discussions[item.id] ?? [], team: db.team)
-                guard conversation.replyContext != nil else { continue }
-                suggestReply(in: conversation)
-            } else {
-                ask(item, instruction: "Draft a concise reply.", purpose: .draft)
-            }
-            remaining -= 1
-            if remaining == 0 { break }
-        }
     }
 }

@@ -48,8 +48,10 @@ extension Model {
         }
         let prefs = db.preferences
         let source = prefs.agent
+        let style = db.replyStyle(for: conversation)
         let prompt = Agent.prompt(
-            item: context, instruction: "Draft a reply.", purpose: .draft, voice: prefs.voice, examples: [])
+            item: context, instruction: "Draft a reply.", purpose: .draft, voice: style.preferences,
+            examples: style.examples)
         jobs[id] = Task {
             defer { jobs[id] = nil }
             do {
@@ -84,7 +86,7 @@ extension Model {
         let source = purpose == .chat && Source.agents.contains(item.source) ? item.source : prefs.agent
         let path = prefs.paths[source.rawValue] ?? ""
         var examples: [String] = []
-        if purpose == .draft && prefs.learnVoice && !item.sample && !item.source.agent {
+        if purpose == .draft && prefs.learnVoice && !item.sample && !item.source.agent && item.source != .gmail {
             examples = db.items.filter {
                 $0.source == item.source && $0.mailAccount == item.mailAccount && !$0.sample
                     && $0.correspondent == item.correspondent

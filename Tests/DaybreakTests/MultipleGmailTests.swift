@@ -259,18 +259,21 @@ private final class FakeGmail: Sendable {
 @Test @MainActor func remainingMailboxCanEnableAndRevokeExternalAutomationIndependently() async throws {
     try await withMailboxes { model, _, first, second in
         model.disconnect(first.id)
-        model.db.preferences.autoDraft = true
+        model.db.preferences.learnVoice = true
         let settings = Connections(m: model)
         let toggle = settings.externalAutomation(for: second.id)
         #expect(!toggle.wrappedValue)
         toggle.wrappedValue = true
         #expect(toggle.wrappedValue)
+        model.db.preferences.mcpAccess = [second.id.key: .update]
+        model.db.preferences.messageHooks = [second.id.key: MessageHook(agent: .codex)]
         model.save()
         #expect(try model.store.load().mailboxes.first?.localAutomationOnly == false)
         toggle.wrappedValue = false
         model.save()
         let saved = try model.store.load()
-        #expect(saved.mailboxes.first?.localAutomationOnly == true && saved.preferences.autoDraft)
+        #expect(saved.mailboxes.first?.localAutomationOnly == true && saved.preferences.learnVoice)
+        #expect(saved.preferences.messageHooks?[second.id.key] == nil)
     }
 }
 

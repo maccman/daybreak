@@ -89,7 +89,10 @@ extension Inbox {
         let fullDraft = replyDraft(for: item) != nil || drafts.contains { $0.intent?.root == item.id }
         let version = try exchange.version(fullDraft: fullDraft)
         if call.tool == .read {
-            return try exchange.read(before: call["before"], version: version, fullDraft: fullDraft)
+            let canSuggest = exchange.canOffer(fullDraft: fullDraft)
+            // Only the temporary new-mail connection may request style context.
+            let style = call.message != nil && canSuggest ? replyStyle(for: exchange.conversation) : nil
+            return try exchange.read(before: call["before"], version: version, canSuggest: canSuggest, style: style)
         }
         guard call.tool == .update, permission == .update else { throw Problem("Account is read-only.") }
         return try exchange.apply(call, version: version, fullDraft: fullDraft)
@@ -161,7 +164,7 @@ private struct Exchange {
             && messages.last?.id == target && item.inInbox && messages.last.flatMap(excerpt) != nil
     }
 
-    func read(before: String, version: String, fullDraft: Bool) throws -> MCPResult {
+    func read(before: String, version: String, canSuggest: Bool, style: ReplyStyle?) throws -> MCPResult {
         let end: Int
         if before.isEmpty {
             end = messages.count
@@ -183,7 +186,11 @@ private struct Exchange {
         result["messages"] = page
         if start > 0 { result["before"] = messages[start].id }
         result["version"] = version
-        result["can_suggest"] = canOffer(fullDraft: fullDraft)
+        result["can_suggest"] = canSuggest
+        if let style {
+            if !style.preferences.isEmpty { result["writing_preferences"] = style.preferences }
+            if !style.examples.isEmpty { result["style_examples"] = style.examples }
+        }
         return try MCPResult(result)
     }
 
