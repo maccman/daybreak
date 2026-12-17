@@ -133,7 +133,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | E | Archive and advance to the next conversation, or reopen an archived one |
 | Z | Undo a pending send, otherwise undo the last move, read, pin or follow-up change |
 | U / ⇧I / ⇧U | Toggle read status / mark read / mark unread in Daybreak |
-| L / ⇧L | Snooze until tomorrow at 9 AM / pick a date and time |
+| L / ⇧L | Snooze until tomorrow at 9 AM and advance to the next conversation / pick a date and time |
 | H / I | Hide / move back to Inbox |
 | S / P | Toggle a bookmark / pin or unpin in Priority |
 | ⇧P | Mark a Gmail conversation as Priority or remove it from Priority |
