@@ -2,10 +2,33 @@ import AppKit
 import DaybreakCore
 import SwiftUI
 
-private enum SkillFolder: String, CaseIterable {
+enum SkillFolder: String, CaseIterable {
     case agents = "Codex"
     case claude = "Claude Code"
     case custom = "Other folder"
+
+    var relativePath: String? {
+        switch self {
+        case .agents: ".agents/skills"
+        case .claude: ".claude/skills"
+        case .custom: nil
+        }
+    }
+}
+
+extension SkillLibrary {
+    static var resources: URL {
+        if Bundle.main.bundleURL.pathExtension == "app", let resources = Bundle.main.resourceURL {
+            return resources
+        }
+        return URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
+    }
+
+    static var bundledSkills: URL { resources.appendingPathComponent("Skills") }
+
+    static func bundled(at destination: URL) -> SkillLibrary {
+        SkillLibrary(source: bundledSkills, destination: destination, support: LocalPaths.support)
+    }
 }
 
 extension InboxSkill {
@@ -14,6 +37,7 @@ extension InboxSkill {
         case .notify: "bell"
         case .scheduled: "calendar.badge.clock"
         case .legacyDecision: "arrow.triangle.branch"
+        case .inbox: "tray.full"
         case .mail: "envelope"
         }
     }
@@ -22,6 +46,7 @@ extension InboxSkill {
         case .notify: "Send an FYI, ask for input or flag a blocker."
         case .scheduled: "Group checks, recoveries and digests by job."
         case .legacyDecision: "Keep older prompts working with daybreak-notify."
+        case .inbox: "Review email and suggest replies over MCP."
         case .mail: "Answer requests from an agent’s own mailbox."
         }
     }
@@ -41,40 +66,35 @@ struct SkillsView: View {
     @State private var failure: String?
     private var manager: FileManager { .default }
     private var destination: URL {
-        switch folder {
-        case .agents: LocalPaths.home.appendingPathComponent(".agents/skills")
-        case .claude: LocalPaths.home.appendingPathComponent(".claude/skills")
-        case .custom: URL(fileURLWithPath: custom, isDirectory: true)
-        }
+        if let path = folder.relativePath { return LocalPaths.home.appendingPathComponent(path) }
+        return URL(fileURLWithPath: custom, isDirectory: true)
     }
-    private var resources: URL {
-        if Bundle.main.bundleURL.pathExtension == "app", let resources = Bundle.main.resourceURL {
-            return resources
-        }
-        return URL(fileURLWithPath: manager.currentDirectoryPath).appendingPathComponent("Resources")
-    }
-    private var library: SkillLibrary {
-        SkillLibrary(
-            source: resources.appendingPathComponent("Skills"), destination: destination, support: LocalPaths.support)
-    }
+    private var library: SkillLibrary { .bundled(at: destination) }
     private var delivery: ReportCommand {
-        ReportCommand(home: LocalPaths.home, command: resources.appendingPathComponent("daybreak"))
+        ReportCommand(home: LocalPaths.home, command: SkillLibrary.resources.appendingPathComponent("daybreak"))
     }
-    private var reportChanges: [SkillCopy] { copies.filter { $0.skill != .mail && $0.canSync } }
-    private var displayPath: String {
-        switch folder {
-        case .agents: "~/.agents/skills"
-        case .claude: "~/.claude/skills"
-        case .custom: custom
-        }
-    }
+    private var reportChanges: [SkillCopy] { copies.filter { $0.skill.isReport && $0.canSync } }
+    private var displayPath: String { folder.relativePath.map { "~/\($0)" } ?? custom }
 
     var body: some View {
         Form {
             cliSection
             Section {
                 destinationRow
-                ForEach(copies.filter { $0.skill != .mail }) { copy in skillRow(copy) }
+            } header: {
+                Text("Skill destination")
+            }
+            Section {
+                ForEach(copies.filter { $0.skill == .inbox }) { copy in skillRow(copy) }
+            } header: {
+                Text("Daybreak inbox")
+            } footer: {
+                Text(
+                    "Connect your app and choose mailbox access in Settings → Agents. Installing a skill grants no access."
+                )
+            }
+            Section {
+                ForEach(copies.filter { $0.skill.isReport }) { copy in skillRow(copy) }
                 HStack {
                     Button("Check Again", systemImage: "arrow.clockwise") { refresh() }
                         .help("Check local skills and the CLI link")
@@ -87,14 +107,12 @@ struct SkillsView: View {
                     }.disabled(reportChanges.isEmpty)
                 }
             } header: {
-                Text("Agent skills")
+                Text("Reports")
             }
             Section {
                 ForEach(copies.filter { $0.skill == .mail }) { copy in skillRow(copy) }
             } header: {
-                Text("Optional mailbox skill")
-            } footer: {
-                Text("For agents with a dedicated mailbox. Installing this skill grants no access to your email.")
+                Text("Dedicated agent mailbox")
             }
         }
         .overlay(alignment: .bottom) {
@@ -124,18 +142,7 @@ struct SkillsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if pending.isEmpty { refresh() }
         }
-        .alert(
-            "Replace local skills?", isPresented: Binding(get: { !pending.isEmpty }, set: { if !$0 { pending = [] } }),
-            presenting: pending
-        ) { selection in
-            Button("Back Up and Overwrite", role: .destructive) { sync(selection, overwrite: true) }
-            Button("Cancel", role: .cancel) {}
-        } message: { selection in
-            let names = selection.filter(\.overwrites).map(\.id).joined(separator: "\n")
-            Text(
-                "Daybreak will back up and replace SKILL.md for these skills in \(displayPath).\n\n\(names)\n\nOther files stay unchanged. You can find the originals in Show Backups."
-            )
-        }
+        .confirmSkillReplacement($pending, in: displayPath) { sync($0, overwrite: true) }
         .alert(
             "Relink the Daybreak command?",
             isPresented: Binding(get: { relinkTarget != nil }, set: { if !$0 { relinkTarget = nil } }),
@@ -336,5 +343,25 @@ struct SkillsView: View {
             feedback = "Reports will go to \(LocalPaths.folderName)"
         } catch { failure = error.localizedDescription }
         refresh()
+    }
+}
+
+extension View {
+    func confirmSkillReplacement(
+        _ pending: Binding<[SkillCopy]>, in displayPath: String, replace: @escaping ([SkillCopy]) -> Void
+    ) -> some View {
+        self.alert(
+            "Replace local skills?",
+            isPresented: Binding(get: { !pending.wrappedValue.isEmpty }, set: { if !$0 { pending.wrappedValue = [] } }),
+            presenting: pending.wrappedValue
+        ) { selection in
+            Button("Back Up and Overwrite", role: .destructive) { replace(selection) }
+            Button("Cancel", role: .cancel) {}
+        } message: { selection in
+            let names = selection.filter(\.overwrites).map(\.id).joined(separator: "\n")
+            Text(
+                "Daybreak will back up and replace SKILL.md for these skills in \(displayPath).\n\n\(names)\n\nOther files stay unchanged. You can find the originals in Settings → Skills → Show Backups."
+            )
+        }
     }
 }
