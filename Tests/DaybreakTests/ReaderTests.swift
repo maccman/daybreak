@@ -83,6 +83,13 @@ import Testing
 private let notesURL = "https://docs.google.com/document/d/123456789-example-long-id/edit?usp=sharing"
 private let planURL = "https://drive.google.com/file/d/another-test-id/view?usp=drive_link"
 
+@Test func ordinaryRepliesOnlyUseTextKitForParagraphLayoutOrLinks() {
+    #expect(!MailTypography.needsTextKit(MailTypography.styled("Hi,\nSee you *tomorrow*.")))
+    for raw in ["Hi,\n\nSee you tomorrow.", "Agenda\n1. Logistics", "- Details", "Notes: \(notesURL)"] {
+        #expect(MailTypography.needsTextKit(MailTypography.styled(raw)))
+    }
+}
+
 @Test func gmailLinksRejoinTheirSentencesAndKeepTheirDestinations() {
     let raw = """
         👋 Here are the *notes*

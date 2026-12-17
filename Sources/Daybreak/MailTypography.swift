@@ -11,7 +11,17 @@ enum MailTypography {
             #"(?<![\p{L}\p{N}*])(\*{1,2})(?![\s*])([^*\n]{1,400}?)(?:(?<!\s)\1(?![\p{L}\p{N}*])|(?<= )\1(?=[\p{L}\p{N}]))"#
     )
     private static let links = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-    private static let listMarker = try! NSRegularExpression(pattern: #"^(?:•[ \t]{0,4}|\d{1,3}[.)][ \t]{1,4})"#)
+    private static let listMarker = try! NSRegularExpression(
+        pattern: #"^(?:•[ \t]{0,4}|\d{1,3}[.)][ \t]{1,4})"#, options: .anchorsMatchLines)
+
+    /// Most replies can stay in a lightweight SwiftUI Text. Use TextKit only for
+    /// hanging indents, paragraph gaps and links with a destination tooltip.
+    static func needsTextKit(_ content: AttributedString) -> Bool {
+        if content.runs.contains(where: { $0.link != nil }) { return true }
+        let text = String(content.characters)
+        guard text.utf8.count <= stylingLimit else { return false }
+        return text.contains("\n\n") || markerLength(in: text) != nil
+    }
 
     static func markerLength(in line: String) -> Int? {
         listMarker.firstMatch(in: line, range: NSRange(line.startIndex..., in: line))?.range.length

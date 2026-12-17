@@ -35,16 +35,19 @@ struct MessageBody: View, Equatable {
         let (compact, showOriginal) = readingCopy
         let styled = speaker == nil && post.mail != nil
         let text = displayText(compact, styled: styled)
+        let rich = styled && MailTypography.needsTextKit(text)
         VStack(alignment: .leading, spacing: 6) {
-            if styled {
-                MailText(content: text, showOriginal: { original = true }, copyFull: copy)
-                    .frame(maxWidth: 600, alignment: .leading)
-            } else {
-                Text(text)
-                    .font(.system(size: 15)).lineSpacing(1)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(speaker.map { "\($0), \(compact)" } ?? compact, isEnabled: speaker != nil)
+            Group {
+                if rich {
+                    MailText(content: text, showOriginal: { original = true }, copyFull: copy)
+                } else {
+                    Text(text)
+                        .font(.system(size: styled ? 16 : 15)).lineSpacing(styled ? 5 : 1)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(speaker.map { "\($0), \(compact)" } ?? compact, isEnabled: speaker != nil)
+                }
             }
+            .frame(maxWidth: styled ? 600 : nil, alignment: .leading)
             if showOriginal {
                 let title = "Show original with signature and quoted text"
                 Button {
@@ -59,7 +62,7 @@ struct MessageBody: View, Equatable {
             }
         }
         .contextMenu {
-            if post.mail != nil && !styled {
+            if post.mail != nil && !rich {
                 Button("Show Original", systemImage: "doc.plaintext") { original = true }
                 Button("Copy Full Message", systemImage: "doc.on.doc") { copy() }
             }
