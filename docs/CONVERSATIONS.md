@@ -16,9 +16,11 @@ Each email starts with the sender, recipients and time. Daybreak highlights chan
 
 Use **earlier messages** to expand long threads. A forward that repeats an email above it has its own disclosure, so you can check the forwarded text and attachments. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
 
-When Apple Intelligence is available, Daybreak summarizes the latest external email on this Mac. It uses excerpts from up to nine earlier external messages to clarify what the reply refers to. The reader and Inbox share the same one-sentence summary. If the latest activity is a team post or a message you sent, the Inbox keeps its original preview. The reader labels the summary **External email summary** so you can tell which part of the conversation it covers. Check the original messages before acting. Summaries never become part of a reply.
+The sidebar shows a snippet of the latest message, including team posts and your own replies. To hide snippets, turn off **Show Previews** in the **View** menu.
 
-Daybreak generates summaries as messages arrive, as older Inbox rows appear and when you open a conversation. It skips short standalone messages of 60 characters or fewer. You see the usual preview while a summary is loading or if generation fails. Turn off **Summarize messages automatically** in **Settings → General** to return to manual summaries in email conversations with six or more messages.
+When you open a conversation, Apple Intelligence can summarize the latest external email on this Mac. It uses excerpts from up to nine earlier external messages for context. The **External email summary** appears above the messages in the reader. Check the original messages before acting. Summaries never become part of a reply.
+
+Daybreak skips short standalone messages of 60 characters or fewer. Turn off **Summarize messages automatically** in **Settings → General** to return to manual summaries in email conversations with six or more messages.
 
 ## Write to the right audience
 

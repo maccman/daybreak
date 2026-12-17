@@ -56,16 +56,10 @@ struct ConversationRow: View {
     let layout: ConversationLayout
     var previewOnly = false
     let showPreviews: Bool
-    let input: SummaryInput?
     @State private var hovering = false
-    @State private var job: SummaryQueue.Job?
 
     private var compact: Bool { layout == .compact }
     private var avatarSize: CGFloat { compact && !avatarsOnly ? 32 : 44 }
-    private var summary: String? {
-        guard let input, let job, job.input == input, case .ready(let summary) = job.state else { return nil }
-        return summary
-    }
 
     private var date: Date { last?.date ?? item.date }
     private var excerpt: String {
@@ -77,6 +71,12 @@ struct ConversationRow: View {
         }
         if last.mine { return "You: " + body }
         return last.author == item.sender ? body : last.author + ": " + body
+    }
+
+    var subtitle: String {
+        let preview = showPreviews && !previewOnly ? match?.readableText.singleLine ?? excerpt : ""
+        if preview.isEmpty { return layout == .subject ? sender : item.title }
+        return layout == .subject ? sender + " · " + preview : preview
     }
 
     private var hasSuggestion: Bool {
@@ -149,15 +149,6 @@ struct ConversationRow: View {
             }
         }
         .onHover { hovering = $0 }
-        .task(id: input) {
-            guard let input else {
-                job = nil
-                return
-            }
-            // Avoid queuing messages that only flash past during a fast scroll.
-            try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled { job = m.summaries.request(input) }
-        }
     }
 
     private var details: String {
@@ -204,14 +195,11 @@ struct ConversationRow: View {
             {
                 Text(verbatim: account).lineLimit(1).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
             }
-            let fallback = layout == .subject ? sender : item.title
-            let preview = showPreviews && !previewOnly ? summary ?? match?.readableText.singleLine ?? excerpt : ""
-            Text(verbatim: preview.isEmpty ? fallback : layout == .subject ? sender + " · " + preview : preview)
+            Text(verbatim: subtitle)
                 .font(.system(size: compact ? 12 : 13)).foregroundStyle(.secondary)
-                .italic(summary != nil && showPreviews)
                 .lineLimit(compact || !showPreviews ? 1 : 2)
                 .multilineTextAlignment(.leading)
-                .help(summary == nil ? item.title : "On-device summary. Original preview: " + excerpt)
+                .help(item.title)
         }
     }
 
