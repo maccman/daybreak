@@ -338,17 +338,18 @@ package struct Inbox: Codable, Sendable {
         }
     }
     package mutating func keep(_ draft: MailDraft) {
+        let index = threadID(for: draft).flatMap { id in
+            items.firstIndex { $0.id == id && $0.mailAccount == draft.from }
+        }
+        let keep = !draft.isEmpty && !draft.isBlankReply(to: index.map { items[$0] })
         // Once the full editor owns the reply, keep only one editable copy.
         // An explicit request update is independent of a regular reply.
-        if let id = threadID(for: draft), draft.record.update == nil, draft.intent == nil,
-            let index = items.firstIndex(where: { $0.id == id && $0.mailAccount == draft.from }),
-            items[index].revision == draft.revision, !draft.isEmpty
-        {
+        if keep, let index, draft.record.update == nil, draft.intent == nil, items[index].revision == draft.revision {
             items[index].draft = ""
             items[index].draftedBy = nil
         }
         var pending = drafts.filter { $0.id != draft.id }
-        if !draft.isEmpty { pending.insert(draft, at: 0) }
+        if keep { pending.insert(draft, at: 0) }
         outbox = pending
     }
     package init() {}
