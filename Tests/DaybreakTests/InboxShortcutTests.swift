@@ -165,9 +165,9 @@ extension Model {
         #expect(m.lookup(row.id)?.unread == true)
         m.press("u")
         #expect(m.lookup(row.id)?.unread == false)
-        m.press("p")
-        m.press("s")
-        #expect(m.item == nil && m.lookup(row.id)?.pinned == true && m.lookup(row.id)?.saved == true)
+        #expect(!m.press("s"))
+        #expect(m.press("p"))
+        #expect(m.item == nil && m.lookup(row.id)?.pinned == true)
         m.press("L", flags: .shift)
         #expect(m.customSnooze?.id == row.id && !m.press("e"))
         m.customSnooze = nil

@@ -75,7 +75,7 @@ private func notice(
     let focus = InboxFocus(db)
     #expect(!focus.includes(notice(3), at: now))
     for protect: (inout Item) -> Void in [
-        { $0.pinned = true }, { $0.saved = true }, { $0.draft = "unsent" },
+        { $0.pinned = true }, { $0.draft = "unsent" },
         { $0.reason = "Your rule for Builds" }, { $0.reason = "Snooze ended" },
         { $0.reason = "Request for you" }, { $0.reason = "Team reply" },
         { $0.mailSignals?.important = 0.95 },

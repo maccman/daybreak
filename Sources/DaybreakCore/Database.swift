@@ -100,7 +100,7 @@ package final class Persistence {
     }
 }
 
-/// Changes to read status, priority or bookmarks update a thread without reindexing its text.
+/// Changes to read status, priority or pins update a thread without reindexing its text.
 private struct Changes {
     var updated: [Int] = []
     var removed: [String] = []
@@ -130,6 +130,19 @@ private struct Changes {
     }
 }
 
+// Earlier versions require a Boolean "saved" on every row or the entire inbox fails to load.
+// Keep the key on disk for downgrades, outside Item and its sorting logic.
+struct StoredThread: Encodable {
+    let item: Item
+    private enum LegacyKey: String, CodingKey { case saved }
+
+    func encode(to encoder: Encoder) throws {
+        try item.encode(to: encoder)
+        var legacy = encoder.container(keyedBy: LegacyKey.self)
+        try legacy.encode(false, forKey: .saved)
+    }
+}
+
 extension Database {
     fileprivate func createSchema() throws {
         try write("CREATE TABLE state(id INTEGER PRIMARY KEY, data BLOB NOT NULL)")
@@ -144,7 +157,7 @@ extension Database {
             let item = items[offset]
             try write(
                 "INSERT INTO threads VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-                [item.id], blob: encoder.encode(item))
+                [item.id], blob: encoder.encode(StoredThread(item: item)))
         }
 
         // FTS5 stores the thread ID as an unindexed column. Remove a whole batch in one scan.

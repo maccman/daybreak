@@ -64,7 +64,7 @@ private struct SummaryPayload: Decodable {
     item.notes = [Post("You", "Private note")]
     item.draft = "Draft"
     item.document = "Work"
-    item.saved = true
+    item.pinned = true
     item.unread = false
     #expect(input(item) == original)
     item.posts[13].text = String(repeating: "a", count: 10_000)

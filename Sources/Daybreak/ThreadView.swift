@@ -180,7 +180,6 @@ struct ThreadView: View {
     var controls: some View {
         SnoozeMenu(m: m, item: item)
         Menu {
-            Button(item.saved ? "Remove Bookmark" : "Bookmark") { m.edit(item.id) { $0.saved.toggle() } }
             MoveOptions(m: m, item: item)
             Divider()
             if !item.source.agent {

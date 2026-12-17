@@ -3,7 +3,7 @@ import Foundation
 
 enum Page: String, Hashable {
     case inbox = "Inbox"
-    case workspace = "Drafts & saved"
+    case workspace = "Drafts & Documents"
     case people = "People"
     case later = "Later"
     case hidden = "Hidden"
@@ -86,7 +86,7 @@ struct ListRequest: Equatable {
         if item.historyOnly == true && page != .search && page != .workspace { return false }
         return switch page {
         case .inbox: item.inInbox  // Inbox.filtered applies Priority membership and ranking together.
-        case .workspace: item.hasConversationDraft || item.saved || !item.draft.isEmpty || item.document != nil
+        case .workspace: item.hasConversationDraft || !item.draft.isEmpty || item.document != nil
         case .newsletters: item.mailKind == .newsletter
         case .updates: item.mailKind == .update
         case .promotions: item.mailKind == .promotion
@@ -289,7 +289,7 @@ extension Model {
         if let rule { db.rules.append(rule) }
         edit(item.id) { $0.move(to: bucket, until: until) }
         if advance {
-            // Search refreshes asynchronously. Search and Saved can still include the archived thread.
+            // Search refreshes asynchronously. Search and the workspace can still include the archived thread.
             let candidates = searchRequest == nil ? rows : list
             let next = candidates.dropFirst(pos).first { $0.id != item.id } ?? candidates.prefix(pos).last
             if route.thread == item.id, let next {

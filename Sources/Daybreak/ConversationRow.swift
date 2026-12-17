@@ -175,7 +175,6 @@ struct ConversationRow: View {
                 if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
                 FollowUpMenu(m: m, item: item)
                 Button(readLabel) { m.toggleRead(item) }
-                Button(item.saved ? "Remove Bookmark" : "Save to Workspace") { m.edit(item.id) { $0.saved.toggle() } }
                 Divider()
                 MoveOptions(m: m, item: item)
             }
@@ -241,9 +240,6 @@ struct ConversationRow: View {
                 } else if item.hasConversationDraft || !item.draft.isEmpty {
                     Image(systemName: "pencil").accessibilityLabel("Draft")
                 }
-                if item.saved {
-                    Image(systemName: "bookmark.fill").foregroundStyle(.orange).accessibilityLabel("Saved")
-                }
                 Spacer(minLength: 0)
                 if previewOnly { Image(systemName: "cloud").accessibilityLabel("Gmail") }
                 Text(age).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize().opacity(
@@ -280,12 +276,6 @@ struct ConversationRow: View {
             if item.inInbox || m.route.page.isMailSection {
                 action("Archive", key: "E", icon: "archivebox") { m.move(item, to: .closed) }
             } else {
-                action(
-                    item.saved ? "Remove Bookmark" : "Save to Workspace", key: "S",
-                    icon: item.saved ? "bookmark.fill" : "bookmark"
-                ) {
-                    m.edit(item.id) { $0.saved.toggle() }
-                }
                 action("Move to Inbox", key: "I", icon: "tray") {
                     m.move(item, to: item.bucket.isFiltered ? .seeing : .needs)
                 }

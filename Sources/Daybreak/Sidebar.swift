@@ -149,7 +149,7 @@ struct Sidebar: View {
                     destination(.updates, "bell")
                     destination(.promotions, "tag")
                     Divider()
-                    destination(.workspace, "bookmark")
+                    destination(.workspace, "doc.text")
                     destination(.people, "person.2")
                 } label: {
                     Text(m.route.page.rawValue).font(.system(size: 19, weight: .bold))

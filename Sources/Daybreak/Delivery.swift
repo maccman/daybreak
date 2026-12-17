@@ -117,7 +117,7 @@ extension Model {
         if item.source == .gmail && !item.sample {
             do {
                 guard db.replyDraft(for: current) == nil else {
-                    throw Problem("Continue the saved reply in Drafts & saved.")
+                    throw Problem("Continue the saved reply in \(Page.workspace.rawValue).")
                 }
                 try queueSend(MailDraft(reply: current, from: current.mailAccount ?? "", all: true))
             } catch { self.error = error.localizedDescription }
@@ -172,7 +172,7 @@ extension Model {
                 draft = try MailDraft(reply: reply, from: owner.email, all: all)
                 if let existing = db.replyDraft(for: reply) {
                     guard existing.attempted == nil, existing.id != posting else {
-                        throw Problem("Check delivery in Drafts & saved before replying again.")
+                        throw Problem("Check delivery in \(Page.workspace.rawValue) before replying again.")
                     }
                     // Never widen the audience of an existing draft when reopening it.
                     draft = existing
@@ -284,7 +284,7 @@ extension Model {
         guard let pending = pendingSend, pending.id == id else { return }
         cancelPendingSend()
         if db.drafts.contains(where: { $0.id == pending.outgoing.nextDraftID }) {
-            notify("Next message saved in Drafts & saved")
+            notify("Next message saved in \(Page.workspace.rawValue)")
         }
         if let intent = pending.message.intent {
             if route.thread != intent.root { open(intent.root) }
@@ -303,7 +303,7 @@ extension Model {
                 }
                 return candidate.id == message.id
             })
-        else { throw Problem("Check the pending delivery in Drafts & saved.") }
+        else { throw Problem("Check the pending delivery in \(Page.workspace.rawValue).") }
     }
 
     private func validateSend(_ draft: MailDraft, message: MailDraft) throws {
@@ -342,14 +342,14 @@ extension Model {
             }
             save()
             if let delivering, db.drafts.contains(where: { $0.id == delivering.nextDraftID }) {
-                notify("Next message saved in Drafts & saved")
+                notify("Next message saved in \(Page.workspace.rawValue)")
             } else if delivering?.belongs(to: item) != true && item?.posts.contains(where: frozen.matches) != true {
                 notify("Sent with Gmail")
             }
         } catch {
             self.error =
                 frozen.accepted == nil
-                ? "Delivery unconfirmed. Check Sent in Drafts & saved before retrying.\n\(error.localizedDescription)"
+                ? "Delivery unconfirmed. Check Sent in \(Page.workspace.rawValue) before retrying.\n\(error.localizedDescription)"
                 : "Gmail accepted your message. Sync to see it in Sent."
         }
     }

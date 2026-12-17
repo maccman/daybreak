@@ -140,7 +140,7 @@ struct Listing: View {
         case .newsletters: "No newsletters yet"
         case .updates: "No updates yet"
         case .promotions: "No promotions yet"
-        case .workspace: "No drafts or saved threads"
+        case .workspace: "No drafts or documents"
         case .inbox: "You’re all caught up"
         default: "Nothing here yet"
         }
@@ -161,7 +161,7 @@ struct Listing: View {
         case .newsletters: "Newsletters and editorial digests from Gmail appear here."
         case .promotions: "Cold pitches, offers and marketing campaigns from Gmail appear here."
         case .updates: "Receipts, delivery notices and account updates from Gmail appear here."
-        case .workspace: "Bookmark a thread or write a draft to keep it here."
+        case .workspace: "Unsent messages and workspace documents appear here."
         case .archive: "Conversations you archive in Daybreak appear here."
         case .hidden: "Automated updates and threads you hide appear here."
         case .later: "Use the clock to snooze a conversation. Press L for tomorrow at 9 AM or ⇧L to pick a time."

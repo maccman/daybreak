@@ -44,7 +44,7 @@ Compose with ⌘N. The sender defaults to the first connected Gmail account or t
 
 **To** and **Cc** suggest people you’ve emailed from the selected account, even if you haven’t saved them in Google Contacts. Daybreak checks the visible recipients of sent messages on this Mac, including archived conversations and earlier mail you imported. Each send counts once per address and carries half as much weight every 30 days. Type a name or address to narrow the list. If a message has no usable name, search by email address.
 
-If a delivery is uncertain, use **Drafts & saved → Check Sent**. Daybreak checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. A negative check keeps the delivery locked. **Review Again** warns of a possible duplicate and reopens the draft for review. It never resends automatically. Disconnecting Gmail also removes its local drafts and delivery records.
+If a delivery is uncertain, use **Drafts & Documents → Check Sent**. Daybreak checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. A negative check keeps the delivery locked. **Review Again** warns of a possible duplicate and reopens the draft for review. It never resends automatically. Disconnecting Gmail also removes its local drafts and delivery records.
 
 **People** stores local handles. The directory menu imports or exports a JSON array like the one below. Choose Human, Agent, Role or Group for each entry. Duplicate handles are rejected. Review address changes before sending and only import directories you trust.
 

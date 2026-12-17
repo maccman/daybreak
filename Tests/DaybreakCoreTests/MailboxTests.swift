@@ -19,7 +19,7 @@ private func temp() throws -> URL {
     state.items[0].notes = [Post("Assistant", "UniquePrivatePhrase")]
     state.items[0].document = "My work"
     state.items[0].draft = "Draft"
-    state.items[0].saved = true
+    state.items[0].pinned = true
     state.rules = [Rule(.gmail, phrase: "invoice", bucket: .needs)]
     let store = Persistence(url: file)
     try store.save(state)
@@ -437,7 +437,7 @@ private actor DelayedSent {
     // A new writer has to establish its baseline even if save precedes load.
     let writer = Persistence(url: file)
     inbox.items[0].unread.toggle()
-    inbox.items[0].saved.toggle()
+    inbox.items[0].pinned = true
     inbox.items[1].draft = "replacementtoken"
     inbox.items[2].id = "new-id"
     inbox.items[2].draft = "insertedtoken"
