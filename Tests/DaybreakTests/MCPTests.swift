@@ -167,10 +167,11 @@ private func customer(_ mailbox: Mailbox, thread: String = "same", title: String
         m.edit(item.id) { $0.teamTo = ["unknown@example.org"] }
         #expect(throws: Problem.self) { try call(m, "update_conversation", args) }
         m.db.items = [item]
-        let full = try MailDraft(reply: item, from: box.email, all: true)
+        var full = try MailDraft(reply: item, from: box.email, all: true)
         m.composing = full
         #expect(throws: Problem.self) { try call(m, "update_conversation", args) }
         m.composing = nil
+        full.text = "A saved reply in progress"
         m.db.keep(full)
         #expect(throws: Problem.self) { try call(m, "update_conversation", args) }
         m.db.outbox = nil

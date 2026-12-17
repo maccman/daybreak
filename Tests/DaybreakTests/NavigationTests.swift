@@ -139,6 +139,91 @@ import Testing
     }
 }
 
+@Test @MainActor func firstGmailImportReservesPriorityForStarsUntilNewMailArrives() async throws {
+    try await withInbox { model in
+        let box = Mailbox(email: "me@example.org", cursor: "1")
+        model.db = Inbox()
+        model.db.mailboxes = [box]
+        let timestamp = Int(model.clock.timeIntervalSince1970 * 1000)
+        func thread(_ id: String, starred: Bool = false) throws -> Item {
+            let labels = starred ? #"["STARRED"]"# : "[]"
+            let data = """
+                {"messages":[{"id":"earlier-\(id)","labelIds":\(labels)},
+                  {"id":"latest-\(id)","labelIds":["INBOX","UNREAD","IMPORTANT"],
+                   "internalDate":"\(timestamp)",
+                   "payload":{"headers":[{"name":"From","value":"sam@example.org"},
+                                         {"name":"To","value":"me@example.org"}]}}]}
+                """
+            let json = try JSON(data: Data(data.utf8))
+            return try box.localItem(#require(Service.parseThread(json, id: id, account: box.email)))
+        }
+        let starred = try thread("star", starred: true)
+        let plain = try thread("plain")
+        model.merge([starred, plain], arrivals: [], initial: true)
+        #expect(model.rows.map(\.id) == [starred.id])
+        #expect(model.overview.priorityUnread == 1 && model.overview.unread == 2)
+        model.chooseScope(.all)
+        #expect(Set(model.rows.map(\.id)) == [starred.id, plain.id])
+        model.chooseScope(.priority)
+        model.save()
+        model.db = try model.store.load()
+        model.merge([try thread("star")], arrivals: [])
+        #expect(model.rows.isEmpty && model.overview.priorityUnread == 0)
+        model.togglePin(plain)
+        #expect(model.rows.map(\.id) == [plain.id])
+        model.togglePin(plain)
+        #expect(model.rows.isEmpty)
+        model.merge([starred], arrivals: [])
+        #expect(model.rows.map(\.id) == [starred.id])
+        // A message received during sign-in may already be on the first page.
+        model.merge([plain], arrivals: [plain.id])
+        #expect(model.rows.count == 2)
+        var reply = try thread("star")
+        reply.posts.append(Post("Sam", "Following up", at: model.clock, id: "reply"))
+        reply.revision = "reply"
+        model.merge([reply], arrivals: [reply.id])
+        #expect(model.rows.count == 2 && model.overview.priorityUnread == 2)
+    }
+}
+
+@Test @MainActor func gmailConfirmsAReplyLinkedAfterTheFirstImport() async throws {
+    try await withInbox { model in
+        let box = Mailbox(email: "support@studio.example", cursor: "7")
+        model.db = Inbox()
+        model.db.mailboxes = [box]
+        let posts = Samples.support().posts
+        func thread(_ id: String, _ posts: [Post]) throws -> Item {
+            let last = try #require(posts.last)
+            let mail = try #require(last.mail)
+            var item = Item(
+                id: box.threadID(id), source: .gmail, sender: last.author, title: "Invoice", posts: posts,
+                destination: .gmail(thread: id, to: mail.from, messageID: mail.messageID, subject: "Invoice"),
+                revision: last.id)
+            item.mailAccount = box.email
+            return item
+        }
+        let root = try thread("root", [posts[0]])
+        var team = try thread("team", [posts[1], posts[2]])
+        team.posts[0].mail?.teamReference = Envelope.reference(posts[0].mail!.messageID)
+        model.merge([team, root], arrivals: [], initial: true)
+        model.db.preferences.selectTriage(.onDevice)
+        model.db.preferences.triageSources = [.gmail]
+        let candidates = await model.db.existingMail(contacts: [])
+        let input = try #require(candidates.first { $0.id == team.id })
+        let result = InboxDecision(attention: .information, category: .update, confidence: 0.9, categoryConfidence: 0.9)
+        #expect(model.db.apply(result, for: input) == true)
+        model.db.directory = Array(Samples.members.prefix(2))
+        model.db.teammates = ["maya@studio.example", "finance@studio.example"]
+        #expect(model.conversations.parent[team.id] == root.id && model.rows.isEmpty)
+        model.merge([team], arrivals: [team.id])
+        #expect(model.rows.map(\.id) == [root.id])
+        #expect(model.decisions.count == 0)
+        model.edit(root.id) { $0.unread = false }
+        model.merge([team], arrivals: [team.id])
+        #expect(model.overview.priorityUnread == 0)
+    }
+}
+
 @Test @MainActor func priorityOpensWithAShortListAndRemembersAll() async throws {
     try await withInbox { model in
         model.db.items = []
@@ -155,7 +240,7 @@ import Testing
             item.mailAccount = "me@example.org"
             return item
         }
-        model.merge(items, arrivals: [], initial: true)
+        model.merge(items)
         #expect(model.inboxScope == .priority)
         #expect(model.rows.count == 12 && model.priorityRemainder == 3)
         model.selection = try #require(model.rows.last?.id)

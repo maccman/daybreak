@@ -502,6 +502,58 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     #expect(db.conversation(for: db.items[0]).defaultAudience == nil)
 }
 
+@Test func sentFollowUpsUseOnlyTheLatestEnvelopeAndKeepDraftRecipientsStable() throws {
+    var db = mailbox()
+    db.items[0].teamTo = nil
+    var first = externalPost(support, to: ["earlier@example.org"])
+    first.mine = true
+    var last = externalPost(support, to: [anna, support, anna], cc: [anna, maya, "pat@example.org"])
+    last.mine = true
+    db.items[0].posts = [first, last]
+    let c = db.conversation(for: db.items[0])
+    let target = try #require(c.defaultAudience)
+    let recipients = try #require(c.recipients(for: target))
+    #expect(recipients.to == [anna] && recipients.cc == ["pat@example.org", maya] && recipients.bcc.isEmpty)
+    var selection = ComposerSelection()
+    selection.select(target)
+    let sam = Mention(email: "sam@example.org", name: "Sam", handle: "sam", team: false, agent: false)
+    db.items[0] = try c.mentioning(sam, in: target, text: "Can @sam join?").item
+    let edited = db.conversation(for: db.items[0])
+    let draft = try edited.draft(for: target)
+    #expect(draft.parent == last.mail?.messageID && draft.to == anna)
+    #expect(draft.cc == "pat@example.org, sam@example.org" && draft.bcc == [maya])
+    #expect(try db.verifiedConversationDraft(draft) == draft)
+    let incoming = externalPost(anna)
+    db.items[0].posts.append(incoming)
+    db.items[0].revision = incoming.id
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(draft) }
+    #expect(db.conversation(for: db.items[0]).defaultAudience == target)
+    db.items[0].write("", for: target)
+    let answered = db.conversation(for: db.items[0])
+    #expect(selection.current(in: answered) == .customer(postID: incoming.id))
+}
+
+@Test func sentFollowUpsRequireAVerifiedOutgoingRecipient() throws {
+    var db = mailbox()
+    db.teammates = []
+    db.items[0].teamTo = nil
+    var valid = externalPost(support, to: [anna])
+    valid.mine = true
+    var unclear = valid
+    unclear.id = "unclear"
+    unclear.mail?.uncertainAudience = true
+    var privatePost = valid
+    privatePost.mail?.teamReference = "private"
+    var alias = externalPost("other@example.org", to: [anna])
+    alias.mine = true
+    var selfOnly = externalPost(support)
+    selfOnly.mine = true
+    for post in [unclear, privatePost, alias, selfOnly] {
+        db.items[0].posts = [valid, post]
+        #expect(db.conversation(for: db.items[0]).defaultAudience == nil)
+    }
+}
+
 @Test func replyAllUsesOnlyTheSelectedEnvelopeAndProtectsPrivateCopies() throws {
     var db = mailbox()
     let sam = "sam@example.org"

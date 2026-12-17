@@ -553,6 +553,28 @@ private func existingInbox() throws -> Inbox {
     }
 }
 
+@Test func initialGmailPriorityIgnoresTeamAndModelBoostsButKeepsFollowUps() throws {
+    let box = Mailbox(email: "me@example.org", cursor: "1")
+    var mail = try box.localItem(incoming())
+    mail.posts[0].mail?.authenticated = true
+    var db = Inbox()
+    db.mailboxes = [box]
+    db.directory = [Identity(email: mail.correspondent)]
+    db.teammates = [mail.correspondent]
+    db.preferences.selectTriage(.onDevice)
+    db.preferences.triageSources = [.gmail]
+    db.merge([mail], initial: true)
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(db.apply(prediction(action: 0.99, waiting: 0.99, priority: 0.99), for: input) == true)
+    #expect(db.items[0].inInbox && db.items[0].awaitingMe)
+    let focus = InboxFocus(db)
+    #expect(!focus.includes(db.items[0], at: mail.date))
+    db.items[0].receiveTeamReply(isNew: false)
+    #expect(!focus.includes(db.items[0], at: mail.date))
+    db.items[0].receiveTeamReply()
+    #expect(focus.includes(db.items[0], at: mail.date))
+}
+
 @Test func olderMailInPriorityNeedsExplicitUserActivity() throws {
     var db = sorted(try incoming())
     let now = db.items[0].date.addingTimeInterval(8 * 86400)
