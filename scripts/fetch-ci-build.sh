@@ -19,10 +19,13 @@ read -r run number attempt <<< "$ci"
 # GitHub lists artifacts by run, not attempt. Don't pick up a failed attempt's files.
 [[ "$attempt" == 1 ]] || rebuild "Main CI was rerun."
 
-artifacts=$(gh api "repos/$repo/actions/runs/$run/artifacts?name=Daybreak-macOS-$GITHUB_SHA")
-if jq -e '.total_count == 0 or (.total_count == 1 and .artifacts[0].expired == true)' <<< "$artifacts" >/dev/null; then
-  rebuild "The main build is no longer available."
-fi
+lookup_build() {
+  artifacts=$(gh api "repos/$repo/actions/runs/$run/artifacts?name=Daybreak-macOS-$GITHUB_SHA")
+  if jq -e '.total_count == 0 or (.total_count == 1 and .artifacts[0].expired == true)' <<< "$artifacts" >/dev/null; then
+    rebuild "The main build is no longer available."
+  fi
+}
+lookup_build
 artifact=$(jq -er --arg sha "$GITHUB_SHA" --argjson run "$run" '
   select(.total_count == 1) | .artifacts[0] |
   select(.name == "Daybreak-macOS-" + $sha and .expired == false and
@@ -32,7 +35,11 @@ read -r id digest <<< "$artifact"
 [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || fail "Missing artifact ID or SHA-256."
 
 mkdir build
-gh api "repos/$repo/actions/artifacts/$id/zip" > build/ci.zip
+if ! gh api "repos/$repo/actions/artifacts/$id/zip" > build/ci.zip; then
+  # It may have expired since the lookup. Only rebuild if GitHub confirms it.
+  lookup_build
+  fail "Could not download CI artifact $id."
+fi
 actual=$(shasum -a 256 build/ci.zip)
 [[ "sha256:${actual%% *}" == "$digest" ]] || fail "CI artifact digest mismatch."
 unzip -p build/ci.zip 'Daybreak-*-macOS.zip' > build/input.zip

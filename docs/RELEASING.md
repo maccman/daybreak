@@ -8,7 +8,7 @@ Merging a pull request into `maccman/daybreak` on `main` schedules a patch relea
 
 The scheduler increments the highest stable tag by one patch, for example `v0.8.0` to `v0.8.1`. Each component ranges from 0 to 999. Patch 999 rolls over to the next minor version. `scripts/version.sh` computes the Sparkle build number as `major × 1,000,000 + minor × 1,000 + patch + 1`. Run `./scripts/next-release.sh` from an up-to-date checkout with all tags to preview the decision without writing to GitHub.
 
-[Release](https://github.com/maccman/daybreak/actions/workflows/release.yml) runs entirely in Daybreak. Three GitHub-hosted Macs handle build preparation, Apple signing and publication separately.
+[Release](https://github.com/maccman/daybreak/actions/workflows/release.yml) runs entirely in GitHub Actions. GitHub starts a fresh Mac for each job. Only the signing job receives the Apple credentials, so no developer Mac needs to be online.
 
 1. The first job checks the tag, main history and version order. It retrieves the app from the successful `ci.yml` push to `main` for the exact tagged commit. It verifies GitHub's artifact digest and the ZIP checksum. PR builds are ineligible.
 2. The signing job checks the archive paths, signature, bundle identity and CI build number. It applies the tagged version, build number and update settings, verifies them and stamps the source revision before importing the Apple identity. It then signs, notarizes and staples the app and DMG. Official builds require the configured Apple team.

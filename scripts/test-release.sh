@@ -42,13 +42,16 @@ case "$*" in
 JSON
     ;;
   "api repos/maccman/daybreak/actions/runs/17/artifacts?name=Daybreak-macOS-$GITHUB_SHA")
+    if [[ "${DOWNLOAD:-}" == gone && -e build/ci.zip ]]; then EXPIRED=true; fi
     cat <<JSON
 {"total_count":${COUNT:-1},"artifacts":[{"name":"Daybreak-macOS-$GITHUB_SHA","id":42,
 "expired":${EXPIRED:-false},"digest":"sha256:$DIGEST",
 "workflow_run":{"id":${RUN:-17},"head_branch":"main","head_sha":"$GITHUB_SHA"}}]}
 JSON
     ;;
-  "api repos/maccman/daybreak/actions/artifacts/42/zip") cat ci.zip ;;
+  "api repos/maccman/daybreak/actions/artifacts/42/zip")
+    if [[ -n "${DOWNLOAD:-}" ]]; then exit 1; fi
+    cat ci.zip ;;
   "api repos/maccman/daybreak/commits/$GITHUB_SHA/pulls "*)
     printf '[{"merged_at":"2026-12-15","base":{"ref":"main","repo":{"full_name":"maccman/daybreak"}},"merge_commit_sha":"%s","number":7}]' "${MERGE:-$GITHUB_SHA}" | jq -r "$4" ;;
   "release view "*"--json tagName "*) echo "${LATEST:-v0.8.0}" ;;
@@ -103,6 +106,12 @@ for reason in RESULT=failure SHA=other EVENT=pull_request REPO=fork/daybreak COU
   if env "$reason" ./scripts/fetch-ci-build.sh; then exit 1; fi
 done
 test ! -e build
+number=$(DOWNLOAD=gone ./scripts/fetch-ci-build.sh)
+test -z "$number"
+test ! -e build/input.zip
+mv build expired
+if DOWNLOAD=error ./scripts/fetch-ci-build.sh; then exit 1; fi
+mv build unavailable
 if DIGEST=$(printf '%064d' 0) ./scripts/fetch-ci-build.sh 2>error; then exit 1; fi
 grep -q 'CI artifact digest mismatch' error
 mv build corrupt
