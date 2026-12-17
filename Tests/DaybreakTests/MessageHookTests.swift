@@ -40,7 +40,7 @@ private final class HookFixture {
 // Stand in for the model provider but use the real Daybreak stdio helper, socket and writer.
 private let harness = #"""
     #!/usr/bin/python3
-    import json, os, pathlib, subprocess, sys
+    import json, os, pathlib, re, subprocess, sys
     home = pathlib.Path(os.environ["HOME"])
     args = sys.argv[1:]
     prompt = sys.stdin.read()
@@ -80,20 +80,36 @@ private let harness = #"""
     rpc("notifications/initialized", {})
     tools = {t["name"]: t["inputSchema"] for t in rpc("tools/list", {})["tools"]}
     assert set(tools) == {"read_conversation", "update_conversation"}
-    assert set(tools["update_conversation"]["properties"]) == {"version","note","suggested_reply"}
+    assert tools["read_conversation"]["required"] == ["conversation"]
+    assert set(tools["update_conversation"]["properties"]) == {"conversation","version","note","suggested_reply"}
     def call(name, **arguments):
         return rpc("tools/call", {"name":name,"arguments":arguments})
-    assert call("read_conversation", id="same")["isError"]
-    row = call("read_conversation")["structuredContent"]
-    assert row["can_suggest"] and row["messages"][-1]["text"] == "Please check the invoice."
+    refs = re.findall(r"\bC\d+\b", prompt.splitlines()[0])
+    assert 1 <= len(refs) <= 10 and refs == [f"C{i+1}" for i in range(len(refs))]
+    assert call("read_conversation")["isError"]
+    assert call("read_conversation", conversation="C1", id="same")["isError"]
+    assert call("read_conversation", conversation=f"C{len(refs)+1}")["isError"]
+    early = call("update_conversation", conversation="C1", version="unread", note="bad")
+    assert early["isError"] and "Read this conversation" in early["content"][0]["text"]
+    rows = []
+    for ref in refs:
+        row = call("read_conversation", conversation=ref)["structuredContent"]
+        assert row["can_suggest"] and row["messages"][-1]["text"] == "Please check the invoice."
+        rows.append(row)
     for forbidden in [{"archive":True}, {"add_tag":"bad"}, {"account":"samples"}, {"operation_id":"evil"}]:
-        assert call("update_conversation", version=row["version"], note="bad", **forbidden)["isError"]
-    assert call("update_conversation", version="stale", note="bad")["isError"]
-    for expected in ["applied", "already_applied"]:
-        result = call("update_conversation", version=row["version"], note="Check billing", suggested_reply="Thanks, Anna.")
-        assert result["structuredContent"]["status"] == expected
+        assert call("update_conversation", conversation="C1", version=rows[0]["version"], note="bad", **forbidden)["isError"]
+    assert call("update_conversation", conversation="C1", version="stale", note="bad")["isError"]
+    if len(refs) > 1:
+        assert call("update_conversation", conversation="C2", version=rows[0]["version"], note="bad")["isError"]
+    for ref, row in reversed(list(zip(refs, rows))):
+        for expected in ["applied", "already_applied"]:
+            result = call("update_conversation", conversation=ref, version=row["version"],
+                          note="Check " + row["subject"], suggested_reply="Thanks for " + row["subject"])
+            assert result["structuredContent"]["status"] == expected
     proc.stdin.close()
     assert proc.wait(timeout=5) == 0
+    with (home / "batches").open("a") as log:
+        print(json.dumps([row["id"] for row in rows]), file=log)
     (home / "done").touch()
     """#
 
@@ -123,8 +139,8 @@ private let harness = #"""
             #expect(FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("done").path))
             let stored = try Persistence(url: m.store.url).load()
             let thread = try #require(stored.items.first { $0.id == mail.id })
-            #expect(thread.notes.map(\.text) == ["Check billing"])
-            #expect(stored.conversation(for: thread).suggestion?.text == "Thanks, Anna.")
+            #expect(thread.notes.map(\.text) == ["Check Invoice"])
+            #expect(stored.conversation(for: thread).suggestion?.text == "Thanks for Invoice")
             #expect(thread.draft.isEmpty && m.pendingSend == nil && stored.drafts.isEmpty)
             #expect(m.lookup(customer(other).id)?.notes.isEmpty == true)
             m.db = stored
@@ -200,7 +216,8 @@ private let harness = #"""
         m.db.preferences.autoDraft = true
         m.db.rules = [Rule(.gmail, sender: "anna@pine.example", bucket: .needs, mailAccount: box.email)]
         let first = customer(box)
-        m.merge([first], arrivals: [first.id])
+        let peer = customer(box, thread: "peer", title: "Second invoice")
+        m.merge([first, peer], arrivals: [first.id, peer.id])
         #expect(m.jobs.isEmpty)
         func tokens() -> [UUID] {
             let args = try? String(contentsOf: fixture.folder.appendingPathComponent("args"), encoding: .utf8)
@@ -212,9 +229,10 @@ private let harness = #"""
                 return UUID(uuidString: last)
             }
         }
-        @concurrent func read(_ token: UUID) async throws -> String {
+        @concurrent func read(_ token: UUID, _ ref: String = "C1") async throws -> String {
             let data = try MCPBridge.request(
-                Data(#"{"name":"read_conversation","arguments":{}}"#.utf8), folder: MCPBridge.endpoint(for: token))
+                Data(#"{"name":"read_conversation","arguments":{"conversation":"\#(ref)"}}"#.utf8),
+                folder: MCPBridge.endpoint(for: token))
             return String(decoding: data, as: UTF8.self)
         }
         try await fixture.waitFor { tokens().count == 1 }
@@ -225,9 +243,22 @@ private let harness = #"""
         reply.revision = "another-message"
         m.merge([reply], arrivals: [reply.id])
         await #expect(throws: Problem.self) { try await read(token) }
+        #expect(try await read(token, "C2").contains("Second invoice"))
+        #expect(tokens().count == 1)
+        // A subsequent sync replaces the queued revision before the agent ever sees it.
+        reply.posts[0].id = "latest-message"
+        reply.revision = "latest-message"
+        m.merge([reply], arrivals: [reply.id])
+        // The run only ends once the last remaining conversation is superseded.
+        var sent = peer
+        sent.posts[0].mine = true
+        sent.posts[0].id = "sent"
+        sent.revision = "sent"
+        m.merge([sent], arrivals: [sent.id])
+        await #expect(throws: Problem.self) { try await read(token, "C2") }
         try await fixture.waitFor { tokens().count == 2 }
         let second = try #require(tokens().last)
-        #expect(try await read(second).contains("another-message"))
+        #expect(try await read(second).contains("latest-message"))
         let queued = customer(box, thread: "waiting")
         m.merge([queued], arrivals: [queued.id])
         m.db.preferences.mcpAccess = nil
@@ -249,11 +280,63 @@ private let harness = #"""
         let fixture = try HookFixture(m, agent: .claude, script: script)
         let first = customer(fixture.box)
         let second = customer(fixture.box, thread: "second")
-        m.merge([first, second], arrivals: [first.id, second.id])
+        m.merge([first], arrivals: [first.id])
+        m.merge([second], arrivals: [second.id])
         try await fixture.waitFor { m.messageHooks.status[fixture.box.id.key]?.hasPrefix("No message read") == true }
         #expect(FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("second").path))
         #expect(!m.messageHooks.status.values.contains(where: { $0.contains("private") }))
         #expect(m.db.items.allSatisfy { $0.notes.isEmpty && $0.replyProposal == nil })
         #expect(m.pendingSend == nil)
+    }
+}
+
+@Test @MainActor func newMessageHookBatchesByMailboxAndSyncWithTenConversationLimit() async throws {
+    try await withInbox { m in
+        let fixture = try HookFixture(m, agent: .claude, script: harness)
+        let box = fixture.box
+        let other = Mailbox(email: "other@example.org", cursor: "1")
+        m.db.mailboxes.append(other)
+        m.db.preferences.mcpAccess?[other.id.key] = .update
+        let hook = try #require(m.db.preferences.messageHooks?[box.id.key])
+        m.db.preferences.messageHooks?[other.id.key] = hook
+
+        func conversations(_ box: Mailbox, _ numbers: Range<Int>) -> [Item] {
+            numbers.map { customer(box, thread: "thread-\($0)", title: "Invoice \(box.email) \($0)") }
+        }
+        let first = conversations(box, 0..<23)
+        let parallel = conversations(other, 0..<4)
+        let next = conversations(box, 23..<25)
+        // Same Gmail IDs in both accounts, multiple revisions of one thread, and a second sync
+        // queued before the first CLI starts. Nothing from the second sync can fill the partial batch.
+        var earlier = first[0]
+        earlier.revision = "earlier"
+        earlier.posts[0].id = earlier.revision
+        let incoming = [earlier] + parallel + first
+        m.merge(incoming, arrivals: Set(incoming.map(\.id)))
+        m.merge(next, arrivals: Set(next.map(\.id)))
+        m.merge(next, arrivals: Set(next.map(\.id)))
+        let log = fixture.folder.appendingPathComponent("batches")
+        func batches() -> [[String]] {
+            let contents = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            return contents.split(separator: "\n").compactMap {
+                try? JSONDecoder().decode([String].self, from: Data($0.utf8))
+            }
+        }
+        try await fixture.waitFor {
+            batches().count >= 5 && m.messageHooks.status[box.id.key] == "Reviewed 2 of 2 conversations."
+        }
+        let runs = batches()
+        #expect(runs.map(\.count).sorted() == [2, 3, 4, 10, 10])
+        #expect(runs.last == next.map(\.id))
+        #expect(runs.contains(parallel.map(\.id)))
+        let primary = runs.dropLast().filter { $0.first?.hasPrefix(box.threadID("")) == true }
+        #expect(primary.map(\.count) == [10, 10, 3])
+        #expect(primary.flatMap { $0 } == first.map(\.id))
+        for item in first + parallel + next {
+            let saved = try #require(m.lookup(item.id))
+            #expect(saved.notes.map(\.text) == ["Check " + item.title])
+            #expect(saved.replyProposal?.text == "Thanks for " + item.title)
+        }
+        #expect(m.pendingSend == nil && m.db.drafts.isEmpty)
     }
 }

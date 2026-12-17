@@ -4,15 +4,15 @@ import Observation
 
 extension MCPInstaller {
     /// Use the signed helper from this app for this run only. Keep user registrations untouched.
-    func run(_ hook: MessageHook, executable: String, token: UUID) async throws {
-        let args = ["mcp", "--new-message", token.uuidString]
+    func run(_ batch: MessageBatch, executable: String) async throws {
+        let args = ["mcp", "--new-message", batch.token.uuidString]
         let server: [String: Any] = ["command": config.command, "args": args]
         let json = try JSONSerialization.data(withJSONObject: ["mcpServers": ["daybreak_incoming": server]])
         var arguments: [String]
-        var input = hook.prompt
+        var input = batch.prompt
         var workspace: URL?
         defer { if let workspace { try? FileManager.default.removeItem(at: workspace) } }
-        switch hook.agent {
+        switch batch.hook.agent {
         case .codex:
             let encoder = JSONEncoder()
             encoder.outputFormatting = .withoutEscapingSlashes
@@ -63,8 +63,9 @@ extension MCPInstaller {
             let event = try JSONSerialization.data(withJSONObject: ["event": "user", "message": ["content": input]])
             input = String(decoding: event, as: UTF8.self) + "\n"
         }
+        let seconds = 180 + 30 * (batch.messages.count - 1)
         _ = try await process.run(
-            executable, arguments, input: input, directory: workspace, timeout: .seconds(180), captureOutput: false)
+            executable, arguments, input: input, directory: workspace, timeout: .seconds(seconds), captureOutput: false)
     }
 }
 
@@ -72,18 +73,21 @@ extension MCPInstaller {
 @MainActor @Observable final class MessageHooks {
     private(set) var status = [String: String]()
     @ObservationIgnored var installer = MCPInstaller.bundled
-    @ObservationIgnored private var pending = [NewMessage]()
-    @ObservationIgnored private var active: NewMessage?
+    // Each entry belongs to one mailbox in one sync. Never fill a partial batch from the next entry.
+    @ObservationIgnored private var pending = [ArraySlice<NewMessage>]()
+    @ObservationIgnored private var active: MessageBatch?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var bridge: MCPBridge?
 
     func enqueue(_ arrivals: [String], in model: Model) {
         guard model.mcpBridge != nil, model.db.preferences.messageHooks?.isEmpty == false else { return }
-        for id in arrivals {
-            guard let item = model.lookup(id), let message = model.db.newMessage(for: item, index: model.conversations)
-            else { continue }
-            pending.removeAll { $0.id == id }
-            pending.append(message)
+        var seen = Set<String>()
+        let messages = arrivals.compactMap { id -> NewMessage? in
+            guard seen.insert(id).inserted, let item = model.lookup(id) else { return nil }
+            return model.db.newMessage(for: item, index: model.conversations)
+        }
+        for group in Dictionary(grouping: messages, by: \.account).values {
+            pending.append(group[...])
         }
         startNext(in: model)
     }
@@ -91,11 +95,18 @@ extension MCPInstaller {
     func checkAccess(in model: Model) {
         guard active != nil || !pending.isEmpty else { return }
         let accounts = model.db.mcpAccounts
-        func enabled(_ message: NewMessage) -> Bool {
-            accounts[message.account] == .update && model.db.preferences.messageHooks?[message.account] == message.hook
+        func enabled(_ account: String, _ hook: MessageHook) -> Bool {
+            accounts[account] == .update && model.db.preferences.messageHooks?[account] == hook
         }
-        pending.removeAll { !enabled($0) }
-        if let active, !enabled(active) || model.lookup(active.id)?.revision != active.revision {
+        pending.removeAll { group in
+            guard let first = group.first else { return true }
+            return !enabled(first.account, first.hook)
+        }
+        guard let active else { return }
+        // A newer reply supersedes just its own conversation. The remaining references stay valid.
+        if !enabled(active.account, active.hook)
+            || !active.messages.values.contains(where: { model.lookup($0.id)?.revision == $0.revision })
+        {
             cancel()
         }
     }
@@ -116,47 +127,68 @@ extension MCPInstaller {
         return model.db.newMessage(for: item, index: model.conversations) == message
     }
 
-    private func startNext(in model: Model) {
-        guard task == nil else { return }
+    private func nextBatch(in model: Model) -> MessageBatch? {
         while !pending.isEmpty {
-            let message = pending.removeFirst()
-            guard current(message, in: model) else { continue }
-            active = message
-            task = Task {
-                await run(message, in: model)
+            var messages = [NewMessage]()
+            while messages.count < MessageBatch.limit, let message = pending[0].popFirst() {
+                if current(message, in: model) { messages.append(message) }
+            }
+            if pending[0].isEmpty { pending.removeFirst() }
+            if let batch = MessageBatch(messages) { return batch }
+        }
+        return nil
+    }
+
+    private func startNext(in model: Model) {
+        guard task == nil, !pending.isEmpty else { return }
+        task = Task {
+            while !Task.isCancelled, let batch = nextBatch(in: model) {
+                active = batch
+                await run(batch, in: model)
                 bridge = nil
                 active = nil
-                task = nil
-                startNext(in: model)
             }
-            return
+            task = nil
+            // Cancelling an active batch can leave another mailbox or a newer delivery waiting.
+            startNext(in: model)
         }
     }
 
-    private func run(_ message: NewMessage, in model: Model) async {
-        guard !Task.isCancelled, current(message, in: model) else { return }
-        let account = message.account
-        let agent = message.hook.agent
+    private func run(_ batch: MessageBatch, in model: Model) async {
+        let account = batch.account
+        let agent = batch.hook.agent
+        let count = batch.messages.count
         guard let installer, let executable = agent.executable(in: model.db.preferences) else {
             status[account] = "Check the \(agent.rawValue) installation and executable path."
             return
         }
-        let token = UUID()
-        status[account] = "\(agent.rawValue) is reviewing a message…"
-        var read = false
+        status[account] =
+            count == 1
+            ? "\(agent.rawValue) is reviewing a conversation…"
+            : "\(agent.rawValue) is reviewing \(count) conversations…"
+        var read = Set<String>()
         do {
-            bridge = try MCPBridge(folder: MCPBridge.endpoint(for: token)) { [weak self, weak model] data in
-                guard let self, let model, self.bridge != nil, self.active == message,
+            bridge = try MCPBridge(folder: MCPBridge.endpoint(for: batch.token)) { [weak self, weak model] data in
+                let call = try MCPCall(data, batch: batch)
+                guard let self, let model, self.bridge != nil, self.active?.token == batch.token,
+                    let message = call.message,
                     self.current(message, in: model)
-                else { throw Problem("This new message is no longer available.") }
-                let result = try model.handleMCP(data, message: message)
-                read = true
+                else { throw Problem("This conversation is no longer available. Continue with the others.") }
+                guard call.isRead || read.contains(message.id) else {
+                    throw Problem("Read this conversation before updating it.")
+                }
+                let result = try model.handleMCP(call)
+                if call.isRead { read.insert(message.id) }
                 return result
             }
-            try await installer.run(message.hook, executable: executable, token: token)
+            try await installer.run(batch, executable: executable)
             guard !Task.isCancelled else { return }
-            status[account] =
-                read ? "Last message reviewed." : "No message read. Check the CLI login and MCP permissions."
+            if read.isEmpty {
+                status[account] = "No message read. Check the CLI login and MCP permissions."
+            } else {
+                status[account] =
+                    count == 1 ? "Last message reviewed." : "Reviewed \(read.count) of \(count) conversations."
+            }
         } catch {
             guard !Task.isCancelled else { return }
             status[account] = "\(agent.rawValue) couldn’t finish. Check the CLI version, login and MCP permissions."

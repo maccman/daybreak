@@ -129,7 +129,7 @@ private struct MessageHookSettings: View {
             Text("Run an agent on new mail")
         } footer: {
             Text(
-                "Choose Read and update above. The agent can use skills, leave private notes and suggest replies in place of automatic priority drafts. Each run may share mail with the provider and incur charges. Only you can send."
+                "Choose Read and update above. Each sync groups up to 10 conversations from the same mailbox in one run. The agent can use skills, leave private notes and suggest replies in place of automatic priority drafts. Runs may share mail with the provider and incur charges. Only you can send."
             ).font(.callout).foregroundStyle(.secondary)
         }
     }

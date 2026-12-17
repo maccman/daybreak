@@ -185,9 +185,12 @@ extension Model {
         } catch { self.error = error.localizedDescription }
     }
 
-    func handleMCP(_ data: Data, message: NewMessage? = nil) throws -> Data {
+    func handleMCP(_ data: Data) throws -> Data {
+        try handleMCP(MCPCall(data))
+    }
+
+    func handleMCP(_ call: MCPCall) throws -> Data {
         guard writable else { throw Problem("The inbox is unavailable.") }
-        let call = try MCPCall(data, message: message)
         let result = try db.mcpCall(call, index: conversations, feed: &mcpFeed, generation: dbGeneration)
         if let change = result.change {
             guard jobs[change.id] == nil, outgoing(in: change) == nil,
