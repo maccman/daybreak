@@ -161,6 +161,41 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
     }
 }
 
+@Test(arguments: [TriageEngine.gemini, .geminiOAuth])
+func geminiStrongRequestsReachPriorityAndFollowUpsDespiteSplitAttention(_ engine: TriageEngine) throws {
+    for (attention, confidence, priority) in [(InboxDecision.Attention.action, 0.49, 3), (.urgent, 0.79, 4)] {
+        var db = namedInbox(engine)
+        db.items[0].initialGmailImport = true
+        let input = try #require(db.candidate(db.items[0]))
+        let decision = InboxDecision(
+            attention: attention, category: .review, confidence: confidence, categoryConfidence: 0.91,
+            signals: MailSignals(request: 0.85, response: 0))
+        #expect(db.apply(decision, for: input) == true)
+        let item = db.items[0]
+        #expect(item.bucket == .needs && item.priority == priority)
+        #expect(item.awaitingMe && item.isPriority(at: .now))
+        #expect(item.decision == decision)
+    }
+}
+
+@Test func lowConfidenceRoutingRequiresBothGeminiActionAndAStrongRequest() throws {
+    for (engine, attention, request) in [
+        (TriageEngine.gemini, InboxDecision.Attention.action, 0.849),
+        (.geminiOAuth, .information, 0.99), (.gemini, .routine, 0.99),
+        (.jev, .action, 0.99), (.api, .urgent, 0.99),
+    ] {
+        var db = namedInbox(engine)
+        db.items[0].initialGmailImport = true
+        let input = try #require(db.candidate(db.items[0]))
+        let decision = InboxDecision(
+            attention: attention, category: .review, confidence: 0.79, categoryConfidence: 0.91,
+            signals: MailSignals(request: request, response: 0))
+        #expect(db.apply(decision, for: input) == true)
+        let item = db.items[0]
+        #expect(item.bucket == .seeing && !item.awaitingMe && !item.isPriority(at: .now))
+    }
+}
+
 @Test func jevSettingsProbeUsesOnlySyntheticEvidenceAndChoiceConfidence() async throws {
     let client = Decisions(
         transport: Transport { request in

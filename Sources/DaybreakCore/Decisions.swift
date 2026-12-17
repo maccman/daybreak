@@ -290,6 +290,11 @@ extension Inbox {
             items[index] = item
             return true
         }
+        // Gemini can be confident there's an outstanding request even when
+        // it's uncertain which attention label fits. Keep the original scores.
+        let strongGeminiRequest =
+            item.source == .gmail && (input.engine == .gemini || input.engine == .geminiOAuth)
+            && result.actionable && result.signals?.possibleRequest == true
         if result.signals?.kind == .outreach, (result.signals?.kindConfidence ?? 0) >= 0.85,
             item.canBeColdOutreach,
             !MailRoute.protectFromOutreach(subject: input.evidence.subject, message: input.evidence.message),
@@ -319,7 +324,7 @@ extension Inbox {
                 item.priority = max(item.priority, result.attention == .urgent ? 4 : 3)
                 item.reason = provider + " · " + result.label
             }
-        } else if result.confidence >= 0.8 && item.requestRouting == nil {
+        } else if (result.confidence >= 0.8 || strongGeminiRequest) && item.requestRouting == nil {
             switch result.attention {
             case .urgent, .action:
                 item.bucket = .needs
@@ -343,7 +348,7 @@ extension Inbox {
             // revision. Local keywords and manual bucket moves never qualify.
             let confidence = input.engine.runsOnMac ? result.actionProbability ?? 0 : result.confidence
             let waiting =
-                item.bucket == .needs && result.actionable && confidence >= 0.70
+                item.bucket == .needs && result.actionable && (confidence >= 0.70 || strongGeminiRequest)
                 && (result.signals?.request ?? 0) >= 0.60
             item.followUpRevision = waiting ? item.revision : nil
         }

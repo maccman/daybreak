@@ -143,7 +143,11 @@ Each eligible incoming thread gets a priority and category. With Gmail, the clas
 | For information | 2 | Following | Following |
 | Routine update | 1 | Following by default. Low-risk Gmail can go to Promotions or Hidden. | Following |
 
-For providers with numeric confidence scores, Daybreak uses a category at 70% confidence or higher. For cloud providers it applies priority and routing at 80% confidence or higher. These are starting thresholds. Lower-confidence results keep the local priority or leave the category blank. Separately from cold outreach, cloud providers can hide routine mail when all of these checks pass.
+For providers with numeric confidence scores, Daybreak uses a category at 70% confidence or higher. Cloud routing normally requires 80% confidence in the attention label. Below that threshold, Daybreak keeps the local priority.
+
+For incoming Gmail, Gemini can also route a message to Needs you and suggest a follow-up when it chooses Action needed or Time-sensitive and scores the outstanding request at least 85%. This applies to both Gemini connection methods. Sent mail still requires 80% attention confidence for a cloud follow-up.
+
+Separately from cold outreach, cloud providers can hide routine mail when all of these checks pass.
 
 - Routine and automated each score at least 95%.
 - A consequential miss scores at most 5%. A direct request and a substantive answer each score at most 10%.
