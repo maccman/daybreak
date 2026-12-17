@@ -7,9 +7,12 @@ package enum Agent {
     ]
     package static func executable(_ source: Source, path: String = "") -> String? {
         guard Source.agents.contains(source) else { return nil }
-        let name = source.rawValue.lowercased()
+        return executable(named: source.rawValue.lowercased(), path: path)
+    }
+
+    static func executable(named name: String, path: String) -> String? {
         var options = dirs.map { $0 + "/" + name }
-        if source == .codex {
+        if name == "codex" {
             let cli = "ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
             options.insert(contentsOf: ["/Applications/" + cli, NSHomeDirectory() + "/Applications/" + cli], at: 0)
         }

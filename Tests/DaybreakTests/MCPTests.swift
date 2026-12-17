@@ -18,7 +18,7 @@ private func object(_ data: Data) throws -> Object {
     try object(model.handleMCP(request(name, arguments)))
 }
 
-private func customer(_ mailbox: Mailbox, thread: String = "same", title: String = "Invoice") -> Item {
+func customer(_ mailbox: Mailbox, thread: String = "same", title: String = "Invoice") -> Item {
     var post = Post("Anna", "Please check the invoice.", id: "same-message")
     post.mail = Envelope(
         from: "anna@pine.example", to: [mailbox.email], cc: [], replyTo: ["anna@pine.example"],

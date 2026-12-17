@@ -1,6 +1,6 @@
 # Connect a local agent to Daybreak
 
-An agent running on your Mac can check customer conversations, add a private update, tag or archive a conversation in Daybreak and suggest a reply. You choose when to send. Keep the schedule, polling cursor and any follow-up list in your agent.
+An agent running on your Mac can check customer conversations, add a private update, tag or archive a conversation in Daybreak and suggest a reply. You choose when to send. Daybreak can start an agent on new Gmail deliveries. For scheduled checks, keep the schedule, polling cursor and any follow-up list in your agent.
 
 ## Connect on your Mac
 
@@ -30,6 +30,23 @@ The optional [daybreak-inbox](../Resources/Skills/daybreak-inbox/SKILL.md) skill
 - To update an existing copy, choose **Resync Skill…** in setup or **Resync…** next to `daybreak-inbox` in **Settings → Skills**. Review the destination before replacing a local copy. Daybreak backs up the original under **Show Backups**.
 
 Installing a skill leaves MCP registration, mailbox access and schedules unchanged. **Sync Reports** manages [one-way notifications](AGENT-NOTIFICATIONS.md) separately. Use [daybreak-mail](AGENT-MAIL.md) only for an agent with its own dedicated mailbox.
+
+## Run an agent on new mail
+
+1. Install and sign in to [Codex](https://developers.openai.com/codex/cli/), [Claude Code](https://code.claude.com/docs/en/cli-reference) or the [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`). Check **Settings → Agents → Command-line tools** if Daybreak doesn't find the executable.
+2. Keep the packaged app’s inbox window open. In **Settings → Agents → Mailbox access**, choose **Read and update** for the Gmail mailbox. If unavailable, check **Settings → Connections → External AI automation for Gmail** and resume sync. This general MCP permission applies to all processes running as you on this Mac.
+3. Under **Run an agent on new mail**, select an agent for that mailbox. Every mailbox starts off, even if you already granted MCP access. Daybreak supplies its own temporary MCP connection for each run. You can skip the separate client registration above.
+4. Optionally name a trusted skill or describe what to do. For example, “Use my support skill for questions about returns. Draft a reply when the answer is in the exchange. Leave me a private note if I need to look something up. Ignore receipts.” Review the note or suggestion in the conversation. You can edit or dismiss a suggestion. Only you can send, with the usual Undo window.
+
+**What triggers a run.** When sync confirms a new incoming Gmail message, Daybreak checks the latest message in the thread. It must be an external exchange still in the local Inbox. The initial snapshot, historical imports, search results, label changes, your sent copies, team-only discussions and agent edits do not trigger runs. Live deliveries during import still count. Daybreak skips uncertain audiences and recognized passcodes. The hook takes the place of automatic priority drafts for that account.
+
+**Batching.** Daybreak groups eligible conversations by mailbox and sync cycle. A single conversation can run immediately. If one mailbox gets 23 conversations in a sync, the agent processes 10, then 10, then 3 in separate runs. Daybreak never fills a partial batch from a different mailbox or a later sync. Multiple arrivals in a conversation count once, using its latest confirmed message.
+
+**What the agent sees.** Daybreak passes your instructions and temporary conversation references such as `C1` and `C2` on standard input. The agent calls `daybreak_incoming.read_conversation` with `conversation` set to one reference. It can call `daybreak_incoming.update_conversation` once per thread with the same reference, that thread’s returned `version` and a `note`, `suggested_reply` or both. Daybreak supplies the destination and retry key. The temporary server cannot browse mailboxes, tag, archive, send or choose recipients. Daybreak ignores the CLI’s printed answer. A successful review can leave the thread unchanged.
+
+**Privacy and cost.** Conversations in a batch share the same agent context. Check suggested replies for details from other conversations before sending. Each run can use your subscription or incur charges. Your CLI may share messages with its model provider and retain history. Skills that require other tools may be unavailable. Codex runs with the shell disabled and uses its skill reader when available. Claude Code can use its Skill tool. Antigravity uses a temporary [workspace MCP configuration](https://antigravity.google/docs/mcp/) and [command and tool permissions](https://antigravity.google/docs/permissions/). Review your CLI settings and installed skills first. Daybreak cannot restrict every capability of a program running as your user.
+
+**Stopping and troubleshooting.** Runs start one at a time. The time limit is three minutes for one conversation plus 30 seconds for each additional conversation. A newer delivery replaces pending work for the same thread. If the thread changes during a run, its reference expires and the other conversations can still be reviewed. Check the latest status below the instructions. If no message was read, check the CLI version, sign-in and MCP permissions. Daybreak does not automatically retry failures or replay unfinished work after closing the window. Pausing sync suspends runs. Selecting **Off** under new mail, reducing MCP access, disabling external automation, changing the selected executable path or disconnecting the account clears that mailbox’s hook. This cannot recall data already shared.
 
 ## Manual setup
 

@@ -97,10 +97,12 @@ extension Inbox {
     package mutating func setLocalAutomationOnly(_ enabled: Bool, for connection: Connection) {
         guard let i = mailboxes.firstIndex(where: { $0.id == connection }) else { return }
         mailboxes[i].localAutomationOnly = enabled
+        if enabled { preferences.messageHooks?[connection.key] = nil }
     }
 
     package mutating func removeConnection(_ connection: Connection) {
         preferences.mcpAccess?[connection.key] = nil
+        preferences.messageHooks?[connection.key] = nil
         setPaused(false, for: connection)
         synced[connection] = nil
         if case .service(let source) = connection {
