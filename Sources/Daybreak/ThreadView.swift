@@ -156,12 +156,11 @@ struct ThreadView: View {
                     Spacer()
                     Button("Cancel") { showRule = false }.keyboardShortcut(.cancelAction)
                     Button("Save Rule") {
-                        m.db.rules.append(
+                        m.addRule(
                             Rule(
                                 item.source, phrase: rulePhrase.trimmed, bucket: ruleBucket,
                                 mailAccount: item.mailAccount))
                         showRule = false
-                        m.notify("Rule saved for future threads")
                     }.keyboardShortcut(.defaultAction).disabled(rulePhrase.trimmed.isEmpty)
                 }
             }.padding(24).frame(width: 410)
@@ -186,7 +185,7 @@ struct ThreadView: View {
     var controls: some View {
         SnoozeMenu(m: m, item: item)
         Menu {
-            Button(item.saved ? "Remove Bookmark" : "Bookmark") { m.edit(item.id) { $0.saved.toggle() } }
+            Button(item.saved ? "Remove Bookmark" : "Bookmark") { m.toggleBookmark(item) }
             MoveOptions(m: m, item: item)
             Divider()
             if !item.source.agent {
@@ -234,7 +233,7 @@ struct ThreadView: View {
     }
 
     private func saveDocument(_ post: Post) {
-        m.edit(item.id) { $0.document = post.text }
+        m.setDocument(item, to: post.text)
         showDocument = true
     }
 
@@ -330,7 +329,10 @@ struct ThreadView: View {
                 )
                 .help("Send the thread and draft to \(agent.rawValue) for writing help")
                 Spacer()
-                Button("Discard") { text.wrappedValue = "" }.buttonStyle(.plain).foregroundStyle(Color.dim).disabled(
+                Button("Discard") {
+                    focus = nil
+                    if outgoing == nil { m.discardReply(item) } else { text.wrappedValue = "" }
+                }.buttonStyle(.plain).foregroundStyle(Color.dim).disabled(
                     text.wrappedValue.isEmpty || sending)
                 SendButton(
                     help: item.sample
@@ -415,7 +417,7 @@ struct DocumentEditor: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
-                    m.edit(item.id) { $0.document = content }
+                    m.setDocument(item, to: content)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction).disabled(content.trimmed.isEmpty)
@@ -424,7 +426,7 @@ struct DocumentEditor: View {
             .onAppear { content = item.document ?? "# \(item.title)\n\n" }
             .alert("Remove this document from your workspace?", isPresented: $discarding) {
                 Button("Remove", role: .destructive) {
-                    m.edit(item.id) { $0.document = nil }
+                    m.setDocument(item, to: nil)
                     dismiss()
                 }
                 Button("Cancel", role: .cancel) {}

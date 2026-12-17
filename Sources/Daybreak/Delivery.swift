@@ -377,6 +377,36 @@ extension Model {
         }
     }
 
+    func discardDraft(_ draft: MailDraft) {
+        guard posting != draft.id, checking != draft.id, let position = db.drafts.firstIndex(of: draft) else { return }
+        if let intent = draft.intent {
+            edit(intent.root) { root in
+                if root.text(for: intent.audience) == draft.text { root.write("", for: intent.audience) }
+            }
+        }
+        db.outbox?.remove(at: position)
+        save()
+        // Submitted delivery records must never be revived as editable drafts.
+        guard draft.intent == nil, draft.attempted == nil, draft.accepted == nil else { return }
+        let undo = Reversal(route: route, selection: selection) { model in
+            var drafts = model.db.drafts
+            guard !drafts.contains(where: { $0.id == draft.id }),
+                !drafts.contains(where: { other in
+                    draft.thread != nil && other.thread == draft.thread && other.from == draft.from
+                        && draft.record.update == nil && other.record.update == nil && other.intent == nil
+                })
+            else {
+                model.notify("A draft already exists for this conversation.")
+                return false
+            }
+            drafts.insert(draft, at: min(position, drafts.count))
+            model.db.outbox = drafts
+            model.save()
+            return true
+        }
+        notify("Draft discarded", undo: undo)
+    }
+
     func reviewAgain(_ draft: MailDraft) {
         guard posting == nil, checking == nil, let connection = db.mailbox(for: draft.from)?.id,
             !syncing.contains(connection),
@@ -501,7 +531,7 @@ private struct UndoSendControl: View {
                     .monospacedDigit().foregroundStyle(.secondary)
             }.help(pending.outgoing.recipients)
             Button("Undo", action: undo).buttonStyle(.borderedProminent)
-                .help("Undo send  Z").accessibilityLabel("Undo send")
+                .help("Undo send  ⌘Z").accessibilityLabel("Undo send")
         }
         .fixedSize()
     }
@@ -567,13 +597,7 @@ struct OutboxView: View {
                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing
             ) { draft in
                 Button("Discard", role: .destructive) {
-                    if let intent = draft.intent {
-                        m.edit(intent.root) { root in
-                            if root.text(for: intent.audience) == draft.text { root.write("", for: intent.audience) }
-                        }
-                    }
-                    m.db.outbox?.removeAll { $0.id == draft.id }
-                    m.save()
+                    m.discardDraft(draft)
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in

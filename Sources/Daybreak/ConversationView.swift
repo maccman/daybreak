@@ -64,7 +64,7 @@ struct ConversationView: View {
                         {
                             Button("Suggest Reply with \(m.db.preferences.agent.rawValue)…") { reviewingAgent = true }
                         }
-                        Button(item.saved ? "Remove Bookmark" : "Bookmark") { m.edit(item.id) { $0.saved.toggle() } }
+                        Button(item.saved ? "Remove Bookmark" : "Bookmark") { m.toggleBookmark(item) }
                         Button(item.document == nil ? "New Workspace Document…" : "Edit Workspace Document…") {
                             document = true
                         }
@@ -366,7 +366,7 @@ struct ConversationView: View {
                     Label("Suggested reply · \(proposal.author)", systemImage: "sparkles")
                     Spacer()
                     Button("Dismiss suggestion", systemImage: "xmark") {
-                        m.edit(item.id) { $0.replyProposal = nil }
+                        m.change(item, \.replyProposal, to: nil, notice: "Suggestion dismissed")
                     }.labelStyle(.iconOnly).buttonStyle(.plain)
                 }.font(.callout.weight(.medium)).foregroundStyle(.tint)
             } else if team, let suggestion = c.suggestion, m.db.replyDraft(for: item) == nil {

@@ -660,10 +660,7 @@ private struct PriorityLearningSettings: View {
                     .alert("Reset Priority learning for all accounts?", isPresented: $resetting) {
                         Button("Reset Learning", role: .destructive) {
                             m.db.priorityCorrections = nil
-                            if m.reversal?.priorityHistory != nil {
-                                m.reversal = nil
-                                m.message = nil
-                            }
+                            m.forgetUndo { $0.priorityID != nil }
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {

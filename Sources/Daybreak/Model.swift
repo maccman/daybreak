@@ -126,7 +126,9 @@ import SwiftUI
     let decisions: DecisionQueue
     var message: String?
     var error: String?
+    // Only the current notice offers a button. Keyboard undo survives notices and their timers.
     var reversal: Reversal?
+    var undoHistory: [Reversal] = []
     var showKeys = false
     var customSnooze: Item?
     var newAgent: Source?
@@ -431,6 +433,10 @@ import SwiftUI
 
     func notify(_ text: String, undo: Reversal? = nil) {
         noticeJob?.cancel()
+        if let undo, undoHistory.last?.id != undo.id {
+            undoHistory.append(undo)
+            if undoHistory.count > 30 { undoHistory.removeFirst() }
+        }
         reversal = undo
         message = text
         noticeJob = Task { [weak self] in

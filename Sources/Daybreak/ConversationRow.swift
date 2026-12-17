@@ -177,7 +177,7 @@ struct ConversationRow: View {
                 if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
                 FollowUpMenu(m: m, item: item)
                 Button(readLabel) { m.toggleRead(item) }
-                Button(item.saved ? "Remove Bookmark" : "Save to Workspace") { m.edit(item.id) { $0.saved.toggle() } }
+                Button(item.saved ? "Remove Bookmark" : "Save to Workspace") { m.toggleBookmark(item) }
                 Divider()
                 MoveOptions(m: m, item: item)
             }
@@ -286,7 +286,7 @@ struct ConversationRow: View {
                     item.saved ? "Remove Bookmark" : "Save to Workspace", key: "S",
                     icon: item.saved ? "bookmark.fill" : "bookmark"
                 ) {
-                    m.edit(item.id) { $0.saved.toggle() }
+                    m.toggleBookmark(item)
                 }
                 action("Move to Inbox", key: "I", icon: "tray") {
                     m.move(item, to: item.bucket.isFiltered ? .seeing : .needs)

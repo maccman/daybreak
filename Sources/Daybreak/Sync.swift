@@ -243,7 +243,7 @@ extension Model {
             retries[connection] = nil
             backStack.removeAll()
             forwardStack.removeAll()
-            reversal = nil
+            forgetUndo { _ in true }
             selection = nil
             save()
             notify("Disconnected \(name)")
