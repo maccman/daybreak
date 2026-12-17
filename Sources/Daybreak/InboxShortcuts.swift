@@ -1,12 +1,32 @@
 import AppKit
 import DaybreakCore
 
+@MainActor extension NSEvent {
+    var shortcutModifiers: ModifierFlags {
+        modifierFlags.intersection([.command, .control, .option, .shift])
+    }
+
+    var sendsAndArchives: Bool {
+        (keyCode == 36 || keyCode == 76) && shortcutModifiers == [.command, .shift] && !isARepeat
+            && (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
+    }
+
+    // Consume Escape before a sheet's Cancel or Save & Close key equivalent.
+    func leaveEditor(_ editor: NSText? = nil) -> Bool {
+        guard keyCode == 53, shortcutModifiers.isEmpty, let editor = editor ?? window?.firstResponder as? NSText,
+            editor.isEditable, (editor as? NSTextView)?.hasMarkedText() != true
+        else { return false }
+        window?.makeFirstResponder(nil)
+        return true
+    }
+}
+
 extension Model {
     // Keep single keys local to the inbox. A menu key equivalent would also fire while typing.
     func handleInboxKey(_ event: NSEvent, editor: NSText?) -> Bool {
         // Only send the query in the focused search field. In particular, a
         // command in Quick Lookup must never submit a conversation search behind it.
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let modifiers = event.shortcutModifiers
         if modifiers == [.command, .shift],
             event.charactersIgnoringModifiers?.lowercased() == "f"
         {
@@ -40,11 +60,7 @@ extension Model {
                 open(first.id)
                 return true
             }
-            if escape, route.page != .people {
-                event.window?.makeFirstResponder(nil)
-                return true
-            }
-            return false
+            return route.page != .people && event.leaveEditor(editor)
         }
 
         // Holding a key may scroll the list, but must never archive the next row too.

@@ -239,6 +239,8 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     package var parent: String?
     package var references: [String] = []
     package var attempted: Date?
+    // The sent copy can arrive on a later sync. This belongs only to a delivery attempt.
+    package var archiveAfterSend: Bool?
     package var missingFromSentAt: Date?
 
     package func retryCopy() throws -> Self {
@@ -247,6 +249,7 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         }
         var editable = self
         editable.attempted = nil
+        editable.archiveAfterSend = nil
         editable.missingFromSentAt = nil
         return editable
     }

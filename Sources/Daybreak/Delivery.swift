@@ -7,6 +7,7 @@ struct OutgoingMessage {
     let message: MailDraft
     let post: Post
     let threadID: String?
+    let archive: Bool
     let nextDraftID = UUID()
     let replyRecipients: ConversationRecipients?
     var reconciled = false
@@ -106,7 +107,18 @@ extension Model {
             } catch { self.error = error.localizedDescription }
         }
     }
-    func send(_ item: Item) {
+
+    // Delivery can finish while another conversation or a new draft is open.
+    func archiveSent(_ sent: Item) {
+        if route.thread == sent.id, composing == nil, firstMessage == nil, quickLookup == nil {
+            move(sent, to: .closed, advance: true)
+        } else {
+            decisions.cancel(id: sent.id)
+            edit(sent.id) { $0.move(to: .closed) }
+        }
+    }
+
+    func send(_ item: Item, archive: Bool = false) {
         guard !item.source.agent, !sending.contains(item.id), !item.draft.trimmed.isEmpty else { return }
         guard let current = lookup(item.id),
             current.canSend(reviewed: item)
@@ -119,7 +131,7 @@ extension Model {
                 guard db.replyDraft(for: current) == nil else {
                     throw Problem("Continue the saved reply in Drafts & saved.")
                 }
-                try queueSend(MailDraft(reply: current, from: current.mailAccount ?? "", all: true))
+                try queueSend(MailDraft(reply: current, from: current.mailAccount ?? "", all: true), archive: archive)
             } catch { self.error = error.localizedDescription }
             return
         }
@@ -140,8 +152,12 @@ extension Model {
                     $0.reason = "You replied last"
                     $0.wake = nil
                 }
+                if archive, let sent = lookup(item.id), sent.revision == item.revision {
+                    archiveSent(sent)
+                } else {
+                    notify(item.sample ? "Sample reply saved locally" : "Sent via \(item.source.rawValue)")
+                }
                 save()
-                notify(item.sample ? "Sample reply saved locally" : "Sent via \(item.source.rawValue)")
             } catch {
                 self.error =
                     "Delivery unconfirmed. Check \(item.source.rawValue) before retrying.\n\(error.localizedDescription)"
@@ -183,13 +199,13 @@ extension Model {
     }
 
     /// Accept only the text and audience the user just reviewed. Undo returns an editable reply.
-    func queueSuggestedReply(_ proposal: ReplyProposal) throws {
+    func queueSuggestedReply(_ proposal: ReplyProposal, archive: Bool = false) throws {
         guard let item, db.replyDraft(for: item) == nil, db.conversation(for: item).suggestion == proposal else {
             throw Problem("This suggestion changed. Review the latest message.")
         }
         edit(item.id) { $0.write(proposal.text, for: proposal.audience, recipients: proposal.recipients) }
         guard let updated = lookup(item.id) else { throw Problem("This conversation is no longer available.") }
-        try queueSend(db.conversation(for: updated).draft(for: proposal.audience))
+        try queueSend(db.conversation(for: updated).draft(for: proposal.audience), archive: archive)
     }
 
     func prepare(_ draft: MailDraft) throws -> MailDraft {
@@ -220,7 +236,7 @@ extension Model {
 
     // Only the editable draft survives a restart. Never persist a scheduled send.
     func queueSend(
-        _ draft: MailDraft, delay: Duration = .seconds(5),
+        _ draft: MailDraft, archive: Bool = false, delay: Duration = .seconds(5),
         service: (@MainActor () async throws -> Service)? = nil
     ) throws {
         guard posting == nil, checking == nil else { throw Problem("Wait for the current delivery to finish.") }
@@ -229,7 +245,7 @@ extension Model {
         try checkDelivery(message)
         _ = try message.raw()
         let outgoing = OutgoingMessage(
-            message: message, post: try message.outgoingPost(), threadID: db.threadID(for: message),
+            message: message, post: try message.outgoingPost(), threadID: db.threadID(for: message), archive: archive,
             replyRecipients: message.intent.flatMap { intent in
                 lookup(intent.root).flatMap { db.conversation(for: $0).displayedRecipients(for: intent.audience) }
             })
@@ -250,8 +266,12 @@ extension Model {
                     }
                     try self.db.items[index].simulate(message)
                     self.continueWriting(after: outgoing, in: self.db.items[index].id)
+                    if archive {
+                        self.archiveSent(self.db.items[index])
+                    } else if !outgoing.belongs(to: self.item) {
+                        self.notify("Sample reply saved locally")
+                    }
                     self.save()
-                    if !outgoing.belongs(to: self.item) { self.notify("Sample reply saved locally") }
                     return
                 }
                 self.delivering = outgoing
@@ -269,7 +289,7 @@ extension Model {
                     account: message.from, profile: self.photos.google[message.from]?.profile)
                 try Task.checkCancellation()
                 try self.validateSend(draft, message: message)
-                try await self.deliver(message, senderName: sender.name, with: gmail)
+                try await self.deliver(outgoing, senderName: sender.name, with: gmail)
             } catch { self.error = "Message not sent. \(error.localizedDescription)" }
         }
         pendingSend = PendingSend(outgoing: outgoing, sample: sample, deadline: deadline, job: job)
@@ -314,9 +334,11 @@ extension Model {
     }
 
     // Once the attempt is on disk, a failed request might still have reached Gmail.
-    private func deliver(_ message: MailDraft, senderName: String?, with service: Service) async throws {
+    private func deliver(_ outgoing: OutgoingMessage, senderName: String?, with service: Service) async throws {
+        let message = outgoing.message
         var frozen = message
         frozen.attempted = .now
+        frozen.archiveAfterSend = outgoing.archive ? true : nil
         var updated = db
         updated.keep(frozen)
         try writer.save(updated)
@@ -330,12 +352,11 @@ extension Model {
                 let owner = db.mailbox(for: frozen.from)
             {
                 let item = owner.localItem(remote)
-                reconcile([item])
-                merge([item], arrivals: item.posts.last.map(frozen.matches) == true ? [item.id] : [])
+                mergeMail([item], arrivals: item.posts.last.map(frozen.matches) == true ? [item.id] : [])
                 if message.intent == nil, let delivering, item.posts.last.map(frozen.matches) == true {
                     continueWriting(after: delivering, in: item.id)
                 }
-                if previewSendID == message.id, let sent = visibleItem(item.id) {
+                if !outgoing.archive, previewSendID == message.id, let sent = visibleItem(item.id) {
                     openFromLookup(sent)
                     focusComposer(for: sent, team: false)
                 }
@@ -343,6 +364,8 @@ extension Model {
             save()
             if let delivering, db.drafts.contains(where: { $0.id == delivering.nextDraftID }) {
                 notify("Next message saved in Drafts & saved")
+            } else if outgoing.archive {
+                if delivering?.reconciled != true { notify("Sent with Gmail · Archive pending sync") }
             } else if delivering?.belongs(to: item) != true && item?.posts.contains(where: frozen.matches) != true {
                 notify("Sent with Gmail")
             }
@@ -403,8 +426,7 @@ extension Model {
                 integrate(result.0, batch: result.1)
                 if db.drafts.contains(where: { $0.id == draft.id }), let remote = try await service.lookup(draft) {
                     let found = owner.localItem(remote)
-                    reconcile([found])
-                    merge([found], arrivals: found.posts.last.map(draft.matches) == true ? [found.id] : [])
+                    mergeMail([found], arrivals: found.posts.last.map(draft.matches) == true ? [found.id] : [])
                 }
                 if db.drafts.contains(where: { $0.id == draft.id }) {
                     guard draft.accepted == nil else {
@@ -474,7 +496,8 @@ private struct UndoSendControl: View {
         HStack(spacing: 8) {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 let left = max(1, SuspendingClock.now.duration(to: pending.deadline).components.seconds + 1)
-                Text(pending.sample ? "Simulating in \(left)s" : "Sending in \(left)s")
+                let verb = pending.sample ? "Simulating" : "Sending"
+                Text(pending.outgoing.archive ? "\(verb) & archiving in \(left)s" : "\(verb) in \(left)s")
                     .monospacedDigit().foregroundStyle(.secondary)
             }.help(pending.outgoing.recipients)
             Button("Undo", action: undo).buttonStyle(.borderedProminent)
