@@ -23,7 +23,7 @@ Use Xcode 26 with Swift 6.2 or newer. In the repository directory, run
 open build/Daybreak.app
 ```
 
-This produces an ad hoc signed app. Swift Package Manager resolves pinned versions of Sparkle and llama.cpp. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
+This produces an ad hoc signed app. Swift Package Manager resolves pinned versions of Sparkle and llama.cpp. The build script downloads and verifies a pinned 25 MB MiniLM model once and bundles it with the app. Local builds leave automatic updates off. Daybreak requires no hosted backend or Daybreak subscription. You can also open `Package.swift` in Xcode. The build script packages the icon, service marks, helper and release metadata.
 
 For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./scripts/build-app.sh release --preview`. Both produce **Daybreak Preview** at the same build path with a separate inbox and Keychain service. The first build creates a local signing identity in your login keychain. Subsequent builds reuse it so Keychain can remember your approvals. See [local development](CONTRIBUTING.md#local-preview).
 
@@ -54,6 +54,8 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 ### Mail and people
 
 Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It then downloads the last 30 days of Inbox and Sent in the background, checking for new mail and changes before each batch. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
+
+Try **shipping status** in the sample inbox with **⌘F** or **⌘K**. Daybreak can find Parcel Post’s delivery message even though those words don’t appear in it. Word matches come first. **Related** results use an English model that runs offline on this Mac. Open one to jump to the relevant message. Related results fill in as Daybreak indexes your conversations in the background.
 
 To find older mail, press **⌘K** with **All** selected or **⌘F** and type a sender’s address or a phrase. Typing searches this Mac. In **⌘F**, select an excerpt to jump to that message. Use **⌘G** and **⇧⌘G** to move between matching messages in the conversation. **J** and **K** move between conversations. Choose **Search Gmail** (⇧⌘F) to send the query to the indicated Gmail accounts. Open a result to keep that conversation in local search. To import another 30 days, use **Load Earlier Mail** in ⌘F. [How Gmail search works](docs/CONNECTIONS.md#gmail-search)
 
@@ -105,13 +107,15 @@ Daybreak shows incoming items immediately. With cloud triage enabled for Gmail, 
 
 Open **Settings → Agents** to add Daybreak to Claude Desktop, ChatGPT Desktop and Codex, Claude Code, Cursor or VS Code. Choose **Try with Samples** to ask about a fictional invoice before sharing your own mail. **Manual setup** provides the command, JSON and TOML for other local apps.
 
+In setup, choose **Install Skill** to give Codex or Claude Code [daybreak-inbox](Resources/Skills/daybreak-inbox/SKILL.md). It explains how to spot unanswered requests, suggest replies and track new mail between runs. Other clients offer **Copy Instructions**. You can also install or update the skill under **Settings → Skills**.
+
 Every mailbox starts off. Select **Read only** or **Read and update** for each mailbox you want to share. All processes running as your Mac user share this access while the inbox window is open. Updates allow searchable tags, private notes, local archive and editable reply suggestions. Only you can send.
 
 [Connect a client and try the sample inbox](docs/MCP.md)
 
 ### Notifications from local agents
 
-Open **Settings → Skills** in the app that should receive reports. Choose **Install CLI** and **Test Delivery**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. The mailbox skill is a separate install.
+Open **Settings → Skills** in the app that should receive reports. Choose **Install CLI** and **Test Delivery**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. Install `daybreak-inbox` and `daybreak-mail` separately if needed.
 
 ```sh
 "$HOME/.local/bin/daybreak" notify --attention fyi "Release checks passed" "All 24 tests passed."
@@ -133,7 +137,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | E | Archive and advance to the next conversation, or reopen an archived one |
 | Z | Undo a pending send, otherwise undo the last move, read, pin or follow-up change |
 | U / ⇧I / ⇧U | Toggle read status / mark read / mark unread in Daybreak |
-| L / ⇧L | Snooze until tomorrow at 9 AM / pick a date and time |
+| L / ⇧L | Snooze until tomorrow at 9 AM and advance to the next conversation / pick a date and time |
 | H / I | Hide / move back to Inbox |
 | S / P | Toggle a bookmark / pin or unpin in Priority |
 | ⇧P | Mark a Gmail conversation as Priority or remove it from Priority |
@@ -142,8 +146,10 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | R / A / T | Reply / review Reply All or Sender Only for the latest incoming email / focus team chat |
 | F | Forward the latest external email as text in a new, unaddressed draft. Attach files separately. |
 | V | Open the full Gmail reply editor or continue a saved reply |
+| Esc | Leave the text field and keep your draft open. Press again to close the editor or go back. |
 | ⇧⌘A / ⇧⌘C | Attach files / focus Cc in New Message or the full reply editor |
 | ⌘Return | Send email or simulate a sample reply |
+| ⇧⌘Return | Send & Archive in Daybreak. Undo during the countdown cancels both actions. |
 | ↑ ↓ or K J | Move through the current list |
 | O or Return / Esc | Open / leave a thread or field, or clear list filters |
 | ⌘[ / ⌘] | Back / forward |
@@ -170,6 +176,6 @@ swift test --disable-keychain -Xswiftc -warnings-as-errors
 ./scripts/build-app.sh debug
 ```
 
-`Sources/DaybreakCore` contains the model, rules, storage, connectors, report import and CLI runner. `Sources/DaybreakMetal` contains the optional model downloader and Metal runtime. `Sources/Daybreak` contains SwiftUI views, AppKit integration, Sparkle updates, Keychain and Google sign-in. The Swift Testing suite uses local API fixtures and temporary CLI executables. It needs no service credentials.
+`Sources/DaybreakCore` contains the model, rules, storage, connectors, report import and CLI runner. `Sources/DaybreakMetal` contains the local search encoder, optional d3 downloader and Metal runtime. `Sources/Daybreak` contains SwiftUI views, AppKit integration, Sparkle updates, Keychain and Google sign-in. The Swift Testing suite uses local API fixtures and temporary CLI executables. It needs no service credentials.
 
 Daybreak is an independent implementation inspired by [Dream Inbox](https://getdreaminbox.com/) and the native stack and release process of [Cue](https://github.com/maccman/cue). See [third-party credits](THIRD_PARTY.md) and [contributing](CONTRIBUTING.md).

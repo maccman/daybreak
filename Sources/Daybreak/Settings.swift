@@ -569,7 +569,9 @@ struct NewChat: View {
             }
             TextField("What can \(agent.rawValue) help with?", text: $text, axis: .vertical)
                 .lineLimit(5...12).textFieldStyle(.plain).padding(12).background(
-                    Color.shell, in: .rect(cornerRadius: 10))
+                    Color.shell, in: .rect(cornerRadius: 10)
+                )
+                .background { InboxKeyMonitor { $0.leaveEditor() } }
             Text(
                 "Your prompt goes to your local \(agent.rawValue) CLI and its configured model. Agents return text for review."
             ).foregroundStyle(Color.dim).font(.callout)
@@ -622,7 +624,8 @@ struct KeysView: View {
                             ("Reply All or Sender Only…", "A"), ("Forward latest email as text", "F"),
                             ("Full email editor", "V"), ("Team chat", "T"),
                             ("Attach files in editor", "⇧⌘A"), ("Focus Cc in editor", "⇧⌘C"),
-                            ("Send", "⌘↵"),
+                            ("Leave the text field", "Esc"),
+                            ("Send", "⌘↵"), ("Send & Archive", "⇧⌘↵"),
                         ])
                     section(
                         "Daybreak",

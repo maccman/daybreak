@@ -2,7 +2,7 @@ import AppKit
 import DaybreakCore
 import SwiftUI
 
-private enum MCPClient: String, Identifiable, CaseIterable {
+enum MCPClient: String, Identifiable, CaseIterable {
     case desktop = "Claude Desktop"
     case codex = "ChatGPT Desktop"
     case claude = "Claude Code"
@@ -11,6 +11,17 @@ private enum MCPClient: String, Identifiable, CaseIterable {
     case manual = "Manual setup"
 
     var id: Self { self }
+
+    // Registration and skill installation are separate choices. Never infer a folder
+    // from the last destination used to sync reports.
+    var skillFolder: SkillFolder? {
+        switch self {
+        case .codex: .agents
+        case .claude: .claude
+        case .desktop, .cursor, .code, .manual: nil
+        }
+    }
+
     var app: URL? {
         let id: String
         switch self {
@@ -180,6 +191,8 @@ private struct MCPSetupSheet: View {
     @State private var feedback: String?
     @State private var failure: String?
     @State private var confirmingRemoval = false
+    @State private var inboxCopy: SkillCopy?
+    @State private var pending = [SkillCopy]()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -204,6 +217,8 @@ private struct MCPSetupSheet: View {
             }
 
             Divider()
+            inboxSkill
+            Divider()
             sample
             if let failure {
                 Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
@@ -212,7 +227,10 @@ private struct MCPSetupSheet: View {
             }
             HStack {
                 if let tool {
-                    Button("Check Again") { check(tool) }
+                    Button("Check Again") {
+                        refreshSkill()
+                        check(tool)
+                    }
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -221,7 +239,13 @@ private struct MCPSetupSheet: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(24).frame(width: 510)
         .disabled(working).interactiveDismissDisabled(working)
-        .onAppear { if let tool { check(tool) } }
+        .onAppear {
+            refreshSkill()
+            if let tool { check(tool) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if pending.isEmpty { refreshSkill() }
+        }
         .alert("Remove Daybreak from \(client.title)?", isPresented: $confirmingRemoval) {
             Button("Remove", role: .destructive) {
                 if let tool, let status { change(tool, from: status, remove: true) }
@@ -229,6 +253,61 @@ private struct MCPSetupSheet: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This removes the user registration. Turn off mailbox access in Daybreak to revoke local permissions.")
+        }
+    }
+
+    private var skillLibrary: SkillLibrary? {
+        guard let path = client.skillFolder?.relativePath else { return nil }
+        return .bundled(at: installer.process.home.appendingPathComponent(path))
+    }
+
+    private var inboxSkill: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(InboxSkill.inbox.id).font(.headline)
+                Text("Optional skill").foregroundStyle(.secondary)
+                Spacer()
+                if let item = inboxCopy, let path = client.skillFolder?.relativePath {
+                    if item.canSync {
+                        Button(item.overwrites ? "Resync Skill…" : "Install Skill") {
+                            if item.overwrites { pending = [item] } else { installSkill([item]) }
+                        }
+                        .confirmSkillReplacement($pending, in: "~/\(path)") { installSkill($0, overwrite: true) }
+                    } else if item.status == .current {
+                        Label("Up to date", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                } else {
+                    Button("Copy Instructions") {
+                        copy { try SkillLibrary.inboxInstructions(in: SkillLibrary.bundledSkills) }
+                    }
+                }
+            }
+            Text("Teach your agent to review email and suggest replies. The skill grants no mailbox access.")
+            if let item = inboxCopy, let path = client.skillFolder?.relativePath {
+                Text(item.issue ?? "\(item.status == .current ? "Installed" : item.status.rawValue) · ~/\(path)")
+                    .help(item.target.path)
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                Text("Paste into your chat or choose a folder in Settings → Skills.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func refreshSkill() {
+        inboxCopy = skillLibrary?.inspect(.inbox)
+    }
+
+    private func installSkill(_ selection: [SkillCopy], overwrite: Bool = false) {
+        guard let skillLibrary else { return }
+        defer { refreshSkill() }
+        do {
+            let backup = try skillLibrary.sync(selection, overwrite: overwrite)
+            failure = nil
+            feedback = backup == nil ? "Skill installed. Start a new session." : "Skill updated and original backed up."
+        } catch {
+            feedback = nil
+            failure = error.localizedDescription
         }
     }
 

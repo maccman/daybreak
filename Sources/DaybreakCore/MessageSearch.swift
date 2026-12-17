@@ -1,7 +1,7 @@
 import Foundation
 
-/// The inbox index decides which conversations qualify. Only a literal phrase
-/// in a readable message or a private note gives the reader a scroll target.
+/// The inbox index decides which conversations qualify. Only literal matches
+/// get text highlighting. Related results target a whole message.
 package struct SearchPhrase: Equatable, Sendable {
     package let text: String
     private let words: [Substring]
@@ -76,13 +76,23 @@ package struct MessageMatch: Identifiable, Sendable {
 }
 
 extension Conversation {
-    package func matches(_ phrase: SearchPhrase) -> [MessageMatch] {
+    package func matches(_ phrase: SearchPhrase, related: RelatedMessage? = nil) -> [MessageMatch] {
         var results: [MessageMatch] = []
         // Use the same ordering and authenticated audience checks as the reader.
         let timeline = item.usesTimeline
         let hasDiscussion = timeline && posts.contains(where: internalPost)
         for post in timeline ? posts : item.posts {
-            guard let excerpt = phrase.excerpt(in: post.messageText) else { continue }
+            let excerpt: String
+            if let related {
+                // Opening a result marks it read. Validate the actual message again
+                // while a new search snapshot is being prepared.
+                guard post == related.post else { continue }
+                excerpt = related.excerpt
+            } else if let found = phrase.excerpt(in: post.messageText) {
+                excerpt = found
+            } else {
+                continue
+            }
             let team = timeline && internalPost(post)
             let person = team ? contact(post) : nil
             let audience: MessageMatch.Audience
@@ -99,6 +109,7 @@ extension Conversation {
                     author: post.mine ? "You" : person?.name ?? post.author,
                     agent: person?.kind == .agent || (item.source.agent && !post.mine), excerpt: excerpt))
         }
+        if related != nil { return results }
         for note in item.notes {
             guard let excerpt = phrase.excerpt(in: note.text) else { continue }
             results.append(

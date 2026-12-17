@@ -2,6 +2,32 @@ import AppKit
 import DaybreakCore
 import SwiftUI
 
+/// Both shortcuts use the same enabled state, recipient checks and confirmation flow.
+struct SendButton<Label: View>: View {
+    @Environment(\.isEnabled) private var enabled
+    var active = true
+    let help: String
+    let action: (_ archive: Bool) -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button {
+            action(false)
+        } label: {
+            label()
+        }
+        .keyboardShortcut(active ? KeyboardShortcut(.return, modifiers: .command) : nil)
+        .help(help + "  ⌘↵\nSend & Archive in Daybreak  ⇧⌘↵")
+        .background {
+            InboxKeyMonitor { event in
+                guard active, enabled, event.sendsAndArchives else { return false }
+                action(true)
+                return true
+            }
+        }
+    }
+}
+
 struct SendArrow: View {
     let disabled: Bool
 
@@ -59,8 +85,12 @@ struct ComposeView: View {
         .background {
             // Commands inside a collapsed SwiftUI Menu don't receive key equivalents.
             InboxKeyMonitor { event in
-                guard m.quickLookup == nil, m.composing?.id == draft.id, !event.isARepeat,
-                    event.modifierFlags.intersection([.command, .shift, .control, .option]) == [.command, .shift]
+                guard m.quickLookup == nil, m.composing?.id == draft.id else { return false }
+                if event.leaveEditor() {
+                    focus = nil
+                    return true
+                }
+                guard !event.isARepeat, event.shortcutModifiers == [.command, .shift]
                 else { return false }
                 switch event.charactersIgnoringModifiers?.lowercased() {
                 case "a": attach()
@@ -248,12 +278,11 @@ struct ComposeView: View {
                         }
                         .font(.system(size: 15)).lineSpacing(3)
                 }.textFieldStyle(.plain).padding(.vertical, 4)
-                Button(action: send) {
+                SendButton(help: "Send with Gmail", action: send) {
                     SendArrow(disabled: disabled)
                 }
                 .buttonStyle(.plain).disabled(disabled)
-                .keyboardShortcut(.return, modifiers: .command)
-                .accessibilityLabel("Send").help("Send with Gmail  ⌘↵")
+                .accessibilityLabel("Send")
             }
             .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
             .glassEffect(.regular, in: .rect(cornerRadius: 22))
@@ -340,9 +369,8 @@ struct ComposeView: View {
                 }
                 Spacer()
                 if m.db.mailboxes.isEmpty { connectGmail }
-                Button("Send", action: send)
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
-                    .disabled(sending).help("Send with Gmail  ⌘↵")
+                SendButton(help: "Send with Gmail", action: send) { Text("Send") }
+                    .buttonStyle(.borderedProminent).disabled(sending)
             }.padding(.top, 15)
         }.padding(22).frame(width: 740, height: 536).background(Color.paper)
     }
@@ -452,15 +480,15 @@ struct ComposeView: View {
 
     private var sending: Bool { m.posting != nil || m.checking != nil }
 
-    private func send() {
+    private func send(archive: Bool) {
         do {
             var sending = draft
             if draft.thread == nil { sending.subject = draft.conversationSubject }
-            try m.queueSend(sending)
+            try m.queueSend(sending, archive: archive)
             if draft.thread == nil {
                 m.previewSendID = draft.id
                 selection = nil
-                focus = .body
+                focus = archive ? nil : .body
             }
             m.composing = nil
         } catch { warning = error.localizedDescription }

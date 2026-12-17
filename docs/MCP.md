@@ -21,6 +21,16 @@ For ChatGPT Desktop, Codex and Claude Code, opening the setup sheet checks your 
 
 This setup works with local apps. Claude and ChatGPT on the web require a separate remote connection. Daybreak does not expose a public endpoint.
 
+## Give your agent inbox instructions
+
+The optional [daybreak-inbox](../Resources/Skills/daybreak-inbox/SKILL.md) skill explains how to review customer conversations, make approved local changes and track progress between runs. You can use MCP without installing a skill.
+
+- In the ChatGPT Desktop or Codex setup sheet, choose **Install Skill** for Codex (`~/.agents/skills`). In Claude Code setup, the same button uses `~/.claude/skills`. Start a new session after installing.
+- For Claude Desktop, Cursor, VS Code or manual setup, choose **Copy Instructions**. Paste the instructions into your chat with the task. For a client with its own skills folder, choose **Settings → Skills → Other folder** and install `daybreak-inbox` there.
+- To update an existing copy, choose **Resync Skill…** in setup or **Resync…** next to `daybreak-inbox` in **Settings → Skills**. Review the destination before replacing a local copy. Daybreak backs up the original under **Show Backups**.
+
+Installing a skill leaves MCP registration, mailbox access and schedules unchanged. **Sync Reports** manages [one-way notifications](AGENT-NOTIFICATIONS.md) separately. Use [daybreak-mail](AGENT-MAIL.md) only for an agent with its own dedicated mailbox.
+
 ## Manual setup
 
 Select **Manual setup → Show** to copy JSON, TOML or the absolute path to the command. Use the name `daybreak`, transport `stdio` and one argument, `mcp`. If you already have servers, merge only the Daybreak entry. The following example assumes Daybreak is in Applications.
@@ -42,7 +52,7 @@ Restart the client if needed. Ask it to run `list_accounts`. If tool discovery w
 
 ## Example instructions for a periodic run
 
-> In Daybreak, check only the approved support account. Use my saved cursor to list changed conversations. For each new exchange, read the messages. Tag invoice requests `billing`. Leave one short private note if I need to verify something. If a reply is eligible, suggest customer-facing text based only on the customer exchange. Leave uncertain cases for me. Keep your own follow-ups by account and conversation ID. Save progress after each successful page. Never send mail.
+> Use daybreak-inbox to check only the approved support account in Daybreak. Use my saved cursor to list changed conversations. For each new exchange, read the messages. Tag invoice requests `billing`. Leave one short private note if I need to verify something. If a reply is eligible, suggest customer-facing text based only on the customer exchange. Leave uncertain cases for me. Keep your own follow-ups by account and conversation ID. Save progress after each successful page. Never send mail.
 
 ## Tools
 

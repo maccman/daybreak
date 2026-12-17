@@ -5,7 +5,12 @@ struct ThreadView: View {
     @Bindable var m: Model
     let item: Item
     @State private var question = ""
-    @State private var pending: Item?
+    private struct PendingReply: Identifiable {
+        let item: Item
+        let archive: Bool
+        var id: String { item.id }
+    }
+    @State private var pending: PendingReply?
     @State private var showRule = false
     @State private var showDocument = false
     @State private var rulePhrase = ""
@@ -114,7 +119,8 @@ struct ThreadView: View {
             if !item.isNotification { focus = item.source.agent ? .question : .reply }
         }
         .sheet(isPresented: $showDocument) { DocumentEditor(m: m, item: item) }
-        .sheet(item: $pending) { frozen in
+        .sheet(item: $pending) { reply in
+            let frozen = reply.item
             VStack(alignment: .leading, spacing: 15) {
                 Label("Send via \(frozen.source.rawValue)?", systemImage: "paperplane").font(.title3.weight(.semibold))
                 Text("To \(frozen.destinationName)").textSelection(.enabled)
@@ -128,9 +134,9 @@ struct ThreadView: View {
                 HStack {
                     Spacer()
                     Button("Cancel") { pending = nil }.keyboardShortcut(.cancelAction)
-                    Button("Send") {
+                    Button(reply.archive ? "Send & Archive" : "Send") {
                         pending = nil
-                        m.send(frozen)
+                        m.send(frozen, archive: reply.archive)
                     }.buttonStyle(.borderedProminent)
                         .disabled(frozen.revision != item.revision || frozen.destination != item.destination || sending)
                 }
@@ -326,24 +332,24 @@ struct ThreadView: View {
                 Spacer()
                 Button("Discard") { text.wrappedValue = "" }.buttonStyle(.plain).foregroundStyle(Color.dim).disabled(
                     text.wrappedValue.isEmpty || sending)
-                Button {
+                SendButton(
+                    help: item.sample
+                        ? "Save sample reply locally"
+                        : item.source == .gmail ? "Send with Gmail" : "Review before sending"
+                ) { archive in
                     guard let current = m.item, current.id == item.id, !current.draft.trimmed.isEmpty else { return }
                     if current.source == .gmail || current.sample {
-                        m.send(current)
+                        m.send(current, archive: archive)
                     } else {
-                        pending = current
+                        pending = PendingReply(item: current, archive: archive)
                     }
                 } label: {
                     Label(sending ? "Sending…" : "Send", systemImage: "paperplane.fill")
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+                }.buttonStyle(.borderedProminent)
                     .disabled(
                         item.draft.trimmed.isEmpty || busy || sending
                             || (item.source == .gmail && (m.posting != nil || m.checking != nil))
                     )
-                    .help(
-                        item.sample
-                            ? "Save sample reply locally"
-                            : item.source == .gmail ? "Send with Gmail" : "Review before sending")
             }.font(.callout).padding(.horizontal, 16).padding(.bottom, 12)
         }.frame(maxWidth: 750)
             .glassEffect(.regular, in: .rect(cornerRadius: 24))

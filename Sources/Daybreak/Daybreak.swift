@@ -206,7 +206,17 @@ struct RootView: View {
         }
         .onChange(of: model.toggleSidebar) { flipSidebar() }
         .onChange(of: model.focusSearch) { if compact { sidebarMode = .expanded } }
-        .task(id: model.searchRequest) { await model.runSearch() }
+        .task(id: model.dbGeneration, priority: .utility) {
+            // Coalesce imports and edits, and let the debounced save run first.
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            await model.indexMessages()
+        }
+        .task(
+            id: SearchRefresh(
+                request: model.searchRequest, revision: model.searchRequest == nil ? 0 : model.searchRevision)
+        ) {
+            await model.runSearch()
+        }
         .onChange(of: model.route.query) { model.searchLimit = 100 }
         .onChange(of: model.route.filters) { model.selection = nil }
         .onChange(of: model.inboxScope) { model.selection = nil }
