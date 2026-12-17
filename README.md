@@ -100,7 +100,9 @@ Daybreak shows incoming items immediately. With cloud triage enabled for Gmail, 
 
 ### Local agents over MCP
 
-In **Settings → Agents**, give a local agent read-only or update access to selected mailboxes. The bundled `daybreak mcp` command lets it check changed customer conversations, add searchable tags and private notes, archive locally and suggest an editable reply. You control Send and Undo. Access starts off. The agent supplies its own schedule and follow-up list.
+Open **Settings → Agents** to add Daybreak to Claude Desktop, ChatGPT Desktop and Codex, Claude Code, Cursor or VS Code. Choose **Try with Samples** to ask about a fictional invoice before sharing your own mail. **Manual setup** provides the command, JSON and TOML for other local apps.
+
+Every mailbox starts off. Select **Read only** or **Read and update** for each mailbox you want to share. All processes running as your Mac user share this access while the inbox window is open. Updates allow searchable tags, private notes, local archive and editable reply suggestions. Only you can send.
 
 [Connect a client and try the sample inbox](docs/MCP.md)
 
