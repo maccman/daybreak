@@ -248,14 +248,24 @@ extension Model {
         move(current, to: .later, until: date)
     }
 
-    func move(_ item: Item, to bucket: Bucket, until: Date? = nil, rule: Rule? = nil) {
+    func move(_ item: Item, to bucket: Bucket, until: Date? = nil, rule: Rule? = nil, advance: Bool = false) {
         decisions.cancel(id: item.id)
         let undo = Reversal(item: item, route: route, rule: rule?.id)
         let list = rows
         let pos = list.firstIndex { $0.id == item.id } ?? 0
         if let rule { db.rules.append(rule) }
         edit(item.id) { $0.move(to: bucket, until: until) }
-        if bucket != .later || item.bucket != .later {
+        if advance {
+            // Search refreshes asynchronously. Search and Saved can still include the archived thread.
+            let candidates = searchRequest == nil ? rows : list
+            let next = candidates.dropFirst(pos).first { $0.id != item.id } ?? candidates.prefix(pos).last
+            if route.thread == item.id, let next {
+                open(next.id)
+            } else {
+                if route.thread == item.id { back() }
+                selection = next?.id
+            }
+        } else if bucket != .later || item.bucket != .later {
             if route.thread == item.id { back() }
             let remaining = rows
             selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id

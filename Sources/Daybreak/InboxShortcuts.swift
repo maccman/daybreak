@@ -79,7 +79,8 @@ extension Model {
 
     private func performThreadKey(_ key: String, shift: Bool, on item: Item) -> Bool {
         switch key {
-        case "e": move(item, to: item.bucket == .closed ? .needs : .closed)
+        case "e" where item.bucket == .closed: move(item, to: .needs)
+        case "e": move(item, to: .closed, advance: true)
         case "l" where shift: customSnooze = item
         case "l": snooze(item, until: Snooze.tomorrow())
         case "h" where item.bucket != .hidden: move(item, to: .hidden)

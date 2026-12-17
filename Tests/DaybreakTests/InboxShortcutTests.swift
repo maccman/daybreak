@@ -26,21 +26,78 @@ extension Model {
         m.selection = original.id
         #expect(m.press("e"))
         #expect(m.lookup(original.id)?.bucket == .closed)
-        let next = try #require(m.selection)
-        #expect(next != original.id)
+        let next = try #require(m.rows.first?.id)
+        #expect(m.item == nil && m.selection == next)
         #expect(!m.press("e", repeating: true))
         #expect(m.lookup(next)?.inInbox == true)
         m.press("z")
         #expect(m.lookup(original.id) == original && m.selection == original.id)
         m.press("o")
         m.press("e")
-        #expect(m.item == nil && m.lookup(original.id)?.bucket == .closed)
+        #expect(m.item?.id == next && m.lookup(original.id)?.bucket == .closed)
+        #expect(!m.press("e", repeating: true))
+        #expect(m.item?.inInbox == true)
+        m.press("z")
+        #expect(m.item?.id == original.id && m.item?.inInbox == true)
+        m.press("e")
         m.showMailboxPage(.archive)
         m.open(original.id)
         m.press("e")
         #expect(m.lookup(original.id)?.inInbox == true)
         m.press("z")
         #expect(m.item?.id == original.id && m.item?.bucket == .closed)
+    }
+}
+
+@Test @MainActor func archiveShortcutKeepsReadingInOrderUntilTheListIsEmpty() async throws {
+    try await withInbox { m in
+        m.chooseScope(.all)
+        m.db.items = Array(m.rows.prefix(3))
+        let list = m.rows
+        try #require(list.count == 3)
+        m.open(list[1].id)
+        m.press("e")
+        #expect(m.item?.id == list[2].id && m.item?.unread == false)
+        m.press("e")
+        #expect(m.item?.id == list[0].id)
+        m.press("e")
+        #expect(m.rows.isEmpty && m.item == nil && m.selection == nil)
+        #expect(!m.press("e"))
+    }
+}
+
+@Test @MainActor func archiveShortcutOpensTheNewRowAtThePriorityLimit() async throws {
+    try await withInbox { m in
+        m.chooseScope(.priority)
+        m.db.preferences.inboxLimit = 2
+        try #require(m.priorityRemainder > 0)
+        let last = try #require(m.rows.last)
+        m.open(last.id)
+        m.press("e")
+        let next = try #require(m.rows.last)
+        #expect(m.item?.id == next.id && next.id != last.id)
+        m.press("\u{1b}")
+        #expect(m.item == nil && m.selection == next.id && m.inboxScope == .priority)
+    }
+}
+
+@Test @MainActor func archiveShortcutAdvancesEvenWhenSearchStillMatchesTheArchivedThread() async throws {
+    try await withInbox { m in
+        m.showMailboxPage(.search, query: "launch")
+        await m.runSearch()
+        let results = m.rows
+        try #require(results.count >= 2)
+        m.selection = results[0].id
+        m.press("e")
+        await m.runSearch()
+        #expect(m.item == nil && m.selection == results[1].id)
+        m.press("z")
+        await m.runSearch()
+        m.open(results[0].id)
+        m.press("e")
+        await m.runSearch()
+        #expect(m.item?.id == results[1].id)
+        #expect(m.rows.first?.id == results[0].id && m.rows.first?.bucket == .closed)
     }
 }
 
