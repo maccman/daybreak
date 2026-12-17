@@ -49,31 +49,37 @@ extension Model {
     }
 }
 
-@Test @MainActor func archiveShortcutKeepsReadingInOrderUntilTheListIsEmpty() async throws {
+@Test(arguments: ["e", "l"]) @MainActor
+func archiveAndSnoozeKeepReadingInOrderUntilTheListIsEmpty(_ key: String) async throws {
     try await withInbox { m in
         m.chooseScope(.all)
         m.db.items = Array(m.rows.prefix(3))
         let list = m.rows
         try #require(list.count == 3)
         m.open(list[1].id)
-        m.press("e")
+        m.press(key)
         #expect(m.item?.id == list[2].id && m.item?.unread == false)
-        m.press("e")
+        #expect(!m.press(key, repeating: true))
+        #expect(m.item?.id == list[2].id)
+        m.press(key)
         #expect(m.item?.id == list[0].id)
-        m.press("e")
+        m.press(key)
         #expect(m.rows.isEmpty && m.item == nil && m.selection == nil)
-        #expect(!m.press("e"))
+        #expect(!m.press(key))
+        m.press("z")
+        #expect(m.item?.id == list[0].id && m.item?.inInbox == true)
     }
 }
 
-@Test @MainActor func archiveShortcutOpensTheNewRowAtThePriorityLimit() async throws {
+@Test(arguments: ["e", "l"]) @MainActor
+func archiveAndSnoozeOpenTheNewRowAtThePriorityLimit(_ key: String) async throws {
     try await withInbox { m in
         m.chooseScope(.priority)
         m.db.preferences.inboxLimit = 2
         try #require(m.priorityRemainder > 0)
         let last = try #require(m.rows.last)
         m.open(last.id)
-        m.press("e")
+        m.press(key)
         let next = try #require(m.rows.last)
         #expect(m.item?.id == next.id && next.id != last.id)
         m.press("\u{1b}")
@@ -81,23 +87,38 @@ extension Model {
     }
 }
 
-@Test @MainActor func archiveShortcutAdvancesEvenWhenSearchStillMatchesTheArchivedThread() async throws {
+@Test(arguments: ["e", "l"]) @MainActor
+func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) async throws {
     try await withInbox { m in
         m.showMailboxPage(.search, query: "launch")
         await m.runSearch()
         let results = m.rows
         try #require(results.count >= 2)
         m.selection = results[0].id
-        m.press("e")
+        m.press(key)
         await m.runSearch()
         #expect(m.item == nil && m.selection == results[1].id)
         m.press("z")
         await m.runSearch()
         m.open(results[0].id)
-        m.press("e")
+        m.press(key)
         await m.runSearch()
         #expect(m.item?.id == results[1].id)
-        #expect(m.rows.first?.id == results[0].id && m.rows.first?.bucket == .closed)
+        #expect(m.rows.first?.id == results[0].id)
+        #expect(m.rows.first?.bucket == (key == "e" ? .closed : .later))
+    }
+}
+
+@Test @MainActor func snoozeShortcutReschedulesInLaterWithoutLeavingTheThread() async throws {
+    try await withInbox { m in
+        let first = try #require(m.rows.first)
+        let second = try #require(m.rows.dropFirst().first)
+        m.snooze(first, until: .now.addingTimeInterval(1800))
+        m.snooze(second, until: .now.addingTimeInterval(3600))
+        m.showMailboxPage(.later)
+        m.open(first.id)
+        #expect(m.press("l"))
+        #expect(m.item?.id == first.id && m.item?.wake == Snooze.tomorrow())
     }
 }
 

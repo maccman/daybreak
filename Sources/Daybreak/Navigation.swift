@@ -268,7 +268,7 @@ extension Model {
         setFollowUp(item, to: nil)
     }
 
-    func snooze(_ item: Item, until date: Date?) {
+    func snooze(_ item: Item, until date: Date?, advance: Bool = false) {
         guard let date, date > .now else {
             notify("Choose a future time to snooze.")
             return
@@ -278,7 +278,7 @@ extension Model {
             notify("This conversation changed. Review it before snoozing.")
             return
         }
-        move(current, to: .later, until: date)
+        move(current, to: .later, until: date, advance: advance && current.bucket != .later)
     }
 
     func move(_ item: Item, to bucket: Bucket, until: Date? = nil, rule: Rule? = nil, advance: Bool = false) {
@@ -289,7 +289,7 @@ extension Model {
         if let rule { db.rules.append(rule) }
         edit(item.id) { $0.move(to: bucket, until: until) }
         if advance {
-            // Search refreshes asynchronously. Search and Saved can still include the archived thread.
+            // Search refreshes asynchronously. Search and Saved can still include the moved thread.
             let candidates = searchRequest == nil ? rows : list
             let next = candidates.dropFirst(pos).first { $0.id != item.id } ?? candidates.prefix(pos).last
             if route.thread == item.id, let next {

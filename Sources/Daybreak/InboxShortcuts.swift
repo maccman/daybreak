@@ -105,7 +105,7 @@ extension Model {
         case "e" where item.bucket == .closed: move(item, to: .needs)
         case "e": move(item, to: .closed, advance: true)
         case "l" where shift: customSnooze = item
-        case "l": snooze(item, until: Snooze.tomorrow())
+        case "l": snooze(item, until: Snooze.tomorrow(), advance: true)
         case "h" where item.bucket != .hidden: move(item, to: .hidden)
         case "i" where shift:
             if item.unread { toggleRead(item) }
