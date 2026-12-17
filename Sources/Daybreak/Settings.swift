@@ -8,7 +8,7 @@ extension Source {
     var guidance: String {
         switch self {
         case .gmail:
-            "Daybreak starts with your 20 most recent Inbox conversations, then syncs new mail. To import older mail, choose Load Earlier Mail in Search. AI triage is optional."
+            "Daybreak imports the 20 newest Inbox conversations and all starred Inbox conversations. It keeps up with new mail and stars. For more history, choose Load Earlier Mail in Search. AI triage is optional."
         case .slack:
             "Paste a Slack user OAuth token (xoxp) with search:read. Add chat:write to reply. The search query controls which messages you import."
         case .github:
@@ -31,7 +31,7 @@ extension Source {
     }
     var scope: String {
         switch self {
-        case .gmail: "20 recent Inbox conversations, then new mail"
+        case .gmail: "Newest 20 and all starred in Inbox"
         case .github: "Issue and pull request notifications"
         case .slack: "Direct messages or a custom Slack search"
         case .linear: "Open issues assigned to you"
