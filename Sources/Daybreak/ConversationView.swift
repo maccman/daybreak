@@ -12,6 +12,7 @@ struct ConversationView: View {
     let item: Item
     @State private var selection = ComposerSelection()
     @State private var caret: TextSelection?
+    @State private var cleanup = ComposerCleanup()
     @State private var restoring: Audience?
     @State private var insertionOffset: Int?
     @State private var document = false
@@ -130,6 +131,7 @@ struct ConversationView: View {
         let unread = m.unreadRange(for: item)
         let status = outgoing.map { OutgoingStatus(m: m, outgoing: $0) }
         let posts = outgoing.map { c.posts + [$0.post] } ?? c.posts
+        let directNotes = c.directWorkNoteIDs
         let start = showingEarlier ? 0 : earlier
         return ScrollViewReader { reader in
             ScrollView {
@@ -145,6 +147,8 @@ struct ConversationView: View {
                     }
                     ForEach(posts.enumerated().dropFirst(start), id: \.element.id) { i, post in
                         let preview = i == c.posts.count
+                        let team = c.internalPost(post)
+                        let direct = directNotes.contains(post.id)
                         let newDay = i == start || !Calendar.current.isDate(posts[i - 1].date, inSameDayAs: post.date)
                         if newDay {
                             HStack(spacing: 12) {
@@ -153,17 +157,19 @@ struct ConversationView: View {
                                     .fixedSize()
                                 line
                             }.padding(.top, i == start ? 6 : 24)
-                        } else if !c.internalPost(post) && !c.internalPost(posts[i - 1]) {
+                        } else if !team && !direct && !c.internalPost(posts[i - 1])
+                            && !directNotes.contains(posts[i - 1].id)
+                        {
                             line.padding(.leading, 44).padding(.top, 20)
                         }
                         if unread?.first == post.id { UnreadDivider() }
-                        if c.internalPost(post) && !c.internalOnly {
+                        if team && !c.internalOnly {
                             TeamMessage(m: m, c: c, post: post, status: preview ? status : nil) {
                                 switchTo(.team)
                             }.searchTarget(.post(post.id), current: current)
                                 .padding(.top, 12)
                                 .transition(preview ? .outgoingMessage : .identity)
-                        } else if c.internalPost(post) {
+                        } else if team {
                             let person = c.contact(post)
                             let first =
                                 i == start || unread?.first == post.id || !c.groups(posts[i - 1], with: post)
@@ -190,6 +196,7 @@ struct ConversationView: View {
                                 canReply: outgoing?.message.intent?.audience != target
                                     && c.customer(for: target) != nil,
                                 changedAudience: !preview && c.audienceChanged(at: i),
+                                directWorkNote: direct,
                                 forward: searching || preview ? nil : c.forwardDisclosure(at: i, startingAt: start),
                                 mentions: Mention.sentHandles(
                                     in: post, people: item.sample ? Samples.members : m.db.people,
@@ -198,7 +205,7 @@ struct ConversationView: View {
                             ) {
                                 switchTo(target)
                             }.searchTarget(.post(post.id), current: current)
-                                .padding(.top, newDay ? 14 : 19)
+                                .padding(.top, direct ? 12 : (newDay ? 14 : 19))
                                 .transition(preview ? .outgoingMessage : .identity)
                         }
                     }
@@ -270,6 +277,7 @@ struct ConversationView: View {
     }
 
     private func switchTo(_ next: Audience) {
+        cleanup.reset()
         issue = nil
         caret = nil
         insertionOffset = nil
@@ -326,7 +334,12 @@ struct ConversationView: View {
         let value =
             outgoing.map { m.nextMessage(after: $0) }
             ?? Binding<String>(
-                get: { proposal?.text ?? m.lookup(item.id)?.text(for: mode) ?? "" },
+                get: {
+                    guard let current = m.lookup(item.id) else { return "" }
+                    // An asynchronous edit can outlive the suggestion it started from.
+                    if let proposal, current.replyProposal == proposal { return proposal.text }
+                    return current.text(for: mode)
+                },
                 set: { newValue in
                     // AppKit can commit an unchanged field when focus moves between audiences.
                     guard m.outgoing(in: item)?.message.intent?.audience != mode,
@@ -343,11 +356,15 @@ struct ConversationView: View {
             }
             ComposerHeader(
                 m: m, c: c, mode: mode, reply: selection.reply(in: c),
-                recipients: recipients, sending: outgoing != nil, review: { reviewRecipients(mode) }, select: switchTo
+                recipients: recipients, sending: outgoing != nil, review: { reviewRecipients(mode) }, select: switchTo,
+                cleanup: pending || recipients == nil
+                    ? nil
+                    : CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: value, selection: $caret)
             ) {
                 value.wrappedValue = Conversation.ownershipNote
                 writing = .team
             }
+            cleanup.issue
             if m.jobs[item.id] != nil {
                 HStack {
                     ProgressView().controlSize(.small)
@@ -431,6 +448,9 @@ struct ConversationView: View {
             }
         }
         .padding(.horizontal, 13).padding(.vertical, 10)
+        .onChange(of: mode) { cleanup.reset() }
+        .onChange(of: outgoing?.nextDraftID) { cleanup.reset() }
+        .onChange(of: recipients) { cleanup.reset() }
         .frame(maxWidth: 750, alignment: .leading)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
         .overlay {
@@ -453,7 +473,7 @@ struct ConversationView: View {
         let team = mode == .team
         let choose = changed || (team && c.teamRecipients.isEmpty)
         let label = choose ? "Recipients" : item.sample ? "Simulate send" : "Send"
-        let disabled = empty || m.posting != nil || (!choose && m.checking != nil)
+        let disabled = empty || cleanup.running || m.posting != nil || (!choose && m.checking != nil)
         func submit(archive: Bool) {
             guard let current = m.item, current.id == item.id else { return }
             do {

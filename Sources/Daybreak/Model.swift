@@ -240,7 +240,7 @@ import SwiftUI
     @ObservationIgnored private var positionsGeneration: Int?
     @ObservationIgnored private var cachedIndex: (generation: Int, value: ConversationIndex)?
     @ObservationIgnored private var cachedOverview: (generation: Int, clock: Date, value: InboxOverview)?
-    @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, list: PriorityList)?
+    @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
 
     init(
         folder: URL = LocalPaths.support,
@@ -385,15 +385,14 @@ import SwiftUI
     }
 
     /// Give the first screen a clear end without changing routing, search or read state.
-    private let priorityPageSize = 12
-    var priorityRemainder: Int {
-        guard inboxScope == .priority, !route.expandedPriority, route.filters == .init() else { return 0 }
-        return max(0, listing.rows.count - priorityPageSize)
+    private var priorityLimit: Int? {
+        guard inboxScope == .priority, !route.expandedPriority, route.filters == .init() else { return nil }
+        return 12
     }
 
-    var priorityNotices: [String: [Item]] {
-        guard inboxScope == .priority else { return [:] }
-        return listing.related
+    var priorityRemainder: Int {
+        guard let priorityLimit else { return 0 }
+        return max(0, listing.count - priorityLimit)
     }
 
     var rows: [Item] {
@@ -413,24 +412,20 @@ import SwiftUI
             return gmail + local.filter { !seen.contains($0.id) }
         }
         if route.page == .people { return [] }
-        let result = listing
-        guard inboxScope == .priority else { return result.rows }
-        let limit = route.expandedPriority || route.filters != .init() ? result.rows.count : priorityPageSize
-        return result.visible(limit: limit, expanded: route.expandedNotices)
+        let items = listing
+        guard let priorityLimit, items.count > priorityLimit else { return items }
+        return Array(items.prefix(priorityLimit))
     }
 
-    private var listing: PriorityList {
+    private var listing: [Item] {
         let key = ListRequest(route, newest: newest, scope: inboxScope, now: clock)
-        if let cachedList, cachedList.generation == dbGeneration, cachedList.key == key {
-            return cachedList.list
-        }
+        if let cachedList, cachedList.generation == dbGeneration, cachedList.key == key { return cachedList.items }
         let items = db.filtered(
             bucket: key.page.bucket, filters: key.filters,
             newest: key.newest, index: conversations, priorityAt: key.scope == .priority ? clock : nil,
             including: { key.includes($0) })
-        let list = PriorityList(items, groupNotices: key.scope == .priority && !key.newest)
-        cachedList = (dbGeneration, key, list)
-        return list
+        cachedList = (dbGeneration, key, items)
+        return items
     }
 
     func notify(_ text: String, undo: Reversal? = nil) {

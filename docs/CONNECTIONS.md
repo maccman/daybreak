@@ -8,7 +8,7 @@ The multi-account version starts with a fresh local inbox. Reconnect your accoun
 
 1. Choose **Add Account → Gmail**. Google sign-in requests read-only Google Contacts access for names, photos and address suggestions. If you previously declined it, choose **Manage → Reconnect** to grant access.
 2. Choose **Sign In with Google** and complete the browser prompt. A build without a configured client asks for a [desktop client](GOOGLE.md). Use **Import Desktop Client** to load its JSON. For temporary connections you can use an access token that cannot refresh itself.
-3. Daybreak requests offline Gmail read/write access and your profile. You can decline Contacts and still use Gmail. Connecting does not enable Gmail triage. The browser redirects to an ephemeral loopback port. Daybreak checks the state value and uses PKCE.
+3. Daybreak requests offline Gmail read/write access and your profile. You can decline Contacts and still use Gmail. Gmail triage starts off when you connect your first account. The browser redirects to an ephemeral loopback port. Daybreak checks the state value and uses PKCE.
 
 Choose **Add Account → Gmail** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
 
@@ -16,7 +16,9 @@ With **Settings → General → Check for messages → Automatically**, Daybreak
 
 Choose **Manually** to check only on request. On upgrade, manual sync stays manual and fixed intervals become **Automatically**.
 
-Additional mailboxes start with **MCP & cloud triage** turned off in **Connections**. Turn it on for an address to allow [MCP access and new mail agents](MCP.md#run-an-agent-on-new-mail) configured in **Agents** and cloud or CLI providers configured in **Triage**. On-device sorting works either way.
+Each mailbox starts with [MCP access and new mail agents](MCP.md#run-an-agent-on-new-mail) off. Set permissions for each address in **Settings → Agents → MCP access**.
+
+The **Gmail** choice in **Settings → Triage** applies to all syncing accounts. If you already use a cloud or CLI provider for Gmail, it will receive excerpts of new incoming mail from any account you add.
 
 Daybreak opens the local inbox before reading credentials. If macOS requires Keychain approval, choose **Allow Access** in the inbox or press ⌘R for **Sync Now**. You can continue reading local conversations while sync waits.
 

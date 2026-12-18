@@ -184,7 +184,6 @@ struct Sidebar: View {
 
     private var conversations: some View {
         let list = m.rows
-        let notices = m.priorityNotices
         let localStart = m.gmailSearch.map { $0.rows(in: m).count }
         let index = m.conversations
         let selected = m.newMessage?.id.uuidString ?? m.gmailSearch?.openingID ?? m.route.thread ?? m.selection
@@ -227,29 +226,6 @@ struct Sidebar: View {
                                 previewOnly: preview, showPreviews: showPreviews
                             )
                             .id(item.id)
-                            if let related = notices[item.id] {
-                                let expanded = m.route.expandedNotices.contains(item.id)
-                                let count = related.count
-                                let label = expanded ? "Collapse" : "Show \(count) more from \(item.sender)"
-                                Button {
-                                    if expanded {
-                                        m.route.expandedNotices.remove(item.id)
-                                    } else {
-                                        m.route.expandedNotices.insert(item.id)
-                                    }
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                                        Text(compact ? "+\(count)" : label).lineLimit(1)
-                                    }
-                                    .font(.callout)
-                                    .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-                                    .padding(.leading, compact ? 0 : 15)
-                                    .padding(.bottom, 6)
-                                }
-                                .buttonStyle(.link)
-                                .accessibilityLabel(label)
-                            }
                         }
                     }
                     if m.priorityRemainder > 0 {

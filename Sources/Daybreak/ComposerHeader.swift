@@ -31,6 +31,7 @@ struct ComposerHeader: View {
     let sending: Bool
     let review: () -> Void
     let select: (Audience) -> Void
+    let cleanup: CleanupButton?
     let claim: () -> Void
 
     private var earlier: Bool {
@@ -108,6 +109,7 @@ struct ComposerHeader: View {
                     Button("I’ll reply", action: claim).buttonStyle(.link).help(
                         "Draft a team message saying you’ll reply")
                 }
+                cleanup
             }
             if let added = recipients?.added, !added.isEmpty {
                 HStack {

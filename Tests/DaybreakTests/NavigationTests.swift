@@ -484,17 +484,15 @@ import Testing
     }
 }
 
-@Test @MainActor func priorityPagesAndKeyboardStepsUseExpandableNoticeGroups() async {
+@Test @MainActor func priorityPagesAndKeyboardStepsKeepNoticesFromOneSenderSeparate() async {
     await withInbox { m in
         let box = Mailbox(email: "me@example.org", cursor: "1")
         m.db.mailboxes = [box]
-        // The group occupies the last slot on the first page, followed by one more notice.
-        let items = (1...14).map { n in
-            let sender = (12...13).contains(n) ? "builds@example.org" : "builds\(n)@example.org"
+        var items = (1...14).map { n in
             let title = "Review build \(n)"
             var post = Post("Builds", title, at: m.clock - Double(n), id: "m\(n)")
             post.mail = Envelope(
-                from: sender, to: [box.email], cc: [], replyTo: [], messageID: post.id,
+                from: "builds@example.org", to: [box.email], cc: [], replyTo: [], messageID: post.id,
                 references: [], attachments: [])
             post.mail?.authenticated = true
             var item = Item(
@@ -504,16 +502,19 @@ import Testing
             item.mailSignals = MailSignals(request: 0.9, response: 0, automated: 0.95, important: 0.9, priority: 0.9)
             return item
         }
+        items[1].mailSignals?.priority = 1
         m.db.items = items
-        #expect(m.rows == Array(items.prefix(12)) && m.priorityRemainder == 1)
-        #expect(m.priorityNotices[items[11].id] == [items[12]])
-        m.route.expandedNotices.insert(items[11].id)
-        #expect(m.rows == Array(items.prefix(13)) && m.priorityRemainder == 1)
-        m.selection = items[12].id
+        var ranked = items.map(\.id)
+        ranked.swapAt(0, 1)
+        #expect(m.rows.map(\.id) == Array(ranked.prefix(12)))
+        #expect(m.priorityRemainder == 2)
+        m.selection = items[11].id
         m.step(1)
-        #expect(m.rows == items && m.selection == items[13].id)
+        #expect(m.selection == items[12].id)
+        #expect(m.rows.map(\.id) == ranked)
+        #expect(m.priorityRemainder == 0)
         m.chooseScope(.all)
-        #expect(m.rows == items && m.priorityNotices.isEmpty)
+        #expect(m.rows == items)
         m.openFromLookup(items[12])
         #expect(m.inboxScope == .priority && m.rows.contains { $0.id == items[12].id })
         #expect(m.item?.id == items[12].id && m.item?.unread == false)

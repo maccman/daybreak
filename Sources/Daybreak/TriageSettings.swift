@@ -35,6 +35,12 @@ extension DecisionAPI {
     }
 }
 
+extension TriageEngine {
+    var cloudRecipient: String? {
+        decisionAPI?.displayName ?? agent.map { $0 == .claude ? "Claude" : "OpenAI" }
+    }
+}
+
 struct TriageSettings: View {
     let m: Model
     @State private var rules = false
@@ -73,9 +79,6 @@ struct TriageSettings: View {
     }
 
     private var engine: TriageEngine { m.db.preferences.triage }
-    private var recipient: String {
-        engine.decisionAPI?.displayName ?? (engine == .claude ? "Claude" : "OpenAI")
-    }
     private var cliPath: String { engine.agent.flatMap { m.db.preferences.paths[$0.rawValue] } ?? "" }
     private var installed: Bool {
         guard let agent = engine.agent else { return false }
@@ -316,12 +319,9 @@ struct TriageSettings: View {
         }
     }
 
-    private var gmailAvailable: Bool {
-        m.db.activeMailboxes.contains { engine.runsOnMac || !$0.localAutomationOnly }
-    }
-
     private var sources: some View {
         let connected = Set(m.db.connections.map(\.source))
+        let gmailAvailable = !m.db.activeMailboxes.isEmpty
         return Section {
             ForEach(Source.services.filter { connected.contains($0) } + [.local]) { source in
                 Toggle(isOn: toggle(source)) {
@@ -332,13 +332,21 @@ struct TriageSettings: View {
                             Mark(source: source, size: 17).frame(width: 20)
                         }
                         Text(source == .local ? "Agent notifications" : source.rawValue)
+                        if source == .gmail {
+                            if m.db.preferences.needsGmailConsent {
+                                Text("Paused. Turn on to include all syncing accounts.")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            } else if m.db.mailboxes.count > 1 {
+                                Text("All syncing accounts").font(.callout).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
                 .disabled(
                     test != nil || replacing
                         || (!enabled.contains(source) && (!ready || (source == .gmail && !gmailAvailable))))
                 if source == .gmail && !gmailAvailable {
-                    Button("Manage mailboxes in Connections…") { m.settingsSection = .connections }
+                    Button("Resume sync in Connections…") { m.settingsSection = .connections }
                 }
                 if source == .gmail, enabled.contains(.gmail), gmailAvailable {
                     ExistingMailTriage(m: m)
@@ -353,7 +361,7 @@ struct TriageSettings: View {
                 Text(
                     "\(engine.localModelName) reads subjects and excerpts on this Mac. Changing providers turns these sources off."
                 )
-            } else {
+            } else if let recipient = engine.cloudRecipient {
                 Text(
                     "For selected sources, \(recipient) receives the source type, up to 320 bytes of the subject and up to 1,600 bytes of the latest incoming message. Changing providers turns these sources off."
                 )
@@ -366,11 +374,6 @@ struct TriageSettings: View {
                             "For Gmail, \(engine.localModelName) reviews incoming mail on this Mac, including the last 30 days as they sync."
                         )
                     } else {
-                        if m.db.preferences.needsGmailConsent {
-                            Text(
-                                "Gmail triage is paused because more mail now qualifies. Turn Gmail on again to resume."
-                            )
-                        }
                         Text(
                             "Gmail includes new replies and mail from contacts. Daybreak skips recognized passcodes and attachment contents. Sharing older mail requires confirmation."
                         )

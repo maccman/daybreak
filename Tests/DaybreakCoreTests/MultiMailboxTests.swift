@@ -69,7 +69,7 @@ private func sharedThread(_ account: String) throws -> Item {
             && inbox.drafts.isEmpty)
 }
 
-@Test func newMailboxRequiresSeparateConsentForCloudReviewAndUsesItsOwnSearchFilter() async throws {
+@Test func newMailboxUsesGmailTriageAndItsOwnSearchFilter() async throws {
     var inbox = Inbox()
     let first = try inbox.addMailbox(Mailbox(email: "home@example.org", cursor: "1"))
     let second = try inbox.addMailbox(Mailbox(email: "work@example.org", cursor: "2"))
@@ -77,12 +77,13 @@ private func sharedThread(_ account: String) throws -> Item {
     inbox.preferences.triageSources = [.gmail]
     inbox.merge([try sharedThread(first.email), try sharedThread(second.email)])
     let work = try #require(inbox.items.last)
-    #expect(inbox.candidate(inbox.items[0]) != nil && inbox.candidate(work) == nil)
-    #expect(await inbox.existingMail(contacts: []).map(\.id) == [inbox.items[0].id])
-    inbox.setLocalAutomationOnly(false, for: second.id)
+    #expect(inbox.mcpAccounts.isEmpty)
+    #expect(await inbox.existingMail(contacts: []).count == 2)
     let allowed = try #require(inbox.candidate(work))
-    inbox.setLocalAutomationOnly(true, for: second.id)
+    inbox.setPaused(true, for: second.id)
     #expect(!inbox.isCurrent(allowed))
+    #expect(await inbox.existingMail(contacts: []).map(\.id) == [inbox.items[0].id])
+    inbox.setPaused(false, for: second.id)
     inbox.preferences.selectTriage(.onDevice)
     inbox.preferences.triageSources = [.gmail]
     #expect(await inbox.existingMail(contacts: []).count == 2)
@@ -98,6 +99,38 @@ private func sharedThread(_ account: String) throws -> Item {
     inbox.keep(draft)
     let protected = MailProtection(inbox, contacts: [])
     #expect(protected.hasConversation(work) && !protected.hasConversation(inbox.items[0]))
+}
+
+@Test(arguments: TriageEngine.allCases.filter { $0 != .local })
+func retiringMailboxRestrictionsDoesNotExpandSavedAccess(engine: TriageEngine) throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = Persistence(url: folder.appendingPathComponent("test.sqlite"))
+    var old = Inbox()
+    let first = try old.addMailbox(Mailbox(email: "home@example.org", cursor: "1"))
+    let second = try old.addMailbox(Mailbox(email: "work@example.org", cursor: "2"))
+    old.preferences.selectTriage(engine)
+    old.preferences.triageSources = [.gmail, .local]
+    old.preferences.mcpAccess = [first.id.key: .update, second.id.key: .update]
+    old.preferences.messageHooks = [first.id.key: MessageHook(agent: .codex)]
+    old.mailboxes[1].localAutomationOnly = true
+    try store.save(old)
+
+    var inbox = try store.load()
+    #expect(inbox.mcpAccounts == [first.id.key: .update])
+    #expect(inbox.preferences.messageHooks == old.preferences.messageHooks)
+    #expect(inbox.preferences.triage == engine)
+    #expect(inbox.preferences.needsGmailConsent == !engine.runsOnMac)
+    #expect(inbox.preferences.triageSources == (engine.runsOnMac ? [.gmail, .local] : [.local]))
+
+    // Renewing Gmail triage access cannot revive the old MCP grant.
+    inbox.preferences.triageSources = [.gmail, .local]
+    #expect(inbox.mcpAccounts[second.id.key] == nil)
+    inbox.preferences.mcpAccess?[second.id.key] = .read
+    try store.save(inbox)
+    let reopened = try store.load()
+    #expect(reopened.mcpAccounts[second.id.key] == .read)
+    #expect(reopened.preferences.triageSources == [.gmail, .local])
 }
 
 @Test func accountPickerIsSpecificToGmailOAuth() throws {

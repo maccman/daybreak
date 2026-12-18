@@ -14,13 +14,15 @@ Conversations open at the bottom with the latest message above the composer. Scr
 
 Each email starts with the sender, recipients and time. Daybreak highlights changes to the audience. Click the recipient names to check the full addresses. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Hover over the reply arrow beside the timestamp to see the recipient’s name.
 
+After a group exchange, a colleague on your work domain may reply or forward a note just to you. Daybreak highlights that email in green and labels it **Direct to you** when Gmail authenticates the sender and your mailbox is the only visible recipient. Click the label to check the addresses. Normal email reply rules still apply. Only approved teammates can participate in a locked **Team only** discussion.
+
 Daybreak shortens long links next to descriptive text to show the destination domain. Hover over a link to see its full address or right-click and choose **Copy Link**. Search still finds text inside the full address. To copy the original email with all its links, right-click the message and choose **Copy Full Message**.
 
 Use **earlier messages** to expand long threads. Click **Show forwarded message** below the sender’s note to read the full forward in place, even when the original email is in another thread. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
 
 The sidebar shows a snippet of the latest message, including team posts and your own replies. To hide snippets, turn off **Show Previews** in the **View** menu.
 
-When you open a conversation, Apple Intelligence can summarize the latest external email on this Mac. It uses excerpts from up to nine earlier external messages for context. The **External email summary** appears above the messages in the reader. Check the original messages before acting. Summaries never become part of a reply.
+When you open a conversation, Apple Intelligence can summarize the latest email on this Mac. It uses excerpts from up to nine earlier emails for context and skips team discussions. The heading reads **Email summary** in conversations with a **Direct to you** note and **External email summary** otherwise. Check the original messages before acting. Summaries never become part of a reply.
 
 Daybreak skips short standalone messages of 60 characters or fewer. Turn off **Summarize messages automatically** in **Settings → General** to return to manual summaries in email conversations with six or more messages.
 
@@ -37,6 +39,14 @@ The composer opens on the latest incoming email. If you started the conversation
 - Click the up arrow or press **⌘Return**. Your reply slides into the thread and you can start typing the next message immediately. Send becomes available again when delivery finishes.
 - Daybreak waits five seconds before sending. Click **Undo** beneath the reply or press **Z** outside a text field to restore the original draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window. If you’ve started another message, Undo saves that text separately in **Drafts & Documents** without recipients.
 - For attachments or to type addresses directly, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft once you make changes. Press Escape to close an untouched reply without saving a draft.
+
+### Clean up a draft
+
+Hover over the sparkles in the composer to see **Clean Up**. Click once to edit the draft with Codex CLI. Click again while it runs to cancel, or keep typing to discard the pending edit. When the revised text appears, click **Undo Cleanup** before making further edits to restore your original wording. Review the message before sending.
+
+Clean Up always uses Codex, even when your default assistant is Claude. Install Codex CLI and sign in with `codex login` in Terminal. Change the prompt or choose **Restore Default** in **Settings → Agents → Clean Up**. An empty prompt uses the default. You can specify the Codex executable in **Agents → Advanced**.
+
+### Suggest a reply
 
 For an eligible customer email, choose **Suggest Reply** from the conversation menu and confirm the assistant. Daybreak provides the assistant with the customer exchange and your writing preferences. Private team messages, local notes and unsent drafts stay out of that prompt. The assistant may use a cloud service. For automatic suggestions, [run an agent on new mail](MCP.md#run-an-agent-on-new-mail). Set the tone for both and optionally enable style matching in **Settings → Agents → Writing preferences**. With style matching on, the agent may also see excerpts from up to three recent replies you sent directly to this person from the same account.
 

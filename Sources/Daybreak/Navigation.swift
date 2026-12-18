@@ -35,7 +35,6 @@ struct Route: Equatable {
     var page: Page = .inbox
     var scope: InboxScope?
     var expandedPriority = false
-    var expandedNotices = Set<String>()
     var thread: String?
     var query = ""
     var filters = InboxFilters()
@@ -160,9 +159,6 @@ extension Model {
             return
         }
         leaveNewMessage()
-        if let group = priorityNotices.first(where: { $0.value.contains { $0.id == id } }) {
-            route.expandedNotices.insert(group.key)
-        }
         if route.thread == id, let match {
             selectedMatch = match
             return

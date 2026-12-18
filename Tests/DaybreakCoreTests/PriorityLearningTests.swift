@@ -201,38 +201,6 @@ private func notice(
     }
 }
 
-@Test func priorityGroupsOnlyRelatedAuthenticatedNoticesAndKeepsEveryThread() {
-    var older = notice(1, subject: "Order 422 pending after 2 hours")
-    older.posts[0].mail?.authenticated = true
-    older.posts[0].date = now - 3600
-    var newer = notice(2, subject: "Order 422 pending after 4 hours")
-    newer.posts[0].mail?.authenticated = true
-    let other = notice(3, subject: "Order 422 completed")
-    let list = PriorityList([older, other, newer])
-    #expect(list.rows == [newer, other])
-    #expect(list.related[newer.id] == [older])
-    #expect(list.visible(limit: 1, expanded: []) == [newer])
-    #expect(list.visible(limit: 1, expanded: [newer.id]) == [newer, older])
-    for protect: (inout Item) -> Void in [
-        { $0.pinned = true }, { $0.priorityOverride = true }, { $0.draft = "My draft" },
-        { $0.mailAccount = "other@example.org" }, { $0.posts[0].mail?.authenticated = false },
-        {
-            $0.posts[0].mail?.hints = .init(
-                promoted: false, list: false, automated: true, important: false, starred: true)
-        },
-        { $0.posts.insert(Post("Me", "Checking", mine: true), at: 0) },
-        { $0.mailSignals?.kind = .other }, { $0.title = "Order 422 failed after 4 hours" },
-    ] {
-        var copy = newer
-        protect(&copy)
-        #expect(PriorityList([older, copy]).rows.count == 2)
-    }
-    var signup = newer
-    signup.title = "Registration for one@example.org"
-    older.title = "Registration for two@example.org"
-    #expect(PriorityList([signup, older]).rows.count == 1)
-}
-
 @Test func repeatedFeedbackLowersSimilarAutomatedRequestsWithoutHidingWork() {
     var db = Inbox()
     db.items = (1...4).map { id in

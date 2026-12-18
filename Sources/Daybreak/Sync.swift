@@ -477,10 +477,8 @@ extension Model {
             merge(incoming)
             return
         }
-        var mailbox = batch.mailbox
-        guard let current = db.mailbox(for: mailbox.id), current.email == mailbox.email else { return }
-        // Permission can change while the request is in flight.
-        mailbox.localAutomationOnly = current.localAutomationOnly
+        let mailbox = batch.mailbox
+        guard db.mailbox(for: mailbox.id)?.email == mailbox.email else { return }
         db.updateMailbox(mailbox)
         mergeMail(batch.items, arrivals: batch.arrivals, initial: batch.initial)
     }

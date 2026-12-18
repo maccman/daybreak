@@ -27,6 +27,10 @@ package final class Persistence {
             do { state = try decoder.decode(Inbox.self, from: packed) } catch DecodingError.dataCorrupted {
                 state = try decoder.decode(Inbox.self, from: RetiredServices.migrate(packed))
             }
+            for i in state.mailboxes.indices where state.mailboxes[i].localAutomationOnly {
+                state.preferences.migrateRestrictedMailbox(state.mailboxes[i].id)
+                state.mailboxes[i].localAutomationOnly = false
+            }
             state.preferences.autoDraft = false
             if state.preferences.refreshMinutes != 0 { state.preferences.refreshSchedule = .automatic }
             state.preferences.slackSearch = ""

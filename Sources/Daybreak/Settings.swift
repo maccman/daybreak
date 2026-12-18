@@ -7,7 +7,7 @@ extension Source {
     var guidance: String {
         switch self {
         case .gmail:
-            "Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It syncs the last 30 days of Inbox and Sent in the background. For more history, choose Load Earlier Mail in Search. AI triage is optional."
+            "Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It syncs the last 30 days of Inbox and Sent in the background. For more history, choose Load Earlier Mail in Search."
         case .github:
             "Use a classic personal access token with notifications. Access to private issues and comments requires repo. For public repositories, use public_repo to comment."
         default: "Install and sign in from Terminal, then check the path in Settings."
@@ -41,19 +41,8 @@ struct Connections: View {
     @State private var selected: Setup?
     @State private var removing: Connection?
     @State private var openingInbox = false
-    @State private var accountInfo = false
-    private let accessWidth: CGFloat = 130
+    @State private var showingPhotoInfo = false
     @Environment(\.dismiss) private var dismiss
-
-    func externalAutomation(for connection: Connection) -> Binding<Bool> {
-        Binding(
-            get: { m.db.mailbox(for: connection)?.localAutomationOnly == false },
-            set: { enabled in
-                guard let box = m.db.mailbox(for: connection) else { return }
-                m.db.setLocalAutomationOnly(!enabled, for: connection)
-                if !enabled { m.decisions.cancel(source: .gmail, account: box.email, externalOnly: true) }
-            })
-    }
 
     private func row(_ connection: Connection) -> some View {
         let source = connection.source
@@ -94,11 +83,6 @@ struct Connections: View {
             if m.syncing.contains(connection) || book?.loading == true {
                 ProgressView().controlSize(.small)
             }
-            if let account {
-                Toggle("MCP access and cloud triage for \(account)", isOn: externalAutomation(for: connection))
-                    .labelsHidden().frame(width: accessWidth)
-                    .help("Use the permissions set in Agents and the cloud provider selected in Triage.")
-            }
             Menu("Manage") {
                 if !m.paused(connection) {
                     Button(m.keychainRequired.contains(connection) ? "Allow Access…" : "Sync Now") {
@@ -131,13 +115,8 @@ struct Connections: View {
         }.padding(.vertical, 3)
     }
 
-    private var accountDetails: some View {
+    private var photoInfo: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("MCP & cloud triage").font(.headline)
-            Text(
-                "Apps can use this mailbox through MCP with the permissions you set in Agents. Cloud triage sends excerpts to your provider. On-device sorting works either way."
-            )
-            Divider()
             Text("Sender photos").font(.headline)
             if !m.restoringGmail
                 && m.db.activeMailboxes.contains(where: {
@@ -168,22 +147,15 @@ struct Connections: View {
                     Label("Add Account", systemImage: "plus")
                 }.fixedSize()
             } header: {
-                HStack(spacing: 12) {
-                    HStack(spacing: 6) {
-                        Text("Accounts")
-                        if !m.db.mailboxes.isEmpty {
-                            Button("About mailbox access and sender photos", systemImage: "info.circle") {
-                                accountInfo = true
-                            }
-                            .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-                            .help("About mailbox access and sender photos")
-                            .popover(isPresented: $accountInfo) { accountDetails }
-                        }
-                    }
-                    Spacer()
+                HStack(spacing: 6) {
+                    Text("Accounts")
                     if !m.db.mailboxes.isEmpty {
-                        Text("MCP & cloud triage").frame(width: accessWidth)
-                        Color.clear.frame(width: 92, height: 1)
+                        Button("About sender photos", systemImage: "info.circle") {
+                            showingPhotoInfo = true
+                        }
+                        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                        .help("About sender photos")
+                        .popover(isPresented: $showingPhotoInfo) { photoInfo }
                     }
                 }
             }
@@ -247,10 +219,17 @@ struct AccountSheet: View {
             }
             if source == .gmail {
                 if reconnecting == nil, !m.db.mailboxes.isEmpty {
-                    Text(
-                        "Mail from this account will appear in the same inbox. MCP access and cloud triage are off by default."
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
+                    let preferences = m.db.preferences
+                    if preferences.triageSources?.contains(.gmail) == true,
+                        let provider = preferences.triage.cloudRecipient
+                    {
+                        Text(
+                            "Mail will appear in the same inbox. For triage, \(provider) will receive excerpts of new incoming mail from this account."
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Mail from this account will appear in the same inbox.")
+                    }
                 }
                 if google {
                     Text(

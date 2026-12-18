@@ -209,6 +209,7 @@ package struct Preferences: Codable, Sendable {
     // Older builds require this key to decode preferences.
     private var welcomeDismissed = true
     package var voice = ""
+    package var cleanupPrompt: String?
     // Older builds require this key. It is cleared on load and never enables a hook.
     var autoDraft: Bool? = false
     package var learnVoice = false
@@ -251,6 +252,14 @@ package struct Preferences: Codable, Sendable {
     // Earlier builds only submitted Gmail after a keyword filter. With that
     // filter removed, require a fresh Gmail opt-in for each cloud provider.
     private var cloudGmailConsent: TriageEngine?
+
+    // The old Connections switch could mask a saved MCP grant. Retiring it must
+    // neither revive that grant nor extend cloud consent to an excluded mailbox.
+    mutating func migrateRestrictedMailbox(_ connection: Connection) {
+        mcpAccess?[connection.key] = nil
+        messageHooks?[connection.key] = nil
+        cloudGmailConsent = nil
+    }
 
     private var selectedSources: Set<Source>? {
         switch triage {

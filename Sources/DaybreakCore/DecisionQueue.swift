@@ -189,13 +189,12 @@ import Observation
         startAvailable()
     }
 
-    package func cancel(source: Source? = nil, account: String? = nil, externalOnly: Bool = false) {
+    package func cancel(source: Source? = nil, account: String? = nil) {
         func matches(_ input: DecisionInput) -> Bool {
             (source == nil || source == (input.source.agent ? .local : input.source))
                 && (account == nil || account == input.account)
-                && (!externalOnly || !input.engine.runsOnMac)
         }
-        if !externalOnly && account == nil && (source == nil || source == .gmail) { existingMail = nil }
+        if account == nil && (source == nil || source == .gmail) { existingMail = nil }
         cancelMatching(matches)
     }
 

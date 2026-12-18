@@ -6,11 +6,9 @@ Daybreak can classify incoming agent notifications and messages from Gmail and G
 
 **Priority** opens by default when you connect Gmail. Daybreak starts with the 20 newest Inbox conversations and every starred Inbox conversation, then fills in the last 30 days of Inbox and Sent. **All** shows every active conversation in time order. Search includes Promotions, Hidden and Archive.
 
-Priority shows up to 12 rows by default. An important reply can appear even when nobody needs to act. Routine reminders can stay in All. Use **Not Priority** to remove a conversation from this view. Most Gmail conversations age out after seven days. Pins, stars, drafts, returned snoozes and manual choices can stay longer.
+Priority shows up to 12 conversations by default, each on its own row. An important reply can appear even when nobody needs to act. Routine reminders can stay in All. Use **Not Priority** to remove a conversation from this view. Most Gmail conversations age out after seven days. Pins, stars, drafts, returned snoozes and manual choices can stay longer.
 
 Daybreak ranks recent reviewed mail, including imports, using the model’s relevance score when available. Sender history and previous replies inform ranking on your Mac. Apple’s general information label alone cannot promote an imported message. Imported mail stays local unless you explicitly review it with a cloud provider.
-
-In ranked Priority, repeated automated notices from the same authenticated sender in the same mailbox can share a row. The newest notice appears at the group’s highest position. Expand the row to see the rest. Reading, replying, archiving or correcting one conversation leaves the others separate. Unread counts include each conversation. Choose **Most recent** or **All** to see individual rows.
 
 New mail starts in the inbox unless a rule, an assigned request or your own activity takes precedence. Before AI review, Gmail categories, list headers and unsubscribe links help keep automated messages out of Priority. You can find these active messages in **All**. Words in the subject or body cannot move mail to Hidden or flag it as urgent. Your own phrase rules still apply.
 
@@ -28,7 +26,7 @@ A Gmail star on any message keeps the conversation in Priority unless you move i
 
 When Gmail supplies an [`OTP-Token` header](https://datatracker.ietf.org/doc/draft-goto-otp-token/) or the earlier [`One-Time-Code` header](https://datatracker.ietf.org/doc/html/draft-wells-origin-bound-one-time-codes-00), Daybreak skips cloud triage for that message. It saves only a flag for the header. The header also prevents automatic cold outreach filtering. The original subject and body may still contain the code. Daybreak checks the subject and full message text for recognizable passcodes before sending an excerpt. It rechecks after login or credential lookup and before a retry. Detection can still miss sensitive messages.
 
-If Settings → Triage shows that Gmail triage is paused after an upgrade from a version with keyword filters, turn Gmail on again to resume. Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, kind of email, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions. For incoming Gmail, Gemini also scores whether the recipient would want this message in Priority. The extra question uses the same excerpt.
+Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, kind of email, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions. For incoming Gmail, Gemini also scores whether the recipient would want this message in Priority. The extra question uses the same excerpt.
 
 ### Priority learning
 
@@ -109,7 +107,11 @@ Use an up-to-date CLI. Automatic detection prefers the Codex executable bundled 
 
 ## Turn on individual sources
 
-Turn on the connected sources you want. When you connect a service for the first time, turn it on here even if you had selected it before connecting in an older version. To try it, enable **Agent notifications**, then choose **Settings → Agents → Advanced → Send Test Report to Inbox**. You can also send a fictional test from Terminal after installing the CLI in **Settings → Agents → Manage Skills**.
+Turn on the connected sources you want. When you connect a service for the first time, turn it on here even if you had selected it before connecting in an older version. **Gmail** covers all syncing mailboxes, including any you add later. MCP access in **Settings → Agents** is independent of triage.
+
+If an earlier version excluded a mailbox from cloud triage or used keyword filters, Daybreak pauses cloud and CLI triage for Gmail on upgrade. Turn **Gmail** back on to share new incoming mail across accounts. Mailboxes previously excluded from MCP stay off in **Agents**.
+
+To try triage with a notification, enable **Agent notifications**, then choose **Settings → Agents → Advanced → Send Test Report to Inbox**. You can also send a fictional test from Terminal after installing the CLI in **Settings → Agents → Manage Skills**.
 
 ```sh
 "$HOME/.local/bin/daybreak" notify \
