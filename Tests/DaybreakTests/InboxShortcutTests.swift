@@ -26,13 +26,69 @@ private final class ComposerWindow: NSWindow {
     }
 
     func pressReturn() throws {
+        try typeKey("\r", code: 36)
+    }
+
+    func typeKey(_ key: String, code: UInt16) throws {
         let event = try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: windowNumber,
-                context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
         // Route typing to this offscreen window without making it the app's key window.
         sendEvent(event)
     }
+}
+
+private struct SampleComposer: View {
+    @State var text: String
+    let selection: Binding<DraftSelection>
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        MessageEditor(placeholder: "Message", text: $text, selection: selection)
+            .focused($editing).onAppear { editing = true }
+    }
+}
+
+@Test @MainActor func typingBetweenWordsDoesNotReplayAnOldCaret() async throws {
+    _ = NSApplication.shared
+    let prefix = "We have "
+    let suffix = "the invoice.\nThanks!"
+    let text = prefix + suffix
+    // Let text refresh between keys while the parent still has the selection
+    // from the initial click. Replaying it would insert "tnes" instead of "sent".
+    var snapshot = DraftSelection()
+    snapshot.editor = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: prefix.count))
+    let window = ComposerWindow(hosting: SampleComposer(text: text, selection: .constant(snapshot)))
+    defer { window.close() }
+    let editor = try await window.focusedEditor()
+    editor.setSelectedRange(NSRange(location: prefix.utf16.count, length: 0))
+    var typed = prefix
+    for (letter, code) in [("s", 1), ("e", 14), ("n", 45), ("t", 17), (" ", 49)] {
+        try window.typeKey(letter, code: UInt16(code))
+        typed += letter
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(editor.selectedRange() == NSRange(location: typed.utf16.count, length: 0))
+    }
+    #expect(editor.string == typed + suffix)
+}
+
+@Test @MainActor func explicitCaretMovesAreConsumedAndManualSelectionsRemainReadable() {
+    let text = "Hi @anna there"
+    let handle = text.range(of: "@anna")!
+    var selection = DraftSelection()
+    let insertion = TextSelection(insertionPoint: handle.upperBound)
+    selection.value = insertion
+    #expect(selection.editor == insertion)
+    selection.editor = insertion
+    #expect(selection.editor == nil)
+    let highlight = TextSelection(range: handle)
+    selection.editor = highlight
+    selection.editor = nil
+    #expect(selection.value == highlight)
+    #expect(selection.editor == nil)
+    selection.value = nil
+    #expect(selection.value == nil)
 }
 
 @Test @MainActor func returnInAnInlineReplyInsertsBlankLinesWithoutSending() async throws {

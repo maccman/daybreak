@@ -11,7 +11,7 @@ struct ConversationView: View {
     @Bindable var m: Model
     let item: Item
     @State private var selection = ComposerSelection()
-    @State private var caret: TextSelection?
+    @State private var caret = DraftSelection()
     @State private var cleanup = ComposerCleanup()
     @State private var restoring: Audience?
     @State private var insertionOffset: Int?
@@ -294,7 +294,7 @@ struct ConversationView: View {
     private func switchTo(_ next: Audience) {
         cleanup.reset()
         issue = nil
-        caret = nil
+        caret.value = nil
         insertionOffset = nil
         m.recipientReview = nil
         restoring = initialText(for: next).isEmpty ? nil : next
@@ -374,7 +374,8 @@ struct ConversationView: View {
                 recipients: recipients, sending: outgoing != nil, review: { reviewRecipients(mode) }, select: switchTo,
                 cleanup: pending || recipients == nil
                     ? nil
-                    : CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: value, selection: $caret)
+                    : CleanupButton(
+                        cleanup: cleanup, preferences: m.db.preferences, text: value, selection: $caret.value)
             ) {
                 value.wrappedValue = Conversation.ownershipNote
                 writing = .team
@@ -412,7 +413,7 @@ struct ConversationView: View {
                 } else if writing == mode && outgoing == nil {
                     MentionPicker(
                         m: m, account: c.account, recipients: recipients.to + recipients.cc + recipients.bcc,
-                        conversation: c, teamOnly: team, text: value.wrappedValue, selection: caret
+                        conversation: c, teamOnly: team, text: value.wrappedValue, selection: caret.value
                     ) { person, text, insertion in
                         do {
                             guard let current = m.lookup(item.id), current == item else {
@@ -428,7 +429,7 @@ struct ConversationView: View {
                             }
                             selection.select(result.mode)
                             writing = result.mode
-                            caret = TextSelection(insertionPoint: insertion)
+                            caret.value = TextSelection(insertionPoint: insertion)
                         } catch { issue = error.localizedDescription }
                     }
                 }
@@ -504,7 +505,7 @@ struct ConversationView: View {
                     try m.queueSend(live.draft(for: mode), archive: archive)
                 }
                 selection.select(mode)
-                caret = nil
+                caret.value = nil
                 restoring = nil
                 writing = archive ? nil : mode
                 issue = nil

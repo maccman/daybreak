@@ -39,16 +39,41 @@ struct SendArrow: View {
     }
 }
 
+/// A selection reported by the editor is useful for mentions and requests,
+/// but feeding it back during a draft refresh can move the caret behind the
+/// character just typed. Only send explicit moves to the editor.
+struct DraftSelection {
+    private var observed: TextSelection?
+    private var requested: TextSelection?
+
+    var value: TextSelection? {
+        get { observed }
+        set {
+            observed = newValue
+            requested = newValue
+        }
+    }
+
+    var editor: TextSelection? {
+        get { requested }
+        set {
+            // SwiftUI can echo nil when the placement has been consumed.
+            if let newValue { observed = newValue }
+            requested = nil
+        }
+    }
+}
+
 /// Use a text editor so Return inserts a newline. Measure the trailing empty line
 /// too, then let the editor scroll once the composer reaches its line limit.
 struct MessageEditor: View {
     let placeholder: String
     let text: Binding<String>
-    var selection: Binding<TextSelection?>?
+    var selection: Binding<DraftSelection>?
     var lines = 1...6
 
     var body: some View {
-        let editor = selection.map { TextEditor(text: text, selection: $0) } ?? TextEditor(text: text)
+        let editor = selection.map { TextEditor(text: text, selection: $0.editor) } ?? TextEditor(text: text)
         Text(verbatim: text.wrappedValue + "\u{200B}")
             .lineLimit(lines).hidden().accessibilityHidden(true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,7 +98,7 @@ struct ComposeView: View {
     @State private var showCc = false
     @State private var showSubject = false
     @State private var editRecipients: Field?
-    @State private var selection: TextSelection?
+    @State private var selection = DraftSelection()
     @State private var cleanup = ComposerCleanup()
     @State private var sent = RecipientHistory()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -89,7 +114,7 @@ struct ComposeView: View {
 
     private func addRequest() {
         var title = ""
-        if let selection, case .selection(let range) = selection.indices {
+        if let selection = selection.value, case .selection(let range) = selection.indices {
             title = String(draft.text[range]).singleLine
         }
         let owner =
@@ -156,7 +181,7 @@ struct ComposeView: View {
             focus = draft.to.isEmpty ? .to : .body
             if focus == .body && !draft.text.isEmpty {
                 await Task.yield()
-                selection = TextSelection(insertionPoint: draft.text.endIndex)
+                selection.value = TextSelection(insertionPoint: draft.text.endIndex)
             }
         }
         .onChange(of: m.firstMessage?.nextDraftID) { cleanup.reset() }
@@ -246,12 +271,12 @@ struct ComposeView: View {
             MentionPicker(
                 m: m, account: draft.from, recipients: messageRecipients,
                 conversation: thread.map { m.db.conversation(for: $0) },
-                text: draft.text, selection: selection
+                text: draft.text, selection: selection.value
             ) { person, text, caret in
                 do {
                     try draft.addMention(person, people: m.db.people)
                     draft.text = text
-                    selection = TextSelection(insertionPoint: caret)
+                    selection.value = TextSelection(insertionPoint: caret)
                     focus = .body
                 } catch { warning = error.localizedDescription }
             }
@@ -301,7 +326,7 @@ struct ComposeView: View {
                     )
                     .focused($focus, equals: .body).lineSpacing(3)
                 }.textFieldStyle(.plain).padding(.vertical, 4)
-                CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: text, selection: $selection)
+                CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: text, selection: $selection.value)
                     .padding(.bottom, 2)
                 SendButton(help: "Send with Gmail", action: send) {
                     SendArrow(disabled: disabled)
@@ -345,7 +370,7 @@ struct ComposeView: View {
                     Color.sun
                 ).padding(.top, 10)
             }
-            TextEditor(text: $draft.text, selection: $selection)
+            TextEditor(text: $draft.text, selection: $selection.editor)
                 .mentionColors(
                     text: draft.text, recipients: messageRecipients,
                     people: draft.from.isEmpty ? Samples.members : m.db.people, focused: focus == .body
@@ -393,7 +418,8 @@ struct ComposeView: View {
                         Label("More", systemImage: "ellipsis.circle")
                     }.fixedSize()
                 }
-                CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: $draft.text, selection: $selection)
+                CleanupButton(
+                    cleanup: cleanup, preferences: m.db.preferences, text: $draft.text, selection: $selection.value)
                 Spacer()
                 if m.db.mailboxes.isEmpty { connectGmail }
                 SendButton(help: "Send with Gmail", action: send) { Text("Send") }
@@ -514,7 +540,7 @@ struct ComposeView: View {
             try m.queueSend(sending, archive: archive)
             if draft.thread == nil {
                 m.previewSendID = draft.id
-                selection = nil
+                selection.value = nil
                 focus = archive ? nil : .body
             }
             m.composing = nil
