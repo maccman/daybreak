@@ -116,23 +116,29 @@ struct ConversationView: View {
             ?? ReaderHistory(
                 posts: posts, unread: m.unreadRange(for: item)?.first,
                 showAll: searching || item.hasConversationDraft)
-        let earlier = searching ? 0 : window.earlier(in: posts)
+        let outgoing = m.outgoing(in: item)
+        let entries = c.readerEntries(outgoing: outgoing?.post)
+        let earlier = searching ? 0 : window.earlier(in: entries)
+        let start = showingEarlier ? 0 : earlier
         return VStack(spacing: 0) {
             ReaderBar(m: m, conversation: c, earlier: earlier, showingEarlier: $showingEarlier)
-            messages(c, window: window, earlier: earlier, searching: searching)
+            messages(
+                c, entries: entries, outgoing: outgoing, start: start,
+                messageStart: start == 0 ? 0 : window.earlier(in: posts), searching: searching)
         }
+        .onAppear { history = window }
     }
 
-    private func messages(_ c: Conversation, window: ReaderHistory, earlier: Int, searching: Bool) -> some View {
+    private func messages(
+        _ c: Conversation, entries: [ReaderEntry], outgoing: OutgoingMessage?, start: Int, messageStart: Int,
+        searching: Bool
+    ) -> some View {
         let search = m.readerSearch
         let current = search?.current.id
         let sender = m.searchPhrase.flatMap { item.matchingSender($0.text) }
-        let outgoing = m.outgoing(in: item)
         let unread = m.unreadRange(for: item)
         let status = outgoing.map { OutgoingStatus(m: m, outgoing: $0) }
-        let posts = outgoing.map { c.posts + [$0.post] } ?? c.posts
         let directNotes = c.directWorkNoteIDs
-        let start = showingEarlier ? 0 : earlier
         return ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
@@ -145,11 +151,14 @@ struct ConversationView: View {
                         }.padding(.horizontal, 12).padding(.vertical, 8).background(
                             Color.shell, in: .rect(cornerRadius: 9))
                     }
-                    ForEach(posts.enumerated().dropFirst(start), id: \.element.id) { i, post in
-                        let preview = i == c.posts.count
+                    ForEach(entries.enumerated().dropFirst(start), id: \.element.id) { i, entry in
+                        let post = entry.post
+                        let preview = entry.kind == .outgoing
+                        let previous = i == start ? nil : entries[i - 1]
                         let team = c.internalPost(post)
                         let direct = directNotes.contains(post.id)
-                        let newDay = i == start || !Calendar.current.isDate(posts[i - 1].date, inSameDayAs: post.date)
+                        let newDay =
+                            previous.map { !Calendar.current.isDate($0.post.date, inSameDayAs: post.date) } ?? true
                         if newDay {
                             HStack(spacing: 12) {
                                 line
@@ -157,13 +166,16 @@ struct ConversationView: View {
                                     .fixedSize()
                                 line
                             }.padding(.top, i == start ? 6 : 24)
-                        } else if !team && !direct && !c.internalPost(posts[i - 1])
-                            && !directNotes.contains(posts[i - 1].id)
+                        } else if let previous, entry.kind != .note, previous.kind != .note,
+                            !team && !direct && !c.internalPost(previous.post)
+                                && !directNotes.contains(previous.post.id)
                         {
                             line.padding(.leading, 44).padding(.top, 20)
                         }
-                        if unread?.first == post.id { UnreadDivider() }
-                        if team && !c.internalOnly {
+                        if entry.messageIndex != nil && unread?.first == post.id { UnreadDivider() }
+                        if entry.kind == .note {
+                            AgentNote(note: post, current: current)
+                        } else if team && !c.internalOnly {
                             TeamMessage(m: m, c: c, post: post, status: preview ? status : nil) {
                                 switchTo(.team)
                             }.searchTarget(.post(post.id), current: current)
@@ -172,10 +184,10 @@ struct ConversationView: View {
                         } else if team {
                             let person = c.contact(post)
                             let first =
-                                i == start || unread?.first == post.id || !c.groups(posts[i - 1], with: post)
+                                i == start || unread?.first == post.id || !c.groups(entries[i - 1].post, with: post)
                             let last =
-                                i + 1 == posts.count || unread?.first == posts[i + 1].id
-                                || !c.groups(post, with: posts[i + 1])
+                                i + 1 == entries.count || unread?.first == entries[i + 1].post.id
+                                || !c.groups(post, with: entries[i + 1].post)
                             ChatBubble(
                                 post: post, name: person?.name ?? post.author, agent: person?.kind == .agent,
                                 brandDomain: item.brandDomain(for: post), first: first, last: last,
@@ -195,9 +207,13 @@ struct ConversationView: View {
                                 m: m, item: item, post: post,
                                 canReply: outgoing?.message.intent?.audience != target
                                     && c.customer(for: target) != nil,
-                                changedAudience: !preview && c.audienceChanged(at: i),
+                                changedAudience: entry.messageIndex.map { c.audienceChanged(at: $0) } ?? false,
                                 directWorkNote: direct,
-                                forward: searching || preview ? nil : c.forwardDisclosure(at: i, startingAt: start),
+                                forward: searching
+                                    ? nil
+                                    : entry.messageIndex.flatMap {
+                                        c.forwardDisclosure(at: $0, startingAt: messageStart)
+                                    },
                                 mentions: Mention.sentHandles(
                                     in: post, people: item.sample ? Samples.members : m.db.people,
                                     teamCopies: preview ? outgoing?.message.bcc ?? [] : c.teamRecipients),
@@ -210,11 +226,10 @@ struct ConversationView: View {
                         }
                     }
                     .animation(reduceMotion || outgoing == nil ? nil : .messageArrival, value: outgoing?.post.id)
-                    AgentNotes(notes: item.notes, current: current)
                     if let draft = m.db.replyDraft(for: item), draft.id != m.posting {
                         Button("Continue saved email…") { m.compose(reply: item) }.padding(.top, 16)
                     }
-                    Color.clear.frame(height: item.notes.isEmpty ? 29 : 48).id("end")
+                    Color.clear.frame(height: entries.last?.kind == .note ? 48 : 29).id("end")
                 }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.top, 8).frame(
                     maxWidth: .infinity)
             }
@@ -222,10 +237,9 @@ struct ConversationView: View {
             .defaultScrollAnchor(.bottom, for: .alignment)
             .modifier(
                 ReadingPosition(
-                    reader: reader, posts: c.posts, searchMatch: current ?? sender.map { .post($0.id) },
+                    reader: reader, entries: entries, searchMatch: current ?? sender.map { .post($0.id) },
                     outgoingID: outgoing?.post.id)
             )
-            .onAppear { history = window }
             .onChange(of: showingEarlier) { _, _ in
                 reader.scrollTo("beginning", anchor: .top)
             }

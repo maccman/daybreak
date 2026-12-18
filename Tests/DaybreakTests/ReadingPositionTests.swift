@@ -81,7 +81,8 @@ func openAtBottomAndKeepTheReadersPlaceUntilTheySend(unread: Bool) async throws 
     #expect(scroll.contentInsets.bottom > 0)
 }
 
-@Test @MainActor func searchScrollsToEarlierHistoryThenTheNoteAboveTheComposer() async throws {
+@Test(arguments: [true, false]) @MainActor
+func searchScrollsToTheNoteAtItsChronologicalPosition(replyAfterNote: Bool) async throws {
     _ = NSApplication.shared
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let model = Model(folder: folder, summaries: SummaryQueue(available: { false }))
@@ -91,7 +92,8 @@ func openAtBottomAndKeepTheReadersPlaceUntilTheySend(unread: Bool) async throws 
     }
     var item = Samples.support()
     item.posts[1].text = String(repeating: "Follow-up from the team.\n", count: 38)
-    item.posts.append(Post("Blake", String(repeating: "Another question.\n", count: 36)))
+    let replyTime = item.notes[0].date.addingTimeInterval(replyAfterNote ? 300 : -30)
+    item.posts.append(Post("You", String(repeating: "My reply.\n", count: 36), at: replyTime, mine: true))
     model.db.items = [item]
     model.startSearch()
     model.route.query = "legal name"
@@ -127,8 +129,13 @@ func openAtBottomAndKeepTheReadersPlaceUntilTheySend(unread: Bool) async throws 
     #expect(gap > 400)
     let search = try #require(model.readerSearch)
     model.selectedMatch = search.adjacent(-1)
-    try await layout { abs(gap) <= 1 }
-    #expect(abs(gap) <= 1)
+    try await layout { top > finance + 100 }
+    #expect(top > finance + 100)
+    if replyAfterNote {
+        #expect(gap > 300)
+    } else {
+        #expect(abs(gap) <= 1)
+    }
     model.selectedMatch = search.current.id
     try await layout { abs(top - finance) <= 1 }
     #expect(abs(top - finance) <= 1)

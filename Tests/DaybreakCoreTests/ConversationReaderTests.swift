@@ -3,6 +3,43 @@ import Testing
 
 @testable import DaybreakCore
 
+@Test func privateNotePrecedesBothThePendingAndSentReply() throws {
+    let noteTime = try #require(ISO8601DateFormatter().date(from: "2026-12-18T09:10:00Z"))
+    var item = Samples.support(now: noteTime)
+    let audience = Audience.customer(postID: item.posts[3].id)
+    item.write("Here is the update.", for: audience)
+    let conversation = Conversation(item: item, linked: [], team: [])
+    let draft = try conversation.draft(for: audience)
+    var reply = try draft.outgoingPost()
+    reply.date = noteTime.addingTimeInterval(300)
+    let pending = conversation.readerEntries(outgoing: reply)
+    #expect(pending.suffix(2).map(\.kind) == [.note, .outgoing])
+    #expect(conversation.posts == item.posts)
+
+    reply.id = "gmail-sent"
+    item.posts.append(reply)
+    let sent = Conversation(item: item, linked: [], team: [])
+    #expect(sent.readerEntries().suffix(2).map(\.id) == [.note(item.notes[0].id), .post(reply.id)])
+    #expect(sent.visible(to: draft.to).last == reply)
+    #expect(!sent.visible(to: draft.to).contains(item.notes[0]))
+}
+
+@Test func notesInterleaveWithMessagesWithoutChangingTheirIndicesOrSearchTargets() throws {
+    var item = Samples.support()
+    let customer = item.posts[3]
+    let note = Post("Local agent", "Check invoice number", at: customer.date.addingTimeInterval(-60), id: customer.id)
+    item.notes.append(note)
+    let conversation = Conversation(item: item, linked: [], team: [])
+    let pending = Post("You", "Just sent", at: customer.date.addingTimeInterval(60), mine: true)
+    let entries = conversation.readerEntries(outgoing: pending)
+    #expect(
+        entries.map(\.kind) == [
+            .message(0), .message(1), .message(2), .note, .message(3), .outgoing, .message(4), .note,
+        ])
+    let hits = conversation.matches(try #require(SearchPhrase("invoice number")))
+    #expect(hits.map(\.id) == [.post(item.posts[2].id), .note(note.id), .post(customer.id), .note(item.notes[0].id)])
+}
+
 @Test func outgoingAvatarUsesOnlyASingleToRecipient() throws {
     var draft = MailDraft()
     draft.from = "me@example.org"
@@ -55,6 +92,18 @@ import Testing
     #expect(ReaderHistory(posts: posts, unread: "unknown", showAll: false).earlier(in: posts) == 0)
     #expect(ReaderHistory(posts: posts, unread: nil, showAll: true).earlier(in: posts) == 0)
     #expect(ReaderHistory(posts: Array(posts.prefix(5)), unread: nil, showAll: false).earlier(in: posts) == 0)
+}
+
+@Test func collapsedHistoryKeepsTheSameFirstEmailWhenNotesAreInterleaved() {
+    var item = Samples.support()
+    item.posts.append(Post("You", "Sent", at: item.notes[0].date.addingTimeInterval(300), mine: true))
+    item.notes.append(Post("Agent", "Earlier note", at: item.posts[1].date))
+    let window = ReaderHistory(posts: item.posts, unread: nil, showAll: false)
+    let entries = Conversation(item: item, linked: [], team: []).readerEntries()
+    #expect(window.earlier(in: item.posts) == 3)
+    #expect(window.earlier(in: entries) == 4)
+    #expect(
+        entries.dropFirst(window.earlier(in: entries)).map(\.kind) == [.message(3), .message(4), .note, .message(5)])
 }
 
 private func forwarded(

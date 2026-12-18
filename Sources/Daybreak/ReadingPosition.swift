@@ -31,7 +31,7 @@ struct UnreadDivider: View {
 /// Respect a reader who has scrolled back. The button sits just above the pinned composer.
 struct ReadingPosition: ViewModifier {
     let reader: ScrollViewProxy
-    let posts: [Post]
+    let entries: [ReaderEntry]
     var searchMatch: MessageMatch.ID?
     var outgoingID: String?
     @State private var following = true
@@ -75,11 +75,11 @@ struct ReadingPosition: ViewModifier {
                 following = new.nearBottom
                 if new.nearBottom { additions = 0 }
             }
-            .onChange(of: posts.map(\.id)) { old, new in
-                guard let last = posts.last, old.last != last.id, last.id != outgoingID, new.count > old.count else {
-                    return
-                }
-                if searchMatch == nil && (following || last.mine) {
+            .onChange(of: entries.map(\.id)) { old, new in
+                guard let last = entries.last, old.last != last.id, last.id != outgoingID.map(MessageMatch.ID.post),
+                    new.count > old.count
+                else { return }
+                if searchMatch == nil && (following || last.post.mine) {
                     reader.scrollTo("end", anchor: .bottom)
                 } else {
                     additions += new.count - old.count
