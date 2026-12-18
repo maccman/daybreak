@@ -1,9 +1,21 @@
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 
 @testable import Rocket
 @testable import RocketCore
+
+@Test @MainActor func sidebarTintRoundTripsPickerColorsAsOpaqueSRGB() {
+    var tint = SidebarTint(rawValue: 0)
+    tint.color = Color(.sRGB, red: 1, green: 0.5, blue: 0)
+    #expect(tint.rawValue == 0xff8000)
+
+    for rgb in [0x000000, 0xffffff, 0x8068ff, 0x10ae85] {
+        tint.color = SidebarTint(rawValue: rgb).color
+        #expect(tint.rawValue == rgb)
+    }
+}
 
 /// Deliberately returns a result even when the caller cancels the task.
 @MainActor private final class Pause {

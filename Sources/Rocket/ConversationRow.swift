@@ -102,10 +102,7 @@ struct ConversationRow: View {
     private var expanded: Bool {
         !avatarsOnly && !compact && !previewOnly && hit == nil && m.route.page != .search
     }
-    private var avatarSize: CGFloat {
-        if compact && !avatarsOnly { return 32 }
-        return expanded ? 46 : 44
-    }
+    private var avatarSize: CGFloat { compact && !avatarsOnly ? 32 : 44 }
     private static let actionWidth: CGFloat = 29
 
     private var date: Date { match?.date ?? last?.date ?? item.date }
@@ -184,7 +181,7 @@ struct ConversationRow: View {
 
     var body: some View {
         let preview = self.preview
-        let rowHeight: CGFloat = compact ? 55 : 66
+        let rowHeight: CGFloat = compact ? 55 : (preview == nil ? 66 : 76)
         Button {
             m.open(item.id, match: hit?.id)
         } label: {
@@ -215,7 +212,7 @@ struct ConversationRow: View {
                     } else {
                         content(preview: preview).padding(.leading, 10)
                     }
-                }.padding(.trailing, expanded ? 11 : 10).frame(minHeight: preview == nil ? rowHeight : 88)
+                }.padding(.trailing, expanded ? 11 : 10).frame(minHeight: rowHeight)
                     .contentShape(.rect).accessibilityHint(details)
             }
         }
@@ -235,7 +232,7 @@ struct ConversationRow: View {
         }
         .overlay(alignment: .topTrailing) {
             if showActions {
-                actions.padding(.top, preview == nil ? 3 : 9).padding(.trailing, 6)
+                actions.padding(.top, 3).padding(.trailing, 6)
             }
         }
         .onHover { hovering = $0 }
@@ -275,7 +272,7 @@ struct ConversationRow: View {
             let count = 2 + (canSnooze ? 1 : 0) + (m.priorityAction(item) == nil ? 0 : 1)
             Color.clear.frame(width: CGFloat(count) * Self.actionWidth, height: 1)
         } else {
-            Text(age).font(hit == nil ? .system(size: expanded ? 12.5 : 12) : .caption).fixedSize()
+            Text(age).font(hit == nil ? .system(size: 12) : .caption).fixedSize()
         }
     }
 
@@ -302,11 +299,10 @@ struct ConversationRow: View {
 
     private func content(preview: String?) -> some View {
         let subtitle = self.subtitle
-        let headingSize: CGFloat = compact ? 13 : 14
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(layout == .subject ? item.title : sender, highlighting: m.searchPhrase)
-                    .font(.system(size: expanded ? 15.5 : headingSize, weight: .semibold))
+                    .font(.system(size: compact ? 13 : 14, weight: .semibold))
                 if item.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
                 if let tags = item.tags, !tags.isEmpty {
                     Image(systemName: "tag").accessibilityLabel(tags.joined(separator: ", "))
@@ -322,11 +318,11 @@ struct ConversationRow: View {
             }.font(.caption).lineLimit(1)
             if expanded {
                 if !subtitle.isEmpty {
-                    Text(verbatim: subtitle).font(.system(size: 14, weight: .medium))
+                    Text(verbatim: subtitle).font(.system(size: 13, weight: .medium))
                         .lineLimit(1).help(subtitle)
                 }
                 if let preview {
-                    Text(verbatim: preview).font(.system(size: 14)).foregroundStyle(.primary.opacity(0.68)).lineLimit(1)
+                    Text(verbatim: preview).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.68)).lineLimit(1)
                 }
             } else {
                 Text(subtitle, highlighting: m.searchPhrase)

@@ -113,6 +113,7 @@ struct RocketApp: App {
 struct RootView: View {
     @Bindable var model: Model
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(SidebarMode.preference) private var sidebarMode: SidebarMode = .automatic
     @State private var narrow = false
     @State private var historyAccount: String?
@@ -200,6 +201,7 @@ struct RootView: View {
             }
             .navigationTitle("")
         }
+        .containerBackground(reduceTransparency ? Color.shell : Color.clear, for: .window)
         .frame(minWidth: 880, minHeight: 560)
         .onGeometryChange(for: Bool.self) {
             $0.size.width < 1000

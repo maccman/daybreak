@@ -1,5 +1,46 @@
 import SwiftUI
 
+struct SidebarAppearance: DynamicProperty {
+    @AppStorage("sidebarGradient") var usesGradient = false
+    @AppStorage("sidebarGradientColor") var tint = SidebarTint(rawValue: 0x8068ff)
+}
+
+/// Store the color separately so switching to Transparent keeps the last choice.
+struct SidebarTint: RawRepresentable, Equatable {
+    var rawValue: Int
+
+    var color: Color {
+        get {
+            Color(
+                .sRGB, red: Double(rawValue >> 16 & 255) / 255, green: Double(rawValue >> 8 & 255) / 255,
+                blue: Double(rawValue & 255) / 255)
+        }
+        set {
+            guard let rgb = NSColor(newValue).usingColorSpace(.sRGB) else { return }
+            func byte(_ value: CGFloat) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
+            rawValue = byte(rgb.redComponent) << 16 | byte(rgb.greenComponent) << 8 | byte(rgb.blueComponent)
+        }
+    }
+}
+
+struct SidebarBackgroundPicker: View {
+    private var appearance = SidebarAppearance()
+
+    var body: some View {
+        LabeledContent("Sidebar background") {
+            HStack(spacing: 10) {
+                Picker("Sidebar background", selection: appearance.$usesGradient) {
+                    Text("Transparent").tag(false)
+                    Text("Gradient").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                ColorPicker("Gradient color", selection: appearance.$tint.color, supportsOpacity: false)
+                    .labelsHidden().disabled(!appearance.usesGradient)
+                    .help("Choose the sidebar gradient color")
+            }
+        }
+    }
+}
+
 /// Preview the three stored appearance choices without changing the Mac’s appearance.
 struct AppearancePicker: View {
     @Binding var selection: String
