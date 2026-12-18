@@ -83,21 +83,13 @@ extension Inbox {
         guard mailbox(for: verified.email) == nil else {
             throw Problem("This Gmail account is already connected. Choose Manage → Reconnect to update it.")
         }
-        var added = verified
-        added.localAutomationOnly = !mailboxes.isEmpty
-        mailboxes.append(added)
-        return added
+        mailboxes.append(verified)
+        return verified
     }
 
     package mutating func updateMailbox(_ updated: Mailbox) {
         guard let i = mailboxes.firstIndex(where: { $0.id == updated.id && $0.email == updated.email }) else { return }
         mailboxes[i] = updated
-    }
-
-    package mutating func setLocalAutomationOnly(_ enabled: Bool, for connection: Connection) {
-        guard let i = mailboxes.firstIndex(where: { $0.id == connection }) else { return }
-        mailboxes[i].localAutomationOnly = enabled
-        if enabled { preferences.messageHooks?[connection.key] = nil }
     }
 
     package mutating func removeConnection(_ connection: Connection) {

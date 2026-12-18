@@ -11,7 +11,7 @@ extension Inbox {
 
     package var mcpAccounts: [String: MCPAccess] {
         var result = [String: MCPAccess]()
-        for box in activeMailboxes where !box.localAutomationOnly {
+        for box in activeMailboxes {
             result[box.id.key] = preferences.mcpAccess?[box.id.key]
         }
         if preferences.showSample {

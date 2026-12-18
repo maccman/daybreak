@@ -209,9 +209,6 @@ private let harness = #"""
         m.db.preferences.setPath("/changed", for: .codex)
         #expect(m.db.preferences.messageHooks?[box.id.key] == nil)
         m.db.preferences.messageHooks = config
-        m.db.setLocalAutomationOnly(true, for: box.id)
-        #expect(m.db.preferences.messageHooks?[box.id.key] == nil)
-        m.db.preferences.messageHooks = config
         m.db.removeConnection(box.id)
         #expect(m.db.preferences.messageHooks?[box.id.key] == nil)
     }

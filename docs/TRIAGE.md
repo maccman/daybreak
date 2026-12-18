@@ -28,7 +28,7 @@ A Gmail star on any message keeps the conversation in Priority unless you move i
 
 When Gmail supplies an [`OTP-Token` header](https://datatracker.ietf.org/doc/draft-goto-otp-token/) or the earlier [`One-Time-Code` header](https://datatracker.ietf.org/doc/html/draft-wells-origin-bound-one-time-codes-00), Daybreak skips cloud triage for that message. It saves only a flag for the header. The header also prevents automatic cold outreach filtering. The original subject and body may still contain the code. Daybreak checks the subject and full message text for recognizable passcodes before sending an excerpt. It rechecks after login or credential lookup and before a retry. Detection can still miss sensitive messages.
 
-If Settings → Triage shows that Gmail triage is paused after an upgrade from a version with keyword filters, turn Gmail on again to resume. Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, kind of email, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions. For incoming Gmail, Gemini also scores whether the recipient would want this message in Priority. The extra question uses the same excerpt.
+Gemini Decision 2, OpenAI Decisions and Jev each assess attention, category, kind of email, automation, consequences of missing a message, direct requests and substantive answers in one call. The CLI options use the same questions. For incoming Gmail, Gemini also scores whether the recipient would want this message in Priority. The extra question uses the same excerpt.
 
 ### Priority learning
 
@@ -109,7 +109,11 @@ Use an up-to-date CLI. Automatic detection prefers the Codex executable bundled 
 
 ## Turn on individual sources
 
-Turn on the connected sources you want. When you connect a service for the first time, turn it on here even if you had selected it before connecting in an older version. To try it, enable **Agent notifications**, then choose **Settings → Agents → Advanced → Send Test Report to Inbox**. You can also send a fictional test from Terminal after installing the CLI in **Settings → Agents → Manage Skills**.
+Turn on the connected sources you want. When you connect a service for the first time, turn it on here even if you had selected it before connecting in an older version. **Gmail** covers all syncing mailboxes, including any you add later. MCP access in **Settings → Agents** is independent of triage.
+
+If an earlier version excluded a mailbox from cloud triage or used keyword filters, Daybreak pauses cloud and CLI triage for Gmail on upgrade. Turn **Gmail** back on to share new mail across accounts. Enable **Find follow-ups in sent mail** separately to include new sent mail. Mailboxes previously excluded from MCP stay off in **Agents**.
+
+To try triage with a notification, enable **Agent notifications**, then choose **Settings → Agents → Advanced → Send Test Report to Inbox**. You can also send a fictional test from Terminal after installing the CLI in **Settings → Agents → Manage Skills**.
 
 ```sh
 "$HOME/.local/bin/daybreak" notify \

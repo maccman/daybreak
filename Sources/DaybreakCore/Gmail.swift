@@ -227,7 +227,6 @@ extension Service {
     {
         let previous = previous?.withoutAutomaticHistory(known: known)
         var mailbox = profile
-        mailbox.localAutomationOnly = previous?.localAutomationOnly ?? false
         mailbox.starredInboxListed = previous?.starredInboxListed
         mailbox.recentHistory = previous?.recentHistory
         mailbox.recoveryStart = previous?.recoveryStart
