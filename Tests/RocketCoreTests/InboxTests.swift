@@ -53,14 +53,12 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     inbox.merge([first])
     inbox.items[0].bucket = .closed
     inbox.items[0].draft = "Keep this"
-    inbox.items[0].document = "Project plan"
     inbox.items[0].notes = [Post("Claude", "private")]
     #expect(inbox.merge([first]).isEmpty)
     #expect(inbox.items[0].bucket == .closed)
     #expect(inbox.merge([mail("Another question?", "b")]) == ["thread"])
     #expect(inbox.items[0].inInbox && inbox.items[0].isPriority(at: .now))
     #expect(inbox.items[0].draft == "Keep this")
-    #expect(inbox.items[0].document == "Project plan")
     #expect(inbox.items[0].notes.first?.text == "private")
     #expect(inbox.merge([first]).isEmpty)
     #expect(inbox.items.count == 1)
@@ -183,15 +181,36 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     #expect(try store.reports().values.first?.id == item.id)
 }
 
-@Test func documentIsIndependentOfReply() {
+@Test(arguments: [true, false])
+func legacyDocumentUpgradesOnceWithoutChangingTheReply(hasContent: Bool) throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("inbox.sqlite")
     var inbox = Inbox()
     inbox.merge([mail("Can you draft a memo?")])
     inbox.items[0].draft = "Here is the proposal."
-    inbox.items[0].document = "# Memo\nPrivate work in progress"
-    inbox.merge([mail("Follow-up", "two")])
-    #expect(inbox.filtered(search: "memo private").count == 1)
-    #expect(!inbox.items[0].markdown.contains("Private work"))
-    #expect(inbox.items[0].draft == "Here is the proposal.")
+    inbox.items[0].notes = [Post("You", "Earlier note")]
+    try Persistence(url: file).save(inbox)
+    let db = try Database(file)
+    let data = try #require(db.query("SELECT data FROM threads").first)
+    var row = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let text = hasContent ? "# Memo\nPrivate work in progress" : "# \(inbox.items[0].title)\n\n"
+    row["document"] = text
+    try db.write("UPDATE threads SET data=?", blob: JSONSerialization.data(withJSONObject: row))
+
+    let store = Persistence(url: file)
+    let restored = try store.load()
+    let item = try #require(restored.items.first)
+    let expected = hasContent ? ["Earlier note", text] : ["Earlier note"]
+    #expect(item.notes.map(\.text) == expected)
+    #expect(item.draft == inbox.items[0].draft && item.posts == inbox.items[0].posts)
+    #expect(item.markdown == inbox.items[0].markdown)
+    try store.save(restored)
+    #expect(try store.load().items == restored.items)
+    #expect(try store.search("Private").contains(item.id) == hasContent)
+    let saved = try #require(db.query("SELECT data FROM threads").first)
+    let cleaned = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+    #expect(cleaned["document"] == nil)
 }
 
 @Test func onlyExactReviewedTextAndDestinationMaySend() {

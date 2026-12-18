@@ -267,7 +267,7 @@ struct Sidebar: View {
                     destination(.updates, "bell")
                     destination(.promotions, "tag")
                     Divider()
-                    destination(.workspace, "doc.text")
+                    destination(.drafts, "doc.text")
                     destination(.people, "person.2")
                 } label: {
                     Text(m.route.page.rawValue).font(.system(size: 19, weight: .bold))
@@ -518,7 +518,7 @@ private struct DraftRow: View {
             .help("Draft · " + title).accessibilityLabel("Draft · " + title)
             .contextMenu {
                 Button("New Message") { m.compose() }
-                Button("Manage Drafts…") { m.showMailboxPage(.workspace) }
+                Button("Manage Drafts…") { m.showMailboxPage(.drafts) }
             }
     }
 }

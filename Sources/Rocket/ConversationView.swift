@@ -11,7 +11,6 @@ struct ConversationView: View {
     let m: Model
     let item: Item
     @State private var replyTarget: Audience?
-    @State private var document = false
     @State private var expanded = false
     @State private var history: ReaderHistory?
     @State private var showingEarlier = false
@@ -42,9 +41,6 @@ struct ConversationView: View {
                         if item.inInbox {
                             Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) }
                         }
-                        Button(item.document == nil ? "New Workspace Document…" : "Edit Workspace Document…") {
-                            document = true
-                        }
                         if !item.sample {
                             if conversation.forwardableEmail != nil {
                                 Button("Forward Latest Email…") { m.forwardEmail(item) }
@@ -72,7 +68,6 @@ struct ConversationView: View {
 
                 }
             }
-            .sheet(isPresented: $document) { DocumentEditor(m: m, item: item) }
     }
 
     private func timeline(_ c: Conversation) -> some View {

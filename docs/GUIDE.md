@@ -68,11 +68,11 @@ Click an attachment or focus it and press **Space** for Quick Look. Drag it to F
 
 Press **R** to reply or **T** to write to your team. Check the recipients before you send. [How to switch between a customer reply and a team discussion](CONVERSATIONS.md#write-to-the-right-audience)
 
-Rocket holds the message on this Mac for five seconds. Click **Undo** to resume editing. Closing the main window or quitting during the countdown leaves an unsent draft. Rocket keeps local drafts and uncertain deliveries in **Drafts & Documents**. Choose **Check Sent** before attempting to send again. [Gmail setup and directory format](CONNECTIONS.md)
+Rocket holds the message on this Mac for five seconds. Click **Undo** to resume editing. Closing the main window or quitting during the countdown leaves an unsent draft. Rocket keeps local drafts and uncertain deliveries in **Drafts**. Choose **Check Sent** before attempting to send again. [Gmail setup and directory format](CONNECTIONS.md)
 
 ## Write a new message
 
-Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts & Documents** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top. Click a recipient to edit the address or add someone else. Start typing at the bottom. Rocket previews a subject from your first line. Click it to change it, or use **+** to add a subject, Cc or attachments. Check the recipients and files, then click the up arrow or press **⌘Return**.
+Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top. Click a recipient to edit the address or add someone else. Start typing at the bottom. Rocket previews a subject from your first line. Click it to change it, or use **+** to add a subject, Cc or attachments. Check the recipients and files, then click the up arrow or press **⌘Return**.
 
 ### Attach files
 
@@ -123,8 +123,7 @@ Claude Code and Codex may send messages to a cloud provider. [What Rocket includ
 
 - **Clean up a draft.** Click the sparkles in the composer to edit your text with Codex CLI. Click the undo arrow to restore the original. Edit the prompt in **Settings → Agents → Clean Up**.
 - **Review suggested replies.** [Run an agent on new mail](MCP.md#run-an-agent-on-new-mail) to get automatic suggestions in the Gmail reply composer. Set your tone and optional style matching in **Settings → Agents → Writing preferences**. Only you can send.
-- **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
-- **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
+- **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Private notes stay out of this export.
 - **Talk to an agent.** Press **⇧⌘N** to start a conversation with Claude Code or Codex in Inbox. The CLI may use a cloud service.
 
 ## Connect an agent
@@ -200,11 +199,11 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⇧⌘F | Send the current search to Gmail from Search or Quick Lookup → All |
 | ⌃⌘S / ⌘R | Toggle the avatar sidebar / sync |
 | ⌘1 / ⌘2 / ⌘3 | Priority / All / Archive |
-| ⌘4 / ⌘5 | Connections / Drafts & Documents |
+| ⌘4 / ⌘5 | Connections / Drafts |
 | ⌘7 / ⌘8 / ⌘9 | Newsletters / Updates / Promotions |
 | ⇧⌘N / ⌘, | New agent conversation / Settings |
 
-Press **⌘Z** repeatedly to undo up to 30 recent actions in this session. This includes moves, snoozes, read status, pins, Priority corrections, discarded drafts, workspace documents and contact changes.
+Press **⌘Z** repeatedly to undo up to 30 recent actions in this session. This includes moves, snoozes, read status, pins, Priority corrections, discarded drafts and contact changes.
 
 For five seconds after Send, **⌘Z** cancels the send from the empty message field. Once you start typing the next message, **⌘Z** undoes text edits. You can still click **Undo** on the pending message during the countdown.
 

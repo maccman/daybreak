@@ -3,7 +3,7 @@ import RocketCore
 
 enum Page: String, Hashable {
     case inbox = "Inbox"
-    case workspace = "Drafts & Documents"
+    case drafts = "Drafts"
     case people = "People"
     case later = "Later"
     case hidden = "Hidden"
@@ -77,10 +77,10 @@ struct ListRequest: Equatable {
     }
 
     func includes(_ item: Item) -> Bool {
-        if item.historyOnly == true && page != .search && page != .workspace { return false }
+        if item.historyOnly == true && page != .search && page != .drafts { return false }
         return switch page {
         case .inbox: item.inInbox  // Inbox.filtered applies Priority membership and ranking together.
-        case .workspace: item.hasConversationDraft || !item.draft.isEmpty || item.document != nil
+        case .drafts: item.hasConversationDraft || !item.draft.isEmpty
         case .newsletters: item.mailKind == .newsletter
         case .updates: item.mailKind == .update
         case .promotions: item.mailKind == .promotion
@@ -273,7 +273,7 @@ extension Model {
             \.historyOnly, \.priorityOverride, \.pinned, \.unread
         ) { $0.move(to: bucket, until: until) }
         if advance {
-            // Search refreshes asynchronously. Search and the workspace can still include the moved thread.
+            // Search refreshes asynchronously. Search and Drafts can still include the moved thread.
             let candidates = searchRequest == nil ? rows : list
             let next = candidates.dropFirst(pos).first { $0.id != item.id } ?? candidates.prefix(pos).last
             if route.thread == item.id, let next {

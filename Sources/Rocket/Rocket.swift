@@ -78,8 +78,8 @@ struct RocketApp: App {
                 Button("Updates") { model.showMailboxPage(.updates) }.keyboardShortcut(Shortcut.updates.binding)
                 Button("Promotions") { model.showMailboxPage(.promotions) }.keyboardShortcut(
                     Shortcut.promotions.binding)
-                Button(Page.workspace.rawValue) { model.showMailboxPage(.workspace) }.keyboardShortcut(
-                    Shortcut.workspace.binding)
+                Button(Page.drafts.rawValue) { model.showMailboxPage(.drafts) }.keyboardShortcut(
+                    Shortcut.drafts.binding)
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut(
                     Shortcut.connections.binding)
                 Divider()

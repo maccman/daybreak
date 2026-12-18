@@ -70,7 +70,7 @@ func undoReturnsToTheExactReplyAndKeepsTheTeamDraft(archive: Bool) async throws 
         #expect(preview.mail?.to == ["anna@pine.example"] && preview.mail?.cc == [])
         #expect(!model.db.conversation(for: item).internalPost(preview))
         #expect(try model.store.load().items.first?.posts == item.posts)
-        model.navigate(Route(page: .workspace))
+        model.navigate(Route(page: .drafts))
         #expect(!pending.outgoing.belongs(to: model.item))
         model.undoSend(pending.id)
         await pending.job.value

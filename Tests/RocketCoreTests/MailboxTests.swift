@@ -17,7 +17,6 @@ private func temp() throws -> URL {
     var state = Inbox()
     state.items = Samples.make()
     state.items[0].notes = [Post("Assistant", "UniquePrivatePhrase")]
-    state.items[0].document = "My work"
     state.items[0].draft = "Draft"
     state.items[0].pinned = true
     state.rules = [Rule(.gmail, phrase: "invoice", bucket: .needs)]

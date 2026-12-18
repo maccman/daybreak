@@ -730,7 +730,6 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         }
         let before = try #require(m.lookup(first.id))
         m.discardReply(before)
-        m.setDocument(before, to: "Document")
         m.change(before, \.tags, to: ["Red"], notice: "Tag removed")
         let rule = Rule(before.source, phrase: "Total", bucket: .needs)
         m.addRule(rule)
@@ -738,8 +737,7 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         #expect(!m.db.rules.contains(rule))
         #expect(m.press("z", flags: .command))
         #expect(m.lookup(first.id)?.tags == before.tags)
-        #expect(m.lookup(first.id)?.document == "Document")
-        #expect(m.press("z", flags: .command))
+        #expect(m.lookup(first.id)?.draft.isEmpty == true)
         #expect(m.press("z", flags: .command))
         #expect(m.lookup(first.id) == before)
         m.discardReply(before)
@@ -758,7 +756,7 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         var draft = MailDraft()
         draft.text = "Keep me"
         draft.files = [MailFile(name: "example.txt", data: Data("Example".utf8))]
-        m.showMailboxPage(.workspace)
+        m.showMailboxPage(.drafts)
         m.db.keep(draft)
         m.discardDraft(draft)
         #expect(m.db.drafts.isEmpty)
@@ -814,19 +812,21 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
     }
 }
 
-@Test @MainActor func commandZRestoresDocumentsFromTheWorkspace() async throws {
+@Test @MainActor func commandZRestoresAReplyInDrafts() async throws {
     try await withInbox { m in
-        let row = try #require(m.rows.first { $0.document == nil })
+        let row = try #require(m.rows.first { !$0.hasConversationDraft && $0.draft.isEmpty })
         m.selection = row.id
         #expect(!m.press("s"))
-        m.setDocument(row, to: "Meeting notes")
-        m.showMailboxPage(.workspace)
-        let saved = try #require(m.rows.first { $0.id == row.id && $0.document == "Meeting notes" })
-        m.setDocument(saved, to: nil)
+        m.edit(row.id) { $0.notes = [Post("You", "Meeting notes")] }
+        #expect(DestinationCommand.drafts.label(compact: false) == "Drafts")
+        #expect(DestinationCommand.drafts.keys == ["⌘", "5"])
+        m.showMailboxPage(.drafts)
+        #expect(m.rows.allSatisfy { $0.id != row.id })
+        m.write("See you tomorrow", for: row.id)
+        let saved = try #require(m.rows.first { $0.id == row.id })
+        m.discardReply(saved)
         #expect(m.rows.allSatisfy { $0.id != row.id })
         #expect(m.press("z", flags: .command))
-        #expect(m.route.page == .workspace && m.lookup(row.id) == saved)
-        #expect(m.press("z", flags: .command))
-        #expect(m.route.page == .inbox && m.lookup(row.id) == row)
+        #expect(m.route.page == .drafts && m.rows.contains(saved))
     }
 }

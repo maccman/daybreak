@@ -268,7 +268,7 @@ struct StoredThread: Codable {
     let item: Item
     let needsRewrite: Bool
     private enum LegacyKey: String, CodingKey {
-        case saved, privateAsks, manualFollowUp, ignoredSuggestion, followUpRevision, sentReviewRevision
+        case saved, document, privateAsks, manualFollowUp, ignoredSuggestion, followUpRevision, sentReviewRevision
     }
 
     init(item: Item) {
@@ -280,6 +280,11 @@ struct StoredThread: Codable {
         var item = try Item(from: decoder)
         let legacy = try decoder.container(keyedBy: LegacyKey.self)
         // Preserve user-written text as local notes, separate from the email and any shared requests.
+        if let text = try legacy.decodeIfPresent(String.self, forKey: .document),
+            !text.trimmed.isEmpty, text != "# \(item.title)\n\n"
+        {
+            item.notes.append(Post("You", text, at: item.date, id: "legacy-document:\(item.id)"))
+        }
         if let reminders = try legacy.decodeIfPresent([String: [Ask]].self, forKey: .privateAsks) {
             for key in reminders.keys.sorted() {
                 let date = item.posts.first { $0.id == key }?.date ?? item.date
@@ -293,7 +298,8 @@ struct StoredThread: Codable {
         if item.reason == "Following a team request" { item.reason = "Team request update" }
         if item.reason == "Tracking on this Mac" { item.reason = "Incoming email" }
         needsRewrite =
-            item.reason != oldReason || legacy.contains(.privateAsks) || legacy.contains(.manualFollowUp)
+            item.reason != oldReason || legacy.contains(.document) || legacy.contains(.privateAsks)
+            || legacy.contains(.manualFollowUp)
             || legacy.contains(.ignoredSuggestion) || legacy.contains(.followUpRevision)
             || legacy.contains(.sentReviewRevision)
         self.item = item

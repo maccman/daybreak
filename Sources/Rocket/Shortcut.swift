@@ -4,7 +4,7 @@ import SwiftUI
 /// The inbox monitor and focused controls decide when to handle the others.
 enum Shortcut: CaseIterable {
     case newMessage, newAgent, quickLookup, search, sync, toggleSidebar, back, forward, showKeys
-    case priority, all, archive, connections, workspace, newsletters, updates, promotions
+    case priority, all, archive, connections, drafts, newsletters, updates, promotions
 
     case archiveOrReopen, undo, undoKey, toggleRead, markRead, markUnread, changePriority, pin
     case snooze, customSnooze, hide, moveToInbox
@@ -29,7 +29,7 @@ enum Shortcut: CaseIterable {
         case .all: .init("2")
         case .archive: .init("3")
         case .connections: .init("4")
-        case .workspace: .init("5")
+        case .drafts: .init("5")
         case .newsletters: .init("7")
         case .updates: .init("8")
         case .promotions: .init("9")

@@ -78,9 +78,7 @@ extension Model {
                 let reading = route.thread == item.id
                 edit(item.id) {
                     let response = Post(source.rawValue, result)
-                    if purpose == .document && $0.document == nil && $0.revision == item.revision {
-                        $0.document = result
-                    } else if purpose == .draft && $0.draft == item.draft && $0.revision == item.revision {
+                    if purpose == .draft && $0.draft == item.draft && $0.revision == item.revision {
                         $0.draft = result
                         $0.draftedBy = source.rawValue
                     } else {

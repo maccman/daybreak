@@ -35,7 +35,7 @@ enum DestinationCommand: Hashable {
     case settings, sidebar, drafts, people, later, newsletters, updates, promotions, connections, newAgent
     func label(compact: Bool) -> String {
         switch self {
-        case .drafts: Page.workspace.rawValue
+        case .drafts: Page.drafts.rawValue
         case .people: "People"
         case .later: "Later"
         case .newsletters: "Newsletters"
@@ -69,7 +69,7 @@ enum DestinationCommand: Hashable {
         switch self {
         case .newAgent: Shortcut.newAgent.keycaps
         case .connections: Shortcut.connections.keycaps
-        case .drafts: Shortcut.workspace.keycaps
+        case .drafts: Shortcut.drafts.keycaps
         case .newsletters: Shortcut.newsletters.keycaps
         case .updates: Shortcut.updates.keycaps
         case .promotions: Shortcut.promotions.keycaps
@@ -311,7 +311,7 @@ extension Model {
             case .go(.archive): showMailboxPage(.archive)
             case .settings: showSettings(.general)
             case .sidebar: toggleSidebar += 1
-            case .drafts: showMailboxPage(.workspace)
+            case .drafts: showMailboxPage(.drafts)
             case .people: showMailboxPage(.people)
             case .later: showMailboxPage(.later)
             case .newsletters: showMailboxPage(.newsletters)

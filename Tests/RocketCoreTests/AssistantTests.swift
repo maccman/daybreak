@@ -69,7 +69,7 @@ private func notice(_ run: String, time: TimeInterval) throws -> Item {
     item.notes = [Post("Claude", "Private context")]
     #expect(item.posts == messages && item.text(for: target) == "Unsent customer email")
     #expect(item.text(for: .team) == "Unsent team post" && item.draft == "Full editor text")
-    for purpose in [Agent.Purpose.chat, .draft, .document] {
+    for purpose in [Agent.Purpose.chat, .draft] {
         let prompt = Agent.prompt(item: item, instruction: "Help", purpose: purpose, voice: "", examples: [])
         #expect(!prompt.contains("Private context"))
         #expect(prompt.contains("Full editor text") == (purpose == .draft))

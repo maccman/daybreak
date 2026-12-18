@@ -63,7 +63,6 @@ private struct SummaryPayload: Decodable {
     #expect(!original.text.contains("@"))
     item.notes = [Post("You", "Private note")]
     item.draft = "Draft"
-    item.document = "Work"
     item.pinned = true
     item.unread = false
     #expect(input(item) == original)

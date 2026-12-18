@@ -13,7 +13,7 @@ Send one message to a colleague and an agent. Each gets a clear question and can
 
 **Cancel request** sends the original group an explanation. Only the requester can publish those updates. Use **Answer** on an incoming request to respond to the requester. A recipient using another client can use Reply and keep the subject. If Gmail splits the conversation, check both threads for replies.
 
-Archive, snooze, rules, notes, the workspace document and saved drafts are personal. Archiving leaves shared requests open. Look in **All** for informational threads. A new request for your primary address takes priority over automated sorting. No delivery receipts, presence or chat service are required.
+Archive, snooze, rules, notes and saved drafts are personal. Archiving leaves shared requests open. Look in **All** for informational threads. A new request for your primary address takes priority over automated sorting. No delivery receipts, presence or chat service are required.
 
 ## What travels with a message
 

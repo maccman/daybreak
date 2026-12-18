@@ -103,7 +103,6 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var wake: Date?
     package var draft: String = ""
     package var draftedBy: String?
-    package var document: String?
     package var notes: [Post] = []
     package var pinned: Bool?
     // This belongs only to this revision. Never copy to a new reply.
@@ -113,7 +112,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var sample: Bool { destination == .sample }
     package var searchText: String {
         var text =
-            "\(sender) \(source.rawValue) \(title) \(context) \(draft) \(document ?? "") \(decision?.category.rawValue ?? "")"
+            "\(sender) \(source.rawValue) \(title) \(context) \(draft) \(decision?.category.rawValue ?? "")"
         for post in posts {
             if let from = post.mail?.from { text += " \(from)" }
         }
@@ -499,7 +498,6 @@ extension Item {
             }
             unread = old.unread || newUnread
         }
-        document = old.document
         draft = old.draft
         draftedBy = old.draftedBy
         notes = old.notes

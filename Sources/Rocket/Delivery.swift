@@ -145,7 +145,7 @@ extension Model {
         guard let pending = pendingSend, pending.id == id else { return }
         cancelPendingSend()
         if db.drafts.contains(where: { $0.id == pending.outgoing.nextDraftID }) {
-            notify("Next message saved in \(Page.workspace.rawValue)")
+            notify("Next message saved in \(Page.drafts.rawValue)")
         }
         if let intent = pending.message.intent {
             if route.thread != intent.root { open(intent.root) }
@@ -156,7 +156,7 @@ extension Model {
     }
 
     private func checkDelivery(_ message: MailDraft) throws {
-        guard db.canQueue(message) else { throw Problem("Check the pending delivery in \(Page.workspace.rawValue).") }
+        guard db.canQueue(message) else { throw Problem("Check the pending delivery in \(Page.drafts.rawValue).") }
     }
 
     private func validateSend(_ draft: MailDraft, message: MailDraft) throws {
@@ -194,7 +194,7 @@ extension Model {
             }
             save()
             if let delivering, db.drafts.contains(where: { $0.id == delivering.nextDraftID }) {
-                notify("Next message saved in \(Page.workspace.rawValue)")
+                notify("Next message saved in \(Page.drafts.rawValue)")
             } else if outgoing.archive {
                 if delivering?.reconciled != true { notify("Sent with Gmail · Archive pending sync") }
             } else if delivering?.belongs(to: item) != true && item?.posts.contains(where: frozen.matches) != true {
@@ -203,7 +203,7 @@ extension Model {
         } catch {
             self.error =
                 frozen.accepted == nil
-                ? "Delivery unconfirmed. Check Sent in \(Page.workspace.rawValue) before retrying.\n\(error.localizedDescription)"
+                ? "Delivery unconfirmed. Check Sent in \(Page.drafts.rawValue) before retrying.\n\(error.localizedDescription)"
                 : "Gmail accepted your message. Sync to see it in Sent."
         }
     }

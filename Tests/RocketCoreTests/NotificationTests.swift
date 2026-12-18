@@ -19,7 +19,7 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     #expect(inbox.receive([first, first]) == 1)
     inbox.items[0].bucket = .closed
     inbox.items[0].unread = false
-    inbox.items[0].document = "Keep me"
+    inbox.items[0].notes = [Post("You", "Keep me")]
     #expect(inbox.receive([first]) == 0)
     #expect(inbox.unreadNotifications == 0)
     #expect(inbox.items[0].bucket == .closed)
@@ -27,7 +27,7 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     let loaded = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(inbox))
     #expect(loaded.unreadNotifications == 1)
     #expect(loaded.items[0].bucket == .needs)
-    #expect(loaded.items[0].document == "Keep me")
+    #expect(loaded.items[0].notes == inbox.items[0].notes)
     #expect(loaded.items[0].posts.map(\.text) == ["Review 1", "Review 2"])
     #expect(loaded.filtered(search: "Earlier subject").map(\.id) == [second.id])
     #expect(loaded.items[0].title == "Ready")

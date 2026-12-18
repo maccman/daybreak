@@ -94,7 +94,6 @@ func customer(_ mailbox: Mailbox, thread: String = "same", title: String = "Invo
         var item = Samples.support()
         item.replyProposal = nil
         item.write("Unsent team message", for: .team)
-        item.document = "Private workspace"
         m.db.items = [item]
         m.db.preferences.mcpAccess = [Inbox.sampleAccount: .update]
         m.open(item.id)
@@ -103,7 +102,7 @@ func customer(_ mailbox: Mailbox, thread: String = "same", title: String = "Invo
         let posts = try #require(before["messages"] as? [Object])
         #expect(posts.count == 2)
         let text = String(describing: before)
-        for secret in ["Maya", "finance@", "Finance", "Unsent team message", "Private workspace", "revised PDF"] {
+        for secret in ["Maya", "finance@", "Finance", "Unsent team message", "revised PDF"] {
             #expect(!text.contains(secret))
         }
         let version = try #require(before["version"] as? String)

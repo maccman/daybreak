@@ -170,7 +170,7 @@ The first list includes eligible local conversations across folders, including A
 
 A message or linked discussion can change `message_version`. Tags, folder changes and suggestion status can bring a row back without new mail. Compare the saved message version to avoid reacting to your own edits. Each agent keeps its own cursor. Reopening the app or changing grants can reset the in-memory feed. On `reset: true`, process the returned first page as a rescan and compare saved versions.
 
-Reads use the messages visible to the latest incoming customer. Each message includes the sender, time, ID, direction and up to 12,000 UTF-8 bytes of readable text. Check `truncated` and `withheld` before relying on it. Rocket skips uncertain audience and passcode-header messages, withholds recognized login codes and folds some signatures and quotations. These heuristics cannot detect every secret. Team discussion, drafts, blind copy lists, attachment data, private notes and workspace documents stay out of tool results.
+Reads use the messages visible to the latest incoming customer. Each message includes the sender, time, ID, direction and up to 12,000 UTF-8 bytes of readable text. Check `truncated` and `withheld` before relying on it. Rocket skips uncertain audience and passcode-header messages, withholds recognized login codes and folds some signatures and quotations. These heuristics cannot detect every secret. Team discussion, drafts, blind copy lists, attachment data and private notes stay out of tool results.
 
 ### One local update
 
