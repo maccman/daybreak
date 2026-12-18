@@ -489,6 +489,15 @@ extension Item {
         draftRecipients = old.draftRecipients
         teamTo = old.teamTo
         lastReadPostID = old.lastReadPostID
+        if source == .gmail, posts.last?.mine == true {
+            // Gmail can still label locally read messages UNREAD. A sent copy
+            // preserves local state unless the same fetch adds unread mail.
+            let knownIDs = Set(old.posts.map(\.id))
+            let newUnread = posts.contains {
+                !$0.mine && $0.mail?.hints?.unread == true && !knownIDs.contains($0.id)
+            }
+            unread = old.unread || newUnread
+        }
         document = old.document
         draft = old.draft
         draftedBy = old.draftedBy
