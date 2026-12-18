@@ -54,7 +54,7 @@ private struct GeneralSettings: View {
                 if m.summaries.available() {
                     Toggle(isOn: $m.automaticSummaries) {
                         Text("Summarize messages automatically")
-                        Text("Apple Intelligence runs on this Mac when you open a conversation.")
+                        Text("Apple Intelligence runs on this Mac for visible Priority threads and any you open.")
                     }
                 }
                 SemanticRow(model: m)

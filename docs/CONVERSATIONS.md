@@ -28,7 +28,9 @@ When Gmail provides both plain text and HTML, Daybreak keeps the plain text and 
 
 The sidebar shows a snippet of the latest message, including team posts and your own replies. To hide snippets, turn off **Show Previews** in the **View** menu.
 
-When you open a conversation, Apple Intelligence can summarize recent messages on this Mac. **AI Summary** starts with the latest update or question. A simple exchange may need only one sentence. Longer threads can show up to four points covering who agreed to what, any conditions or deadlines, and what’s still open. Click the heading to collapse or expand it. Right-click the summary and choose **Copy Summary** to copy all the points.
+Apple Intelligence can prepare summaries on this Mac for conversations visible in Priority. When you open a conversation, Daybreak shows the summary immediately if it's ready and still matches the messages. Otherwise, the open conversation gets priority. Daybreak keeps summaries in memory until you quit or they drop out of the cache.
+
+**AI Summary** starts with the latest update or question. A simple exchange may need only one sentence. Longer threads can show up to four points covering who agreed to what, any conditions or deadlines, and what’s still open. Click the heading to collapse or expand it. Right-click the summary and choose **Copy Summary** to copy all the points.
 
 Daybreak uses excerpts from the latest email and up to nine earlier emails. **External email** means team discussions are excluded. **Includes direct email** means the conversation also contains mail marked **Direct to you**. Team discussions, private notes, drafts and attachments always stay out. Check the original messages before acting. Daybreak never inserts a summary into your reply.
 

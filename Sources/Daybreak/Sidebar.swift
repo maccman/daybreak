@@ -111,6 +111,19 @@ struct Sidebar: View {
     @State private var optionHeld = false
     @AppStorage(ConversationLayout.preference) private var layout: ConversationLayout = .sender
     @AppStorage(ConversationLayout.previews) private var showPreviews = true
+    @State private var visibleIDs = Set<String>()
+
+    private struct SummaryTarget: Equatable {
+        let id: String
+        let revision: String
+    }
+
+    private var preparesSummaries: Bool { m.inboxScope == .priority && m.automaticSummaries }
+
+    private var summaryTargets: [SummaryTarget] {
+        guard preparesSummaries else { return [] }
+        return m.visiblePriorityRows(visibleIDs).map { SummaryTarget(id: $0.id, revision: $0.revision) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -203,6 +216,7 @@ struct Sidebar: View {
 
     private var conversations: some View {
         let list = m.rows
+        let summaries = summaryTargets
         let localStart = m.gmailSearch.map { $0.rows(in: m).count }
         let index = m.conversations
         let selected = m.newMessage?.id.uuidString ?? m.gmailSearch?.openingID ?? m.route.thread ?? m.selection
@@ -262,8 +276,28 @@ struct Sidebar: View {
                         )
                         .foregroundStyle(.secondary).padding(.vertical, 20)
                     }
-                }.padding(.horizontal, compact ? 0 : 10).padding(.vertical, compact ? 7 : 0)
+                }.scrollTargetLayout(isEnabled: preparesSummaries)
+                    .padding(.horizontal, compact ? 0 : 10).padding(.vertical, compact ? 7 : 0)
             }.scrollIndicators(.hidden)
+                .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.1) { visibleIDs = Set($0) }
+                .onChange(of: summaries) { old, new in
+                    for row in old where !new.contains(row) { m.summaries.cancelPrefetch(id: row.id) }
+                }
+                .onDisappear {
+                    for row in summaries { m.summaries.cancelPrefetch(id: row.id) }
+                }
+                .task(id: summaries) {
+                    guard !summaries.isEmpty else { return }
+                    // Let scrolling settle before extracting text and starting the on-device model.
+                    do {
+                        try await Task.sleep(for: .milliseconds(200))
+                        for row in summaries {
+                            try Task.checkCancellation()
+                            m.prefetchSummary(id: row.id)
+                            await Task.yield()
+                        }
+                    } catch {}
+                }
                 .task(id: selected) {
                     await Task.yield()
                     if let selected, !Task.isCancelled { proxy.scrollTo(selected) }

@@ -68,7 +68,11 @@ struct ThreadDigest: Equatable, Sendable {
         }
         let input: SummaryInput
         fileprivate(set) var state = State.waiting
-        init(_ input: SummaryInput) { self.input = input }
+        fileprivate var prefetch: Bool
+        init(_ input: SummaryInput, prefetch: Bool) {
+            self.input = input
+            self.prefetch = prefetch
+        }
     }
 
     private let generate: @Sendable (String) async throws -> ThreadDigest
@@ -85,30 +89,61 @@ struct ThreadDigest: Equatable, Sendable {
         self.generate = generate
     }
 
+    func cached(_ input: SummaryInput) -> ThreadDigest? {
+        guard let job = recent.first(where: { $0.input == input }), case .ready(let digest) = job.state else {
+            return nil
+        }
+        return digest
+    }
+
     @discardableResult
-    func request(_ input: SummaryInput, retry: Bool = false) -> Job {
+    func request(_ input: SummaryInput, prefetch: Bool = false, retry: Bool = false) -> Job {
         if let index = recent.firstIndex(where: { $0.input.id == input.id }) {
             let job = recent.remove(at: index)
-            if job.input == input && !(retry && job.state == .failed) {
+            // A failed background attempt shouldn't greet the reader with an error.
+            let retryFailure = retry || (job.prefetch && !prefetch)
+            if job.input == input && !(retryFailure && job.state == .failed) {
                 recent.append(job)
-                if let i = pending.firstIndex(where: { $0 === job }) {
+                if !prefetch { job.prefetch = false }
+                // Reorder waiting rows when the viewport changes, without demoting a reader.
+                if job.prefetch == prefetch, let i = pending.firstIndex(where: { $0 === job }) {
                     pending.remove(at: i)
-                    pending.insert(job, at: 0)
+                    enqueue(job)
                 }
                 return job
             }
             discard(job)
         }
-        let job = Job(input)
+        let job = Job(input, prefetch: prefetch)
         recent.append(job)
         if recent.count > 200 {
             // Eviction drops the cache's reference. A reader may still be showing the result.
             let evicted = recent.remove(at: recent.first === running?.job ? 1 : 0)
             if evicted.state == .waiting { discard(evicted) }
         }
-        pending.insert(job, at: 0)
-        startNext()
+        enqueue(job)
         return job
+    }
+
+    private func enqueue(_ job: Job) {
+        if job.prefetch {
+            pending.append(job)
+        } else {
+            pending.insert(job, at: 0)
+            // Let the cancelled call unwind before starting the reader. Keep its place in the cache
+            // so opening that thread or scrolling it away can still promote or cancel it.
+            if let running, running.job.prefetch, !running.task.isCancelled {
+                running.task.cancel()
+                pending.append(running.job)
+            }
+        }
+        startNext()
+    }
+
+    func cancelPrefetch(id: String) {
+        if let job = recent.first(where: { $0.input.id == id && $0.prefetch && $0.state == .waiting }) {
+            cancel(job)
+        }
     }
 
     private func discard(_ job: Job) {
@@ -157,6 +192,14 @@ struct ThreadDigest: Equatable, Sendable {
 }
 
 extension Model {
+    func prefetchSummary(id: String) {
+        guard inboxScope == .priority, automaticSummaries, route.thread != id, summaries.available(),
+            let item = lookup(id), item.inInbox,
+            let input = SummaryInput(Conversation(item: item, linked: [], team: db.team)), input.automatic
+        else { return }
+        summaries.request(input, prefetch: true)
+    }
+
     var automaticSummaries: Bool {
         get { db.preferences.automaticSummaries != false }
         set {

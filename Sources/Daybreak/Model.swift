@@ -263,10 +263,15 @@ import SwiftUI
         var generation: Int
         let key: ListRequest
         var items: [Item]
+        var positions: [String: Int]?
         // Consecutive keystrokes update the same slot, including a miss in a filtered list.
         var lastEdit: (id: String, row: Int?)?
 
         mutating func replace(_ item: Item) {
+            if let positions {
+                if let row = positions[item.id] { items[row] = item }
+                return
+            }
             if lastEdit?.id != item.id {
                 lastEdit = (item.id, items.indices.first { items[$0].id == item.id })
             }
@@ -524,6 +529,20 @@ import SwiftUI
             including: { key.includes($0) })
         cachedList = CachedList(generation: dbGeneration, key: key, items: items)
         return items
+    }
+
+    /// Visibility callbacks can arrive in any order. Reuse the row index as an expanded list scrolls.
+    func visiblePriorityRows(_ ids: Set<String>) -> [Item] {
+        guard inboxScope == .priority, !ids.isEmpty else { return [] }
+        let items = rows
+        if priorityLimit != nil { return items.filter { ids.contains($0.id) } }
+        if cachedList?.positions == nil {
+            var positions = [String: Int](minimumCapacity: items.count)
+            for i in items.indices { positions[items[i].id] = i }
+            cachedList?.positions = positions
+        }
+        guard let positions = cachedList?.positions else { return [] }
+        return ids.compactMap { positions[$0] }.sorted().map { items[$0] }
     }
 
     func notify(_ text: String, undo: Reversal? = nil) {

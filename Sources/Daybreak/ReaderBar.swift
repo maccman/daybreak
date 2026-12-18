@@ -24,7 +24,11 @@ struct ReaderBar: View {
 
     var body: some View {
         let request = request
-        let state = job?.input == request?.input ? job?.state : nil
+        // Draw a prepared summary on the first layout, before onChange attaches the reader to its job.
+        let state: SummaryQueue.Job.State? =
+            if job?.input == request?.input { job?.state } else if let request, request.automatic {
+                m.summaries.cached(request.input).map(SummaryQueue.Job.State.ready)
+            } else { nil }
         if let tags = conversation.item.tags, !tags.isEmpty {
             HStack {
                 Menu {
