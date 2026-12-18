@@ -99,12 +99,20 @@ struct ConversationRow: View {
     private var showActions: Bool { hovering && !avatarsOnly && !previewOnly && hit == nil && mailbox == nil }
 
     private var compact: Bool { layout == .compact }
-    private var avatarSize: CGFloat { compact && !avatarsOnly ? 32 : 44 }
+    private var expanded: Bool {
+        !avatarsOnly && !compact && !previewOnly && hit == nil && m.route.page != .search
+    }
+    private var avatarSize: CGFloat {
+        if compact && !avatarsOnly { return 32 }
+        return expanded ? 46 : 44
+    }
+    private static let actionWidth: CGFloat = 29
 
     private var date: Date { match?.date ?? last?.date ?? item.date }
     private var excerpt: String {
         guard item.usesTimeline, let last else { return item.preview }
         let body = last.readableText.singleLine
+        guard !body.isEmpty else { return "" }
         let conversation = Conversation(item: item, linked: [], team: m.db.team)
         if conversation.internalPost(last), !conversation.internalOnly {
             return "Team · " + (last.mine ? "You" : last.author) + ": " + body
@@ -126,9 +134,17 @@ struct ConversationRow: View {
             }
             return item.title
         }
-        let preview = showPreviews && !previewOnly ? excerpt : ""
-        if preview.isEmpty { return layout == .subject ? sender : item.title }
-        return layout == .subject ? sender + " · " + preview : preview
+        if compact && showPreviews && !previewOnly {
+            let text = excerpt
+            if !text.isEmpty { return text }
+        }
+        return layout == .subject ? sender : item.title
+    }
+
+    var preview: String? {
+        guard expanded && showPreviews else { return nil }
+        let text = excerpt
+        return text.isEmpty ? nil : text
     }
 
     private var hasSuggestion: Bool {
@@ -166,6 +182,8 @@ struct ConversationRow: View {
     }
 
     var body: some View {
+        let preview = self.preview
+        let rowHeight: CGFloat = compact ? 55 : 66
         Button {
             m.open(item.id, match: hit?.id)
         } label: {
@@ -188,19 +206,21 @@ struct ConversationRow: View {
             } else {
                 HStack(spacing: 0) {
                     Circle().fill(item.unread ? Color.blue : Color.clear)
-                        .frame(width: 7, height: 7).accessibilityHidden(!item.unread).accessibilityLabel("Unread")
+                        .frame(width: 8, height: 8).accessibilityHidden(!item.unread).accessibilityLabel("Unread")
                         .frame(width: 15)
                     avatar.help(details)
                     if let hit {
                         matchContent(hit).padding(.leading, 10)
                     } else {
-                        content.padding(.leading, 10)
+                        content(preview: preview).padding(.leading, 10)
                     }
-                }.padding(.trailing, 10).frame(minHeight: compact ? 55 : 66)
+                }.padding(.trailing, expanded ? 11 : 10).frame(minHeight: preview == nil ? rowHeight : 88)
                     .contentShape(.rect).accessibilityHint(details)
             }
         }
-        .buttonStyle(Hover(active: selected && !avatarsOnly))
+        .buttonStyle(
+            ConversationButtonStyle(selected: selected && !avatarsOnly, hovering: hovering, expanded: expanded)
+        )
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             Button("Open") { m.open(item.id, match: hit?.id) }
@@ -214,7 +234,7 @@ struct ConversationRow: View {
         }
         .overlay(alignment: .topTrailing) {
             if showActions {
-                actions.padding(.top, compact ? 9 : 8).padding(.trailing, 6)
+                actions.padding(.top, preview == nil ? 3 : 9).padding(.trailing, 6)
             }
         }
         .onHover { hovering = $0 }
@@ -249,8 +269,12 @@ struct ConversationRow: View {
                 .lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: 105, alignment: .trailing).fixedSize()
                 .help(item.mailAccount ?? mailbox)
+        } else if showActions {
+            // Keep the buttons outside the row button while reserving their space on the first line.
+            let count = 2 + (canSnooze ? 1 : 0) + (m.priorityAction(item) == nil ? 0 : 1)
+            Color.clear.frame(width: CGFloat(count) * Self.actionWidth, height: 1)
         } else {
-            Text(age).font(hit == nil ? .system(size: 12) : .caption).fixedSize().opacity(showActions ? 0 : 1)
+            Text(age).font(hit == nil ? .system(size: expanded ? 12.5 : 12) : .caption).fixedSize()
         }
     }
 
@@ -275,11 +299,13 @@ struct ConversationRow: View {
         .padding(.vertical, 7)
     }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func content(preview: String?) -> some View {
+        let subtitle = self.subtitle
+        let headingSize: CGFloat = compact ? 13 : 14
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(layout == .subject ? item.title : sender, highlighting: m.searchPhrase)
-                    .font(.system(size: compact ? 13 : 14, weight: .semibold))
+                    .font(.system(size: expanded ? 15.5 : headingSize, weight: .semibold))
                 if item.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
                 if let tags = item.tags, !tags.isEmpty {
                     Image(systemName: "tag").accessibilityLabel(tags.joined(separator: ", "))
@@ -293,15 +319,26 @@ struct ConversationRow: View {
                 if previewOnly { Image(systemName: "cloud").accessibilityLabel("Gmail") }
                 timestampOrMailbox.foregroundStyle(.secondary)
             }.font(.caption).lineLimit(1)
-            Text(subtitle, highlighting: m.searchPhrase)
-                .font(.system(size: compact ? 12 : 13)).foregroundStyle(.secondary)
-                .lineLimit(compact || !showPreviews ? 1 : 2)
-                .multilineTextAlignment(.leading)
-                .help(item.title)
+            if expanded {
+                if !subtitle.isEmpty {
+                    Text(verbatim: subtitle).font(.system(size: 14, weight: .medium))
+                        .lineLimit(1).help(subtitle)
+                }
+                if let preview {
+                    Text(verbatim: preview).font(.system(size: 14)).foregroundStyle(.primary.opacity(0.68)).lineLimit(1)
+                }
+            } else {
+                Text(subtitle, highlighting: m.searchPhrase)
+                    .font(.system(size: compact ? 12 : 13)).foregroundStyle(.secondary)
+                    .lineLimit(compact || !showPreviews ? 1 : 2)
+                    .multilineTextAlignment(.leading)
+                    .help(item.title)
+            }
         }
     }
 
     private var readLabel: String { item.unread ? "Mark as Read" : "Mark as Unread" }
+    private var canSnooze: Bool { item.inInbox || m.route.page.isMailSection || item.bucket == .later }
 
     private var actions: some View {
         HStack(spacing: 0) {
@@ -311,10 +348,10 @@ struct ConversationRow: View {
                 }
             }
             action(readLabel, key: "U", icon: item.unread ? "envelope.open" : "envelope") { m.toggleRead(item) }
-            if item.inInbox || m.route.page.isMailSection || item.bucket == .later {
+            if canSnooze {
                 SnoozeMenu(m: m, item: item)
                     .menuStyle(.borderlessButton).labelStyle(.iconOnly)
-                    .font(.system(size: 12.5, weight: .medium)).frame(width: 29, height: 26)
+                    .font(.system(size: 12.5, weight: .medium)).frame(width: Self.actionWidth, height: 26)
             }
             if item.inInbox || m.route.page.isMailSection {
                 action("Archive", key: "E", icon: "archivebox") { m.move(item, to: .closed) }
@@ -329,7 +366,7 @@ struct ConversationRow: View {
     private func action(_ title: String, key: String, icon: String, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             Image(systemName: icon).font(.system(size: 12.5, weight: .medium))
-                .frame(width: 29, height: 26).contentShape(Rectangle())
+                .frame(width: Self.actionWidth, height: 26).contentShape(Rectangle())
         }.buttonStyle(.plain).help(title + "  " + key).accessibilityLabel(title)
     }
 
@@ -352,6 +389,36 @@ struct ConversationRow: View {
         if calendar.isDateInYesterday(date) { return "Yesterday" }
         if now.timeIntervalSince(date) < 604800 { return date.formatted(.dateTime.weekday(.wide)) }
         return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+}
+
+private struct ConversationButtonStyle: ButtonStyle {
+    let selected: Bool
+    let hovering: Bool
+    let expanded: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: expanded ? 14 : 8, style: .continuous)
+        let light = scheme == .light
+        let selection = opaque ? Color.highlight : .white.opacity(light ? 0.86 : 0.16)
+        let hover = Color.white.opacity(light ? 0.46 : 0.08)
+        configuration.label
+            .background {
+                if selected {
+                    shape.fill(selection)
+                        .shadow(color: .black.opacity(light ? 0.10 : 0), radius: 3, y: 1.5)
+                        .overlay {
+                            shape.strokeBorder(
+                                contrast == .increased ? Color.primary : .white.opacity(light ? 0.58 : 0.1))
+                        }
+                } else if hovering {
+                    shape.fill(hover)
+                }
+            }
+            .overlay { if configuration.isPressed { shape.fill(.primary.opacity(0.09)) } }
     }
 }
 

@@ -29,17 +29,17 @@ private func sentThread(to: String = address) throws -> Item {
         let row = ConversationRow(
             avatarsOnly: false, m: m, item: item, last: item.posts.last, layout: .sender, showPreviews: true)
         #expect(row.sender == "Maya Chen")
-        #expect(row.subtitle == "You: Sounds good")
+        #expect(row.preview == "You: Sounds good")
         m.db.directory = [Identity(name: "Maya C", handle: "maya", email: address)]
         #expect(row.sender == "Maya C")
         #expect(item.sender == address && item.avatarEmail == address)
         let subject = ConversationRow(
             avatarsOnly: false, m: m, item: item, last: item.posts.last, layout: .subject, showPreviews: true)
-        #expect(subject.subtitle == "Maya C · You: Sounds good")
+        #expect(subject.subtitle == "Maya C" && subject.preview == "You: Sounds good")
         let preview = ConversationRow(
             avatarsOnly: false, m: m, item: item, last: item.posts.last, layout: .compact, previewOnly: true,
             showPreviews: false)
-        #expect(preview.sender == address)
+        #expect(preview.sender == address && preview.preview == nil)
         m.startSearch()
         m.route.query = address
         #expect(row.sender == "Maya Chen" && row.subtitle == address)
