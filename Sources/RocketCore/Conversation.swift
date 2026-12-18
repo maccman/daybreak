@@ -74,7 +74,7 @@ extension Inbox {
     package var team: [Identity] {
         var seen = Set<String>()
         return people.filter {
-            $0.kind != .group && teammates?.contains($0.email) == true && seen.insert($0.email).inserted
+            $0.isOnTeam(teammates) && seen.insert($0.email).inserted
         }
     }
     package func conversation(for item: Item) -> Conversation {

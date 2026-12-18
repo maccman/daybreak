@@ -6,7 +6,7 @@ import RocketCore
 /// The CLI doesn't open SQLite, start SwiftUI or touch Keychain.
 final class MCPBridge {
     private static let unavailable = Problem(
-        "Open the Rocket inbox and check mailbox or contact access in Settings → Agents.")
+        "Open the Rocket inbox and check mailbox access in Settings → Agents.")
     private let source: DispatchSourceRead
     private let path: String
 
@@ -195,11 +195,11 @@ extension Model {
         let result = try db.mcpCall(call, index: conversations, feed: &mcpFeed, generation: dbGeneration)
         switch result.change {
         case nil: break
-        case .people(let people):
+        case .people(let people, let teammates):
             try composing?.checkContactChange(from: db.people, to: people)
             for draft in db.drafts { try draft.checkContactChange(from: db.people, to: people) }
             do {
-                try updatePeople(people, teammates: db.teammates, notice: "Local agent updated People")
+                try updatePeople(people, teammates: teammates, notice: "Local agent updated People")
             } catch {
                 throw Problem("Couldn’t save contacts. Check People and try again.")
             }

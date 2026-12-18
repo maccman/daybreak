@@ -208,7 +208,7 @@ struct MCPInstaller: Sendable {
     }
 
     /// Discovery alone succeeds even when the inbox is closed. Exercise the actual socket as well.
-    func test(accounts: [String: MCPAccess], contacts: MCPAccess = .off) async throws {
+    func test(accounts: [String: MCPAccess]) async throws {
         let input = """
             {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"Rocket","version":"1"}}}
             {"jsonrpc":"2.0","method":"notifications/initialized"}
@@ -237,10 +237,10 @@ struct MCPInstaller: Sendable {
             let id: Int
             let result: Result
         }
-        guard !accounts.isEmpty || contacts != .off, let last = data.split(separator: 10).last,
+        guard !accounts.isEmpty, let last = data.split(separator: 10).last,
             let response = try? JSONDecoder().decode(Response.self, from: Data(last)), response.id == 2,
             response.result.isError != true,
-            response.result.structuredContent.contactsAccess == contacts,
+            response.result.structuredContent.contactsAccess == .forContacts(in: accounts),
             Set(response.result.structuredContent.accounts.map(\.account)) == Set(accounts.keys),
             response.result.structuredContent.accounts.allSatisfy({ accounts[$0.account] == $0.access })
         else { throw Problem("Open the Rocket inbox window, check MCP access and try again.") }

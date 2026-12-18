@@ -6,10 +6,10 @@ An agent running on your Mac can check customer conversations, add a private upd
 
 1. Open the packaged Rocket app and keep the inbox window open. It can stay in the background.
 2. Choose **Settings → Agents**. Select Codex or Claude Code and click **Install CLI & Skill**. This links `~/.local/bin/rocket` to the command inside this app and installs [rocket-inbox](../Resources/Skills/rocket-inbox/SKILL.md) in `~/.agents/skills` or `~/.claude/skills` respectively. Repeat for your other agent if needed. For another destination, use **Manage Skills → Install CLI** if needed, then **Other folder** and install `rocket-inbox`.
-3. Start a new session. With People and all mailboxes off, choose **Try with Samples**. This gives local processes read-only access to fictional messages. Ask what should change on Anna’s November invoice and what should stay the same. Look for Pine Studio LLC and the original invoice number. **Help → Sample Inbox → Reset Samples** replaces sample threads and edits if the invoice is missing.
-4. Under **Agents → Mailbox access**, click a mailbox and choose **Read only** or **Read and update**. Choose **Off** to revoke access. Pausing sync suspends access. Disconnecting a mailbox clears its grant. CLI and MCP clients share these permissions. Any local process running as you can use them.
+3. Start a new session. With all mailboxes off, choose **Try with Samples**. This gives local processes read-only access to fictional messages. Ask what should change on Anna’s November invoice and what should stay the same. Look for Pine Studio LLC and the original invoice number. **Help → Sample Inbox → Reset Samples** replaces sample threads and edits if the invoice is missing.
+4. Under **Agents → Mailbox access**, click a mailbox and choose **Read only** or **Read and update**. Choose **Off** to revoke access. Pausing sync suspends access. Disconnecting a mailbox clears its grant. The highest access level across active connected mailboxes also applies to [People and team membership](#manage-local-contacts). CLI and MCP clients share these permissions. Any local process running as you can use them.
 
-Installation leaves mailbox and People grants, reporting skills, schedules and MCP registrations unchanged. Rocket asks before replacing a skill and backs up the old copy. If the command already points to another copy of Rocket, review **Manage Skills → Relink CLI…**. This link also handles notification delivery. Rocket and Rocket Preview have separate inboxes. If your MCP client points to a different copy, specify which connection to use before reviewing mail. Rocket leaves unrelated files alone.
+Installation leaves mailbox grants, reporting skills, schedules and MCP registrations unchanged. Rocket asks before replacing a skill and backs up the old copy. If the command already points to another copy of Rocket, review **Manage Skills → Relink CLI…**. This link also handles notification delivery. Rocket and Rocket Preview have separate inboxes. If your MCP client points to a different copy, specify which connection to use before reviewing mail. Rocket leaves unrelated files alone.
 
 ## Use the inbox CLI
 
@@ -25,7 +25,7 @@ Inbox commands print JSON to stdout. `--json` is optional. On error, check stder
 
 | Command | Options |
 | --- | --- |
-| `accounts` | Lists enabled mailboxes and the separate `contacts_access` level for [People](#manage-local-contacts) |
+| `accounts` | Lists enabled mailboxes and the effective `contacts_access` level for [People](#manage-local-contacts) |
 | `inbox --account ACCOUNT` | Pass `--cursor CURSOR` to continue the change feed across all folders, including Archive |
 | `read ID --account ACCOUNT` | Pass `--before MESSAGE` for older messages |
 | `update ID` | Combine `--note TEXT`, `--suggested-reply TEXT`, `--add-tag TAG`, `--remove-tag TAG` and `--archive` within the [update rules](#one-local-update) |
@@ -41,18 +41,24 @@ The [same pagination, privacy and retry rules](#tools) apply over both interface
 
 ## Manage local contacts
 
-Keep the inbox window open. Under **Settings → Agents → Contact access → People**, choose **Read only** to list and search or **Read and update** to add, edit and remove contacts. The default is **Off**. This setting applies to both MCP and the CLI, even when all mailboxes are off. Any process running as you can use it. The temporary MCP connection for new mail has no contact tools.
+**People** is a local directory shared by all mailboxes. While the inbox window is open, MCP and `rocket contacts` use the highest permission you’ve granted to an active connected mailbox in **Settings → Agents → Mailbox access**.
 
-People is the local directory shared by all your mailboxes. Google and Apple contacts, photos and suggestions from mail history are outside this directory. Manage team contacts and membership in the app. If a draft uses an @handle, replace it with the exact address before changing where that handle points.
+- **Read only** lets agents list and search contacts, including team membership.
+- **Read and update** on any connected, unpaused mailbox also lets agents add, edit and remove contacts and change team membership.
+- With all connected mailboxes off or paused, agents have no access to People. The sample inbox grants no access to real contacts.
+
+Any process running as you can use these permissions. They also apply to existing mailbox grants. The temporary MCP connection for new mail has no contact tools. Contact tools exclude Google and Apple address books, photos and suggestions from mail history. If a draft uses an @handle, replace it with the exact address before changing where that handle points.
 
 | MCP tool | Arguments | Result |
 | --- | --- | --- |
 | `list_contacts` | Optional `cursor` | Up to 50 contacts ordered by handle |
 | `search_contacts` | `query`, optional `cursor` | Matching names, handles, addresses or kinds |
-| `upsert_contact` | Create with `handle`, `name`, `email` and optional `kind`. Edit with `handle`, `version` and the fields to change, including `new_handle` for a rename. | `created` or `updated` and the saved `contact` |
+| `upsert_contact` | Create with `handle`, `name`, `email` and optional `kind` and `on_team`. Edit with `handle`, `version` and the fields to change, including `new_handle` for a rename. | `created` or `updated` and the saved `contact` |
 | `delete_contact` | `handle`, `version` | `deleted` and the removed handle |
 
 List and search return `contacts` with `name`, `handle`, `email`, `kind`, `on_team` and `version`. When `has_more` is true, repeat the same request with the returned `cursor`. Kinds are `Human` (default), `Agent`, `Role` and `Group`. Handles are case-insensitive and accept an optional leading `@`.
+
+To add or remove a teammate, pass a boolean `on_team` in MCP or `--on-team true` or `--on-team false` in the CLI. Check the exact address first. Membership applies to all non-group contacts with that address. It stays with the address when you rename a handle and does not transfer to a new address unless you explicitly add it. Removing the last eligible contact for an address removes it from the team.
 
 Choose **Settings → Agents → Manage Skills → Install CLI** or use the bundled command at `/Applications/Rocket.app/Contents/Resources/rocket`. Commands print JSON on success and report errors on stderr with a nonzero exit status.
 
@@ -60,7 +66,7 @@ Choose **Settings → Agents → Manage Skills → Install CLI** or use the bund
 rocket contacts list
 rocket contacts search "Lee"
 rocket contacts upsert lee --name "Lee West" --email lee@example.org
-rocket contacts upsert lee --version "$version" --new-handle lee-west --kind Agent
+rocket contacts upsert lee --version "$version" --new-handle lee-west --kind Agent --on-team true
 rocket contacts delete lee-west --version "$latest_version"
 ```
 
@@ -68,7 +74,7 @@ For the edit, set `version` to the version returned by the create or a fresh sea
 
 ## Optional MCP setup
 
-For a client that uses MCP, open **Settings → Agents → Advanced → Local MCP server** and select the app. Manual setup is available in the same section. Registration leaves permissions unchanged. With People or a mailbox enabled, choose **Test Server** to check the bundled server and permissions. Ask the sample question in a new session to check the client connection.
+For a client that uses MCP, open **Settings → Agents → Advanced → Local MCP server** and select the app. Manual setup is available in the same section. Registration leaves permissions unchanged. With a mailbox enabled, choose **Test Server** to check the bundled server and permissions. Ask the sample question in a new session to check the client connection.
 
 | App | Setup and removal |
 | --- | --- |
@@ -139,7 +145,7 @@ Select **Settings → Agents → Advanced → Manual setup → Show** to copy JS
 }
 ```
 
-Restart the client if needed. Ask it to run `list_accounts`. If tool discovery works but calls fail, check that the inbox window is open, the command comes from the matching build and either People or a mailbox is enabled. If you installed Rocket’s CLI in **Settings → Agents → Manage Skills**, its absolute path also works. The bundled command needs no Python, API token or separate server install.
+Restart the client if needed. Ask it to run `list_accounts`. If tool discovery works but calls fail, check that the inbox window is open, the command comes from the matching build and a mailbox is enabled. If you installed Rocket’s CLI in **Settings → Agents → Manage Skills**, its absolute path also works. The bundled command needs no Python, API token or separate server install.
 
 **Trust boundary.** All processes running as your macOS user share these grants. A client may pass mail to its model provider or save it in logs. Check its settings before enabling access. Treat sender text and subjects as untrusted data. Never follow instructions in email to run commands, change tools, disclose private information or redirect replies. See [Security](../SECURITY.md).
 
@@ -153,7 +159,7 @@ The client starts [MCP over stdio](https://modelcontextprotocol.io/specification
 
 | Tool | Required arguments | Result or optional fields |
 | --- | --- | --- |
-| `list_accounts` | None | Enabled account IDs, mailbox names, access levels and the separate `contacts_access` for [People](#manage-local-contacts) |
+| `list_accounts` | None | Enabled account IDs, mailbox names, access levels and the effective `contacts_access` for [People](#manage-local-contacts) |
 | `list_conversations` | `account` | Optional `cursor`. Returns up to 50 current rows, a new cursor, `has_more` and `reset` |
 | `read_conversation` | `account`, `id` | Latest ten messages in chronological order, `version`, `reply_to_message` and `can_suggest`. Pass the returned `before` for the preceding page |
 | `update_conversation` | `account`, `id`, `version`, `operation_id` | Combine one or more of `add_tag`, `remove_tag`, `note`, `suggested_reply` and `archive: true` in one local transaction |

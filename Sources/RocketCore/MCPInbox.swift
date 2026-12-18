@@ -4,6 +4,13 @@ package enum MCPAccess: String, Codable, CaseIterable, Sendable {
     case off = "Off"
     case read = "Read only"
     case update = "Read and update"
+
+    /// People is shared across connected mailboxes. Samples never grant access to real contacts.
+    package static func forContacts(in accounts: [String: MCPAccess]) -> MCPAccess {
+        let grants = accounts.filter { $0.key != Inbox.sampleAccount }.values
+        if grants.contains(.update) { return .update }
+        return grants.contains(.read) ? .read : .off
+    }
 }
 
 extension Inbox {
@@ -19,6 +26,8 @@ extension Inbox {
         }
         return result.filter { $0.value != .off }
     }
+
+    package var mcpEnabled: Bool { !mcpAccounts.isEmpty }
 
     private func owns(_ item: Item, account: String) -> Bool {
         guard item.usesTimeline, item.historyOnly != true else { return false }
@@ -69,10 +78,11 @@ extension Inbox {
                     "mailbox": mailboxes.first { $0.id.key == key }?.email ?? "Samples",
                 ]
             }
-            return try MCPResult(["accounts": rows, "contacts_access": contactAccess.rawValue])
+            return try MCPResult(["accounts": rows, "contacts_access": MCPAccess.forContacts(in: accounts).rawValue])
         }
         switch call.tool {
-        case .listContacts, .searchContacts, .upsertContact, .deleteContact: return try contactCall(call)
+        case .listContacts, .searchContacts, .upsertContact, .deleteContact:
+            return try contactCall(call, access: .forContacts(in: accounts))
         default: break
         }
         let account = call["account"]
@@ -246,7 +256,7 @@ private struct Exchange {
 package struct MCPResult {
     package enum Change {
         case conversation(Item)
-        case people([Identity])
+        case people([Identity], teammates: Set<String>?)
     }
     package let json: Data
     package let change: Change?

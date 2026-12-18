@@ -231,7 +231,6 @@ struct RootView: View {
     var body: some View {
         split
             .onChange(of: model.db.mcpAccounts, initial: true) { model.configureMCP() }
-            .onChange(of: model.db.contactAccess) { model.configureMCP() }
             .onChange(of: model.settingsRequest) { openSettings() }
             .onChange(of: model.db.preferences.showSample) { _, visible in
                 if !visible { model.clearSampleNavigation() }

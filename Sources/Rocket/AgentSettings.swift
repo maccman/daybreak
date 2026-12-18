@@ -182,7 +182,7 @@ private struct MailboxSettings: View {
                     }.disabled(!m.writable)
                 }
                 if let failure { Text(failure).foregroundStyle(.red) }
-            } else if m.db.contactAccess == .off && m.db.mcpAccounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
+            } else if m.db.mcpAccounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
                 Text("Try asking your agent in a new chat. \(Model.samplePrompt)")
                     .foregroundStyle(.secondary).textSelection(.enabled)
             }
@@ -193,28 +193,7 @@ private struct MailboxSettings: View {
             Text("Mailbox access")
         } footer: {
             Text(
-                "Any process running as you can use enabled mailboxes while the inbox is open. Agents may share mail with their providers. Only you can send."
-            )
-        }
-        Section {
-            Picker(
-                "People",
-                selection: Binding(
-                    get: { m.db.contactAccess },
-                    set: { level in
-                        m.db.preferences.mcpContacts = level == .off ? nil : level
-                        m.save()
-                    })
-            ) {
-                ForEach(MCPAccess.allCases, id: \.self) { level in
-                    Text(level.rawValue).tag(level)
-                }
-            }.disabled(!m.writable)
-        } header: {
-            Text("Contact access")
-        } footer: {
-            Text(
-                "Any app running as you can use this shared directory via CLI or MCP while the inbox is open. Team contacts stay read-only."
+                "People and team membership use the highest access level among active mailboxes, excluding samples. While the inbox is open, any app running as you can use this access and share mail and contacts with its provider. Only you can send."
             )
         }
     }
@@ -259,6 +238,15 @@ private struct AgentMailbox: View {
         .sheet(isPresented: $editing) { editor }
     }
 
+    private var accessDetails: String {
+        if box == nil { return "Sample access only applies to fictional mail." }
+        if access == .update {
+            return
+                "Apps can tag and archive mail locally, add notes, suggest replies, edit People and change team membership. Only you can send."
+        }
+        return "Read access includes mail, People and team membership. Only you can send."
+    }
+
     private var editor: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
@@ -285,12 +273,7 @@ private struct AgentMailbox: View {
                         MailboxAccess(m: m, label: "Mailbox access", account: account, available: !paused)
                             .labelsHidden().fixedSize()
                     }
-                    Text(
-                        access == .update
-                            ? "While your inbox is open, apps running as you can read, tag and archive mail locally, add notes and suggest replies. Only you can send."
-                            : "Any app running as you can use the access you grant while your inbox is open. Only you can send."
-                    )
-                    .font(.callout).foregroundStyle(.secondary)
+                    Text(accessDetails).font(.callout).foregroundStyle(.secondary)
                 }
             }
             if box != nil && (!paused || hook != nil) {

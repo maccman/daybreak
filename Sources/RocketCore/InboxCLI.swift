@@ -12,8 +12,8 @@ package enum InboxCLI {
         rocket archive ID --account ACCOUNT --version VERSION --operation-id KEY
         rocket contacts list [--cursor HANDLE]
         rocket contacts search QUERY [--cursor HANDLE]
-        rocket contacts upsert HANDLE --name NAME --email ADDRESS [--kind KIND]
-        rocket contacts upsert HANDLE --version VERSION [--name NAME] [--email ADDRESS] [--kind KIND] [--new-handle HANDLE]
+        rocket contacts upsert HANDLE --name NAME --email ADDRESS [--kind KIND] [--on-team true|false]
+        rocket contacts upsert HANDLE --version VERSION [--name NAME] [--email ADDRESS] [--kind KIND] [--new-handle HANDLE] [--on-team true|false]
         rocket contacts delete HANDLE --version VERSION
 
         Inbox commands print JSON (--json is optional). Errors print plain text to stderr
@@ -27,9 +27,11 @@ package enum InboxCLI {
         starting with a letter or digit. Notes accept 4000 UTF-8 bytes and replies 16000.
         Updates are local. Only a human can send.
 
-        Enable People separately in Settings → Agents → Contact access.
+        People uses the highest active mailbox access in Settings → Agents, excluding samples.
         Use the latest contact version from list or search to edit or delete.
-        Kinds are Human (default), Agent, Role and Group. Team contacts are read-only.
+        Kinds are Human (default), Agent, Role and Group. Groups cannot join the team.
+        Use --on-team true or false to change membership for the email address.
+        Changing the email does not transfer membership to the new address.
         """
 
     package static func request(_ args: [String], input: () throws -> Data) throws -> Data {
@@ -67,6 +69,9 @@ package enum InboxCLI {
                 else { throw usage }
                 if field == "archive" {
                     fields[field] = true
+                } else if field == "on_team" {
+                    guard let value = rest.popFirst(), let flag = Bool(value) else { throw usage }
+                    fields[field] = flag
                 } else {
                     guard let value = rest.popFirst(), !value.hasPrefix("--") else { throw usage }
                     fields[field] = field == "kind" ? value.capitalized : value

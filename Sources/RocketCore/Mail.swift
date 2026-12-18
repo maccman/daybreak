@@ -27,6 +27,10 @@ package struct Identity: Codable, Equatable, Identifiable, Sendable {
         return handle
     }
 
+    package func isOnTeam(_ teammates: Set<String>?) -> Bool {
+        kind != .group && teammates?.contains(email) == true
+    }
+
     package func matches(_ query: String) -> Bool {
         query.isEmpty
             || [name, email, "@" + handle, kind.rawValue].joined(separator: " ")
@@ -49,6 +53,37 @@ package struct Identity: Codable, Equatable, Identifiable, Sendable {
             result.email = try Address.email(contact.email)
             return result
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+extension Inbox {
+    // Membership is shared by all non-group handles for the same email address.
+    package func removingContact(_ contact: Identity) -> (people: [Identity], teammates: Set<String>?) {
+        let remaining = people.filter { $0 != contact }
+        var members = teammates
+        if !remaining.contains(where: { $0.email == contact.email && $0.kind != .group }) {
+            members?.remove(contact.email)
+        }
+        return (remaining, members)
+    }
+
+    package func savingContact(_ contact: Identity, replacing original: Identity?, onTeam: Bool?) throws
+        -> (contact: Identity, people: [Identity], teammates: Set<String>?)
+    {
+        let remaining = original.map(removingContact) ?? (people: people, teammates: teammates)
+        let updated = try Identity.validated(remaining.people + [contact])
+        let handle = try Identity.normalizedHandle(contact.handle)
+        guard let saved = updated.first(where: { $0.handle == handle }) else { throw Problem("Invalid handle.") }
+        var members = remaining.teammates
+        if saved.kind == .group {
+            if onTeam == true { throw Problem("Group contacts cannot join the team.") }
+        } else if onTeam ?? saved.isOnTeam(teammates) {
+            // If omitted, keep the saved address’s membership, never transfer it from the old address.
+            members = (members ?? []).union([saved.email])
+        } else {
+            members?.remove(saved.email)
+        }
+        return (saved, updated, members)
     }
 }
 
