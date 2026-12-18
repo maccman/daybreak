@@ -215,9 +215,11 @@ struct ConversationView: View {
                     if let draft = m.db.replyDraft(for: item), draft.id != m.posting {
                         Button("Continue saved email…") { m.compose(reply: item) }.padding(.top, 16)
                     }
-                    Color.clear.frame(height: entries.last?.kind == .note ? 48 : 29).id("end")
+                    Color.clear.frame(height: entries.last?.kind == .note ? 48 : 29).sendAnchor(.end).id("end")
                 }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.top, 8).frame(
-                    maxWidth: .infinity)
+                    maxWidth: .infinity
+                )
+                .modifier(ShortThreadLift(outgoingID: outgoing?.post.id))
             }
             .environment(\.messageSearch, search?.phrase)
             .defaultScrollAnchor(.bottom, for: .alignment)
@@ -234,6 +236,8 @@ struct ConversationView: View {
                     reader.scrollTo("end", anchor: .bottom)
                 }
             }.background(Color.paper)
+            // A reply sent from the full editor has no inline text to lift.
+            .modifier(SendTransition(post: outgoing?.message.intent == nil ? nil : outgoing?.post))
         }
     }
     private var line: some View { Rectangle().fill(.separator).frame(height: 0.5) }
@@ -260,6 +264,7 @@ extension View {
         self
             .padding(.horizontal, 30).padding(.bottom, 18)
             .frame(maxWidth: .infinity)
+            .sendAnchor(.footer)
             .background {
                 Color.paper.overlay(alignment: .top) {
                     LinearGradient(

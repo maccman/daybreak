@@ -22,8 +22,8 @@ struct ThreadView: View {
         let conversation = Conversation(item: item, linked: [], team: [])
         let entries = conversation.readerEntries(outgoing: outgoing?.post)
         // Local and chat replies are appended directly, without a Gmail preview.
-        let sent = item.posts.last.flatMap { $0.mine && (item.source != .gmail || item.sample) ? $0.id : nil }
-        let arrival = outgoing?.post.id ?? sent
+        let sent = item.posts.last.flatMap { $0.mine && (item.source != .gmail || item.sample) ? $0 : nil }
+        let arrival = outgoing?.post ?? sent
         let unread = m.unreadRange(for: item)
         VStack(spacing: 0) {
             ReaderBar(m: m, conversation: conversation, showingEarlier: .constant(false))
@@ -43,7 +43,7 @@ struct ThreadView: View {
                             case .message:
                                 if unread?.first == post.id { UnreadDivider() }
                                 postView(post, agent: item.source.agent && !post.mine, current: search?.current.id)
-                                    .transition(post.id == sent ? .outgoingMessage : .identity)
+                                    .transition(post.id == sent?.id ? .outgoingMessage : .identity)
                                 if let mail = post.mail {
                                     MailAttachments(
                                         m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
@@ -91,16 +91,16 @@ struct ThreadView: View {
                                 Button("Stop") { m.jobs[item.id]?.cancel() }
                             }.padding(.vertical, 8)
                         }
-                        Color.clear.frame(height: 21).id("end")
+                        Color.clear.frame(height: 21).sendAnchor(.end).id("end")
                     }
-                    .animation(reduceMotion || arrival == nil ? nil : .messageArrival, value: arrival)
+                    .animation(reduceMotion || arrival == nil ? nil : .messageArrival, value: arrival?.id)
                     .frame(maxWidth: 750, alignment: .leading).padding(.horizontal, 32).padding(.top, 20)
                     .frame(maxWidth: .infinity)
                 }
                 .environment(\.messageSearch, search?.phrase)
                 .modifier(
                     ReadingPosition(
-                        reader: reader, entries: entries, searchMatch: search?.current.id, outgoingID: arrival)
+                        reader: reader, entries: entries, searchMatch: search?.current.id, outgoingID: arrival?.id)
                 )
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if item.source.agent && !item.isNotification {
@@ -109,6 +109,7 @@ struct ThreadView: View {
                         composer(outgoing)
                     }
                 }
+                .modifier(SendTransition(post: arrival))
             }
         }
         .toolbar { ToolbarItemGroup(placement: .automatic) { controls } }
@@ -237,7 +238,7 @@ struct ThreadView: View {
             if let subject = post.subject, item.posts.count > 1 {
                 Text(subject).fontWeight(.semibold).textSelection(.enabled)
             }
-            MessageBody(post: post)
+            MessageBody(post: post).sendDestination(post)
             if let outgoing { OutgoingStatus(m: m, outgoing: outgoing) }
         }.padding(.horizontal, 17).padding(.top, 12).padding(.bottom, 18)
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color.rule) }
@@ -271,6 +272,7 @@ struct ThreadView: View {
             }.frame(minHeight: 40).padding(.horizontal, 16)
             cleanup.issue.padding(.horizontal, 18)
             MessageEditor(placeholder: "Write a reply…", text: text, lines: 2...7)
+                .modifier(SendSource())
                 .lineSpacing(2)
                 .padding(.horizontal, 18).padding(.bottom, 16).focused($focus, equals: .reply)
             HStack(spacing: 11) {
@@ -330,6 +332,7 @@ struct ThreadView: View {
             Mark(source: agent, size: 17)
             TextField("Message \(agent.rawValue)…", text: $question, axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 14)).focused($focus, equals: .question)
+                .modifier(SendSource())
                 .onKeyPress(.return) {
                     submit()
                     return .handled

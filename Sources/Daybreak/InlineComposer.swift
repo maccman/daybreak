@@ -141,6 +141,7 @@ struct InlineComposer: View {
                         people: item.sample ? Samples.members : m.db.people
                     )
                     .id(mode.key)
+                    .modifier(SendSource())
                     .lineSpacing(3)
                     .padding(.horizontal, 4).padding(.vertical, 6)
                     submitButton(reply, empty: value.wrappedValue.trimmed.isEmpty)

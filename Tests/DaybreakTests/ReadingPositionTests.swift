@@ -23,8 +23,8 @@ private struct SampleReader: View {
     return nil
 }
 
-@Test(arguments: [true, false]) @MainActor
-func openAtBottomAndKeepTheReadersPlaceUntilTheySend(unread: Bool) async throws {
+@Test(arguments: [true, false], [1, 32]) @MainActor
+func openAtBottomAndKeepTheReadersPlaceUntilTheySend(unread: Bool, lines: Int) async throws {
     _ = NSApplication.shared
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let model = Model(folder: folder, summaries: SummaryQueue(available: { false }))
@@ -36,7 +36,7 @@ func openAtBottomAndKeepTheReadersPlaceUntilTheySend(unread: Bool) async throws 
     item.unread = unread
     item.lastReadPostID = item.posts[0].id
     item.posts[4].text = String(repeating: "A reply after the last unread message.\n", count: 32)
-    item.write("Checking now", for: .team)
+    item.write(Array(repeating: "Checking now", count: lines).joined(separator: "\n"), for: .team)
     model.db.items = [item]
     model.open(item.id)
 
@@ -71,6 +71,7 @@ func openAtBottomAndKeepTheReadersPlaceUntilTheySend(unread: Bool) async throws 
     try await layout()
     #expect(document.frame.height > previousHeight && abs(scroll.documentVisibleRect.minY - 60) <= 1)
 
+    let draftHeight = scroll.contentInsets.bottom
     let draft = try model.db.conversation(for: #require(model.item)).draft(for: .team)
     try model.queueSend(draft, delay: .seconds(60))
     for _ in 0..<20 {
@@ -79,6 +80,7 @@ func openAtBottomAndKeepTheReadersPlaceUntilTheySend(unread: Bool) async throws 
     }
     #expect(abs(gap) <= 1)
     #expect(scroll.contentInsets.bottom > 0)
+    if lines > 1 { #expect(scroll.contentInsets.bottom < draftHeight) }
 }
 
 @Test(arguments: [true, false]) @MainActor
@@ -284,4 +286,16 @@ func sidebarPreparesOnlyVisiblePrioritySummariesAndRefreshesNewReplies(compact: 
     model.automaticSummaries = false
     try await Task.sleep(for: .milliseconds(350))
     #expect(queue.cached(bottom) == nil)
+}
+
+@Test @MainActor func movingReplyTargetsTheSameLineThroughoutTheScroll() {
+    let body = CGRect(x: 82, y: 320, width: 270, height: 63)
+    for distance: CGFloat in [0, 30, 2_500, 18_000] {
+        let position = SendTransition.landing(
+            body: body.offsetBy(dx: 0, dy: distance), end: 448 + distance, footer: 448)
+        #expect(position == body)
+    }
+    // Short top-aligned threads and New Message have no remaining distance to scroll.
+    #expect(SendTransition.landing(body: body, end: 448, footer: 610) == body)
+    #expect(SendTransition.landing(body: body, end: nil, footer: nil) == body)
 }

@@ -145,6 +145,7 @@ struct ComposeView: View {
             messageBar(first).fixedSize(horizontal: false, vertical: true)
         }
         .animation(reduceMotion || first == nil ? nil : .messageArrival, value: first?.post.id)
+        .modifier(SendTransition(post: first?.post))
         .padding(.horizontal, 24).padding(.bottom, 20)
     }
 
@@ -262,6 +263,7 @@ struct ComposeView: View {
                         editor, focus: $focus, equals: .body, text: text.wrappedValue, recipients: addresses.all,
                         people: people
                     ).lineSpacing(3)
+                    .modifier(SendSource())
                 }.textFieldStyle(.plain).padding(.vertical, 4)
                 cleanupButton
                     .padding(.bottom, 2)

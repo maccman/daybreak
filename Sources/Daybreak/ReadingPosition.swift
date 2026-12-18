@@ -2,15 +2,13 @@ import DaybreakCore
 import SwiftUI
 
 extension Animation {
-    static var messageArrival: Animation { .smooth(duration: 0.28) }
+    // Make room before the bubble settles, regardless of how far back the reader was.
+    static var messageArrival: Animation { .timingCurve(0.2, 0.6, 0.16, 1, duration: 0.29) }
 }
 
 extension AnyTransition {
     static var outgoingMessage: AnyTransition {
-        .asymmetric(
-            insertion: .offset(y: 20).combined(with: .scale(scale: 0.97, anchor: .bottomTrailing))
-                .combined(with: .opacity),
-            removal: .identity)
+        .asymmetric(insertion: .opacity, removal: .identity)
     }
 }
 
@@ -63,6 +61,7 @@ struct ReadingPosition: ViewModifier {
             }
             .onChange(of: outgoingID) { _, id in
                 guard id != nil else { return }
+                additions = 0
                 withAnimation(reduceMotion ? nil : .messageArrival) {
                     reader.scrollTo("end", anchor: .bottom)
                 }
