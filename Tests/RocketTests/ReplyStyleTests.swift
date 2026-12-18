@@ -55,60 +55,6 @@ private func sent(
     #expect(db.replyStyle(for: db.conversation(for: sample)).examples.isEmpty)
 }
 
-@Test @MainActor func manualSuggestionUsesWritingPreferencesWithoutEnablingAutomation() async throws {
-    try await withInbox { model in
-        let box = Mailbox(email: "support@example.org", cursor: "1")
-        let current = customer(box)
-        var earlier = customer(box, thread: "earlier")
-        earlier.posts = [sent(box, "All sorted, Anna.", 1)]
-        earlier.notes = [Post("You", "Private note")]
-        earlier.draft = "Private draft"
-        let folder = model.store.url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let script = folder.appendingPathComponent("assistant")
-        let stub = """
-            #!/bin/sh
-            cat > "$0.prompt"
-            echo "I can check that."
-            """
-        try stub.write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
-        model.db = Inbox()
-        model.db.mailboxes = [box]
-        model.db.items = [current, earlier]
-        model.db.preferences.setPath(script.path, for: .claude)
-        model.db.preferences.voice = "No sign-off."
-        for enabled in [false, true] {
-            model.db.preferences.learnVoice = enabled
-            model.suggestReply(in: model.db.conversation(for: current))
-            let job = try #require(model.jobs[current.id])
-            await job.value
-            let prompt = try String(contentsOf: script.appendingPathExtension("prompt"), encoding: .utf8)
-            #expect(prompt.contains("No sign-off."))
-            #expect(prompt.contains("All sorted, Anna.") == enabled)
-            #expect(!prompt.contains("Private"))
-            #expect(model.lookup(current.id)?.replyProposal?.text == "I can check that.")
-            #expect(model.pendingSend == nil && model.db.drafts.isEmpty)
-            model.edit(current.id) { $0.replyProposal = nil }
-        }
-
-        let reply = sent(box, "I'll check today.", current.date.timeIntervalSince1970 + 1)
-        model.edit(current.id) {
-            $0.posts.append(reply)
-            $0.revision = reply.id
-            $0.notes = [Post("You", "Private reminder")]
-        }
-        let updated = try #require(model.lookup(current.id))
-        model.suggestReply(in: model.db.conversation(for: updated))
-        let job = try #require(model.jobs[current.id])
-        await job.value
-        let prompt = try String(contentsOf: script.appendingPathExtension("prompt"), encoding: .utf8)
-        #expect(prompt.contains("Draft a follow-up") && prompt.contains(reply.text) && !prompt.contains("Private"))
-        #expect(model.lookup(current.id)?.replyProposal?.audience == .customer(postID: current.revision))
-        #expect(model.pendingSend == nil && model.db.drafts.isEmpty)
-    }
-}
-
 @Test @MainActor func oldAutoDraftOptInCannotLaunchAnAssistantOrGrantMailboxAccess() async throws {
     try await withInbox { model in
         let box = Mailbox(email: "support@example.org", cursor: "1")

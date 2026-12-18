@@ -114,7 +114,7 @@ Rocket shows incoming items immediately. With cloud triage enabled for Gmail, Ro
 Claude Code and Codex may send messages to a cloud provider. [What Rocket includes in a drafting request](CONNECTIONS.md#claude-code-and-codex)
 
 - **Clean up a draft.** Click the sparkles in the composer to edit your text with Codex CLI. Click the undo arrow to restore the original. Edit the prompt in **Settings → Agents → Clean Up**.
-- **Suggest a reply.** Choose Claude Code or Codex for manual drafts in **Settings → Agents → Writing preferences**. Use **Suggest Reply** in a Gmail conversation or [run an agent on new mail](MCP.md#run-an-agent-on-new-mail) for automatic suggestions. Both use your writing preferences and optional style matching. Only you can send.
+- **Review suggested replies.** [Run an agent on new mail](MCP.md#run-an-agent-on-new-mail) to get automatic suggestions in the Gmail reply composer. Set your tone and optional style matching in **Settings → Agents → Writing preferences**. Only you can send.
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
 - **Talk to an agent.** Press **⇧⌘N** to start a conversation with Claude Code or Codex in Inbox. The CLI may use a cloud service.
