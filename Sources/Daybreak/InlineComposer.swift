@@ -135,12 +135,12 @@ struct InlineComposer: View {
                     MessageEditor(
                         placeholder: c.placeholder(for: mode, model: m), text: value, selection: $editor.selection
                     )
-                    .id(mode.key)
                     .draftEditor(
                         editor, focus: $writing, equals: mode, text: value.wrappedValue,
                         recipients: recipients.to + recipients.cc + recipients.bcc,
                         people: item.sample ? Samples.members : m.db.people
                     )
+                    .id(mode.key)
                     .lineSpacing(3)
                     .padding(.horizontal, 4).padding(.vertical, 6)
                     submitButton(reply, empty: value.wrappedValue.trimmed.isEmpty)

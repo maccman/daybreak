@@ -76,19 +76,24 @@ struct MessageEditor: View {
         let field: Field
         private var text: String?
         let offset: Int
+        private(set) var focusOnMount: Bool
 
-        init(field: Field, text: String, offset: Int) {
+        init(field: Field, text: String, offset: Int, focusOnMount: Bool) {
             self.field = field
             self.text = text
             self.offset = offset
+            self.focusOnMount = focusOnMount
         }
 
-        func expire() { text = nil }
+        func expire() {
+            text = nil
+            focusOnMount = false
+        }
 
         // AppKit can select all on programmatic focus. Collapse only that
         // initial selection, before a keystroke can overwrite the draft.
         func insertion(in string: String, range: NSRange, focused: Field?) -> NSRange? {
-            guard let text, field == focused, string == text,
+            guard let text, !text.isEmpty, field == focused, string == text,
                 range == NSRange(location: 0, length: text.utf16.count)
             else { return nil }
             expire()
@@ -112,10 +117,17 @@ struct MessageEditor: View {
 
     mutating func focus(_ field: Field, text: String, in focus: inout Field?) {
         reset()
-        if !text.isEmpty {
-            restoration = Restoration(field: field, text: text, offset: text.utf16.count)
+        placeCaret(in: field, text: text, offset: text.utf16.count, focus: &focus)
+    }
+
+    private mutating func placeCaret(in field: Field, text: String, offset: Int, focus: inout Field?) {
+        // On macOS 26 removing the focused TextEditor can clear the replacement's
+        // focus. Release the old field first and let the new editor claim it.
+        let switching = focus != nil && focus != field
+        if switching || !text.isEmpty {
+            restoration = Restoration(field: field, text: text, offset: offset, focusOnMount: switching)
         }
-        focus = field
+        focus = switching ? nil : field
     }
 
     mutating func complete(
@@ -127,11 +139,13 @@ struct MessageEditor: View {
             issue = nil
             restoration = nil
             if target != field {
-                restoration = Restoration(
-                    field: target, text: completion.text, offset: completion.caret.utf16Offset(in: completion.text))
+                placeCaret(
+                    in: target, text: completion.text, offset: completion.caret.utf16Offset(in: completion.text),
+                    focus: &focus)
+            } else {
+                focus = target
             }
             selection.value = TextSelection(insertionPoint: completion.caret)
-            focus = target
         } catch { issue = error.localizedDescription }
     }
 
@@ -157,6 +171,11 @@ extension View {
             }
             .task(id: request?.id) {
                 guard let request, request.field == field else { return }
+                if request.focusOnMount {
+                    await Task.yield()
+                    guard !Task.isCancelled, request.focusOnMount else { return }
+                    focus.wrappedValue = field
+                }
                 do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
                 if let view = NSApp.keyWindow?.firstResponder as? NSTextView {
                     request.restore(in: view, focused: focus.wrappedValue)
