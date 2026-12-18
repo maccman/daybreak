@@ -150,10 +150,17 @@ private struct SetupFixture {
         read -r ready
         read -r list
         echo "$list" | grep -q list_accounts
-        echo '{"id":2,"result":{"structuredContent":{"accounts":[{"account":"samples","access":"Read only"}]}}}'
+        echo '{"id":2,"result":{"structuredContent":{"accounts":[{"account":"samples","access":"Read only"}],"contacts_access":"Off"}}}'
         """)
     try await setup.test(accounts: ["samples": .read])
     await #expect(throws: Problem.self) { try await setup.test(accounts: ["samples": .update]) }
+    try fixture.script(
+        """
+        cat >/dev/null
+        echo '{"id":2,"result":{"structuredContent":{"accounts":[],"contacts_access":"Read only"}}}'
+        """)
+    try await setup.test(accounts: [:], contacts: .read)
+    await #expect(throws: Problem.self) { try await setup.test(accounts: [:], contacts: .update) }
     try fixture.script(
         """
         cat >/dev/null
@@ -172,6 +179,9 @@ private struct SetupFixture {
         #expect(throws: Problem.self) { try m.enableMCPSamples() }
         #expect(!m.db.preferences.showSample)
         m.db.setPaused(true, for: box.id)
+        m.db.preferences.mcpContacts = .read
+        #expect(throws: Problem.self) { try m.enableMCPSamples() }
+        m.db.preferences.mcpContacts = nil
         try m.enableMCPSamples()
         #expect(m.db.preferences.showSample)
         #expect(m.db.mcpAccounts == [Inbox.sampleAccount: .read])

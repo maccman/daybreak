@@ -114,24 +114,28 @@ struct MCPSettings: View {
             .onChange(of: m.db.preferences.paths) { checked.removeAll() }
             Section {
                 HStack {
-                    Text(result ?? (m.db.mcpAccounts.isEmpty ? "All mailboxes are off" : "Check access on this Mac"))
+                    Text(result ?? (m.db.mcpEnabled ? "Check access on this Mac" : "MCP access is off"))
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button(testing ? "Testing…" : "Test Server") {
                         let accounts = m.db.mcpAccounts
+                        let contacts = m.db.contactAccess
                         testing = true
                         result = nil
                         Task {
                             defer { testing = false }
                             do {
-                                try await installer.test(accounts: accounts)
-                                if accounts == m.db.mcpAccounts { result = "Daybreak confirmed mailbox access." }
+                                try await installer.test(accounts: accounts, contacts: contacts)
+                                if accounts == m.db.mcpAccounts, contacts == m.db.contactAccess {
+                                    result = "Daybreak confirmed MCP access."
+                                }
                             } catch { result = error.localizedDescription }
                         }
-                    }.disabled(testing || m.db.mcpAccounts.isEmpty)
+                    }.disabled(testing || !m.db.mcpEnabled)
                 }
             }
             .onChange(of: m.db.mcpAccounts) { result = nil }
+            .onChange(of: m.db.contactAccess) { result = nil }
         } else {
             Text("Open the packaged Daybreak app to set up a local MCP server.")
         }
@@ -248,7 +252,9 @@ private struct MCPSetupSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes the user registration. Turn off mailbox access in Daybreak to revoke local permissions.")
+            Text(
+                "This removes the user registration. Turn off mailbox and People access in Daybreak to revoke local permissions."
+            )
         }
     }
 
@@ -372,7 +378,7 @@ private struct MCPSetupSheet: View {
 
     @ViewBuilder private var sample: some View {
         let accounts = m.db.mcpAccounts
-        if accounts.isEmpty {
+        if !m.db.mcpEnabled {
             Text("Try it with fictional email").font(.headline)
             Text(
                 "Show the sample inbox and allow read-only access to samples. Your other mailbox settings won’t change."
@@ -380,7 +386,7 @@ private struct MCPSetupSheet: View {
             Button("Try with Samples") {
                 perform { try m.enableMCPSamples() }
             }.disabled(!m.writable)
-        } else if accounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
+        } else if m.db.contactAccess == .off && accounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
             let prompt = "Use the connected Daybreak MCP server. " + Model.samplePrompt
             Text("Try in a new chat").font(.headline)
             Text(prompt).textSelection(.enabled)
@@ -391,11 +397,11 @@ private struct MCPSetupSheet: View {
             }
         } else {
             Text(
-                "This app can use mailboxes enabled under Mailbox access. Turn them off to try samples only."
+                "To try samples only, turn off access to People and your mailboxes in Settings → Agents."
             ).fontWeight(.medium)
         }
         Text(
-            "Any process running as you can use enabled mailboxes while your inbox window is open. Apps may share messages with their AI providers."
+            "Any process running as you can use enabled permissions while your inbox window is open. Apps may share messages and contacts with their AI providers."
         )
         .font(.callout).foregroundStyle(.secondary)
     }
@@ -444,7 +450,9 @@ extension Model {
         "In Daybreak’s sample inbox, what should change on Anna’s November invoice and what should stay the same?"
 
     func enableMCPSamples() throws {
-        guard writable, db.mcpAccounts.isEmpty else { throw Problem("Check mailbox access before enabling samples.") }
+        guard writable, !db.mcpEnabled else {
+            throw Problem("Check mailbox and People access before enabling samples.")
+        }
         guard lookup("sample-support")?.sample == true else {
             throw Problem("Use Reset Samples in Help → Sample Inbox to restore the November invoice first.")
         }

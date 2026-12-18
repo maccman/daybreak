@@ -5,7 +5,8 @@ import Foundation
 /// Each call uses a short-lived Unix socket. Only the app owns the live inbox and writer.
 /// The CLI doesn't open SQLite, start SwiftUI or touch Keychain.
 final class MCPBridge {
-    private static let unavailable = Problem("Open the Daybreak inbox and check Settings → Agents → Mailbox access.")
+    private static let unavailable = Problem(
+        "Open the Daybreak inbox and check mailbox or contact access in Settings → Agents.")
     private let source: DispatchSourceRead
     private let path: String
 
@@ -172,7 +173,7 @@ final class MCPBridge {
 extension Model {
     func configureMCP() {
         mcpFeed = MCPFeed()
-        guard writable, !db.mcpAccounts.isEmpty else {
+        guard writable, db.mcpEnabled else {
             mcpBridge = nil
             return
         }
@@ -192,7 +193,17 @@ extension Model {
     func handleMCP(_ call: MCPCall) throws -> Data {
         guard writable else { throw Problem("The inbox is unavailable.") }
         let result = try db.mcpCall(call, index: conversations, feed: &mcpFeed, generation: dbGeneration)
-        if let change = result.change {
+        switch result.change {
+        case nil: break
+        case .people(let people):
+            try composing?.checkContactChange(from: db.people, to: people)
+            for draft in db.drafts { try draft.checkContactChange(from: db.people, to: people) }
+            do {
+                try updatePeople(people, teammates: db.teammates, notice: "Local agent updated People")
+            } catch {
+                throw Problem("Couldn’t save contacts. Check People and try again.")
+            }
+        case .conversation(let change):
             guard jobs[change.id] == nil, outgoing(in: change) == nil,
                 composing.flatMap({ db.threadID(for: $0) }) != change.id,
                 let i = db.items.firstIndex(where: { $0.id == change.id })

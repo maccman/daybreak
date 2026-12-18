@@ -21,14 +21,7 @@ struct PeopleView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        ForEach(
-                            m.db.people.filter { person in
-                                query.isEmpty
-                                    || [person.name, person.email, "@" + person.handle, person.kind.rawValue].joined(
-                                        separator: " "
-                                    ).localizedCaseInsensitiveContains(query)
-                            }
-                        ) { person in
+                        ForEach(m.db.people.filter { $0.matches(query) }) { person in
                             HStack(spacing: 12) {
                                 ContactAvatar(name: person.name, email: person.email, agent: person.kind == .agent)
                                 VStack(alignment: .leading, spacing: 4) {
@@ -74,7 +67,7 @@ struct PeopleView: View {
                 Button("Add person", systemImage: "person.badge.plus") { selected = Identity() }.help("Add person")
             }
         }
-        .sheet(item: $selected) { person in ContactEditor(m: m, person: person, old: person.handle) }
+        .sheet(item: $selected) { person in ContactEditor(m: m, person: person, original: person) }
         .alert(
             "Import \(importing?.count ?? 0) contacts?",
             isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } }), presenting: importing
@@ -82,7 +75,7 @@ struct PeopleView: View {
             Button("Add Contacts") {
                 do {
                     let updated = try Identity.validated(m.db.people + people)
-                    m.updatePeople(updated, teammates: m.db.teammates, notice: "Contacts imported")
+                    try m.updatePeople(updated, teammates: m.db.teammates, notice: "Contacts imported")
                 } catch { m.error = error.localizedDescription }
             }
             Button("Cancel", role: .cancel) {}
@@ -94,9 +87,15 @@ struct PeopleView: View {
             presenting: removing
         ) { person in
             Button("Remove", role: .destructive) {
-                let remaining = m.db.people.filter { $0.handle != person.handle }
-                m.updatePeople(
-                    remaining, teammates: m.db.teammates?.subtracting([person.email]), notice: "Contact removed")
+                guard m.db.people.contains(person) else {
+                    m.error = "Contact changed. Review it again before removing."
+                    return
+                }
+                do {
+                    try m.updatePeople(
+                        m.db.people.filter { $0 != person }, teammates: m.db.teammates?.subtracting([person.email]),
+                        notice: "Contact removed")
+                } catch { m.error = error.localizedDescription }
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -143,13 +142,13 @@ struct PeopleView: View {
 struct ContactEditor: View {
     let m: Model
     @State var person: Identity
-    let old: String
+    let original: Identity
     @Environment(\.dismiss) var dismiss
     @State var issue: String?
     @State private var onTeam = false
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text(old.isEmpty ? "New contact" : "Edit contact").font(.title2.weight(.medium))
+            Text(original.handle.isEmpty ? "New contact" : "Edit contact").font(.title2.weight(.medium))
             TextField("Display name", text: $person.name)
             TextField("@handle", text: $person.handle)
             TextField("Email address", text: $person.email)
@@ -168,14 +167,15 @@ struct ContactEditor: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
                     do {
-                        let updated = try Identity.validated(m.db.people.filter { $0.handle != old } + [person])
+                        guard original.handle.isEmpty || m.db.people.contains(original) else {
+                            throw Problem("Contact changed. Reopen it before editing.")
+                        }
+                        let updated = try Identity.validated(m.db.people.filter { $0 != original } + [person])
                         let email = try Address.email(person.email)
                         var members = m.db.teammates ?? []
-                        if let previous = m.db.people.first(where: { $0.handle == old }) {
-                            members.remove(previous.email)
-                        }
+                        members.remove(original.email)
                         if onTeam && person.kind != .group { members.insert(email) } else { members.remove(email) }
-                        m.updatePeople(updated, teammates: members, notice: "Contact saved")
+                        try m.updatePeople(updated, teammates: members, notice: "Contact saved")
                         dismiss()
                     } catch { issue = error.localizedDescription }
                 }.keyboardShortcut(.defaultAction)

@@ -374,7 +374,12 @@ func customer(_ mailbox: Mailbox, thread: String = "same", title: String = "Invo
     #expect(notification == nil)
     let listed = try rpc(list)
     let tools = try #require((listed["result"] as? Object)?["tools"] as? [Object])
-    #expect(listed["id"] as? String == "list" && tools.count == 4)
+    #expect(listed["id"] as? String == "list" && tools.count == MCPTool.allCases.count)
+    for tool in tools {
+        let name = try #require(tool["name"] as? String)
+        let writes = ["update_conversation", "upsert_contact", "delete_contact"].contains(name)
+        #expect((tool["annotations"] as? Object)?["readOnlyHint"] as? Bool == !writes)
+    }
     let send = try rpc(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send"}}"#)
     #expect((send["error"] as? Object)?["code"] as? Int == -32602)
     let args: Object = ["account": "samples", "id": "x", "version": "v", "operation_id": "y", "note": "ok"]
@@ -423,5 +428,194 @@ func customer(_ mailbox: Mailbox, thread: String = "same", title: String = "Invo
         m.db.items = []
         let empty = try call(m, "list_conversations", ["account": box.id.key])
         #expect((empty["conversations"] as? [Object])?.isEmpty == true)
+    }
+}
+
+private func contactsRequest(_ args: [String]) throws -> Data {
+    try InboxCLI.request(["contacts"] + args) { Data() }
+}
+
+#if DEBUG
+    private final class ContactsFixture {}
+
+    @Test @MainActor func mcpAndContactsCLIShareTheRunningDirectoryAndUndo() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let model = Model(folder: home.appendingPathComponent("Library/Application Support/Daybreak"))
+        defer {
+            model.stop()
+            try? FileManager.default.removeItem(at: home)
+        }
+        let binary = Bundle(for: ContactsFixture.self).bundleURL.deletingLastPathComponent().appendingPathComponent(
+            "Daybreak")
+        let process = MCPProcess(home: home, environment: ["DAYBREAK_TEST_HOME": home.path])
+        func cli(_ args: String...) async throws -> Object {
+            try object(await process.run(binary.path, ["--daybreak-cli", "contacts"] + args))
+        }
+
+        model.db = Inbox()
+        model.db.preferences.mcpContacts = .update
+        model.configureMCP()
+        #expect(model.mcpBridge != nil && model.db.mcpAccounts.isEmpty)
+        let initial = try await cli("list")
+        #expect((initial["contacts"] as? [Object])?.isEmpty == true)
+        let created = try await cli("upsert", "@LEE", "--name", "Lee", "--email", "Lee@EXAMPLE.org", "--kind", "agent")
+        let row = try #require(created["contact"] as? Object)
+        let version = try #require(row["version"] as? String)
+        #expect(row["handle"] as? String == "lee" && row["email"] as? String == "lee@example.org")
+        #expect(row["kind"] as? String == "Agent" && row["on_team"] as? Bool == false)
+        let saved = try model.writer.load()
+        #expect(saved.contactAccess == .update && saved.people == model.db.people)
+
+        let wire = """
+            {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+            {"jsonrpc":"2.0","method":"notifications/initialized"}
+            {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"upsert_contact","arguments":{"handle":"lee","name":"Lee West","version":"\(version)"}}}
+
+            """
+        let data = try await process.run(binary.path, ["--daybreak-cli", "mcp"], input: wire)
+        let response = try object(Data(#require(data.split(separator: 10).last)))
+        let result = try #require(response["result"] as? Object)
+        #expect((result["structuredContent"] as? Object)?["status"] as? String == "updated")
+        let search = try await cli("search", "WEST")
+        let edited = try #require((search["contacts"] as? [Object])?.first)
+        let latest = try #require(edited["version"] as? String)
+        #expect(latest != version && edited["name"] as? String == "Lee West" && edited["kind"] as? String == "Agent")
+        await #expect(throws: Problem.self) { _ = try await cli("delete", "lee", "--version", version) }
+        let deleted = try await cli("delete", "lee", "--version", latest)
+        #expect(deleted["status"] as? String == "deleted")
+        #expect(try model.writer.load().people.isEmpty)
+        model.undo()
+        #expect(try model.writer.load().people.first?.name == "Lee West")
+        model.undo()
+        #expect(model.db.people == saved.people)
+        model.undo()
+        #expect(model.db.directory == nil)
+
+        model.db.preferences.mcpContacts = nil
+        await #expect(throws: Problem.self) { _ = try await cli("list") }
+        model.configureMCP()
+        #expect(model.mcpBridge == nil)
+    }
+#endif
+
+@Test @MainActor func mcpContactAccessIsSeparateFromMailAndNewMessageRuns() async throws {
+    try await withInbox { m in
+        let person = Identity(name: "Kit", handle: "kit", email: "kit@example.org")
+        m.db.directory = [person]
+        m.db.preferences.mcpAccess = [Inbox.sampleAccount: .update]
+        #expect(try call(m, "list_accounts")["contacts_access"] as? String == "Off")
+        #expect(throws: Problem.self) { try call(m, "list_contacts") }
+        #expect(throws: Problem.self) { try call(m, "search_contacts", ["query": "kit"]) }
+        m.db.preferences.mcpAccess = nil
+        m.db.preferences.mcpContacts = .read
+        let grants = try call(m, "list_accounts")
+        #expect(
+            grants["contacts_access"] as? String == "Read only" && (grants["accounts"] as? [Object])?.isEmpty == true)
+        #expect(throws: Problem.self) { try call(m, "list_conversations", ["account": Inbox.sampleAccount]) }
+        let search = try call(m, "search_contacts", ["query": "@Kit"])
+        let row = try #require((search["contacts"] as? [Object])?.first)
+        let version = try #require(row["version"] as? String)
+        let deletion = ["handle": "kit", "version": version]
+        let edit = deletion.merging(["email": "other@example.org"]) { _, new in new }
+        #expect(throws: Problem.self) { try call(m, "delete_contact", deletion) }
+        #expect(throws: Problem.self) { try call(m, "upsert_contact", edit) }
+
+        m.db.preferences.mcpContacts = .update
+        let message = NewMessage(account: "box", id: "x", revision: "1", hook: MessageHook(agent: .codex))
+        let batch = try #require(MessageBatch([message]))
+        for command in [
+            ["list"], ["search", "kit"], ["upsert", "kit", "--version", version, "--name", "K"],
+            ["delete", "kit", "--version", version],
+        ] {
+            let request = try contactsRequest(command)
+            #expect(throws: Problem.self) { try MCPCall(request, batch: batch) }
+        }
+        m.db.teammates = [person.email]
+        #expect(throws: Problem.self) { try call(m, "delete_contact", deletion) }
+        #expect(throws: Problem.self) { try call(m, "upsert_contact", edit) }
+        let alias = ["handle": "other", "name": "Other", "email": "KIT@example.org"]
+        #expect(throws: Problem.self) { try call(m, "upsert_contact", alias) }
+        #expect(m.db.people == [person] && m.db.team == [person] && m.undoHistory.isEmpty)
+    }
+}
+
+@Test @MainActor func mcpContactsPageAndValidateEditsWithoutOverwriting() async throws {
+    try await withInbox { m in
+        m.db.preferences.mcpContacts = .update
+        m.db.directory = try Identity.validated(
+            (100...154).map { n in
+                Identity(name: "Person \(n)", handle: "p\(n)", email: "p\(n)@example.org", kind: .role)
+            })
+        var args = ["query": "Role"]
+        let first = try call(m, "search_contacts", args)
+        let rows = try #require(first["contacts"] as? [Object])
+        #expect(rows.count == 50 && first["has_more"] as? Bool == true)
+        args["cursor"] = try #require(first["cursor"] as? String)
+        let last = try call(m, "search_contacts", args)
+        let tail = try #require(last["contacts"] as? [Object])
+        #expect(tail.count == 5 && last["has_more"] as? Bool == false && last["cursor"] == nil)
+        #expect((rows + tail).compactMap { $0["handle"] as? String } == m.db.people.map(\.handle))
+        let version = try #require(rows.first?["version"] as? String)
+        let edit = ["handle": "p100", "version": version]
+        for invalid in [
+            ["new_handle": "@P101"], ["new_handle": "@@x"], ["name": "a\nb"], ["email": "bad"],
+            ["kind": "Unknown"], ["on_team": "true"], ["account": "samples"],
+        ] {
+            #expect(throws: Problem.self) { try call(m, "upsert_contact", edit.merging(invalid) { _, new in new }) }
+        }
+        let duplicate = ["handle": "@P100", "name": "Duplicate", "email": "new@example.org"]
+        #expect(throws: Problem.self) { try call(m, "upsert_contact", duplicate) }
+        #expect(m.undoHistory.isEmpty)
+        let rename = try contactsRequest(["upsert", "@P100", "--new-handle", "changed", "--version", version])
+        _ = try m.handleMCP(rename)
+        #expect(m.db.people.count == 55 && m.db.people.first?.handle == "changed")
+        #expect(throws: Problem.self) { try m.handleMCP(rename) }
+        #expect(throws: Problem.self) { try call(m, "upsert_contact", edit.merging(duplicate) { _, new in new }) }
+        #expect(m.db.people.count == 55 && m.db.people.first?.name == "Person 100")
+    }
+}
+
+@Test @MainActor func mcpContactsFailClosedOnBadCommandsOrFailedSave() async throws {
+    for args in [
+        ["list", "extra"], ["search", ""], ["delete", "person"], ["upsert", "p", "--name", "P"],
+        ["search", "x", "--query", "y"], ["upsert", "p", "--version", "v", "--team", "true"],
+    ] {
+        #expect(throws: Problem.self) { try contactsRequest(args) }
+    }
+    try await withInbox { m in
+        m.db.preferences.mcpContacts = .update
+        let before = m.db.directory
+        let input = try contactsRequest(["upsert", "lee", "--name", "Lee", "--email", "lee@example.org"])
+        try FileManager.default.createDirectory(at: m.store.url, withIntermediateDirectories: true)
+        #expect(throws: Problem.self) { try m.handleMCP(input) }
+        #expect(m.db.directory == before && m.undoHistory.isEmpty)
+        try FileManager.default.removeItem(at: m.store.url)
+        _ = try m.handleMCP(input)
+        #expect(try m.writer.load().people.contains { $0.handle == "lee" })
+    }
+}
+
+@Test @MainActor func mcpContactsCannotRedirectDraftHandles() async throws {
+    try await withInbox { m in
+        m.db.preferences.mcpContacts = .update
+        let original = Identity(name: "Lee", handle: "lee", email: "lee@example.org")
+        m.db.directory = [original]
+        let rows = try #require(call(m, "list_contacts")["contacts"] as? [Object])
+        let version = try #require(rows.first?["version"] as? String)
+        var draft = MailDraft()
+        draft.to = "person@example.org"
+        draft.cc = "other@example.org; @LEE"
+        m.composing = draft
+        let edit = ["handle": "lee", "version": version, "email": "other@example.org"]
+        #expect(throws: Problem.self) { try call(m, "upsert_contact", edit) }
+        m.composing = nil
+        m.db.keep(draft)
+        #expect(throws: Problem.self) { try call(m, "upsert_contact", edit) }
+        #expect(throws: Problem.self) { try call(m, "delete_contact", ["handle": "lee", "version": version]) }
+        #expect(m.db.people == [original] && m.db.drafts == [draft])
+        draft.cc = original.email
+        m.db.keep(draft)
+        _ = try call(m, "upsert_contact", edit)
+        #expect(m.db.people.first?.email == "other@example.org" && m.db.drafts == [draft])
     }
 }
