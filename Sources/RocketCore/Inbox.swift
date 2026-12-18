@@ -93,6 +93,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var tags: [String]?
     var agentUpdates: AgentUpdates?
     package var conversationDrafts: [String: String]?
+    var conversationFiles: [String: [MailFile]]?
     package var draftRecipients: [String: ConversationRecipients]?
     package var teamTo: [String]?
     package var linkedResponses: [String: UUID]?
@@ -121,6 +122,7 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         for post in posts {
             text += " \(post.subject ?? "") "
             text += post.text
+            for file in post.mail?.visibleAttachments ?? [] { text += " " + file.name }
         }
         for tag in tags ?? [] { text += " " + tag }
         for note in notes { text += " \(note.text)" }
@@ -182,8 +184,6 @@ package enum RefreshSchedule: Hashable, Sendable {
 }
 
 package struct Preferences: Codable, Sendable {
-    // People is shared across mailboxes. Existing mailbox grants never confer directory access.
-    package var mcpContacts: MCPAccess?
     package var mcpAccess: [String: MCPAccess]? {
         didSet { messageHooks = messageHooks?.filter { mcpAccess?[$0.key] == .update } }
     }
@@ -485,6 +485,7 @@ extension Item {
     fileprivate mutating func mergeLocalState(from old: Item, rules: [Rule], protectedMail: Bool) {
         linkedResponses = old.linkedResponses
         conversationDrafts = old.conversationDrafts
+        conversationFiles = old.conversationFiles
         draftRecipients = old.draftRecipients
         teamTo = old.teamTo
         lastReadPostID = old.lastReadPostID

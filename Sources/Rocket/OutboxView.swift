@@ -81,7 +81,11 @@ struct OutboxView: View {
                     HStack {
                         Image(systemName: draft.attempted == nil ? "doc" : "paperplane")
                         VStack(alignment: .leading) {
-                            Text(draft.subject.isEmpty ? "New message" : draft.subject).lineLimit(1)
+                            Text(draft.conversationSubject.fallback("New message")).lineLimit(1)
+                            if !draft.files.isEmpty {
+                                Label(draft.files.map(\.name).joined(separator: ", "), systemImage: "paperclip")
+                                    .lineLimit(1).truncationMode(.middle).font(.caption)
+                            }
                             if m.db.mailboxes.count > 1 && !draft.from.isEmpty {
                                 Text(draft.from).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -104,7 +108,7 @@ struct OutboxView: View {
                     Divider()
                 }
             }
-        }.frame(height: min(CGFloat(m.visibleDrafts.count) * 56, 182)).padding(.horizontal, 24)
+        }.frame(height: min(CGFloat(m.visibleDrafts.count) * 76, 182)).padding(.horizontal, 24)
             .alert(
                 "Could this send a duplicate?",
                 isPresented: Binding(get: { retrying != nil }, set: { if !$0 { retrying = nil } }), presenting: retrying

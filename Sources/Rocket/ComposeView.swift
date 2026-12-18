@@ -41,7 +41,20 @@ struct SendArrow: View {
 
 struct ComposeView: View {
     let m: Model
-    @State var draft: MailDraft
+    @Binding var draft: MailDraft
+
+    init(m: Model, draft: MailDraft) {
+        self.m = m
+        // A Finder drop can arrive anywhere in the window while the user is typing.
+        // Keep just one editable copy, scoped to this editor's original draft ID.
+        _draft = Binding(
+            get: { m.composing.flatMap { $0.id == draft.id ? $0 : nil } ?? draft },
+            set: { value in
+                guard m.composing?.id == draft.id else { return }
+                m.composing = value
+            })
+    }
+
     @State private var editor = DraftEditor<Field>()
     @State private var suggestions: RequestSuggestions?
     @State private var showCc = false
@@ -66,14 +79,18 @@ struct ComposeView: View {
             if draft.thread == nil {
                 newMessage
             } else {
-                fullReply
+                fullReply.modifier(AttachmentDrop(title: "Attach to reply", accept: m.attachToMessage))
             }
         }
         .interactiveDismissDisabled()
+        .background { ComposerTextDrops() }
         .background {
             // Commands inside a collapsed SwiftUI Menu don't receive key equivalents.
             InboxKeyMonitor { event in
-                guard m.quickLookup == nil, m.composing?.id == draft.id else { return false }
+                guard m.quickLookup == nil, m.composing?.id == draft.id || m.firstMessage?.message.id == draft.id else {
+                    return false
+                }
+                if event.pasteAttachments(m.attachToMessage) { return true }
                 if event.leaveEditor() {
                     focus = nil
                     return true
@@ -117,9 +134,8 @@ struct ComposeView: View {
         .onChange(of: m.firstMessage?.nextDraftID) { editor.reset() }
         .onChange(of: [draft.from, draft.to, draft.cc]) { editor.cleanup.reset() }
         .onChange(of: draft) { _, value in
-            guard m.firstMessage?.message.id != value.id else { return }
+            guard m.composing?.id == value.id else { return }
             m.db.keep(value)
-            if m.newMessage?.id == value.id { m.composing = value }
             editor.issue = nil
         }
     }
@@ -142,6 +158,7 @@ struct ComposeView: View {
                 addressing
             }
             editor.cleanup.issue
+            attachments
             messageBar(first).fixedSize(horizontal: false, vertical: true)
         }
         .animation(reduceMotion || first == nil ? nil : .messageArrival, value: first?.post.id)
@@ -158,15 +175,9 @@ struct ComposeView: View {
                 next: .body
             )
             .frame(minHeight: 135)
-            if !draft.record.asks.isEmpty || !draft.files.isEmpty { VStack(spacing: 0) { draftExtras } }
+            if !draft.record.asks.isEmpty { VStack(spacing: 0) { draftExtras } }
             issue
-            if m.db.mailboxes.isEmpty {
-                HStack {
-                    Text("Saved on this Mac").foregroundStyle(.secondary)
-                    Spacer()
-                    connectGmail.buttonStyle(.link)
-                }.font(.callout)
-            } else if !showSubject && !draft.text.trimmed.isEmpty {
+            if !showSubject && draft.hasContent {
                 Button {
                     showSubject = true
                     focus = .subject
@@ -174,6 +185,13 @@ struct ComposeView: View {
                     Text(verbatim: "Subject · " + draft.conversationSubject).lineLimit(1)
                         .font(.callout).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).help("Set a different email subject")
+            }
+            if m.db.mailboxes.isEmpty {
+                HStack {
+                    Text("Saved on this Mac").foregroundStyle(.secondary)
+                    Spacer()
+                    connectGmail.buttonStyle(.link)
+                }.font(.callout)
             }
             mentions
         }
@@ -191,7 +209,7 @@ struct ComposeView: View {
             }.sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .primaryAction) {
                 Button(draft.isEmpty ? "Cancel" : "Save & Close", action: saveAndClose)
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(.cancelAction).disabled(m.composeImport.busy)
             }
         }
     }
@@ -225,12 +243,11 @@ struct ComposeView: View {
     private func messageBar(_ first: OutgoingMessage?) -> some View {
         let text = bodyText
         let disabled =
-            sending || editor.cleanup.running || recipients.isEmpty || text.wrappedValue.trimmed.isEmpty
+            sending || editor.cleanup.running || recipients.isEmpty || !draft.hasContent
             || editRecipients != nil
         return HStack(alignment: .bottom, spacing: 10) {
             Menu {
                 Button("Attach Files…", systemImage: "paperclip", action: attach)
-                    .keyboardShortcut("a", modifiers: [.command, .shift])
                 if draft.subject.isEmpty {
                     Button(showSubject ? "Hide Subject" : "Add Subject", systemImage: "textformat") {
                         showSubject.toggle()
@@ -249,7 +266,7 @@ struct ComposeView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if first == nil && (showSubject || !draft.subject.isEmpty) {
                         TextField(
-                            draft.text.trimmed.isEmpty ? "Subject" : draft.conversationSubject, text: $draft.subject
+                            draft.hasContent ? draft.conversationSubject : "Subject", text: $draft.subject
                         )
                         .accessibilityLabel("Subject").font(.callout.weight(.medium)).focused($focus, equals: .subject)
                         .onSubmit { focus = .body }
@@ -265,6 +282,7 @@ struct ComposeView: View {
                     ).lineSpacing(3)
                     .modifier(SendSource())
                 }.textFieldStyle(.plain).padding(.vertical, 4)
+                AttachButton(attach: attach)
                 cleanupButton
                     .padding(.bottom, 2)
                 SendButton(help: "Send with Gmail", action: send) {
@@ -315,6 +333,7 @@ struct ComposeView: View {
                 .frame(minHeight: 88)
             mentions
             draftExtras
+            attachments.padding(.bottom, 8)
             if let id = m.db.threadID(for: draft), let current = m.lookup(id),
                 current.revision != draft.revision
             {
@@ -338,6 +357,7 @@ struct ComposeView: View {
             HStack {
                 let blank = draft.isBlankReply(to: m.db.threadID(for: draft).flatMap(m.lookup))
                 Button(blank ? "Cancel" : "Save & Close", action: saveAndClose).keyboardShortcut(.cancelAction)
+                    .disabled(m.composeImport.busy)
                 Button("Attach", systemImage: "paperclip", action: attach)
                     .keyboardShortcut("a", modifiers: [.command, .shift])
                 if draft.record.update == nil {
@@ -383,18 +403,19 @@ struct ComposeView: View {
             }.frame(height: min(draft.thread == nil ? 68 : 112, CGFloat(draft.record.asks.count) * 36)).padding(
                 .vertical, 8)
         }
-        if !draft.files.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(draft.files) { file in
-                        Button {
-                            draft.files.removeAll { $0.id == file.id }
-                        } label: {
-                            Label(file.name, systemImage: "xmark.circle")
-                        }.help("Remove attachment")
-                    }
-                }
-            }.padding(.bottom, 10)
+    }
+
+    private var attachments: some View {
+        let first = m.firstMessage
+        return DraftAttachments(
+            store: m.attachments, account: draft.from,
+            files: first.map(m.nextFiles) ?? draft.files, loading: m.composeImport
+        ) { id in
+            if let first {
+                m.updateNextMessage(after: first) { $0.files.removeAll { $0.id == id } }
+            } else {
+                draft.files.removeAll { $0.id == id }
+            }
         }
     }
 
@@ -445,7 +466,7 @@ struct ComposeView: View {
         Button("Connect Gmail") {
             saveAndClose()
             m.showSettings(.connections)
-        }
+        }.disabled(m.composeImport.busy)
     }
 
     private func saveAndClose() {
@@ -454,9 +475,10 @@ struct ComposeView: View {
         if draft.thread == nil { m.leaveNewMessage() } else { dismiss() }
     }
 
-    private var sending: Bool { m.delivery != nil }
+    private var sending: Bool { m.delivery != nil || m.composeImport.blocksSend }
 
     private func send(archive: Bool) {
+        guard !sending else { return }
         do {
             var sending = draft
             if draft.thread == nil { sending.subject = draft.conversationSubject }
@@ -469,22 +491,5 @@ struct ComposeView: View {
         } catch { editor.issue = error.localizedDescription }
     }
 
-    private func attach() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
-        guard panel.runModal() == .OK else { return }
-        do {
-            var total = draft.files.reduce(0, { $0 + $1.data.count })
-            let files = try panel.urls.map { url in
-                let attrs = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-                guard attrs.isRegularFile == true, let size = attrs.fileSize, size <= 18_000_000 - total else {
-                    throw Problem("Choose regular files totaling at most 18 MB.")
-                }
-                total += size
-                return MailFile(name: url.lastPathComponent, data: try Data(contentsOf: url))
-            }
-            draft.files += files
-        } catch { editor.issue = error.localizedDescription }
-    }
+    private func attach() { m.attachToMessage(AttachmentSource.choose()) }
 }

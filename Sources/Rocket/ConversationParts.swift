@@ -103,7 +103,7 @@ struct EmailMessage: View {
                 }
                 if let outgoingStatus {
                     outgoingStatus
-                } else if let mail = post.mail, !item.sample, !mail.attachments.isEmpty {
+                } else if let mail = post.mail, !mail.attachments.isEmpty {
                     MailAttachments(
                         m: m, account: item.mailAccount ?? "", mail: mail, post: post.id,
                         repeatedParts: expanded ? [] : forward?.repeatedParts ?? [])
@@ -183,7 +183,7 @@ struct EmailMessage: View {
     }
 
     private var replyButton: some View {
-        let draft = !item.text(for: .customer(postID: post.id)).trimmed.isEmpty
+        let draft = item.hasDraft(for: .customer(postID: post.id))
         let title = draft ? "Edit reply to \(name)" : "Reply to \(name)"
         return Button(action: reply) {
             Image(systemName: draft ? "pencil" : "arrowshape.turn.up.left")
@@ -230,8 +230,9 @@ struct TeamMessage: View {
                     }.font(.callout)
                     MessageBody(post: post, mentions: Mention.sentHandles(in: post, people: c.members)).equatable()
                         .sendDestination(post)
-                    if let status { status }
-                    if let mail = post.mail, !mail.attachments.isEmpty {
+                    if let status {
+                        status
+                    } else if let mail = post.mail, !mail.attachments.isEmpty {
                         MailAttachments(m: m, account: c.account, mail: mail, post: post.id)
                     }
                 }

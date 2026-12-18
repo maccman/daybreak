@@ -204,7 +204,7 @@ extension Item {
         let post = try draft.outgoingPost()
         posts.append(post)
         revision = post.id
-        write("", for: intent.audience)
+        clearReply(matching: draft)
     }
 }
 

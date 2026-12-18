@@ -130,7 +130,7 @@ struct ComposerHeader: View {
                 .replyFrom(m.db.mailboxAddress(for: c.item))
                 Spacer(minLength: 0)
                 if mode == .team, c.replyOwner == nil, !c.teamRecipients.isEmpty, !c.customers.isEmpty,
-                    c.item.text(for: .team).isEmpty
+                    !c.item.hasDraft(for: .team)
                 {
                     Button("I’ll reply", action: claim).buttonStyle(.link).help(
                         "Draft a team message saying you’ll reply")
@@ -184,7 +184,7 @@ struct ComposerHeader: View {
     }
 
     private func draftMark(_ option: Audience) -> String {
-        mode != option && !c.item.text(for: option).trimmed.isEmpty ? " •" : ""
+        mode != option && c.item.hasDraft(for: option) ? " •" : ""
     }
 }
 

@@ -92,7 +92,7 @@ extension Model {
         for email in post.mail?.to ?? [] {
             toNames[email] = toName(for: email, account: message.from, thread: thread)
         }
-        _ = try message.raw(toNames: toNames)
+        try message.validateForSending()
         return OutgoingMessage(
             message: message, post: post, toNames: toNames, threadID: threadID, archive: archive,
             replyRecipients: message.intent.flatMap { intent in

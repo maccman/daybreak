@@ -73,11 +73,11 @@ See Google’s [desktop flow](https://developers.google.com/identity/protocols/o
 
 Install [Claude Code](https://code.claude.com/docs/en/quickstart) or [Codex CLI](https://developers.openai.com/codex/cli/) and sign in from Terminal. Check that `claude --help` or `codex exec --help` runs. Recent versions with the options used by [Agent.swift](../Sources/RocketCore/Agent.swift) are required. Choose your **Default assistant** under **Settings → Agents → Writing preferences**. Under **Agents → Advanced**, expand a tool to choose its executable in Finder or enter an absolute path. Choose **Use Automatic Detection** to clear an override. Automatic detection prefers the copy of Codex inside ChatGPT when installed. Detection checks for a binary only. To use a signed-in CLI for priority and categories, choose it separately in [Settings → Triage](TRIAGE.md).
 
-Manual requests include up to 20 recent messages and your writing preferences. The writing menu can include your current draft when revising it. Gmail’s **Suggest Reply** excludes drafts, team discussions and private notes.
+Manual requests include up to 20 recent messages and your writing preferences. The writing menu can include your current draft when revising it.
 
 For automatic suggestions, [run an agent on new mail](MCP.md#run-an-agent-on-new-mail) for each Gmail mailbox you choose. Existing hooks keep their settings. The retired priority drafting switch grants no access and starts no agent.
 
-Both kinds of Gmail suggestions use **Writing preferences**. Turn on **Match my writing style** to include excerpts of up to three recent direct replies you sent to that person from the same mailbox. The agent can use them as examples of tone. Style matching and new mail agents start off. Your CLI may contact its model provider and use your plan or API quota.
+The new mail agent uses **Writing preferences** when suggesting a reply. Its conversation context excludes unsent drafts, team discussions and private notes. Turn on **Match my writing style** to include excerpts of up to three recent direct replies you sent to that person from the same mailbox. The agent can use them as examples of tone. Style matching and new mail agents start off. Your CLI may contact its model provider and use your plan or API quota.
 
 ## Disconnecting
 
@@ -99,8 +99,8 @@ Rocket automatically looks up BIMI logos for incoming Gmail messages that pass D
 
 Gmail sync reads message text and attachment information. It makes no separate attachment download calls. [Gmail message parts](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages.attachments) can contain the file itself. Rocket keeps those bytes with the message when present.
 
-Opening a conversation lets Rocket fetch visible photos and PDFs up to 8 MB each from Gmail to generate thumbnails. It waits briefly as you scroll and limits concurrent automatic downloads to three. Other files wait for a preview, drag or save. Rocket never loads web images embedded in HTML mail. Detected signature logos and tracking pixels are omitted from the gallery. Use **Email details** to inspect them on an external message.
+Opening a conversation lets Rocket fetch visible photos and PDFs up to 8 MB each from Gmail to generate thumbnails. It waits briefly as you scroll and limits concurrent automatic downloads to three. Other files download when you preview, drag, save or reattach them, or forward the email. Forwarding includes the visible files from the latest external email. Review the list before sending. Rocket never loads web images embedded in HTML mail. Detected signature logos and tracking pixels are omitted from the gallery. Use **Email details** to inspect them on an external message.
 
 - Click a file or press **Space** when it has keyboard focus to open Quick Look.
-- Drag to Finder or hover and use the download arrow. Right-click also offers **Save As…**.
+- Drag to Finder or hover and use the download arrow. Right-click also offers **Save As…** and **Attach to New Message…**. Choose **Save All…** to save the visible files together. Rocket numbers duplicate filenames to preserve existing files.
 - Downloaded preview files share a 100 MB session cache. Files larger than the cache require **Save As…**. A saved copy remains in the location you chose after the cache is cleared.

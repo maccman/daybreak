@@ -1,42 +1,39 @@
 import Foundation
 
 extension Inbox {
-    package var contactAccess: MCPAccess { preferences.mcpContacts ?? .off }
-    package var mcpEnabled: Bool { contactAccess != .off || !mcpAccounts.isEmpty }
-
-    /// This is the shared People directory only. Mailbox grants and provider suggestions never enter it.
-    func contactCall(_ call: MCPCall) throws -> MCPResult {
-        guard contactAccess != .off else {
-            throw Problem("Enable People access in Settings → Agents → Contact access.")
+    func contactCall(_ call: MCPCall, access: MCPAccess) throws -> MCPResult {
+        guard access != .off else {
+            throw Problem("Enable a connected mailbox in Settings → Agents → Mailbox access.")
         }
         if call.tool == .listContacts || call.tool == .searchContacts {
             let query = call["query"].trimmed
             let after = call.has("cursor") ? try Identity.normalizedHandle(call["cursor"]) : ""
             let matches = people.filter { $0.handle > after && $0.matches(query) }.sorted { $0.handle < $1.handle }
             let page = matches.prefix(50)
-            var result: [String: Any] = ["contacts": try page.map(contactRow), "has_more": matches.count > page.count]
+            var result: [String: Any] = [
+                "contacts": try page.map { try $0.contactRow(teammates) }, "has_more": matches.count > page.count,
+            ]
             if matches.count > page.count { result["cursor"] = page.last?.handle }
             return try MCPResult(result)
         }
-        guard contactAccess == .update else { throw Problem("People access is read-only.") }
+        guard access == .update else { throw Problem("People access is read-only.") }
         let handle = try Identity.normalizedHandle(call["handle"])
         let existing = people.first { $0.handle == handle }
-        let protected = Problem("Use People in Rocket to manage team contacts.")
         if let existing {
-            guard teammates?.contains(existing.email) != true else { throw protected }
             guard call.has("version") else {
                 throw Problem("That handle is already in use. Search contacts for its version before editing.")
             }
-            guard try existing.contactVersion() == call["version"] else {
+            guard try existing.contactVersion(teammates) == call["version"] else {
                 throw Problem("Contact changed. Search contacts again before editing.")
             }
         } else if call.has("version") {
             throw Problem("Contact no longer exists. Search contacts again.")
         }
 
-        let remaining = people.filter { $0.handle != handle }
-        if call.tool == .deleteContact {
-            return try MCPResult(["status": "deleted", "handle": handle], change: .people(remaining))
+        if call.tool == .deleteContact, let existing {
+            let change = removingContact(existing)
+            return try MCPResult(
+                ["status": "deleted", "handle": handle], change: .people(change.people, teammates: change.teammates))
         }
         guard call.tool == .upsertContact else { throw Problem("Unknown contact operation.") }
         var contact = existing ?? Identity(handle: handle)
@@ -44,20 +41,13 @@ extension Inbox {
         if call.has("email") { contact.email = call["email"] }
         if call.has("new_handle") { contact.handle = call["new_handle"] }
         if let kind = Identity.Kind(rawValue: call["kind"]) { contact.kind = kind }
-        let updated = try Identity.validated(remaining + [contact])
-        let newHandle = try Identity.normalizedHandle(contact.handle)
-        guard let saved = updated.first(where: { $0.handle == newHandle }), teammates?.contains(saved.email) != true
-        else { throw protected }
+        let change = try savingContact(contact, replacing: existing, onTeam: call.onTeam)
         return try MCPResult(
-            ["status": existing == nil ? "created" : "updated", "contact": try contactRow(saved)],
-            change: existing == saved ? nil : .people(updated))
-    }
-
-    private func contactRow(_ contact: Identity) throws -> [String: Any] {
-        [
-            "handle": contact.handle, "name": contact.name, "email": contact.email, "kind": contact.kind.rawValue,
-            "version": try contact.contactVersion(), "on_team": teammates?.contains(contact.email) == true,
-        ]
+            [
+                "status": existing == nil ? "created" : "updated",
+                "contact": try change.contact.contactRow(change.teammates),
+            ],
+            change: .people(change.people, teammates: change.teammates))
     }
 }
 
@@ -76,9 +66,20 @@ extension MailDraft {
 }
 
 extension Identity {
-    fileprivate func contactVersion() throws -> String {
+    fileprivate func contactRow(_ teammates: Set<String>?) throws -> [String: Any] {
+        [
+            "handle": handle, "name": name, "email": email, "kind": kind.rawValue,
+            "version": try contactVersion(teammates), "on_team": isOnTeam(teammates),
+        ]
+    }
+
+    fileprivate func contactVersion(_ teammates: Set<String>?) throws -> String {
+        struct Snapshot: Encodable {
+            let contact: Identity
+            let onTeam: Bool
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(self).sha256Hex
+        return try encoder.encode(Snapshot(contact: self, onTeam: isOnTeam(teammates))).sha256Hex
     }
 }

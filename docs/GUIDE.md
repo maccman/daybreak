@@ -62,7 +62,7 @@ When someone adds a note above a forwarded email, Rocket keeps the note visible.
 
 **AI Summary** at the top of a conversation leads with the latest email. Longer exchanges can include up to four points covering decisions, deadlines and open questions. Click the heading to hide or show the summary, or right-click to copy it. Rocket includes email marked **Direct to you**. Team discussions, drafts and attachments stay out of the summary. When automatic summaries are off, you can still choose **Summarize** in long email conversations on Macs with Apple Intelligence.
 
-Click an attachment or focus it and press **Space** for Quick Look. Drag it to Finder or choose **Save As…**. Photos and PDF pages load as you scroll. [How attachments are downloaded](CONNECTIONS.md#reading-attachments)
+Click an attachment or focus it and press **Space** for Quick Look. Drag it to Finder, choose **Save As…** or use **Save All…** for several files. Right-click a file and choose **Attach to New Message…** to send a copy. Photos and PDF pages load as you scroll. [How attachments are downloaded](CONNECTIONS.md#reading-attachments)
 
 ### Reply to a message
 
@@ -73,6 +73,14 @@ Rocket holds the message on this Mac for five seconds. Click **Undo** to resume 
 ## Write a new message
 
 Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top. Click a recipient to edit the address or add someone else. Start typing at the bottom. Rocket previews a subject from your first line. Click it to change it, or use **+** to add a subject, Cc or attachments. Check the recipients and files, then click the up arrow or press **⌘Return**.
+
+### Attach files
+
+Drop files from Finder onto Rocket’s window or Dock icon to start an unaddressed message. If a message editor is open, the files go into that draft. To attach files to a specific reply or Team discussion, drop them directly on its reply box and check the highlighted destination.
+
+In the editor, click the paperclip, press **⇧⌘A**, or paste copied files or a screenshot with **⌘V**. Click a file to preview it, drag it to Finder to save a copy or use **×** to remove it. Rocket saves a copy with the draft. You can send just the files and use the suggested filename as the subject.
+
+Attach up to 18 MB per message. To send a folder, compress it in Finder and attach the ZIP file.
 
 ### People and addresses
 
@@ -114,7 +122,7 @@ Rocket shows incoming items immediately. With cloud triage enabled for Gmail, Ro
 Claude Code and Codex may send messages to a cloud provider. [What Rocket includes in a drafting request](CONNECTIONS.md#claude-code-and-codex)
 
 - **Clean up a draft.** Click the sparkles in the composer to edit your text with Codex CLI. Click the undo arrow to restore the original. Edit the prompt in **Settings → Agents → Clean Up**.
-- **Suggest a reply.** Choose Claude Code or Codex for manual drafts in **Settings → Agents → Writing preferences**. Use **Suggest Reply** in a Gmail conversation or [run an agent on new mail](MCP.md#run-an-agent-on-new-mail) for automatic suggestions. Both use your writing preferences and optional style matching. Only you can send.
+- **Review suggested replies.** [Run an agent on new mail](MCP.md#run-an-agent-on-new-mail) to get automatic suggestions in the Gmail reply composer. Set your tone and optional style matching in **Settings → Agents → Writing preferences**. Only you can send.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Private notes stay out of this export.
 - **Talk to an agent.** Press **⇧⌘N** to start a conversation with Claude Code or Codex in Inbox. The CLI may use a cloud service.
 
@@ -136,7 +144,7 @@ Installation leaves mailbox access unchanged. For apps that require MCP, open **
 
 Every mailbox starts off. Select **Read only** or **Read and update** for each mailbox you want to share. All processes running as your Mac user share this access while the inbox window is open. Updates allow searchable tags, private notes, local archive and editable reply suggestions. Only you can send.
 
-To [manage local contacts](MCP.md#manage-local-contacts), set **Settings → Agents → Contact access → People** separately. The same permission covers MCP and `rocket contacts`. Try `rocket contacts search "Lee"` or `rocket contacts --help`. Team contacts stay read-only. Google and Apple address books stay unchanged.
+[People](MCP.md#manage-local-contacts) uses the highest permission across active connected mailboxes. **Read only** includes contacts and team membership. **Read and update** lets agents change both. Sample access leaves People private. Try `rocket contacts search "Lee"` or `rocket contacts --help`. Google and Apple address books stay unchanged.
 
 To [run an agent on new mail](MCP.md#run-an-agent-on-new-mail), choose **Read and update** for a Gmail mailbox, then select Codex, Claude Code or Antigravity in the same settings. Add instructions for that mailbox, such as “Use my billing skill and leave a private note if an invoice needs review.” Each sync groups new mail by mailbox and starts one agent run per batch of up to 10 conversations. Each run uses a temporary MCP connection, even if you skip CLI and MCP setup. It stays off until you choose an agent. To let your agent check a knowledge base before suggesting replies, [choose additional MCP servers for that mailbox](MCP.md#give-a-mailbox-access-to-other-mcp-servers). Each selection starts with read-only tools.
 
@@ -174,10 +182,10 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⇧P | Mark a Gmail conversation as Priority or remove it from Priority |
 | C or ⌘N | New message |
 | R / A / T | Reply / review Reply All or Sender Only for the latest incoming email / focus team chat |
-| F | Forward the latest external email as text in a new, unaddressed draft. Attach files separately. |
+| F | Forward the latest external email and its visible attachments in a new, unaddressed draft. |
 | V | Open the full Gmail reply editor or continue a saved reply |
 | Esc | Leave the text field and keep your draft open. Press again to close the editor or go back. |
-| ⇧⌘A / ⇧⌘C | Attach files / focus Cc in New Message or the full reply editor |
+| ⇧⌘A / ⇧⌘C | Attach files to a message or reply / focus Cc in New Message or the full reply editor |
 | Return | Start a new line in the message body, or accept a highlighted @mention |
 | ⌘Return | Send email or simulate a sample reply |
 | ⇧⌘Return | Send & Archive in Rocket. Undo during the countdown cancels both actions. |

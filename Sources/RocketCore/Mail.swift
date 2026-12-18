@@ -27,6 +27,10 @@ package struct Identity: Codable, Equatable, Identifiable, Sendable {
         return handle
     }
 
+    package func isOnTeam(_ teammates: Set<String>?) -> Bool {
+        kind != .group && teammates?.contains(email) == true
+    }
+
     package func matches(_ query: String) -> Bool {
         query.isEmpty
             || [name, email, "@" + handle, kind.rawValue].joined(separator: " ")
@@ -49,6 +53,37 @@ package struct Identity: Codable, Equatable, Identifiable, Sendable {
             result.email = try Address.email(contact.email)
             return result
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}
+
+extension Inbox {
+    // Membership is shared by all non-group handles for the same email address.
+    package func removingContact(_ contact: Identity) -> (people: [Identity], teammates: Set<String>?) {
+        let remaining = people.filter { $0 != contact }
+        var members = teammates
+        if !remaining.contains(where: { $0.email == contact.email && $0.kind != .group }) {
+            members?.remove(contact.email)
+        }
+        return (remaining, members)
+    }
+
+    package func savingContact(_ contact: Identity, replacing original: Identity?, onTeam: Bool?) throws
+        -> (contact: Identity, people: [Identity], teammates: Set<String>?)
+    {
+        let remaining = original.map(removingContact) ?? (people: people, teammates: teammates)
+        let updated = try Identity.validated(remaining.people + [contact])
+        let handle = try Identity.normalizedHandle(contact.handle)
+        guard let saved = updated.first(where: { $0.handle == handle }) else { throw Problem("Invalid handle.") }
+        var members = remaining.teammates
+        if saved.kind == .group {
+            if onTeam == true { throw Problem("Group contacts cannot join the team.") }
+        } else if onTeam ?? saved.isOnTeam(teammates) {
+            // If omitted, keep the saved address’s membership, never transfer it from the old address.
+            members = (members ?? []).union([saved.email])
+        } else {
+            members?.remove(saved.email)
+        }
+        return (saved, updated, members)
     }
 }
 
@@ -265,6 +300,7 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
 
     package var accepted: String?
     package var messageID: String { "<\(id.uuidString.lowercased())@rocket.app>" }
+    package var hasContent: Bool { !text.trimmed.isEmpty || !files.isEmpty }
     package var isEmpty: Bool {
         to.isEmpty && cc.isEmpty && subject.isEmpty && text.isEmpty && files.isEmpty && record.empty
     }
@@ -296,7 +332,7 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         var post = Post("You", body, mine: true, id: id.uuidString)
         post.mail = Envelope(
             from: from, to: try Address.resolve(to, people: []), cc: try Address.resolve(cc, people: []),
-            replyTo: [from], messageID: messageID, references: references, attachments: [],
+            replyTo: [from], messageID: messageID, references: references, attachments: files.map(\.part),
             record: requestRecord, authenticated: true)
         return post
     }
@@ -337,6 +373,9 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     package var conversationSubject: String {
         guard thread == nil, subject.isEmpty else { return subject }
         let line = String(text.trimmed.prefix(while: { !$0.isNewline })).singleLine
+        if line.isEmpty, let first = files.first {
+            return files.count == 1 ? first.name : "\(first.name) and \(files.count - 1) more"
+        }
         return line.count > 68 ? String(line.prefix(67)) + "…" : line
     }
 
@@ -358,13 +397,14 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         copy.to = targets.joined(separator: ", ")
         copy.cc = copies.joined(separator: ", ")
         try copy.normalizeRequests(people, targets: targets)
-        copy.subject = subject.trimmed
-        guard !copy.subject.isEmpty, !subject.contains(where: \.isNewline), !text.trimmed.isEmpty else {
-            throw Problem("Enter a single-line subject and a message.")
+        try MailFile.validate(files)
+        copy.subject = subject.isEmpty && !files.isEmpty ? conversationSubject.trimmed : subject.trimmed
+        guard !copy.subject.isEmpty, !copy.subject.contains(where: \.isNewline), !subject.contains(where: \.isNewline),
+            hasContent
+        else {
+            throw Problem("Enter a single-line subject and add a message or attachment.")
         }
-        guard text.utf8.count <= 1_000_000, files.reduce(0, { $0 + $1.data.count }) <= 18_000_000 else {
-            throw Problem("Keep message text under 1 MB and attachments under 18 MB combined.")
-        }
+        guard text.utf8.count <= 1_000_000 else { throw Problem("Keep message text under 1 MB.") }
         if let thread {
             guard thread.matches(#"^[A-Za-z0-9_-]+$"#), let parent, Self.validID(parent),
                 references.allSatisfy(Self.validID)
@@ -400,8 +440,14 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         return "\(simple ? name : encoded(name)) <\(address)>"
     }
 
-    package func raw(senderName: String? = nil, toNames: [String: String] = [:]) throws -> String {
+    // Preflight without base64 encoding the entire message on the main thread during Send.
+    package func validateForSending() throws {
         guard try prepared(people: [], account: from) == self else { throw Problem("Review the updated draft.") }
+        if let tag = intent?.teamReference, !tag.matches("^[0-9a-f]{64}$") { throw Problem("Invalid team reference.") }
+    }
+
+    package func raw(senderName: String? = nil, toNames: [String: String] = [:]) throws -> String {
+        try validateForSending()
         func wrap(_ field: String) -> String { field.replacingOccurrences(of: ", ", with: ",\r\n ") }
         // Only decorate the prepared addresses, in their reviewed order. Never parse names as recipients.
         let recipients = to.components(separatedBy: ", ").map { email in
@@ -418,7 +464,6 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
             headers += ["In-Reply-To: \(parent)", "References: " + references.suffix(32).joined(separator: "\r\n ")]
         }
         if let tag = intent?.teamReference {
-            guard tag.matches("^[0-9a-f]{64}$") else { throw Problem("Invalid team reference.") }
             headers.append("X-Rocket-Team-V1: " + tag)
         }
         if !record.empty { headers.append(try record.header()) }
@@ -438,14 +483,9 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
             let boundary = "Rocket-" + id.uuidString
             headers += ["Content-Type: multipart/mixed; boundary=\"\(boundary)\"", "", "--\(boundary)"] + plain
             for file in files {
-                guard !file.name.isEmpty, file.name.utf8.count <= 255, !file.name.contains(where: \.isNewline),
-                    let name = file.name.addingPercentEncoding(
-                        withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "._-")))
-                else {
-                    throw Problem("Invalid attachment name.")
-                }
+                let name = try file.encodedName()
                 headers += [
-                    "--\(boundary)", "Content-Type: application/octet-stream",
+                    "--\(boundary)", "Content-Type: \(file.contentType)",
                     "Content-Disposition: attachment; filename*=UTF-8''\(name)", "Content-Transfer-Encoding: base64",
                     "", encodedBody(file.data),
                 ]

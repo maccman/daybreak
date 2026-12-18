@@ -171,8 +171,10 @@ struct ActionNotice: Identifiable {
     var showSamples = false
     var customSnooze: Item?
     var newAgent: Source?
+    let composeImport = AttachmentImport()
     var composing: MailDraft? {
         didSet {
+            if composing?.id != oldValue?.id { composeImport.cancel() }
             if composing != nil {
                 gmailSearch?.cancelOpening()
                 previewSendID = nil
@@ -293,12 +295,12 @@ struct ActionNotice: Identifiable {
         folder: URL = LocalPaths.support,
         contactPermission: ContactPhotoPermission? = ContactPhotoPermission.production(),
         summaries: SummaryQueue = SummaryQueue(), access: AccountAccess = AccountAccess(),
-        semantic: SemanticSearch? = nil, decisions: DecisionQueue? = nil
+        semantic: SemanticSearch? = nil, decisions: DecisionQueue? = nil, attachments: AttachmentStore? = nil
     ) {
         searchFile = .search(in: folder)
         self.summaries = summaries
         self.access = access
-        attachments = AttachmentStore(access: access)
+        self.attachments = attachments ?? AttachmentStore(access: access)
         let classifier = DeviceClassifier(folder: folder)
         deviceModel = DeviceModel(classifier: classifier)
         self.decisions =
@@ -382,6 +384,7 @@ struct ActionNotice: Identifiable {
         mcpFeed = MCPFeed()
         cancelPendingSend()
         summaries.clear()
+        composeImport.cancel()
         attachments.clear()
         decisions.cancel()
         deviceModel.cancel()

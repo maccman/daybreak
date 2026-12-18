@@ -54,16 +54,23 @@ extension Model {
         Binding(
             get: { self.db.drafts.first { $0.id == outgoing.nextDraftID }?.text ?? "" },
             set: { text in
-                guard let current = self.delivery?.outgoing,
-                    current.nextDraftID == outgoing.nextDraftID,
-                    !current.reconciled || self.firstMessage?.nextDraftID == outgoing.nextDraftID
-                else { return }
-                var draft = MailDraft()
-                draft.id = outgoing.nextDraftID
-                draft.from = outgoing.message.from
-                draft.text = text
-                self.db.keep(draft)
+                self.updateNextMessage(after: outgoing) { $0.text = text }
             })
+    }
+
+    func nextFiles(after outgoing: OutgoingMessage) -> [MailFile] {
+        db.drafts.first { $0.id == outgoing.nextDraftID }?.files ?? []
+    }
+
+    func updateNextMessage(after outgoing: OutgoingMessage, change: (inout MailDraft) -> Void) {
+        guard let current = delivery?.outgoing, current.nextDraftID == outgoing.nextDraftID,
+            !current.reconciled || firstMessage?.nextDraftID == outgoing.nextDraftID
+        else { return }
+        var draft = db.drafts.first { $0.id == outgoing.nextDraftID } ?? MailDraft()
+        draft.id = outgoing.nextDraftID
+        draft.from = outgoing.message.from
+        change(&draft)
+        db.keep(draft)
     }
 
     // Reattach only to a verified audience. A different or occupied draft stays untouched.
@@ -73,13 +80,13 @@ extension Model {
         else { return }
         let conversation = db.conversation(for: root)
         guard let mode = outgoing.message.intent?.audience ?? conversation.defaultAudience,
-            root.text(for: mode).isEmpty, !conversation.recipientsChanged(for: mode),
+            !root.hasDraft(for: mode), !conversation.recipientsChanged(for: mode),
             let recipients = outgoing.replyRecipients ?? conversation.displayedRecipients(for: mode),
             recipients.to == outgoing.post.mail?.to, recipients.cc == outgoing.post.mail?.cc,
             recipients.bcc == outgoing.message.bcc
         else { return }
         if let saved = root.draftRecipients?[mode.key], saved != recipients { return }
-        edit(id) { $0.write(next.text, for: mode, recipients: recipients) }
+        edit(id) { $0.write(next.text, for: mode, recipients: recipients, files: next.files) }
         db.outbox?.removeAll { $0.id == next.id }
     }
 }

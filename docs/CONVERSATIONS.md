@@ -47,8 +47,9 @@ The composer opens on the latest incoming email. If you started the conversation
 - Mentioning a teammate adds them to the conversation team. Choosing **Switch to external** moves the current Team draft to email. The people you choose receive the text you’re writing, without past messages or notes. Any existing customer draft stays separate. In an email reply, new external recipients go on Cc.
 - Check the recipients before sending. Editing the handle in the text doesn’t remove the recipient. Click the × next to an added external address to remove it, or edit the conversation team from the recipient list. Everyone who receives the email can read the handles in the message body.
 - Click the up arrow or press **⌘Return**. Your reply slides into the thread and you can start typing the next message immediately. Send becomes available again when delivery finishes.
-- Rocket waits five seconds before sending. Click **Undo** beneath the reply or press **Z** outside a text field to restore the original draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window. If you’ve started another message, Undo saves that text separately in **Drafts** without recipients.
-- For attachments or to type addresses directly, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft once you make changes. Press Escape to close an untouched reply without saving a draft.
+- Rocket waits five seconds before sending. Click **Undo** beneath the reply or press **Z** outside a text field to restore the original draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window. If you’ve started another message, Undo saves that draft separately in **Drafts** without recipients.
+- Drop files on the reply box, click the paperclip or paste a file or screenshot. A Team draft keeps its own attachments. Remove them before switching that message to an external recipient.
+- To type addresses directly, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft once you make changes. Press Escape to close an untouched reply without saving a draft.
 
 ### Clean up a draft
 
@@ -56,11 +57,13 @@ Hover over the sparkles in the composer to see **Clean Up**. Click once to edit 
 
 Clean Up always uses Codex, even when your default assistant is Claude. Install Codex CLI and sign in with `codex login` in Terminal. Change the prompt or choose **Restore Default** in **Settings → Agents → Clean Up**. An empty prompt uses the default. You can specify the Codex executable in **Agents → Advanced**.
 
-### Suggest a reply
+### Review a suggested reply
 
-For an eligible customer email, choose **Suggest Reply** from the conversation menu and confirm the assistant. Rocket provides the assistant with the customer exchange and your writing preferences. Private team messages, local notes and unsent drafts stay out of that prompt. The assistant may use a cloud service. For automatic suggestions, [run an agent on new mail](MCP.md#run-an-agent-on-new-mail). Set the tone for both and optionally enable style matching in **Settings → Agents → Writing preferences**. With style matching on, the agent may also see excerpts from up to three recent replies you sent directly to this person from the same account.
+When you [run an agent on new mail](MCP.md#run-an-agent-on-new-mail), the agent reviews eligible incoming Gmail messages automatically. If a reply is warranted and the agent has enough information, its suggestion appears in the reply composer. Opening a conversation does not start a new review.
 
-You can ask for a follow-up even when you wrote the last message to the customer. The suggestion appears in the same reply composer. From **Team**, click **Review suggested reply** to switch audiences. You can edit, dismiss or send the suggestion. A new message or a change in recipients invalidates the suggestion. Sending always requires your action.
+Set the tone in **Settings → Agents → Writing preferences**. With style matching on, the agent may also see excerpts from up to three recent replies you sent directly to this person from the same account.
+
+From **Team**, click **Review suggested reply** to switch audiences. You can edit, dismiss or send the suggestion. A new message or a change in recipients invalidates the suggestion. Sending always requires your action.
 
 Rocket saves drafts locally. Incoming mail cannot change the target while you write. If the recipient list changes, check the new addresses before sending. Rocket verifies the message and addresses again before sending. An unclear recipient list or a different Reply-To address requires checking the original in Gmail. If delivery is uncertain, open **Drafts → Check Sent** before retrying.
 

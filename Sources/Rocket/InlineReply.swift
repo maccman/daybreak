@@ -61,6 +61,33 @@ import SwiftUI
             })
     }
 
+    var files: [MailFile] {
+        if let outgoing { return model.nextFiles(after: outgoing) }
+        return model.lookup(item.id)?.files(for: mode) ?? []
+    }
+
+    func updateFiles(_ files: [MailFile]) throws {
+        guard let current = model.item, current.id == item.id, current.mailAccount == item.mailAccount,
+            !pending
+        else { throw Problem("The reply changed. Check the conversation and try again.") }
+        if let outgoing {
+            guard model.outgoing(in: current)?.nextDraftID == outgoing.nextDraftID else {
+                throw Problem("Delivery finished. Add the files to your next reply.")
+            }
+            model.updateNextMessage(after: outgoing) { $0.files = files }
+            return
+        }
+        let live = model.db.conversation(for: current)
+        guard model.outgoing(in: current)?.message.intent?.audience != mode,
+            let recipients, live.displayedRecipients(for: mode) == recipients
+        else {
+            throw Problem("The recipients changed. Check the conversation and try again.")
+        }
+        // Attaching to a visible suggestion adopts the text just like typing in it.
+        let text = draftText
+        model.edit(current.id) { $0.write(text, for: mode, recipients: recipients, files: files) }
+    }
+
     private func editRecipients(
         _ change: (Conversation) throws -> (item: Item, mode: Audience)
     ) throws -> Audience {

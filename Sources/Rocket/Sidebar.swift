@@ -504,7 +504,12 @@ private struct DraftRow: View {
                 if !compact {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: title).font(.system(size: 14, weight: .semibold))
-                        if !draft.text.isEmpty { Text(verbatim: "Draft · " + draft.text).foregroundStyle(.secondary) }
+                        if !draft.files.isEmpty {
+                            Label(draft.files.map(\.name).joined(separator: ", "), systemImage: "paperclip")
+                                .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        } else if !draft.text.isEmpty {
+                            Text(verbatim: "Draft · " + draft.text).foregroundStyle(.secondary)
+                        }
                     }.lineLimit(1)
                     Spacer(minLength: 0)
                 }

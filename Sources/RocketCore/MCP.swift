@@ -12,7 +12,7 @@ enum MCPTool: String, CaseIterable {
 
     var description: String {
         switch self {
-        case .listAccounts: "List enabled mailboxes and the separate contacts_access level for local People."
+        case .listAccounts: "List enabled mailboxes and the effective contacts_access level for local People."
         case .list:
             "List up to 50 new or changed customer conversations. Save cursor per account, including on empty pages. Continue while has_more. Reset indicates a rescan after restart."
         case .read:
@@ -24,9 +24,9 @@ enum MCPTool: String, CaseIterable {
         case .searchContacts:
             "Search local People by name, @handle, email or kind. Pass the same query and cursor for the next page."
         case .upsertContact:
-            "Create a local contact with handle, name and email (default Human). To edit, supply the current handle, version from list or search and only the fields to change. Team contacts are read-only."
+            "Create a local contact with handle, name and email (default Human). To edit, supply the current handle, version from list or search and only the fields to change. Set on_team to change team membership."
         case .deleteContact:
-            "Remove a local contact by exact handle and version from list or search. Team contacts are read-only."
+            "Remove a local contact by exact handle and version from list or search."
         }
     }
 
@@ -48,7 +48,7 @@ enum MCPTool: String, CaseIterable {
         case .list, .listContacts, .searchContacts: ["cursor"]
         case .read: ["before"]
         case .update: ["add_tag", "remove_tag", "archive", "note", "suggested_reply"]
-        case .upsertContact: ["name", "email", "kind", "new_handle", "version"]
+        case .upsertContact: ["name", "email", "kind", "new_handle", "on_team", "version"]
         }
     }
 
@@ -56,6 +56,12 @@ enum MCPTool: String, CaseIterable {
         switch key {
         case "kind":
             return ["type": "string", "enum": Identity.Kind.allCases.map(\.rawValue)]
+        case "on_team":
+            return [
+                "type": "boolean",
+                "description":
+                    "Add or remove this email address from the team. Groups cannot join. Membership does not transfer to a new address.",
+            ]
         case "new_handle":
             return ["type": "string", "description": "New handle when renaming an existing contact."]
         case "conversation":
@@ -123,6 +129,7 @@ package struct MCPCall {
     package var isRead: Bool { tool == .read }
     private let values: [String: String]
     package let archive: Bool
+    let onTeam: Bool?
     subscript(_ key: String) -> String { values[key] ?? "" }
     func has(_ key: String) -> Bool { values[key] != nil }
 
@@ -153,6 +160,12 @@ package struct MCPCall {
             if tool == .update { strings["operation_id"] = message.operation }
         } else {
             message = nil
+        }
+        if let value = args.removeValue(forKey: "on_team") {
+            guard CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID() else { throw invalid }
+            onTeam = value as? Bool
+        } else {
+            onTeam = nil
         }
         for (key, value) in args {
             if key == "archive" {
@@ -187,7 +200,8 @@ package struct MCPCall {
                 guard strings["name"] != nil, strings["email"] != nil, strings["new_handle"] == nil else {
                     throw Problem("Supply name and email to create a contact, or its current version to edit it.")
                 }
-            } else if !["name", "email", "kind", "new_handle"].contains(where: { strings[$0] != nil }) {
+            } else if onTeam == nil && !["name", "email", "kind", "new_handle"].contains(where: { strings[$0] != nil })
+            {
                 throw Problem("Supply at least one contact field to change.")
             }
         }

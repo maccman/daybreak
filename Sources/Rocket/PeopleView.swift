@@ -30,7 +30,7 @@ struct PeopleView: View {
                                 }.frame(minWidth: 150, alignment: .leading)
                                 Text(person.kind.rawValue).font(.caption).padding(5).background(
                                     Color.shell, in: .capsule)
-                                if m.db.teammates?.contains(person.email) == true {
+                                if person.isOnTeam(m.db.teammates) {
                                     Label("Team", systemImage: "lock").font(.caption).foregroundStyle(Color.dim)
                                 }
                                 Text(person.email).textSelection(.enabled).foregroundStyle(Color.dim)
@@ -92,9 +92,8 @@ struct PeopleView: View {
                     return
                 }
                 do {
-                    try m.updatePeople(
-                        m.db.people.filter { $0 != person }, teammates: m.db.teammates?.subtracting([person.email]),
-                        notice: "Contact removed")
+                    let change = m.db.removingContact(person)
+                    try m.updatePeople(change.people, teammates: change.teammates, notice: "Contact removed")
                 } catch { m.error = error.localizedDescription }
             }
             Button("Cancel", role: .cancel) {}
@@ -145,7 +144,7 @@ struct ContactEditor: View {
     let original: Identity
     @Environment(\.dismiss) var dismiss
     @State var issue: String?
-    @State private var onTeam = false
+    @State private var onTeam: Bool?
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text(original.handle.isEmpty ? "New contact" : "Edit contact").font(.title2.weight(.medium))
@@ -156,7 +155,11 @@ struct ContactEditor: View {
                 ForEach(Identity.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
             if person.kind != .group {
-                Toggle("On my team", isOn: $onTeam)
+                Toggle(
+                    "On my team",
+                    isOn: Binding(
+                        get: { onTeam ?? (m.db.teammates?.contains(person.email.trimmed.lowercased()) == true) },
+                        set: { onTeam = $0 }))
                 Text("Team members can be selected for internal discussions. Check their exact email address.").font(
                     .callout
                 ).foregroundStyle(Color.dim)
@@ -170,18 +173,15 @@ struct ContactEditor: View {
                         guard original.handle.isEmpty || m.db.people.contains(original) else {
                             throw Problem("Contact changed. Reopen it before editing.")
                         }
-                        let updated = try Identity.validated(m.db.people.filter { $0 != original } + [person])
-                        let email = try Address.email(person.email)
-                        var members = m.db.teammates ?? []
-                        members.remove(original.email)
-                        if onTeam && person.kind != .group { members.insert(email) } else { members.remove(email) }
-                        try m.updatePeople(updated, teammates: members, notice: "Contact saved")
+                        let change = try m.db.savingContact(
+                            person, replacing: original.handle.isEmpty ? nil : original,
+                            onTeam: person.kind == .group ? nil : onTeam)
+                        try m.updatePeople(change.people, teammates: change.teammates, notice: "Contact saved")
                         dismiss()
                     } catch { issue = error.localizedDescription }
                 }.keyboardShortcut(.defaultAction)
             }
         }.textFieldStyle(.roundedBorder).frame(width: 410).padding(24)
-            .onAppear { onTeam = m.db.teammates?.contains(person.email) == true }
-            .onChange(of: person.email) { onTeam = false }
+            .onChange(of: person.email) { onTeam = nil }
     }
 }
