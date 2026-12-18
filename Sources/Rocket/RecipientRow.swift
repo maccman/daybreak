@@ -51,9 +51,14 @@ struct RecipientRow: View {
                             .id(field)
                     }
                 }
+                .onScrollGeometryChange(for: CGFloat.self) {
+                    $0.contentSize.height
+                } action: { _, _ in
+                    if focus.wrappedValue == field { proxy.scrollTo(field, anchor: .bottom) }
+                }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: 102).fixedSize(horizontal: false, vertical: true)
-                .onChange(of: entry.addresses) { proxy.scrollTo(field, anchor: .bottom) }
+                .onChange(of: entry) { proxy.scrollTo(field, anchor: .bottom) }
                 .onChange(of: focus.wrappedValue) {
                     if focus.wrappedValue == field { proxy.scrollTo(field, anchor: .bottom) }
                 }

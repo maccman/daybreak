@@ -2,7 +2,7 @@ import Foundation
 
 /// The draft holds the entire field, including the unfinished search. Only a
 /// contiguous, valid prefix can become chips. Leave mistakes inline for editing.
-package struct RecipientEntry {
+package struct RecipientEntry: Equatable {
     package var addresses: [String] = []
     package var input = ""
 
