@@ -1,6 +1,12 @@
 # Contributing
 
-Open `Package.swift` in Xcode or build from Terminal. Keep provider logic and other testable behavior in RocketCore. SwiftUI views, Keychain and browser sign-in live in Rocket.
+Open `Package.swift` in Xcode 26 or [build from Terminal](README.md#build-from-source). Swift Package Manager resolves the pinned versions of Sparkle and llama.cpp. The build script packages the icon, service marks, helper and release metadata. Local builds use ad hoc signing by default. See the [release guide](docs/RELEASING.md) for distribution builds.
+
+- `Sources/Rocket` contains SwiftUI views, AppKit integration, Sparkle updates, Keychain access and Google sign-in.
+- `Sources/RocketCore` contains the data model, inbox rules, storage, connectors, report import and CLI runner. Keep provider logic and other testable behavior here.
+- `Sources/RocketMetal` contains the local search encoder, optional d3 downloader and Metal runtime.
+
+## Build and test
 
 Before submitting a change, run
 

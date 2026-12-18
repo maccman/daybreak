@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="48" viewBox="0 0 200 48" role="img" aria-labelledby="title">
+  <title id="title">Download for Mac</title>
+  <defs>
+    <linearGradient id="crimson" x1=".4" y1="0" x2=".6" y2="1">
+      <stop stop-color="#e81223"/>
+      <stop offset=".8" stop-color="#b2071c"/>
+      <stop offset="1" stop-color="#960618"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".5" cy="0" r=".54">
+      <stop stop-color="#ffb592" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ffb592" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="200" height="48" rx="24" fill="url(#crimson)"/>
+  <rect x=".5" y=".5" width="199" height="47" rx="23.5" fill="url(#glow)" stroke="#ff9282" stroke-opacity=".6"/>
+  <g transform="translate(20 13.5) scale(.79)" color="white">
+    <path fill="currentColor" d="M17.04.65c.07 1.36-.48 2.68-1.28 3.59-.87 1.02-2.32 1.81-3.65 1.71-.14-1.36.49-2.75 1.26-3.6.87-.94 2.4-1.66 3.67-1.7ZM21.68 17.4c-.55 1.29-.81 1.87-1.53 3.01-1.01 1.6-2.44 3.28-4.19 3.29-1.56.01-1.96-1.01-4.09-1-2.13.01-2.56 1.01-4.12 1-1.75-.02-3.09-1.53-4.11-3.12C.77 16.1.46 10.84 2.23 8.19c1.25-1.87 3.23-2.91 5.1-2.91 1.9 0 3.09 1.04 4.66 1.04 1.52 0 2.45-1.04 4.65-1.04 1.66 0 3.42.9 4.68 2.48-4.11 2.25-3.44 8.2.36 9.64Z" transform="translate(1 0) scale(.97)"/>
+  </g>
+  <text x="113" y="29.5" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="15.5" font-weight="600" letter-spacing="-.25" fill="#fff">Download for Mac</text>
+</svg>
