@@ -81,7 +81,16 @@ extension Conversation {
         // Use the same ordering and authenticated audience checks as the reader.
         let timeline = item.usesTimeline
         let hasDiscussion = timeline && posts.contains(where: internalPost)
-        for post in timeline ? posts : item.posts {
+        for entry in readerEntries() {
+            let post = entry.post
+            if entry.kind == .note {
+                guard related == nil, let excerpt = phrase.excerpt(in: post.text) else { continue }
+                results.append(
+                    MessageMatch(
+                        id: entry.id, post: post, audience: .privateNote,
+                        author: post.author, agent: true, excerpt: excerpt))
+                continue
+            }
             let excerpt: String
             if let related {
                 // Opening a result marks it read. Validate the actual message again
@@ -105,17 +114,9 @@ extension Conversation {
             }
             results.append(
                 MessageMatch(
-                    id: .post(post.id), post: post, audience: audience,
+                    id: entry.id, post: post, audience: audience,
                     author: post.mine ? "You" : person?.name ?? post.author,
                     agent: person?.kind == .agent || (item.source.agent && !post.mine), excerpt: excerpt))
-        }
-        if related != nil { return results }
-        for note in item.notes {
-            guard let excerpt = phrase.excerpt(in: note.text) else { continue }
-            results.append(
-                MessageMatch(
-                    id: .note(note.id), post: note, audience: .privateNote,
-                    author: note.author, agent: true, excerpt: excerpt))
         }
         return results
     }
