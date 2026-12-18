@@ -91,6 +91,21 @@ private func sent(
             #expect(model.pendingSend == nil && model.db.drafts.isEmpty)
             model.edit(current.id) { $0.replyProposal = nil }
         }
+
+        let reply = sent(box, "I'll check today.", current.date.timeIntervalSince1970 + 1)
+        model.edit(current.id) {
+            $0.posts.append(reply)
+            $0.revision = reply.id
+            $0.notes = [Post("You", "Private reminder")]
+        }
+        let updated = try #require(model.lookup(current.id))
+        model.suggestReply(in: model.db.conversation(for: updated))
+        let job = try #require(model.jobs[current.id])
+        await job.value
+        let prompt = try String(contentsOf: script.appendingPathExtension("prompt"), encoding: .utf8)
+        #expect(prompt.contains("Draft a follow-up") && prompt.contains(reply.text) && !prompt.contains("Private"))
+        #expect(model.lookup(current.id)?.replyProposal?.audience == .customer(postID: current.revision))
+        #expect(model.pendingSend == nil && model.db.drafts.isEmpty)
     }
 }
 

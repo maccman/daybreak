@@ -105,6 +105,7 @@ struct AgentUpdates: Codable, Equatable, Sendable {
         let digest: String
     }
     var receipts = [Receipt]()
+    // One offer per customer-visible message, including our own sent replies.
     var offeredFor: String?
 }
 
@@ -159,9 +160,11 @@ private struct Exchange {
     }
 
     func canOffer(fullDraft: Bool) -> Bool {
-        !fullDraft && item.draft.isEmpty && item.agentUpdates?.offeredFor != target
-            && conversation.suggestion == nil && conversation.replyContext != nil
-            && messages.last?.id == target && item.inInbox && messages.last.flatMap(excerpt) != nil
+        guard !fullDraft, item.draft.isEmpty, item.inInbox, conversation.suggestion == nil,
+            let last = messages.last, item.agentUpdates?.offeredFor != last.id,
+            conversation.replyContext?.posts.last?.id == last.id, excerpt(last) != nil
+        else { return false }
+        return last.id == target || last.mine
     }
 
     func read(before: String, version: String, canSuggest: Bool, style: ReplyStyle?) throws -> MCPResult {
@@ -225,7 +228,7 @@ private struct Exchange {
                 let proposal = ReplyProposal(in: conversation, author: "Local agent", text: call["suggested_reply"])
             else { throw Problem("A suggestion is unavailable for this message. Leave it for the user.") }
             updated.replyProposal = proposal
-            history.offeredFor = target
+            history.offeredFor = messages.last?.id
         }
         history.receipts = Array(history.receipts.suffix(63)) + [.init(key: key, digest: digest)]
         updated.agentUpdates = history

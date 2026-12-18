@@ -651,6 +651,36 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     #expect(draft.bcc == [finance, maya].sorted())
 }
 
+@Test func suggestionsAfterSendingRequireTheSameVerifiedAudience() throws {
+    var db = mailbox()
+    let incoming = externalPost(anna, cc: ["pat@example.org"])
+    let target = Audience.customer(postID: incoming.id)
+    var sent = externalPost(support, to: [anna])
+    sent.mine = true
+    db.items[0].posts = [incoming, sent]
+    db.items[0].revision = sent.id
+    let all = db.conversation(for: db.items[0])
+    // Reply All would bring Pat back into a private exchange.
+    #expect(all.replyContext == nil)
+    db.items[0].setRecipients(all.recipients(for: target, senderOnly: true), for: target)
+    let direct = db.conversation(for: db.items[0])
+    #expect(direct.replyContext?.posts == [incoming, sent])
+    let proposal = try #require(ReplyProposal(in: direct, author: "Agent", text: "Here it is."))
+    #expect(proposal.recipients.senderOnly && proposal.recipients.cc.isEmpty && proposal.recipients.bcc.isEmpty)
+
+    var other = externalPost(support, to: ["someone@example.org"])
+    other.mine = true
+    var unclear = sent
+    unclear.mail?.uncertainAudience = true
+    var sensitive = sent
+    sensitive.mail?.hasPasscodeHeader = true
+    for last in [other, unclear, sensitive] {
+        db.items[0].posts = [incoming, last]
+        let changed = db.conversation(for: db.items[0])
+        #expect(changed.replyContext == nil && !proposal.matches(changed))
+    }
+}
+
 @Test func onlyAuthenticatedTeamMailQualifiesForTheFocusedList() throws {
     let db = mailbox(linked: true)
     var item = db.items[1]
