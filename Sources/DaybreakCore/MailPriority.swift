@@ -117,7 +117,7 @@ package struct InboxFocus: Equatable, Sendable {
         assess(item, at: now).included
     }
 
-    package struct Assessment {
+    package struct Assessment: Equatable {
         package var included: Bool
         var adjustment: Double = 0
         package var reason: String?
