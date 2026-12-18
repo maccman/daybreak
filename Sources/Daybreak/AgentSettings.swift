@@ -164,11 +164,7 @@ private struct AgentMailbox: View {
     private var account: String { box?.id.key ?? Inbox.sampleAccount }
     private var access: MCPAccess { m.db.preferences.mcpAccess?[account] ?? .off }
     private var hook: MessageHook? { m.db.preferences.messageHooks?[account] }
-    private var restriction: String? {
-        guard let box else { return nil }
-        if m.db.paused(box.id) { return "Sync paused" }
-        return box.localAutomationOnly ? "Off in Connections" : nil
-    }
+    private var paused: Bool { box.map { m.db.paused($0.id) } ?? false }
     private var avatar: some View {
         ContactAvatar(
             name: m.photos.google[name]?.profile?.name ?? name, email: box?.email, agent: box == nil, size: 30)
@@ -182,12 +178,12 @@ private struct AgentMailbox: View {
                 avatar
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                    if restriction == nil, let hook {
+                    if !paused, let hook {
                         Text("\(hook.agent.rawValue) on new mail").font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                Text(restriction ?? (access == .off ? "No access" : access.rawValue))
+                Text(paused ? "Sync paused" : access.rawValue)
                     .foregroundStyle(.secondary).fixedSize()
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
@@ -204,28 +200,23 @@ private struct AgentMailbox: View {
                 Text(verbatim: name).font(.title3.weight(.semibold)).lineLimit(2).textSelection(.enabled)
             }
             Divider()
-            if let restriction, let box {
+            if paused {
                 HStack {
-                    Text(restriction)
+                    Text("Sync paused")
                     Spacer()
                     Button("Open Connections…") {
                         editing = false
                         m.settingsSection = .connections
                     }
                 }
-                Text(
-                    m.db.paused(box.id)
-                        ? "Resume sync to allow access."
-                        : "Turn on MCP & cloud triage for this account to allow access."
-                )
-                .font(.callout).foregroundStyle(.secondary)
+                Text("Resume sync to allow access.").font(.callout).foregroundStyle(.secondary)
             }
-            if restriction == nil || access != .off {
+            if !paused || access != .off {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(restriction == nil ? "MCP access" : "Saved MCP access")
+                        Text(paused ? "Saved MCP access" : "MCP access")
                         Spacer()
-                        MailboxAccess(m: m, label: "MCP access", account: account, available: restriction == nil)
+                        MailboxAccess(m: m, label: "MCP access", account: account, available: !paused)
                             .labelsHidden().fixedSize()
                     }
                     Text(
@@ -236,7 +227,7 @@ private struct AgentMailbox: View {
                     .font(.callout).foregroundStyle(.secondary)
                 }
             }
-            if box != nil && (restriction == nil || hook != nil) {
+            if box != nil && (!paused || hook != nil) {
                 Divider()
                 newMail
             }

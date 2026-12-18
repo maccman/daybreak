@@ -254,6 +254,15 @@ package struct Preferences: Codable, Sendable {
     private var cloudGmailConsent: TriageEngine?
     private var sentMailConsent: TriageEngine?
 
+    // The old Connections switch could mask a saved MCP grant. Retiring it must
+    // neither revive that grant nor extend cloud consent to an excluded mailbox.
+    mutating func migrateRestrictedMailbox(_ connection: Connection) {
+        mcpAccess?[connection.key] = nil
+        messageHooks?[connection.key] = nil
+        cloudGmailConsent = nil
+        sentMailConsent = nil
+    }
+
     // Earlier Gmail permissions cover incoming messages only.
     package var reviewSentMail: Bool {
         get {

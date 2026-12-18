@@ -256,46 +256,47 @@ private final class FakeGmail: Sendable {
     }
 }
 
-@Test @MainActor func remainingMailboxCanEnableAndRevokeExternalAutomationIndependently() async throws {
+@Test @MainActor func remainingMailboxCanGrantAndRevokeMCPWithoutEnablingTriage() async throws {
     try await withMailboxes { model, _, first, second in
         model.disconnect(first.id)
-        model.db.preferences.learnVoice = true
-        let settings = Connections(m: model)
-        let toggle = settings.externalAutomation(for: second.id)
-        #expect(!toggle.wrappedValue)
-        toggle.wrappedValue = true
-        #expect(toggle.wrappedValue)
+        #expect(model.db.mcpAccounts.isEmpty)
         model.db.preferences.mcpAccess = [second.id.key: .update]
         model.db.preferences.messageHooks = [second.id.key: MessageHook(agent: .codex)]
         model.save()
-        #expect(try model.store.load().mailboxes.first?.localAutomationOnly == false)
-        toggle.wrappedValue = false
+        let enabled = try model.store.load()
+        #expect(enabled.mcpAccounts == [second.id.key: .update])
+        #expect(enabled.preferences.messageHooks?[second.id.key]?.agent == .codex)
+        #expect(enabled.preferences.triageSources?.contains(.gmail) != true)
+        model.db.preferences.mcpAccess = nil
         model.save()
         let saved = try model.store.load()
-        #expect(saved.mailboxes.first?.localAutomationOnly == true && saved.preferences.learnVoice)
+        #expect(saved.mcpAccounts.isEmpty)
         #expect(saved.preferences.messageHooks?[second.id.key] == nil)
     }
 }
 
-@Test @MainActor func revokingExternalAutomationKeepsActiveAndQueuedLocalMail() async throws {
+@Test @MainActor func revokingMCPLeavesTriageAloneAndPausingSyncCancelsIt() async throws {
     try await withMailboxes { model, _, _, second in
-        let toggle = Connections(m: model).externalAutomation(for: second.id)
         var item = try #require(model.db.items.first { $0.mailAccount == second.email })
         for engine in [TriageEngine.onDevice, .appleIntelligence, .api, .claude] {
-            toggle.wrappedValue = true
+            model.db.setPaused(false, for: second.id)
+            model.db.preferences.mcpAccess = [second.id.key: .update]
             model.db.preferences.selectTriage(engine)
             model.db.preferences.triageSources = [.gmail]
             let inputs = try (0..<2).map { index in
                 item.id = "mail-\(index)"
-                return try #require(DecisionInput(item, rules: [], preferences: model.db.preferences))
+                return try #require(model.db.candidate(item))
             }
             try model.decisions.submitExistingMail(
                 inputs, automatic: engine.runsOnMac, current: { _ in true }, deliver: { _, _ in })
             #expect(model.decisions.count == 2)
-            toggle.wrappedValue = false
-            let expected = engine.runsOnMac ? 2 : 0
-            #expect(model.decisions.count == expected)
-            #expect(model.decisions.existingMail?.remaining == expected)
+            model.db.preferences.mcpAccess = nil
+            #expect(model.db.candidate(item) != nil)
+            #expect(model.decisions.count == 2)
+            model.toggleSync(second.id)
+            #expect(model.db.candidate(item) == nil)
+            #expect(model.decisions.count == 0)
+            #expect(model.decisions.existingMail?.remaining == 0)
             model.decisions.cancel()
         }
     }
@@ -619,5 +620,9 @@ private final class FakeGmail: Sendable {
     try await m.connect(.gmail, credential: Credential(token: work))
     try await waitForSync(m)
     #expect(m.db.preferences.triageSources == [.gmail, .local])
-    #expect(m.db.mailbox(for: work)?.localAutomationOnly == true)
+    #expect(m.db.mcpAccounts.isEmpty)
+    let added = try #require(m.db.items.first { $0.mailAccount == work })
+    #expect(m.db.candidate(added) != nil)
+    #expect(!m.db.preferences.reviewSentMail)
+    #expect(m.decisions.count == 0)
 }

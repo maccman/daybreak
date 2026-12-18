@@ -77,8 +77,9 @@ func customer(_ mailbox: Mailbox, thread: String = "same", title: String = "Invo
         m.db.setPaused(true, for: a.id)
         await #expect(throws: Problem.self) { try await socket(list) }
         m.db.setPaused(false, for: a.id)
-        m.db.setLocalAutomationOnly(true, for: a.id)
+        m.db.preferences.mcpAccess?[a.id.key] = nil
         await #expect(throws: Problem.self) { try await socket(list) }
+        m.db.preferences.mcpAccess?[a.id.key] = .read
         m.db.removeConnection(a.id)
         #expect(m.db.preferences.mcpAccess?[a.id.key] == nil)
         m.db.preferences.mcpAccess = nil

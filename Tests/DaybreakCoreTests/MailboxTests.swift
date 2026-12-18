@@ -626,8 +626,7 @@ private actor DelayedSent {
         #expect(path == "profile")
         return #"{"emailAddress":"alex@example.org","historyId":"500"}"#
     }.verifiedMailbox(previous: nil)
-    var signedIn = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(verified))
-    signedIn.localAutomationOnly = true
+    let signedIn = try JSONDecoder().decode(Mailbox.self, from: JSONEncoder().encode(verified))
     let ids = (1...21).map { #"{"id":"t\#($0)"}"# }.joined(separator: ",")
     let api = service { path, query in
         switch path {
@@ -667,7 +666,7 @@ private actor DelayedSent {
     #expect(Set(rest.items.map(\.id)) == [signedIn.threadID("now"), signedIn.threadID("sent")])
     #expect(!rest.initial && rest.arrivals == [signedIn.threadID("now"), signedIn.threadID("sent")])
     #expect(!rest.mailbox.importing && rest.mailbox.cursor == "502")
-    #expect(rest.mailbox.id == signedIn.id && rest.mailbox.localAutomationOnly)
+    #expect(rest.mailbox.id == signedIn.id)
     #expect(rest.mailbox.earliest == first.mailbox.earlierWindow.start)
 }
 

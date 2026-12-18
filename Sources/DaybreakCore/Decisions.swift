@@ -239,9 +239,7 @@ extension Inbox {
         if item.source == .gmail {
             let device = preferences.triage.runsOnMac
             if !mailboxes.isEmpty {
-                guard let owner = mailbox(for: item.mailAccount), !paused(owner.id),
-                    device || !owner.localAutomationOnly
-                else { return nil }
+                guard let owner = mailbox(for: item.mailAccount), !paused(owner.id) else { return nil }
             }
             if let post = item.posts.last, post.mine {
                 guard let account = item.mailAccount, mailbox(for: account) != nil,

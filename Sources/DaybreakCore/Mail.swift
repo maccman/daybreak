@@ -114,7 +114,8 @@ package struct Mailbox: Codable, Equatable, Sendable {
     // replies we missed. Refresh it only if the user requests that window.
     var recoveryStart: Date?
     let connectionID: UUID
-    package var localAutomationOnly = false
+    // Older builds require this key. Persistence migrates any restrictions on load.
+    var localAutomationOnly = false
 
     struct Pending: Codable, Equatable, Sendable {
         let ids: [String]
