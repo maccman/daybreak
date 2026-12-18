@@ -6,7 +6,7 @@ import Testing
 @testable import DaybreakCore
 
 // Exercise the window-scoped key monitors without taking keyboard focus from the user.
-private final class ComposerWindow: NSWindow {
+final class ComposerWindow: NSWindow {
     override var isKeyWindow: Bool { true }
 
     convenience init(hosting view: some View) {
@@ -366,6 +366,23 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         #expect(m.lookup(row.id)?.bucket == .inbox)
         m.db.items = []
         #expect(!m.press("e"))
+    }
+}
+
+@Test @MainActor func messageDetailsProtectTheThreadFromInboxShortcuts() async {
+    await withInbox { m in
+        let item = Samples.support()
+        m.db.items = [item]
+        m.open(item.id)
+        m.messageDetailsID = item.posts[0].id
+        #expect(!m.press("e") && !m.press("c"))
+        #expect(m.item?.bucket == item.bucket && m.composing == nil)
+        #expect(m.press("\u{1b}"))
+        #expect(m.messageDetailsID == nil && m.item?.id == item.id)
+
+        m.messageDetailsID = item.posts[3].id
+        m.back()
+        #expect(m.messageDetailsID == nil)
     }
 }
 

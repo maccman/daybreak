@@ -4,7 +4,7 @@
 
 [![Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml/badge.svg)](https://github.com/maccman/daybreak/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/maccman/daybreak)](https://github.com/maccman/daybreak/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Daybreak also collects notifications from GitHub and local agents.
+A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Daybreak also collects notifications from local agents.
 
 [Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Agent notifications](docs/AGENT-NOTIFICATIONS.md) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
@@ -43,18 +43,18 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 - **Newsletters, Updates and Promotions.** Press **⌘7** for newsletters and digests, **⌘8** for receipts and account notices, or **⌘9** for cold pitches and marketing campaigns. These lists use [AI triage and local delivery hints](docs/TRIAGE.md#how-daybreak-sorts-gmail) and show the newest mail first. Choose **Move to Inbox** to take a conversation out of a list.
 - **Triage.** Gmail starts in the inbox unless a rule, an assigned request or your own activity takes precedence. AI can flag work and important updates. Gmail labels, list headers and unsubscribe links help sort the initial view. Open a thread to see the reason. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in **Settings → Triage**.
-- **Previews and summaries.** The sidebar shows a snippet of the latest message. When you open a conversation, Apple Intelligence can summarize it on this Mac. Turn off **Summarize messages automatically** in **Settings → General**.
+- **Previews and summaries.** The sidebar shows a snippet of the latest message. Apple Intelligence can prepare summaries on this Mac for visible conversations in Priority. Other conversations are summarized when you open them. Turn off **Summarize messages automatically** in **Settings → General**.
 - **Snooze.** Click the clock on a conversation or in the reader. Choose a preset or **Pick Date & Time…**. In **Go → Later**, the conversations due back soonest appear first. Use the clock again to change the time or choose **Unsnooze**. When the snooze ends, the conversation returns to your inbox unread.
 - **Clean up a draft.** Click the sparkles in the composer to edit your text with Codex CLI. Click the undo arrow to restore the original. Edit the prompt in **Settings → Agents → Clean Up**.
 - **Draft.** Choose Claude Code or Codex for manual drafts in **Settings → Agents → Writing preferences**. Use **Suggest Reply** in a Gmail conversation or [run an agent on new mail](docs/MCP.md#run-an-agent-on-new-mail) for automatic suggestions. Both use your writing preferences and optional style matching. Only you can send.
 - **Prepare work.** Choose **Prepare work** in the writing menu for a brief or other written deliverable. Open the resulting document to edit, export or share it. The reply and the document are stored separately.
 - **Hand off a thread.** Use the ••• menu to share or export the imported conversation and current reply as Markdown. Workspace documents and private notes stay out of this export.
 - **Talk to an agent.** Press **⇧⌘N** to start a conversation with Claude Code or Codex in Inbox. The CLI may use a cloud service.
-- **Sync.** By default, Daybreak checks Gmail every 10 seconds while active, every minute in the background and as soon as you return or wake your Mac. GitHub refreshes every 10 minutes. Use **⌘R** to refresh immediately. Temporary failures retry with increasing delays. Open **Settings → Connections → Manage** to reconnect or pause a provider without losing local work. New provider revisions can reopen a closed thread. Local edits and snoozes survive refreshes.
+- **Sync.** By default, Daybreak checks Gmail every 10 seconds while active, every minute in the background and as soon as you return or wake your Mac. Use **⌘R** to refresh immediately. Temporary failures retry with increasing delays. Open **Settings → Connections → Manage** to reconnect or pause a mailbox without losing local work. New messages can reopen a closed thread. Local edits and snoozes survive refreshes.
 
 ### Mail and people
 
-Connect Gmail in **Settings → Connections**. Choose **Add Account → Gmail** for each additional address. Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It then downloads the last 30 days of Inbox and Sent in the background, checking for new mail and changes before each batch. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
+Connect Gmail in **Settings → Connections**. Choose **Add Gmail Account** for each additional address. Daybreak starts with the 20 newest Inbox conversations and all starred Inbox conversations. It then downloads the last 30 days of Inbox and Sent in the background, checking for new mail and changes before each batch. The inbox shows mail from all connected accounts. Use **View → Filter → Gmail account** to see one address. Choose the sender at the top of a new message. Replies use the account that owns the thread.
 
 To search by meaning, choose **Settings → General → Semantic search → Download & Enable**. Daybreak downloads and verifies MiniLM (25 MB). Keyword search works throughout. Turning semantic search off keeps the model and index. To delete both, click the info button and choose **Remove Model**.
 
@@ -62,7 +62,7 @@ Try **shipping status** in the sample inbox with **⌘F** or **⌘K**. Daybreak 
 
 To find older mail, press **⌘K** with **All** selected or **⌘F** and type a sender’s address or a phrase. Typing searches this Mac. In **⌘F**, select an excerpt to jump to that message. Use **⌘G** and **⇧⌘G** to move between matching messages in the conversation. **J** and **K** move between conversations. Choose **Search Gmail** (⇧⌘F) to send the query to the indicated Gmail accounts. Open a result to keep that conversation in local search. To import another 30 days, use **Load Earlier Mail** in ⌘F. [How Gmail search works](docs/CONNECTIONS.md#gmail-search)
 
-In **To** and **Cc**, Daybreak suggests people you’ve emailed from the selected account. It ranks them by how often and how recently you wrote to them, using sent mail already on this Mac. Google Contacts supplies additional names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
+In **To** and **Cc**, Daybreak ranks people you’ve emailed from the selected account by how often and how recently you wrote to them. Type a name or address to find people who’ve emailed you, too. **New Message** also searches mail synced from your other Gmail accounts and shows which account each match came from. Choosing a recipient leaves **From** unchanged. Google Contacts supplies additional names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
 
 Set a custom photo in **People**. Official releases ask macOS for permission to match Apple Contacts photos once you have a connected account. Daybreak respects earlier opt-outs. Local and Preview builds skip Apple Contacts. Daybreak automatically checks for [BIMI brand logos](docs/CONNECTIONS.md#conversation-photos) when a Gmail sender has no photo. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
@@ -80,7 +80,7 @@ For a teammate agent, sync `daybreak-mail` under **Settings → Agents → Manag
 
 Conversations open at the bottom unless you open a search match. In threads with six or more messages, Daybreak shows the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results and conversations with an inline draft include the full history. Click the recipients beside a sender to check addresses. The composer starts on the most recent incoming email unless the last message was a team post. External replies default to **Reply All**. Click the reply arrow on an earlier email to answer that message instead.
 
-Daybreak folds recognized signatures and quoted replies. Click **•••** below a message or right-click and choose **Show Original** to read the full text without losing your place. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
+Daybreak folds recognized signatures and quoted replies. Click the recipients next to the sender’s name and choose **Show Original** to read the full email without losing your place. **Copy Full Message** and search include the original. Replies between quoted lines stay visible.
 
 When someone adds a note above a forwarded email, Daybreak keeps the note visible. Click **Show forwarded message** to read the rest in place. A forward with no note stays open unless it repeats a visible email. Only then can Daybreak group likely copies of attachments by filename, type and size without downloading them.
 
@@ -164,6 +164,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⌘Return | Send email or simulate a sample reply |
 | ⇧⌘Return | Send & Archive in Daybreak. Undo during the countdown cancels both actions. |
 | ↑ ↓ or K J | Move through the current list |
+| Hold ⌥ Option | Show Gmail accounts in place of dates in a combined inbox or search |
 | O or Return / Esc | Open / leave a thread or field, or clear list filters |
 | ⌘[ / ⌘] | Back / forward |
 | ⌘K / Tab | Open Quick Lookup / show actions for a conversation |
@@ -184,7 +185,7 @@ Archive and read shortcuts only affect Daybreak. To change read status in Gmail,
 
 ## Scope of this release
 
-Daybreak supports multiple Gmail accounts and one GitHub account. Sync imports bounded recent results and keeps a local history. It does not mirror every change in a remote mailbox. See [the exact import and reply behavior](docs/CONNECTIONS.md). There is no shared team server or hosted co-editing. Shared requests use Gmail for delivery. Each Mac rebuilds its own view from the messages that reached its mailbox. It does not train a personal model.
+Daybreak supports multiple Gmail accounts. Sync imports bounded recent results and keeps a local history. It does not mirror every change in a remote mailbox. See [the exact import and reply behavior](docs/CONNECTIONS.md). There is no shared team server or hosted co-editing. Shared requests use Gmail for delivery. Each Mac rebuilds its own view from the messages that reached its mailbox. It does not train a personal model.
 
 ## Development
 

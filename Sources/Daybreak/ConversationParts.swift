@@ -27,7 +27,8 @@ struct EmailMessage: View {
     let mentions: Set<String>
     var outgoingStatus: OutgoingStatus?
     let reply: () -> Void
-    @State private var details = false
+    private var details: Bool { m.messageDetailsID == post.id }
+    @State private var original = false
     @State private var expanded = false
 
     private var name: String {
@@ -70,9 +71,6 @@ struct EmailMessage: View {
                         .help(post.date.formatted(date: .long, time: .shortened))
                     if canReply { replyButton }
                 }.frame(minHeight: 26)
-                if let mail = post.mail, details {
-                    MailAttachments(m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
-                }
                 if let forward {
                     if !forward.introduction.isEmpty {
                         MessageBody(post: post, mentions: mentions, content: .forwardSection(forward.introduction))
@@ -105,23 +103,27 @@ struct EmailMessage: View {
                 }
                 if let outgoingStatus {
                     outgoingStatus
-                } else if let mail = post.mail, !item.sample {
-                    if !details && !mail.attachments.isEmpty {
-                        MailAttachments(
-                            m: m, account: item.mailAccount ?? "", mail: mail, post: post.id,
-                            repeatedParts: expanded ? [] : forward?.repeatedParts ?? [])
-                    }
+                } else if let mail = post.mail, !item.sample, !mail.attachments.isEmpty {
+                    MailAttachments(
+                        m: m, account: item.mailAccount ?? "", mail: mail, post: post.id,
+                        repeatedParts: expanded ? [] : forward?.repeatedParts ?? [])
                 }
             }
         }.discussionCard(directWorkNote)
+            .sheet(isPresented: $original) { OriginalMessage(post: post) }
     }
 
     private func audience(_ mail: Envelope) -> some View {
         let label = directWorkNote ? "Direct to you" : recipients(mail)
-        let color = changedAudience ? Color.letterBlue : Color.secondary
+        let color = directWorkNote ? teamInk : details || changedAudience ? Color.letterBlue : Color.secondary
         let weight: Font.Weight = changedAudience ? .medium : .regular
+        let presented = Binding(
+            get: { details },
+            set: { show in
+                if show { m.messageDetailsID = post.id } else if details { m.messageDetailsID = nil }
+            })
         return Button {
-            details.toggle()
+            presented.wrappedValue.toggle()
         } label: {
             HStack(spacing: 4) {
                 if directWorkNote {
@@ -134,12 +136,50 @@ struct EmailMessage: View {
                     .font(.system(size: 9, weight: .medium))
             }
             .font(.callout.weight(directWorkNote ? .semibold : weight))
-            .foregroundStyle(directWorkNote ? teamInk : color)
+            .foregroundStyle(color)
             .frame(minHeight: 24).contentShape(.rect)
+            .background {
+                if details {
+                    Capsule().fill(color.opacity(0.10))
+                        .padding(.horizontal, -5).padding(.vertical, 1)
+                }
+            }
         }.buttonStyle(.plain)
-            .help("Email details\n" + (mail.to + mail.cc).joined(separator: ", "))
+            .help("Email details and original message\n" + (mail.to + mail.cc).joined(separator: ", "))
             .accessibilityLabel((changedAudience ? "Recipients changed, " : "") + label)
             .accessibilityValue(details ? "Expanded" : "Collapsed")
+            .accessibilityHint("Show email details and original message")
+            .popover(isPresented: presented) { messageDetails(mail) }
+            .onDisappear { if details { m.messageDetailsID = nil } }
+    }
+
+    private func messageDetails(_ mail: Envelope) -> some View {
+        let info = MailAttachments(m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
+        return VStack(alignment: .leading, spacing: 1) {
+            ViewThatFits(in: .vertical) {
+                info.fixedSize(horizontal: false, vertical: true)
+                ScrollView { info.frame(maxWidth: .infinity, alignment: .leading) }
+            }
+            .frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10).padding(.top, 8)
+            Divider().padding(.horizontal, 8).padding(.vertical, 5)
+            detailAction("Show Original", icon: "doc.plaintext") { original = true }
+                .help("Show the full message, including the signature and quoted replies")
+            detailAction("Copy Full Message", icon: "doc.on.doc") { post.copyFullMessage() }
+        }
+        .padding(6)
+        .frame(width: mail.attachments.isEmpty ? 280 : 360)
+    }
+
+    private func detailAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button {
+            m.messageDetailsID = nil
+            action()
+        } label: {
+            Label(title, systemImage: icon)
+                .frame(maxWidth: .infinity, minHeight: 29, alignment: .leading)
+                .padding(.horizontal, 10)
+        }.buttonStyle(Hover())
     }
 
     private var replyButton: some View {

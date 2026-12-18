@@ -36,3 +36,17 @@ swiftc -parse-as-library -O -swift-version 6 -package-name Daybreak \
   scripts/benchmark-search.swift -o "$work/bench"
 "$work/bench" 20000
 ```
+
+## Linked inbox state benchmark
+
+Run `./scripts/benchmark-inbox.sh` for three trials each at 10,000 and 50,000 visible conversations. Every tenth conversation also has an authenticated team thread. Each trial starts with a fresh model, fixed dates and IDs, and the All inbox. Cold open builds the conversation, list and unread caches. Cold search builds its own literal snapshot. The warm query repeats the linked match. Later actions open another unread thread, mark a third read, type five characters into a team draft and integrate two new conversations with one linked thread. The harness checks the results along the way.
+
+Lines starting with `BENCH,` are CSV. Timings in milliseconds include reading back list and badge state after each mutation. Counts cover database generation changes, model conversation index builds, list builds, overview builds, full literal rebuilds and semantic jobs scheduled. The model counter excludes temporary indexes built inside core merge logic. Elapsed sync time includes that work. The harness disables disk writes, cancels background indexing before inference and excludes fixture setup, network, UI debounce and rendering.
+
+Use separate scratch directories for the two optimized builds. In each checkout run the first command with a distinct label. Then alternate the second command between builds, reversing the order on the next pair. Keep the same Swift toolchain, Mac and fixtures. Monitor other CPU use and repeat contested pairs. Compare medians and ranges by size and action, keeping cold and warm results separate.
+
+```sh
+label=before  # Use after for the second build.
+./scripts/benchmark-inbox.sh --scratch-path ".build/$label"
+./scripts/benchmark-inbox.sh --scratch-path ".build/$label" --skip-build
+```

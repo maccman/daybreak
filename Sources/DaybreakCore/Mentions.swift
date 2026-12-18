@@ -31,13 +31,21 @@ package struct MentionQuery: Equatable {
         range = at..<end
     }
 
-    package func completing(_ person: Mention) -> (text: String, caret: String.Index) {
+    package func completing(_ person: Mention) -> MentionCompletion {
         var result = String(text[..<range.lowerBound]) + "@" + person.handle
         if range.upperBound == text.endIndex { result.append(" ") }
         let caret = result.endIndex
         result += text[range.upperBound...]
-        return (result, caret)
+        return MentionCompletion(person: person, original: text, text: result, caret: caret)
     }
+}
+
+/// The selected address, replacement and caret belong to a single edit.
+package struct MentionCompletion {
+    package let person: Mention
+    package let original: String
+    package let text: String
+    package let caret: String.Index
 }
 
 package struct Mention: Identifiable, Equatable {
@@ -132,6 +140,12 @@ package struct Mention: Identifiable, Equatable {
 }
 
 extension MailDraft {
+    package mutating func apply(_ completion: MentionCompletion, people: [Identity]) throws {
+        guard completion.original == text else { throw Problem("The message changed. Try mentioning again.") }
+        try addMention(completion.person, people: people)
+        text = completion.text
+    }
+
     package mutating func addMention(_ person: Mention, people: [Identity]) throws {
         guard record.update == nil, person.email != from, try Address.email(person.email) == person.email else {
             throw Problem("Check the recipients before adding someone.")

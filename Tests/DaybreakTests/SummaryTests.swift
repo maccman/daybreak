@@ -8,8 +8,8 @@ private func message(
     _ id: String, body: String = "Please review the amended agreement and confirm the new price by Friday."
 ) -> Item {
     Item(
-        id: id, source: .github, sender: "Lee", title: "Agreement",
-        posts: [Post("Lee", body, id: id)], destination: .github(repo: "example/web", number: 1), revision: id)
+        id: id, source: .local, sender: "Lee", title: "Agreement",
+        posts: [Post("Lee", body, id: id)], destination: .agent, revision: id)
 }
 
 private func input(_ item: Item) -> SummaryInput? {
@@ -54,7 +54,7 @@ private struct SummaryPayload: Decodable {
 }
 
 @Test func summariesBoundInputAndIgnoreEditsOutsideMessages() throws {
-    var item = message("github")
+    var item = message("notification")
     item.posts = (0..<14).map { Post("user@example.org", "Body \($0)", at: Date(timeIntervalSince1970: Double($0))) }
     let original = try #require(input(item))
     let payload = try JSONDecoder().decode(SummaryPayload.self, from: Data(original.text.utf8))
@@ -188,7 +188,7 @@ private actor Generator {
     release.continuation.finish()
     try await waitFor { updated.state == .ready(sampleDigest) }
     #expect(job.state == .cancelled)
-    queue.clear(source: .github)
+    queue.clear(source: .local)
     #expect(updated.state == .cancelled)
 
     let failing = SummaryQueue(available: { true }, generate: { _ in throw Problem("Unavailable") })
@@ -267,4 +267,88 @@ private actor Generator {
     let cancelled = unavailable.request(request)
     try await waitFor { cancelled.state == .cancelled }
     #expect(await generator.requests.count == 1)
+}
+
+@Test @MainActor func openingAThreadInterruptsUnrelatedPrefetchAndResumesItAfterward() async throws {
+    let generator = Generator()
+    let first = try #require(input(message("first", body: "Background")))
+    let second = try #require(input(message("second", body: "Reader")))
+    let third = try #require(input(message("third", body: "Scrolled away")))
+    let started = AsyncStream<Void>.makeStream()
+    let queue = SummaryQueue(
+        available: { true },
+        generate: { text in
+            let result = await generator.generate(text)
+            if await generator.requests.count == 1 {
+                started.continuation.finish()
+                try await Task.sleep(for: .seconds(5))
+            }
+            return result
+        })
+    defer { queue.clear() }
+    let background = queue.request(first, prefetch: true)
+    for await _ in started.stream {}
+    let scrolled = queue.request(third, prefetch: true)
+    let visible = queue.request(second, prefetch: true)
+    #expect(queue.request(second) === visible)
+    queue.cancelPrefetch(id: second.id)
+    queue.cancelPrefetch(id: third.id)
+    try await waitFor { background.state == .ready(sampleDigest) }
+    #expect(scrolled.state == .cancelled)
+    #expect(visible.state == .ready(sampleDigest))
+    #expect(queue.cached(first) == sampleDigest)
+    #expect(await generator.requests == [first.text, second.text, first.text])
+    #expect(await generator.peak == 1)
+}
+
+@Test @MainActor func openingAPrefetchInProgressSharesTheCallAndProtectsItFromScrollCancellation() async throws {
+    let generator = Generator()
+    let queue = SummaryQueue(available: { true }, generate: { await generator.generate($0) })
+    let original = try #require(input(message("thread")))
+    let job = queue.request(original, prefetch: true)
+    #expect(queue.request(original) === job)
+    queue.cancelPrefetch(id: original.id)
+    try await waitFor { job.state == .ready(sampleDigest) }
+    let changed = try #require(input(message("thread", body: "Changed")))
+    #expect(queue.cached(changed) == nil)
+    #expect(queue.request(original) === job)
+    #expect(await generator.requests == [original.text])
+}
+
+@Test @MainActor func failedPrefetchGetsOneFreshAttemptWhenOpened() async throws {
+    let queue = SummaryQueue(available: { true }, generate: { _ in throw Problem("Busy") })
+    let request = try #require(input(message("conversation")))
+    let background = queue.request(request, prefetch: true)
+    try await waitFor { background.state == .failed }
+    #expect(queue.request(request, prefetch: true) === background)
+    let reader = queue.request(request)
+    #expect(reader !== background)
+    try await waitFor { reader.state == .failed }
+    #expect(queue.request(request) === reader)
+}
+
+@Test @MainActor func expandedPriorityKeepsVisibleSummaryTargetsInListOrderAcrossChanges() async {
+    await withInbox { model in
+        let now = Date.now
+        model.db.items = (0..<1000).map { index in
+            var item = message("thread-\(index)")
+            item.posts[0].date = now.addingTimeInterval(Double(-index))
+            return item
+        }
+        model.route.scope = .priority
+        let ids: Set<String> = ["thread-950", "thread-2", "thread-700", "missing"]
+        @MainActor func visible() -> [String] { model.visiblePriorityRows(ids).map(\.id) }
+        #expect(visible() == ["thread-2"])
+        model.route.expandedPriority = true
+        #expect(visible() == ["thread-2", "thread-700", "thread-950"])
+        #expect(model.visiblePriorityRows(["thread-501"]).map(\.id) == ["thread-501"])
+        model.edit("thread-700") { $0.draft = "Updated" }
+        #expect(model.visiblePriorityRows(["thread-700"]).first?.draft == "Updated")
+        model.edit("thread-950") { $0.pinned = true }
+        #expect(visible() == ["thread-950", "thread-2", "thread-700"])
+        model.edit("thread-700") { $0.bucket = .closed }
+        #expect(visible() == ["thread-950", "thread-2"])
+        model.route.scope = .all
+        #expect(visible().isEmpty)
+    }
 }

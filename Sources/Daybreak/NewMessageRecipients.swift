@@ -50,6 +50,12 @@ struct NewMessageRecipients: View {
     let next: Field
     @State private var highlighted: String?
     @State private var recent: [String] = []
+    @State private var histories: [Connection: RecipientHistory] = [:]
+
+    private var otherMailboxes: [Mailbox] {
+        guard m.db.mailbox(for: from) != nil else { return [] }
+        return m.db.mailboxes.filter { $0.email != from }
+    }
 
     private var samples: [PhotoContact] {
         guard m.db.preferences.showSample, m.db.mailboxes.isEmpty else { return [] }
@@ -72,12 +78,15 @@ struct NewMessageRecipients: View {
 
     private var includesCc: Bool { showCc || !cc.isEmpty || editing == .cc }
 
+    private var addresses: DraftAddresses { DraftAddresses(to: to, cc: cc, people: m.db.people) }
+
     private func finishAddress() {
-        guard let targets = try? Address.resolve(to, people: m.db.people), !targets.isEmpty else {
+        let addresses = self.addresses
+        guard let targets = addresses.to, !targets.isEmpty else {
             focus.wrappedValue = .to
             return
         }
-        guard (try? Address.resolve(cc, people: m.db.people)) != nil else {
+        guard addresses.cc != nil else {
             focus.wrappedValue = .cc
             return
         }
@@ -85,10 +94,10 @@ struct NewMessageRecipients: View {
     }
 
     var body: some View {
+        let addresses = self.addresses
         Group {
             if edit == nil, focus.wrappedValue != .to, focus.wrappedValue != .cc,
-                let targets = try? Address.resolve(to, people: m.db.people), !targets.isEmpty,
-                let copies = try? Address.resolve(cc, people: m.db.people)
+                let targets = addresses.to, !targets.isEmpty, let copies = addresses.cc
             {
                 addressed(to: targets, cc: copies)
             } else {
@@ -113,13 +122,24 @@ struct NewMessageRecipients: View {
             highlighted = nil
             recent = m.recentRecipients(from: from)
         }
+        .task(id: otherMailboxes) {
+            // Load independently so the selected mailbox never waits on the others.
+            let db = m.db
+            var snapshots: [Connection: RecipientHistory] = [:]
+            for box in otherMailboxes {
+                snapshots[box.id] = await db.recipientHistory(for: box)
+                if Task.isCancelled { return }
+            }
+            histories = snapshots
+        }
     }
 
     private var picker: some View {
         let field = editing == .cc ? $cc : $to
         let search = RecipientSearch(
             field.wrappedValue, people: m.db.people, contacts: (m.photos.google[from]?.contacts ?? []) + samples,
-            history: history, otherField: editing == .cc ? to : cc)
+            history: history, otherField: editing == .cc ? to : cc,
+            otherHistories: otherMailboxes.compactMap { histories[$0.id] })
         let suggestions = search.query.isEmpty ? search.recent(recent) : []
         let showAgents = editing == .to && to.isEmpty && cc.isEmpty
         let others = search.matches.filter { person in !suggestions.contains { $0.id == person.id } }
@@ -189,6 +209,9 @@ struct NewMessageRecipients: View {
                                     contact(person.name, person.email, kind: person.kind) {
                                         if let handle = person.handle {
                                             Text(handle).foregroundStyle(.secondary).lineLimit(1)
+                                        } else if let account = person.otherAccount {
+                                            Text("In \(account)").font(.callout).foregroundStyle(.secondary)
+                                                .lineLimit(1).truncationMode(.middle).help(account)
                                         }
                                     }
                                 }.buttonStyle(Hover(active: highlighted == person.id))

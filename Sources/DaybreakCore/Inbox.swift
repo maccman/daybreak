@@ -2,14 +2,12 @@ import Foundation
 
 package enum Source: String, Codable, Sendable, CaseIterable, Identifiable {
     case gmail = "Gmail"
-    case github = "GitHub"
     case claude = "Claude"
     case codex = "Codex"
     case local = "Local"
 
     package var id: String { rawValue }
     package var agent: Bool { self == .claude || self == .codex || self == .local }
-    package static var services: [Self] { allCases.filter { !$0.agent } }
     package static let agents: [Self] = [.claude, .codex]
 }
 
@@ -60,7 +58,6 @@ package struct Post: Identifiable, Codable, Sendable, Equatable {
 /// Destination metadata is supplied by the connector, never parsed from a model response.
 package enum Destination: Codable, Equatable, Sendable {
     case gmail(thread: String, to: String, messageID: String, subject: String)
-    case github(repo: String, number: Int)
     case sample, agent
 }
 
@@ -139,13 +136,6 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         if case .gmail(_, let email, _, _) = destination { return email }
         return sender
     }
-    package var destinationName: String {
-        switch destination {
-        case .gmail(_, let email, _, _): return email
-        case .github(let repo, let number): return "\(repo) #\(number)"
-        case .agent, .sample: return sender
-        }
-    }
     package func canSend(reviewed: Item) -> Bool {
         !source.agent && !draft.trimmed.isEmpty && id == reviewed.id && source == reviewed.source
             && revision == reviewed.revision && destination == reviewed.destination && draft == reviewed.draft
@@ -184,9 +174,9 @@ package enum RefreshSchedule: Hashable, Sendable {
     case automatic
     case minutes(Int)
 
-    package func interval(for source: Source, active: Bool) -> TimeInterval {
+    package func interval(active: Bool) -> TimeInterval {
         switch self {
-        case .automatic: source == .gmail ? (active ? 10 : 60) : 600
+        case .automatic: active ? 10 : 60
         case .minutes(let minutes): TimeInterval(minutes * 60)
         }
     }
@@ -353,7 +343,8 @@ package struct Inbox: Codable, Sendable {
     package var rules: [Rule] = []
     package var priorityCorrections: [PriorityCorrection]?
     package var preferences = Preferences()
-    package var services: [Source] = []
+    // Older builds require this key even when only Gmail mailboxes are connected.
+    private var services: [Source] = []
     package var synced: [Connection: Date] = [:]
     package var mailboxes: [Mailbox] = []
     package var teammates: Set<String>?

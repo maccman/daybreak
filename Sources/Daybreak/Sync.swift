@@ -30,13 +30,12 @@ extension Model {
     private func requireKeychain(_ connection: Connection) {
         syncTokens[connection] = nil
         keychainRequired.insert(connection)
-        if connection.source == .gmail { updateBrandAccess() }
+        updateBrandAccess()
         issues[connection] = Vault.InteractionRequired().localizedDescription
         retries[connection] = nil
     }
 
     private func syncToken(for connection: Connection, credential: Credential) async throws -> String {
-        guard connection.source == .gmail else { return try await credential.access() }
         if let cached = syncTokens[connection]?.validToken(for: credential) { return cached }
         let refreshed = try await credential.refreshed(using: access.transport)
         if active(connection) { syncTokens[connection] = SyncToken(credential, refreshed: refreshed) }
@@ -95,44 +94,31 @@ extension Model {
         return Service(token: token, transport: access.transport)
     }
 
-    private enum SyncUpdate {
-        case idle
-        case mail(MailBatch)
-        case threads([Item])
-    }
-
-    private func collect(_ connection: Connection, using service: Service, mode: SyncMode) async throws -> SyncUpdate {
-        guard connection.source == .gmail else { return .threads(try await service.sync(connection.source)) }
+    private func collect(_ connection: Connection, using service: Service, mode: SyncMode) async throws -> MailBatch? {
         guard let box = db.mailbox(for: connection) else { throw Problem("Account disconnected.") }
         // Keep a durable history checkpoint at least every ten minutes, even
         // when every intervening profile check is idle.
         if mode == .automatic, db.preferences.refreshSchedule == .automatic, historyDeadline(connection) > .now {
-            guard let batch = try await service.pollMail(box, in: db) else { return .idle }
-            return .mail(batch)
+            return try await service.pollMail(box, in: db)
         }
-        return .mail(try await collectMail(box, using: service, older: mode == .earlier))
+        return try await collectMail(box, using: service, older: mode == .earlier)
     }
 
     func collectMail(_ box: Mailbox, using service: Service, older: Bool = false) async throws -> MailBatch {
         try await service.syncMail(previous: box, known: db.gmailThreadIDs(for: box), older: older)
     }
 
-    private func apply(_ update: SyncUpdate, to connection: Connection, mode: SyncMode) throws {
-        switch update {
-        case .idle:
+    private func apply(_ batch: MailBatch?, to connection: Connection, mode: SyncMode) throws {
+        guard let batch else {
             lastIdleCheck[connection] = .now
             return
-        case .threads(let items):
-            merge(items)
-            if mode.userInitiated { notify("\(accountName(connection)) is up to date") }
-        case .mail(let batch):
-            let finishingHistory = mode == .earlier || db.mailbox(for: connection)?.loadingOlder == true
-            integrate(batch)
-            // A failed background pass must preserve live mail and its cursor,
-            // but leave the previous successful sync time in place for retry.
-            if let error = batch.recentError { throw error }
-            reportMailSync(batch, mode: mode, finishingHistory: finishingHistory)
         }
+        let finishingHistory = mode == .earlier || db.mailbox(for: connection)?.loadingOlder == true
+        integrate(batch)
+        // A failed background pass must preserve live mail and its cursor,
+        // but leave the previous successful sync time in place for retry.
+        if let error = batch.recentError { throw error }
+        reportMailSync(batch, mode: mode, finishingHistory: finishingHistory)
         lastIdleCheck[connection] = nil
         db.synced[connection] = .now
     }

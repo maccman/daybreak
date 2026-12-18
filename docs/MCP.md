@@ -43,7 +43,7 @@ The [same pagination, privacy and retry rules](#tools) apply over both interface
 
 Keep the inbox window open. Under **Settings → Agents → Contact access → People**, choose **Read only** to list and search or **Read and update** to add, edit and remove contacts. The default is **Off**. This setting applies to both MCP and the CLI, even when all mailboxes are off. Any process running as you can use it. The temporary MCP connection for new mail has no contact tools.
 
-People is the local directory shared by all your mailboxes. Google and Apple contacts, photos and suggestions from sent mail are outside this directory. Manage team contacts and membership in the app. If a draft uses an @handle, replace it with the exact address before changing where that handle points.
+People is the local directory shared by all your mailboxes. Google and Apple contacts, photos and suggestions from mail history are outside this directory. Manage team contacts and membership in the app. If a draft uses an @handle, replace it with the exact address before changing where that handle points.
 
 | MCP tool | Arguments | Result |
 | --- | --- | --- |

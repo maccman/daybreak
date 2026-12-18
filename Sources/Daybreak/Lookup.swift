@@ -67,19 +67,19 @@ enum DestinationCommand: Hashable {
     }
     var keys: [String] {
         switch self {
-        case .newAgent: ["⇧", "⌘", "N"]
-        case .connections: ["⌘", "4"]
-        case .drafts: ["⌘", "5"]
-        case .newsletters: ["⌘", "7"]
-        case .updates: ["⌘", "8"]
-        case .promotions: ["⌘", "9"]
+        case .newAgent: Shortcut.newAgent.keycaps
+        case .connections: Shortcut.connections.keycaps
+        case .drafts: Shortcut.workspace.keycaps
+        case .newsletters: Shortcut.newsletters.keycaps
+        case .updates: Shortcut.updates.keycaps
+        case .promotions: Shortcut.promotions.keycaps
         case .people, .later: []
-        case .newMessage: ["⌘", "N"]
-        case .go(.inbox(.priority)): ["⌘", "1"]
-        case .go(.inbox(.all)): ["⌘", "2"]
-        case .go(.archive): ["⌘", "3"]
-        case .settings: ["⌘", ","]
-        case .sidebar: ["⌃", "⌘", "S"]
+        case .newMessage: Shortcut.newMessage.keycaps
+        case .go(.inbox(.priority)): Shortcut.priority.keycaps
+        case .go(.inbox(.all)): Shortcut.all.keycaps
+        case .go(.archive): Shortcut.archive.keycaps
+        case .settings: Shortcut.settings.keycaps
+        case .sidebar: Shortcut.toggleSidebar.keycaps
         }
     }
     var aliases: String {

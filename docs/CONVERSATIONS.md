@@ -20,13 +20,17 @@ After a group exchange, a colleague on your work domain may reply or forward a n
 
 Daybreak shortens long links next to descriptive text to show the destination domain. Hover over a link to see its full address or right-click and choose **Copy Link**. Search still finds text inside the full address. To copy the original email with all its links, right-click the message and choose **Copy Full Message**.
 
-Use **earlier messages** to expand long threads. Click **Show forwarded message** below the sender’s note to read the full forward in place, even when the original email is in another thread. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
+Use **earlier messages** to expand long threads. Click **Show forwarded message** below the sender’s note to read the full forward in place, even when the original email is in another thread.
+
+To see a folded signature or quoted reply, click the recipients beside the sender’s name (for example, **to you**) and choose **Show Original**. Choose **Done** to return to the same spot. The same popover offers **Copy Full Message**. You can also right-click a folded email for both actions.
 
 When Gmail provides both plain text and HTML, Daybreak keeps the plain text and checks the HTML for a marked signature. It folds the matching lines in the reading copy. Search and **Copy Full Message** still include the signature. Older messages can pick up this change the next time Gmail supplies the full thread.
 
 The sidebar shows a snippet of the latest message, including team posts and your own replies. To hide snippets, turn off **Show Previews** in the **View** menu.
 
-When you open a conversation, Apple Intelligence can summarize recent messages on this Mac. **AI Summary** starts with the latest update or question. A simple exchange may need only one sentence. Longer threads can show up to four points covering who agreed to what, any conditions or deadlines, and what’s still open. Click the heading to collapse or expand it. Right-click the summary and choose **Copy Summary** to copy all the points.
+Apple Intelligence can prepare summaries on this Mac for conversations visible in Priority. When you open a conversation, Daybreak shows the summary immediately if it's ready and still matches the messages. Otherwise, the open conversation gets priority. Daybreak keeps summaries in memory until you quit or they drop out of the cache.
+
+**AI Summary** starts with the latest update or question. A simple exchange may need only one sentence. Longer threads can show up to four points covering who agreed to what, any conditions or deadlines, and what’s still open. Click the heading to collapse or expand it. Right-click the summary and choose **Copy Summary** to copy all the points.
 
 Daybreak uses excerpts from the latest email and up to nine earlier emails. **External email** means team discussions are excluded. **Includes direct email** means the conversation also contains mail marked **Direct to you**. Team discussions, private notes, drafts and attachments always stay out. Check the original messages before acting. Daybreak never inserts a summary into your reply.
 

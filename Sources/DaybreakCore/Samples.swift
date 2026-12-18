@@ -5,7 +5,7 @@ package enum Samples {
         var items = [Item]()
         func add(
             _ source: Source, _ from: String, _ title: String, _ message: String,
-            _ minutes: Int, _ score: Int, _ context: String = "", _ draft: String = "",
+            _ minutes: Int, _ score: Int, draft: String = "",
             bucket: Bucket = .needs, read: Bool = false, previous: String? = nil,
             email: String? = nil, hints: MailHints? = nil
         ) {
@@ -14,7 +14,7 @@ package enum Samples {
             if let previous { posts.insert(Post(from, previous, at: date.addingTimeInterval(-3600)), at: 0) }
             var item = Item(
                 id: "sample-\(items.count)", source: source, sender: from, title: title,
-                context: context, posts: posts, destination: .sample)
+                posts: posts, destination: .sample)
             item.bucket = bucket
             item.priority = score
             item.reason =
@@ -25,8 +25,6 @@ package enum Samples {
                 case .hidden: "Automated update"
                 default: "For your information"
                 }
-            item.draft = draft
-            item.draftedBy = draft.isEmpty ? nil : "Daybreak"
             item.unread = !read
             if source == .gmail, let last = posts.last {
                 let sender = email ?? (from == "Dana Ruiz" ? "dana@larkspur.example" : "billing@figma.example")
@@ -44,8 +42,6 @@ package enum Samples {
                     return post
                 }
                 item.write(draft, for: .customer(postID: last.id))
-                item.draft = ""
-                item.draftedBy = nil
             }
             items.append(item)
         }
@@ -60,38 +56,55 @@ package enum Samples {
             attention: .action, category: .review, confidence: 0.96, categoryConfidence: 0.95)
         add(
             .gmail, "Dana Ruiz", "Larkspur’s annual plan",
-            "We can sign this week if you can do 20% off. Is there room on price?", 25, 3, "",
-            "Hi Dana, happy to talk through the annual plan. How many seats are you planning for this year?")
+            "We can sign this week if you can do 20% off. Is there room on price?", 25, 3,
+            draft: "Hi Dana, happy to talk through the annual plan. How many seats are you planning for this year?")
         add(
             .codex, "Codex", "Pricing page, two layouts", "I put together both options. Which one should we ship?", 40,
-            3, "", read: true,
+            3, read: true,
             previous:
                 "Option A puts the free trial first. Option B opens with a comparison table and keeps the trial link beside each plan."
         )
         add(
-            .github, "maya-chen", "Review the onboarding copy", "Two versions are in the PR. Which one reads better?",
-            61, 3, "Web #318",
-            "I’d go with the shorter version. It’ll be easier to scan on mobile.", read: true)
+            .gmail, "Nora Liu", "Review the onboarding copy", "I sent two versions. Which one reads better?",
+            61, 3, draft: "I’d go with the shorter version. It’ll be easier to scan on mobile.",
+            read: true, email: "nora@pine.example")
         add(
-            .github, "jo-wilson", "Update the dependencies", "All nine packages are up to date. Ready to merge?", 182,
-            2, "Web #326", read: true)
+            .gmail, "Jo Wilson", "Print proofs", "The new proofs are ready. Can you check the colors?", 182, 2,
+            read: true, email: "jo@print.example")
         add(
-            .github, "maya-chen", "Write the launch brief", "We’re collecting a few more customer quotes.", 18, 2,
-            "Web #342", bucket: .active, read: true)
+            .gmail, "Maya Chen", "Write the launch brief", "We’re collecting a few more customer quotes.", 18, 2,
+            bucket: .active, read: true, email: "maya@studio.example")
+        items[items.count - 1].document = """
+            # Launch brief
+
+            ## Audience
+            People who manage support, product work and code reviews across several apps.
+
+            ## Email subject
+            Meet the inbox that brings your team and agents together
+
+            ## Opening
+            Tomorrow morning, open one list. Find the customer who needs help with a charge, the teammate waiting for feedback and the fix that’s ready for review. Your draft replies are there too.
+
+            ## Before Thursday
+            - Confirm permission to quote two customers.
+            - Check the download link on a clean Mac.
+            - Ask Sam to approve the send time.
+            """
         add(
             .claude, "Claude", "Compare customer interviews",
             "Here are the recurring themes so far. Speed, setup time, and control over notifications came up in all three interviews.",
             42, 2, bucket: .active, read: true)
         items.append(teamExample(now: now))
         add(
-            .github, "ci-bot", "Deploy finished", "Successfully deployed the web app.", 100, 1, "Web #312",
-            bucket: .hidden, read: true)
+            .gmail, "Studio Calendar", "Meeting accepted", "Jo accepted the invitation to review the proofs.", 100, 1,
+            bucket: .hidden, read: true, email: "calendar@studio.example")
         add(
             .gmail, "Figma", "Receipt for your subscription", "Your monthly invoice is ready.", 200, 1, bucket: .hidden,
             read: true)
         add(
-            .github, "alex-lee", "Design review", "Thanks for the detailed notes. We shipped the change!", 1440, 1,
-            "Web #301", bucket: .closed, read: true)
+            .gmail, "Alex Lee", "Design review", "Thanks for the detailed notes. We shipped the change!", 1440, 1,
+            bucket: .closed, read: true, email: "alex@design.example")
         add(
             .gmail, "The Type Foundry", "Studio notes · A new family of book faces",
             "This week we visit the print shop that tested our first proofs.", 96, 1,
@@ -106,25 +119,6 @@ package enum Samples {
             .gmail, "Paper House", "Save 25% on custom stationery",
             "Order by Friday for a discount on your next print run.", 120, 1,
             bucket: .promotions, email: "offers@paperhouse.example")
-        if let i = items.firstIndex(where: { $0.context == "Web #342" }) {
-            items[i].document = """
-                # Launch brief
-
-                ## Audience
-                People who manage support, product work and code reviews across several apps.
-
-                ## Email subject
-                Meet the inbox that brings your team and agents together
-
-                ## Opening
-                Tomorrow morning, open one list. Find the customer who needs help with a charge, the teammate waiting for feedback and the fix that’s ready for review. Your draft replies are there too.
-
-                ## Before Thursday
-                - Confirm permission to quote two customers.
-                - Check the download link on a clean Mac.
-                - Ask Sam to approve the send time.
-                """
-        }
         return items
     }
 

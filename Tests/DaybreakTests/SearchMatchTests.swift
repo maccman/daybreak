@@ -44,7 +44,7 @@ import Testing
         #expect(model.item?.sender == "Figma" && model.readerSearch?.index == 0)
         model.step(-1)
         #expect(model.item?.id == item.id && model.readerSearch?.index == 0)
-        model.route.filters.source = .github
+        model.route.filters.source = .claude
         await model.runSearch()
         #expect(model.rows.isEmpty)
     }

@@ -35,7 +35,7 @@ extension Service {
         let email = try Address.email(profile.required("emailAddress"))
         if let previous, previous.email != email {
             throw Problem(
-                "Sign in with the Gmail account you’re reconnecting. To use a different address, choose Add Account → Gmail."
+                "Sign in with the Gmail account you’re reconnecting. To use a different address, choose Add Gmail Account."
             )
         }
         return try Mailbox(
@@ -174,18 +174,5 @@ extension Service {
         }
         url?.fragment = "all/" + thread
         return url?.url
-    }
-
-    static func mail(to: String, id: String, subject: String, text: String) throws -> MailDraft {
-        guard MailDraft.validID(id), !subject.contains(where: \.isNewline) else {
-            throw Problem("Invalid reply reference.")
-        }
-        var draft = MailDraft()
-        draft.to = try Address.email(to)
-        draft.subject = subject.lowercased().hasPrefix("re:") ? subject : "Re: " + subject
-        draft.parent = id
-        draft.references = [id]
-        draft.text = text
-        return draft
     }
 }

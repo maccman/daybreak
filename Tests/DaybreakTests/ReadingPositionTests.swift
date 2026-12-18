@@ -215,6 +215,79 @@ func summaryArrivalKeepsTheLatestReplyVisibleUnlessReadingHistory(atBottom: Bool
     }
 }
 
+@Test(arguments: [true, false]) @MainActor
+func sidebarPreparesOnlyVisiblePrioritySummariesAndRefreshesNewReplies(compact: Bool) async throws {
+    _ = NSApplication.shared
+    let digest = ThreadDigest(["Anna asked about the invoice."])
+    let requests = AsyncStream<String>.makeStream()
+    let queue = SummaryQueue(
+        available: { true },
+        generate: { text in
+            requests.continuation.yield(text)
+            return digest
+        })
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let model = Model(folder: folder, summaries: queue)
+    defer {
+        model.stop()
+        try? FileManager.default.removeItem(at: folder)
+    }
+    model.db.items = (0..<12).map { index in
+        var mail = Samples.support()
+        mail.id = "support-\(index)"
+        mail.posts[3].text = "Could you check invoice \(index) before the end of the week?"
+        mail.posts[4].date = .now.addingTimeInterval(Double(-index * 60))
+        return mail
+    }
+    model.route.scope = .all
+    let frame = NSRect(x: -5000, y: -5000, width: compact ? 86 : 340, height: 360)
+    let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: Sidebar(m: model, compact: compact).environment(model.photos))
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    let first = try #require(model.rows.first)
+    let last = try #require(model.rows.last)
+    func target(_ item: Item) throws -> SummaryInput {
+        try #require(SummaryInput(model.db.conversation(for: item)))
+    }
+    func waitForSummary(_ input: SummaryInput) async throws {
+        for _ in 0..<80 {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            if queue.cached(input) == digest { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        Issue.record("No prepared summary for \(input.id)")
+    }
+    let top = try target(first)
+    let bottom = try target(last)
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(queue.cached(top) == nil)
+    model.route.scope = .priority
+    try await waitForSummary(top)
+    requests.continuation.finish()
+    var iterator = requests.stream.makeAsyncIterator()
+    #expect(await iterator.next() == top.text)
+    #expect(queue.cached(bottom) == nil)
+    #expect(model.lookup(first.id)?.unread == first.unread)
+
+    model.edit(first.id) {
+        $0.posts[3].text = "Please check the revised amount today."
+        $0.revision = "revised"
+    }
+    let revised = try target(#require(model.lookup(first.id)))
+    try await waitForSummary(revised)
+    #expect(queue.cached(top) == nil)
+
+    model.selection = last.id
+    try await waitForSummary(bottom)
+    model.automaticSummaries = false
+    try await Task.sleep(for: .milliseconds(350))
+    #expect(queue.cached(bottom) == nil)
+}
+
 @Test @MainActor func movingReplyTargetsTheSameLineThroughoutTheScroll() {
     let body = CGRect(x: 82, y: 320, width: 270, height: 63)
     for distance: CGFloat in [0, 30, 2_500, 18_000] {
