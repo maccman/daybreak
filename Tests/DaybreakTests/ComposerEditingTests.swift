@@ -169,22 +169,22 @@ private struct EditingConversation: View {
     }
 }
 
-@MainActor private func editingWindow(_ content: some View) -> NSWindow {
-    let window = NSWindow(
-        contentRect: NSRect(x: -5000, y: -5000, width: 780, height: 590),
-        styleMask: .borderless, backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(rootView: content)
-    window.orderBack(nil)
-    return window
-}
-
-@MainActor private func focusedBody(_ expected: String, in window: NSWindow) async throws -> NSTextView {
-    for _ in 0..<40 {
-        try await Task.sleep(for: .milliseconds(50))
-        if let editor = window.firstResponder as? NSTextView, editor.string == expected { return editor }
+extension ComposerWindow {
+    fileprivate func focusedBody(_ expected: String, sourceLocation: SourceLocation = #_sourceLocation) async throws
+        -> NSTextView
+    {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        repeat {
+            try await Task.sleep(for: .milliseconds(50))
+            contentView?.layoutSubtreeIfNeeded()
+            displayIfNeeded()
+            if let editor = firstResponder as? NSTextView, editor.string == expected { return editor }
+        } while ContinuousClock.now < deadline
+        let editor = try #require(
+            firstResponder as? NSTextView, "Waiting for \(expected)", sourceLocation: sourceLocation)
+        try #require(editor.string == expected, sourceLocation: sourceLocation)
+        return editor
     }
-    throw Problem("Expected the draft body to have focus.")
 }
 
 @Test @MainActor func inlineMidDraftTypingSurvivesSwitchingToTeamAndBack() async throws {
@@ -196,9 +196,12 @@ private struct EditingConversation: View {
         item.write("Internal", for: .team)
         model.db.items = [item]
         model.focusComposer(for: item, team: false)
-        let window = editingWindow(EditingConversation(model: model).environment(\.colorScheme, .dark))
+        let window = ComposerWindow(
+            hosting: EditingConversation(model: model)
+                .environment(\.colorScheme, .dark)
+                .transaction { $0.disablesAnimations = true })
         defer { window.close() }
-        let editor = try await focusedBody("Hi 👋 there", in: window)
+        let editor = try await window.focusedBody("Hi 👋 there")
         editor.setSelectedRange(NSRange(location: "Hi 👋 ".utf16.count, length: 0))
         for letter in ["o", "u", "t", " "] {
             editor.insertText(letter, replacementRange: editor.selectedRange())
@@ -206,11 +209,13 @@ private struct EditingConversation: View {
         }
         #expect(model.item?.text(for: mode) == "Hi 👋 out there")
         model.focusComposer(for: item, team: true)
-        let team = try await focusedBody("Internal", in: window)
+        let team = try await window.focusedBody("Internal")
         team.insertText(" only", replacementRange: NSRange(location: 8, length: 0))
-        window.setContentSize(NSSize(width: 660, height: 480))
+        _ = try await window.focusedBody("Internal only")
         model.focusComposer(for: item, team: false)
-        _ = try await focusedBody("Hi 👋 out there", in: window)
+        _ = try await window.focusedBody("Hi 👋 out there")
+        window.setContentSize(NSSize(width: 660, height: 480))
+        _ = try await window.focusedBody("Hi 👋 out there")
         #expect(model.item?.text(for: .team) == "Internal only")
         #expect(model.pendingSend == nil)
     }
@@ -226,10 +231,10 @@ private struct EditingConversation: View {
         draft.cc = "copy@example.org"
         draft.text = "We have the invoice."
         model.composing = draft
-        let window = editingWindow(
-            ComposeView(m: model, draft: draft).environment(model.photos).environment(\.colorScheme, .light))
+        let window = ComposerWindow(
+            hosting: ComposeView(m: model, draft: draft).environment(model.photos).environment(\.colorScheme, .light))
         defer { window.close() }
-        let editor = try await focusedBody(draft.text, in: window)
+        let editor = try await window.focusedBody(draft.text)
         #expect(editor.selectedRange() == NSRange(location: draft.text.utf16.count, length: 0))
         editor.setSelectedRange(NSRange(location: 8, length: 0))
         for letter in ["s", "e", "n", "t", " "] {

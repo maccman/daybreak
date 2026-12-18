@@ -6,7 +6,7 @@ import Testing
 @testable import DaybreakCore
 
 // Exercise the window-scoped key monitors without taking keyboard focus from the user.
-private final class ComposerWindow: NSWindow {
+final class ComposerWindow: NSWindow {
     override var isKeyWindow: Bool { true }
 
     convenience init(hosting view: some View) {
