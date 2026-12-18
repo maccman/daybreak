@@ -72,9 +72,11 @@ Rocket holds the message on this Mac for five seconds. Click **Undo** to resume 
 
 ## Write a new message
 
-Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top. Click a recipient to edit the address or add someone else. Start typing at the bottom.
+Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top.
 
-After you pause, Apple Intelligence suggests a subject on this Mac. It updates as you edit the message. Click the suggestion to edit it or use **+** to add your own subject, Cc or attachments. Clear your subject to resume suggestions.
+In **To** or **Cc**, press **Return** after an address or choose a suggestion, then keep typing to add more people. You can also type or paste addresses separated by commas, semicolons, spaces or line breaks. Click an address to edit it or **×** to remove it. When the field after the last address is empty, press **Delete** to edit that address or **Return** to start writing.
+
+Type your message at the bottom. After you pause, Apple Intelligence suggests a subject on this Mac. It updates as you edit the message. Click the suggestion to edit it or use **+** to add your own subject, Cc or attachments. Clear your subject to resume suggestions.
 
 If you send before the suggestion appears or Apple Intelligence is unavailable, Rocket uses the first line or the filename for an attachment-only message. While a suggestion is pending, hover over Send to check the current subject. Check the recipients and files, then click the up arrow or press **⌘Return**.
 

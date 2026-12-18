@@ -271,10 +271,11 @@ struct ComposeView: View {
 
     private func messageBar(_ first: OutgoingMessage?, suggesting: Bool) -> some View {
         let text = bodyText
+        let addresses = self.addresses
         let sendHelp = suggesting ? "Send with Gmail · " + draft.conversationSubject : "Send with Gmail"
         let disabled =
-            sending || editor.cleanup.running || recipients.isEmpty || !draft.hasContent
-            || editRecipients != nil
+            sending || editor.cleanup.running || !draft.hasContent || editRecipients != nil
+            || (addresses.to ?? []).isEmpty || addresses.cc == nil
         return HStack(alignment: .bottom, spacing: 10) {
             Menu {
                 Button("Attach Files…", systemImage: "paperclip", action: attach)
