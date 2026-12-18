@@ -146,6 +146,39 @@ func simulatedSendWaitsAndPostsOnlyOnceLocally(archive: Bool) async throws {
 }
 
 @Test(arguments: [false, true]) @MainActor
+func sentCopyOnlyRestoresUnreadForNewIncomingMail(incomingDuringSend: Bool) async throws {
+    try await withInbox { model in
+        let box = Mailbox(email: "me@example.org", cursor: "1")
+        model.db = Inbox()
+        model.db.mailboxes = [box]
+        func thread(_ messages: [[String: Any]]) throws -> Item {
+            let item = try #require(Service.parseThread(JSON(["messages": messages]), id: "chat", account: box.email))
+            return box.localItem(item)
+        }
+        var messages: [[String: Any]] = [["id": "first", "labelIds": ["INBOX", "STARRED", "UNREAD"]]]
+        let original = try thread(messages)
+        model.mergeMail([original])
+        model.open(original.id)
+        #expect(model.rows.first?.unread == false)
+
+        // Opening in Rocket leaves the original UNREAD label in Gmail.
+        if incomingDuringSend { messages.append(["id": "other", "labelIds": ["INBOX", "UNREAD"]]) }
+        messages.append(["id": "sent", "labelIds": ["SENT"]])
+        var draft = MailDraft()
+        draft.from = box.email
+        draft.accepted = "sent"
+        let sent = try thread(messages)
+        #expect(model.mergeSentCopy(sent, of: draft))
+        #expect(model.rows.first?.unread == incomingDuringSend)
+        #expect(model.overview.priorityUnread == (incomingDuringSend ? 1 : 0))
+
+        messages.append(["id": "later", "labelIds": ["INBOX", "UNREAD"]])
+        model.mergeMail([try thread(messages)])
+        #expect(model.rows.first?.unread == true)
+    }
+}
+
+@Test(arguments: [false, true]) @MainActor
 func syncCanReplaceThePreviewBeforeTheSendRequestReturns(archive: Bool) async throws {
     try await withInbox { model in
         let account = newDraft(model).from
@@ -156,6 +189,7 @@ func syncCanReplaceThePreviewBeforeTheSendRequestReturns(archive: Bool) async th
         item.posts = [item.posts[0]]
         item.draft = "Invoice attached"
         model.db.items = [item]
+        model.open(item.id)
         let draft = try MailDraft(reply: item, from: account, all: false)
         var sent = item
         var post = try draft.outgoingPost()
@@ -171,6 +205,7 @@ func syncCanReplaceThePreviewBeforeTheSendRequestReturns(archive: Bool) async th
                             #expect(model.outgoing(in: sent)?.post.text == draft.text)
                             model.mergeMail([sent])
                             #expect(model.outgoing(in: sent) == nil && model.posting == draft.id)
+                            #expect(model.lookup(sent.id)?.unread == false)
                         }
                         return Data(#"{"id":"sent","threadId":"invoice"}"#.utf8)
                     }
