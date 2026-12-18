@@ -230,9 +230,11 @@ struct ConversationView: View {
                     if let draft = m.db.replyDraft(for: item), draft.id != m.posting {
                         Button("Continue saved email…") { m.compose(reply: item) }.padding(.top, 16)
                     }
-                    Color.clear.frame(height: entries.last?.kind == .note ? 48 : 29).id("end")
+                    Color.clear.frame(height: entries.last?.kind == .note ? 48 : 29).sendAnchor(.end).id("end")
                 }.frame(maxWidth: 750).padding(.horizontal, 32).padding(.top, 8).frame(
-                    maxWidth: .infinity)
+                    maxWidth: .infinity
+                )
+                .modifier(ShortThreadLift(outgoingID: outgoing?.post.id))
             }
             .environment(\.messageSearch, search?.phrase)
             .defaultScrollAnchor(.bottom, for: .alignment)
@@ -247,6 +249,8 @@ struct ConversationView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 footer(c)
             }.background(Color.paper)
+            // A reply sent from the full editor has no inline text to lift.
+            .modifier(SendTransition(post: outgoing?.message.intent == nil ? nil : outgoing?.post))
             .onChange(of: m.focusCompose, initial: true) { _, request in
                 guard let request, request.thread == item.id, let mode = request.audience else { return }
                 m.focusCompose = nil
@@ -438,6 +442,7 @@ struct ConversationView: View {
                         placeholder: c.placeholder(for: mode, model: m), text: value, selection: $caret
                     )
                     .id(mode.key).focused($writing, equals: mode)
+                    .modifier(SendSource())
                     .mentionColors(
                         text: value.wrappedValue, recipients: recipients.to + recipients.cc + recipients.bcc,
                         people: item.sample ? Samples.members : m.db.people, focused: writing == mode
@@ -536,6 +541,7 @@ extension View {
         self
             .padding(.horizontal, 30).padding(.bottom, 18)
             .frame(maxWidth: .infinity)
+            .sendAnchor(.footer)
             .background {
                 Color.paper.overlay(alignment: .top) {
                     LinearGradient(

@@ -99,8 +99,9 @@ struct EmailMessage: View {
                         .equatable()
                     }
                 } else {
-                    MessageBody(post: post, mentions: mentions, content: .includingForward).equatable().frame(
-                        maxWidth: .infinity, alignment: .leading)
+                    MessageBody(post: post, mentions: mentions, content: .includingForward)
+                        .equatable().sendDestination(post)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let outgoingStatus {
                     outgoingStatus
@@ -188,6 +189,7 @@ struct TeamMessage: View {
                         Text(post.date, style: .time).foregroundStyle(.secondary)
                     }.font(.callout)
                     MessageBody(post: post, mentions: Mention.sentHandles(in: post, people: c.members)).equatable()
+                        .sendDestination(post)
                     if let status { status }
                     if let mail = post.mail, !mail.attachments.isEmpty {
                         MailAttachments(m: m, account: c.account, mail: mail, post: post.id)

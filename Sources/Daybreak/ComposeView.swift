@@ -215,6 +215,7 @@ struct ComposeView: View {
             messageBar(first).fixedSize(horizontal: false, vertical: true)
         }
         .animation(reduceMotion || first == nil ? nil : .messageArrival, value: first?.post.id)
+        .modifier(SendTransition(post: first?.post))
         .padding(.horizontal, 24).padding(.bottom, 20)
     }
 
@@ -325,6 +326,7 @@ struct ComposeView: View {
                         people: draft.from.isEmpty ? Samples.members : m.db.people, focused: focus == .body
                     )
                     .focused($focus, equals: .body).lineSpacing(3)
+                    .modifier(SendSource())
                 }.textFieldStyle(.plain).padding(.vertical, 4)
                 CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: text, selection: $selection.value)
                     .padding(.bottom, 2)

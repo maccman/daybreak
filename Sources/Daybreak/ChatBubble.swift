@@ -2,7 +2,9 @@ import DaybreakCore
 import SwiftUI
 
 /// Rounds the text bounds and turns the final corner into a short, curved tail.
-private struct BubbleShape: Shape {
+struct BubbleShape: Shape {
+    static let padding = EdgeInsets(top: 7, leading: 13, bottom: 7, trailing: 13)
+
     let mine: Bool
     let tail: Bool
 
@@ -31,6 +33,12 @@ private struct BubbleShape: Shape {
     }
 }
 
+extension Color {
+    static func outgoingBubble(_ contrast: ColorSchemeContrast) -> Color {
+        contrast == .increased ? .paired(0x004faf, 0x0054bb) : .paired(0x0872e6, 0x0971e1)
+    }
+}
+
 struct ChatBubble: View {
     let post: Post
     var showDate = false
@@ -45,7 +53,7 @@ struct ChatBubble: View {
 
     private var fill: Color {
         if post.mine {
-            return contrast == .increased ? Color.paired(0x004faf, 0x0054bb) : Color.paired(0x0872e6, 0x0971e1)
+            return .outgoingBubble(contrast)
         }
         return .paired(0xe9e9eb, 0x39393d)
     }
@@ -70,8 +78,9 @@ struct ChatBubble: View {
                 MessageBody(post: post, speaker: post.mine ? "You" : name, mentions: mentions)
                     .foregroundStyle(post.mine ? Color.white : Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 13).padding(.vertical, 7)
+                    .padding(BubbleShape.padding)
                     .background(fill, in: BubbleShape(mine: post.mine, tail: last))
+                    .sendDestination(post, bubble: true)
                     .help(post.date.formatted(date: .abbreviated, time: .shortened))
                 if let outgoingStatus {
                     outgoingStatus.padding(.top, 3)
