@@ -150,6 +150,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | V | Open the full Gmail reply editor or continue a saved reply |
 | Esc | Leave the text field and keep your draft open. Press again to close the editor or go back. |
 | ⇧⌘A / ⇧⌘C | Attach files / focus Cc in New Message or the full reply editor |
+| Return | Start a new line in the message body, or accept a highlighted @mention |
 | ⌘Return | Send email or simulate a sample reply |
 | ⇧⌘Return | Send & Archive in Daybreak. Undo during the countdown cancels both actions. |
 | ↑ ↓ or K J | Move through the current list |

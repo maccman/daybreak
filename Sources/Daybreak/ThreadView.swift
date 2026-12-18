@@ -295,8 +295,8 @@ struct ThreadView: View {
                 if !text.wrappedValue.isEmpty { Tool("doc.on.doc", "Copy draft") { copy(text.wrappedValue) } }
             }.frame(height: 40).padding(.horizontal, 16)
             cleanup.issue.padding(.horizontal, 18)
-            TextField("Write a reply…", text: text, axis: .vertical)
-                .textFieldStyle(.plain).lineLimit(2...7).font(.system(size: 15)).lineSpacing(2)
+            MessageEditor(placeholder: "Write a reply…", text: text, lines: 2...7)
+                .lineSpacing(2)
                 .padding(.horizontal, 18).padding(.bottom, 16).focused($focus, equals: .reply).disabled(sending)
             HStack(spacing: 11) {
                 Menu {
