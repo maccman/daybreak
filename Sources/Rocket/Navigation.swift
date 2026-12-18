@@ -289,6 +289,10 @@ extension Model {
         }
         let unsnoozed = item.bucket == .later && bucket == .needs
         let destination = unsnoozed ? "Inbox" : bucket.label
-        notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(destination)", undo: undo)
+        if let until {
+            notify("Snoozed until " + until.formatted(), symbol: "clock.fill", undo: undo)
+        } else {
+            notify("Moved to \(destination)", symbol: bucket == .closed ? "archivebox.fill" : "tray.fill", undo: undo)
+        }
     }
 }

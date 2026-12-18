@@ -35,6 +35,7 @@ private func unexpectedService() async throws -> Service {
         #expect(try model.store.load().drafts == [draft])
         #expect(throws: Problem.self) { try model.queueSend(draft, service: unexpectedService) }
         model.notify("Sync complete")
+        #expect(model.toolbarNotice == nil)
         model.undoSend(first.id)
         #expect(model.composing == draft && model.posting == nil)
         model.composing = nil
