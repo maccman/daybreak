@@ -84,7 +84,7 @@ Daybreak folds recognized signatures and quoted replies. Click **•••** bel
 
 When someone adds a note above a forwarded email, Daybreak keeps the note visible. Click **Show forwarded message** to read the rest in place. A forward with no note stays open unless it repeats a visible email. Only then can Daybreak group likely copies of attachments by filename, type and size without downloading them.
 
-The summary at the top of a conversation covers recent email, including messages marked **Direct to you**. Click the heading to hide or show it. Team discussions, drafts and attachments stay out of the summary. When automatic summaries are off, you can still choose **Summarize** in long email conversations on Macs with Apple Intelligence.
+**AI Summary** at the top of a conversation leads with the latest email. Longer exchanges can include up to four points covering decisions, deadlines and open questions. Click the heading to hide or show the summary, or right-click to copy it. Daybreak includes email marked **Direct to you**. Team discussions, drafts and attachments stay out of the summary. When automatic summaries are off, you can still choose **Summarize** in long email conversations on Macs with Apple Intelligence.
 
 Click an attachment or focus it and press **Space** for Quick Look. Drag it to Finder or choose **Save As…**. Photos and PDF pages load as you scroll. [How attachments are downloaded](docs/CONNECTIONS.md#reading-attachments)
 

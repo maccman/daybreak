@@ -68,9 +68,13 @@ struct ReadingPosition: ViewModifier {
                 }
             }
             .onScrollGeometryChange(for: Viewport.self, of: { Viewport($0) }) { old, new in
-                // Keep the last line above a growing summary or composer only if it was visible.
-                if searchMatch == nil, old.size != new.size, old.atBottom, !new.atBottom {
-                    reader.scrollTo("end", anchor: .bottom)
+                if searchMatch == nil, old.size != new.size, old.atBottom {
+                    // A short thread has a negative offset for bottom alignment. Let the new
+                    // viewport and composer inset settle before targeting the last line.
+                    Task { @MainActor in
+                        await Task.yield()
+                        reader.scrollTo("end", anchor: .bottom)
+                    }
                 }
                 following = new.nearBottom
                 if new.nearBottom { additions = 0 }

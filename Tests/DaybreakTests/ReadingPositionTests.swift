@@ -140,3 +140,75 @@ func searchScrollsToTheNoteAtItsChronologicalPosition(replyAfterNote: Bool) asyn
     try await layout { abs(top - finance) <= 1 }
     #expect(abs(top - finance) <= 1)
 }
+
+@Test(arguments: [true, false]) @MainActor
+func summaryArrivalKeepsTheLatestReplyVisibleUnlessReadingHistory(atBottom: Bool) async throws {
+    _ = NSApplication.shared
+    let release = AsyncStream<Void>.makeStream()
+    let queue = SummaryQueue(
+        available: { true },
+        generate: { _ in
+            for await _ in release.stream {}
+            return ThreadDigest([
+                "Anna asked about the invoice.", "The due date is Friday.", "The number stays the same.",
+            ])
+        })
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let model = Model(folder: folder, summaries: queue)
+    defer {
+        release.continuation.finish()
+        model.stop()
+        try? FileManager.default.removeItem(at: folder)
+    }
+    var item = Samples.support()
+    item.notes = []
+    item.replyProposal = nil
+    if !atBottom { item.posts[3].text = String(repeating: "Invoice details.\n", count: 35) }
+    model.db.items = [item]
+    model.open(item.id)
+
+    let frame = NSRect(x: -5000, y: -5000, width: 720, height: 700)
+    let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: SampleReader(model: model))
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+
+    func layout() async throws {
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+    }
+    try await layout()
+    let scroll = try #require(timeline(in: host))
+    let document = try #require(scroll.documentView)
+    var gap: CGFloat { document.frame.height + scroll.contentInsets.bottom - scroll.documentVisibleRect.maxY }
+    if atBottom {
+        // The messages fit until the summary appears.
+        let contentHeight = document.frame.height + scroll.contentInsets.bottom
+        let headerHeight = frame.height - scroll.frame.height
+        window.setContentSize(CGSize(width: frame.width, height: headerHeight + contentHeight + 20))
+        try await layout()
+        #expect(scroll.frame.height > contentHeight)
+    } else {
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 60))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await layout()
+        #expect(gap > 100)
+    }
+
+    let height = scroll.frame.height
+    release.continuation.finish()
+    for _ in 0..<15 {
+        try await layout()
+        if scroll.frame.height < height && (!atBottom || abs(gap) <= 1) { break }
+    }
+    #expect(scroll.frame.height < height)
+    if atBottom {
+        #expect(document.frame.height + scroll.contentInsets.bottom > scroll.frame.height)
+        #expect(abs(gap) <= 1)
+    } else {
+        #expect(abs(scroll.documentVisibleRect.minY - 60) <= 1)
+    }
+}
