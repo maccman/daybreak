@@ -73,7 +73,12 @@ extension Model {
     }
 
     func scheduleIndex() {
+        // Local-only edits leave the running pass and its progress callbacks valid.
+        semanticGeneration &+= 1
         guard semantic != nil else { return }
+        #if INBOX_BENCHMARK
+            indexSchedules += 1
+        #endif
         let previous = indexJob
         previous?.cancel()
         indexJob = Task(priority: .utility) { [weak self] in
@@ -86,7 +91,7 @@ extension Model {
 
     func indexMessages() async {
         guard let semantic else { return }
-        let generation = dbGeneration
+        let generation = semanticGeneration
         do {
             guard await semantic.available else {
                 guard !Task.isCancelled, self.semantic === semantic else { return }
@@ -97,7 +102,7 @@ extension Model {
             try await semantic.update(db, writer: writable ? writer : nil) { [weak self] done, total in
                 await self?.indexProgress(done, total, generation: generation)
             }
-            guard !Task.isCancelled, generation == dbGeneration, self.semantic === semantic else { return }
+            guard !Task.isCancelled, generation == semanticGeneration, self.semantic === semantic else { return }
             indexing = nil
             if !searchReady {
                 searchReady = true
@@ -111,7 +116,7 @@ extension Model {
     }
 
     private func indexProgress(_ done: Int, _ total: Int, generation: Int) {
-        guard generation == dbGeneration else { return }
+        guard !Task.isCancelled, generation == semanticGeneration else { return }
         indexing = done < total ? (done, total) : nil
         if done > 0 {
             searchReady = true
@@ -131,14 +136,19 @@ extension Model {
     ) async throws -> LocalResults {
         let inbox = db
         let index = conversations
+        let generation = dbGeneration
         let words = try await finder.find(
-            query, in: inbox, generation: dbGeneration, filters: filters, index: index, limit: limit, scope: scope)
+            query, in: inbox, generation: generation, filters: filters, index: index, limit: limit, scope: scope,
+            edits: literalEdits)
+        guard generation == dbGeneration else { throw CancellationError() }
+        literalEdits = .init(since: generation)
         var result = LocalResults(items: words)
         // Model startup must never hold up a literal lookup.
         guard let semantic, searchReady, !query.isEmpty, words.count < limit else { return result }
         let additional = try await semantic.related(
             query, in: inbox, index: index, filters: filters, scope: scope ?? .all,
             excluding: Set(words.map(\.id)), limit: limit - words.count)
+        guard generation == dbGeneration else { throw CancellationError() }
         guard self.semantic === semantic else { return result }
         for (item, match) in additional {
             result.items.append(item)

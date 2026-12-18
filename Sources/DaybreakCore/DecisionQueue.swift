@@ -6,16 +6,21 @@ import Observation
 @Observable @MainActor package final class DecisionQueue {
     private struct Job {
         let input: DecisionInput
-        var group: UUID?
+        var transaction: UUID?
         var existing = false
         var isHidden: (@MainActor (DecisionInput) -> Bool)?
-        let current: @MainActor () -> Bool
-        let deliver: @MainActor (InboxDecision) -> Void
+        let current: @MainActor (DecisionInput) -> Bool
+        let deliver: @MainActor (DecisionInput, InboxDecision) -> Void
+
+        // Only OpenAI can scope each question to a separate message.
+        var mailGroup: UUID? {
+            input.engine == .api && input.source == .gmail ? transaction : nil
+        }
     }
+
     private struct Active {
-        let input: DecisionInput
+        let job: Job
         let token: UUID
-        let existing: Bool
         let task: Task<Void, Never>
     }
 
@@ -32,19 +37,19 @@ import Observation
     }
     package private(set) var existingMail: MailProgress?
 
-    private let client: Decisions
-    private let onDevice: @Sendable (DecisionInput.Evidence) async throws -> InboxDecision
-    private let appleIntelligence: @Sendable (DecisionInput.Evidence) async throws -> InboxDecision?
-    private let credential: @Sendable (DecisionAPI) async throws -> DecisionCredential
+    private let provider: DecisionProvider
     @ObservationIgnored private var pending: [Job] = []
     @ObservationIgnored private var active: [String: Active] = [:]
+
     package private(set) var retryAfter = Date.distantPast
+
     // A rescan after a pause or transient error must not keep submitting
     // the same refused message. A manual pass can still retry it.
     private var appleRefusals: [String: String] = [:]
     package func wasRefused(_ input: DecisionInput) -> Bool {
         input.engine == .appleIntelligence && appleRefusals[input.id] == input.revision
     }
+
     private var skipped: [String: DecisionInput] = [:]
     package var skippedCount: Int { skipped.count }
     private func remember(_ input: DecisionInput) {
@@ -57,6 +62,7 @@ import Observation
         }
         return Array(skipped.values)
     }
+
     package private(set) var count = 0
     package private(set) var processingCount = 0
     package private(set) var liveGmailIDs = Set<String>()
@@ -72,18 +78,15 @@ import Observation
             .classify,
         credential: @escaping @Sendable (DecisionAPI) async throws -> DecisionCredential
     ) {
-        self.onDevice = onDevice
-        self.appleIntelligence = appleIntelligence
-        self.client = client
-        self.credential = credential
+        provider = DecisionProvider(
+            client: client, onDevice: onDevice, appleIntelligence: appleIntelligence, credential: credential)
     }
 
     package func submit(
         _ input: DecisionInput, current: @escaping @MainActor () -> Bool,
         deliver: @escaping @MainActor (InboxDecision) -> Void
     ) {
-        enqueue(Job(input: input, current: current, deliver: deliver))
-        startAvailable()
+        submit([input], current: { _ in current() }, deliver: { _, decision in deliver(decision) })
     }
 
     /// Submit one import transaction without holding a lone arrival for a timer.
@@ -91,14 +94,9 @@ import Observation
         _ inputs: [DecisionInput], current: @escaping @MainActor (DecisionInput) -> Bool,
         deliver: @escaping @MainActor (DecisionInput, InboxDecision) -> Void
     ) {
-        let group = UUID()
+        let transaction = UUID()
         for input in inputs {
-            // Gemini and Jev share one input across all questions. Group messages only for OpenAI.
-            let grouped = input.engine == .api && input.source == .gmail
-            enqueue(
-                Job(
-                    input: input, group: grouped ? group : nil, current: { current(input) },
-                    deliver: { deliver(input, $0) }))
+            enqueue(Job(input: input, transaction: transaction, current: current, deliver: deliver))
         }
         startAvailable()
     }
@@ -116,7 +114,7 @@ import Observation
             return
         }
         guard Date.now >= retryAfter else { throw Problem("Wait a minute before trying triage again.") }
-        let group = UUID()
+        let transaction = UUID()
         var occupied = Set(active.keys)
         occupied.formUnion(pending.map(\.input.id))
         let start = pending.count
@@ -125,8 +123,8 @@ import Observation
             skipped[input.id] = nil
             pending.append(
                 Job(
-                    input: input, group: input.engine == .api ? group : nil, existing: true, isHidden: isHidden,
-                    current: { current(input) }, deliver: { deliver(input, $0) }))
+                    input: input, transaction: transaction, existing: true, isHidden: isHidden,
+                    current: current, deliver: deliver))
         }
         let total = pending.count - start
         guard total > 0 else {
@@ -143,10 +141,7 @@ import Observation
 
     package func stopExistingMail() {
         existingMail?.stopped = true
-        pending.removeAll { $0.existing }
-        for (id, job) in active where job.existing {
-            active.removeValue(forKey: id)?.task.cancel()
-        }
+        cancelJobs { $0.existing }
         startAvailable()
     }
 
@@ -156,7 +151,7 @@ import Observation
             remember(input)
             return
         }
-        guard active[input.id]?.input != input,
+        guard active[input.id]?.job.input != input,
             !pending.contains(where: { $0.input == input })
         else { return }
         remove(id: input.id)
@@ -177,10 +172,22 @@ import Observation
     private func remove(id: String) {
         skipped[id] = nil
         pending.removeAll { $0.input.id == id }
-        if let job = active.removeValue(forKey: id),
-            !active.values.contains(where: { $0.token == job.token })
-        {
-            job.task.cancel()
+        cancelActive(id: id)
+    }
+
+    private func cancelJobs(where matches: (Job) -> Bool) {
+        pending.removeAll(where: matches)
+        for (id, request) in active where matches(request.job) {
+            cancelActive(id: id)
+        }
+    }
+
+    // Invalidate this callback immediately. A shared transport belongs to its
+    // remaining siblings until the last one is canceled.
+    private func cancelActive(id: String) {
+        guard let request = active.removeValue(forKey: id) else { return }
+        if !active.values.contains(where: { $0.token == request.token }) {
+            request.task.cancel()
         }
     }
 
@@ -195,15 +202,8 @@ import Observation
                 && (account == nil || account == input.account)
         }
         if account == nil && (source == nil || source == .gmail) { existingMail = nil }
-        cancelMatching(matches)
-    }
-
-    private func cancelMatching(_ matches: (DecisionInput) -> Bool) {
         skipped = skipped.filter { !matches($0.value) }
-        pending.removeAll { matches($0.input) }
-        for (id, job) in active where matches(job.input) {
-            remove(id: id)
-        }
+        cancelJobs { matches($0.input) }
         startAvailable()
     }
 
@@ -215,123 +215,115 @@ import Observation
         issue = nil
     }
 
-    private func startAvailable() {
-        while let next = pending.first,
-            Set(active.values.map(\.token)).count < (next.input.engine.decisionAPI != nil ? 4 : 1)
-        {
-            var jobs = [pending.removeFirst()]
-            if let group = next.group {
-                while jobs.count < Decisions.groupSize, pending.first?.group == group,
-                    pending.first?.input.account == next.input.account
-                {
-                    jobs.append(pending.removeFirst())
-                }
-            }
-            jobs.removeAll { !$0.current() }
-            guard !jobs.isEmpty else { continue }
-            let token = UUID()
-            let task = Task<Void, Never> { [weak self, jobs] in
-                await self?.run(jobs, token: token)
-            }
-            for job in jobs {
-                active[job.input.id] = Active(input: job.input, token: token, existing: job.existing, task: task)
+    private func nextBatch() -> [Job]? {
+        guard let next = pending.first else { return nil }
+        let limit = next.input.engine.decisionAPI == nil ? 1 : 4
+        guard Set(active.values.map(\.token)).count < limit else { return nil }
+
+        var size = 1
+        if let group = next.mailGroup {
+            while size < min(pending.count, Decisions.groupSize), pending[size].mailGroup == group,
+                pending[size].input.account == next.input.account
+            {
+                size += 1
             }
         }
+        let jobs = Array(pending.prefix(size))
+        pending.removeFirst(size)
+        return jobs.filter { $0.current($0.input) }
+    }
+
+    private func startAvailable() {
+        while let jobs = nextBatch() {
+            guard !jobs.isEmpty else { continue }
+            let token = UUID()
+            let inputs = jobs.map(\.input)
+            let task = Task<Void, Never> { [weak self] in
+                await self?.run(inputs, token: token)
+            }
+            for job in jobs {
+                active[job.input.id] = Active(job: job, token: token, task: task)
+            }
+        }
+        updateProgress()
+    }
+
+    private func updateProgress() {
         count = active.count + pending.count
         processingCount = active.count
         // Live work precedes history. Keep it out of the separate manual review count.
         let arrivals =
             pending.prefix { !$0.existing }.map(\.input)
-            + active.values.filter { !$0.existing }.map(\.input)
+            + active.values.filter { !$0.job.existing }.map(\.job.input)
         liveGmailIDs = Set(arrivals.filter { $0.source == .gmail }.map(\.id))
         if existingMail?.running == true {
-            let processing = active.values.count(where: \.existing)
+            let processing = active.values.count(where: \.job.existing)
             existingMail?.processing = processing
             existingMail?.remaining = pending.count(where: \.existing) + processing
         }
     }
 
-    private func run(_ jobs: [Job], token: UUID) async {
-        func live(_ job: Job) -> Bool {
-            !Task.isCancelled && active[job.input.id]?.token == token && job.current()
+    private func run(_ inputs: [DecisionInput], token: UUID) async {
+        func currentJob(_ input: DecisionInput) -> Job? {
+            guard !Task.isCancelled, let request = active[input.id], request.token == token,
+                request.job.current(input)
+            else { return nil }
+            return request.job
         }
         defer {
-            for job in jobs where active[job.input.id]?.token == token { active[job.input.id] = nil }
+            for input in inputs where active[input.id]?.token == token { active[input.id] = nil }
             startAvailable()
         }
-        guard let first = jobs.first(where: live) else { return }
         let start = ContinuousClock.now
         do {
-            let work: [Job]
-            let results: [Decisions.Outcome]
-            if first.input.engine == .onDevice {
-                work = [first]
-                results = [.decision(try await onDevice(first.input.evidence))]
-            } else if first.input.engine == .appleIntelligence {
-                work = [first]
-                let decision = try await appleIntelligence(first.input.evidence)
-                results = [decision.map(Decisions.Outcome.decision) ?? .refused]
-            } else if let agent = first.input.engine.agent {
-                work = [first]
-                let cli = CLITriage(agent: agent, path: first.input.path)
-                results = [.decision(try await cli.classify(first.input.evidence) { live(first) })]
-            } else {
-                guard let api = first.input.engine.decisionAPI else { return }
-                let credential = try await self.credential(api)
-                work = jobs.filter(live)
-                guard !work.isEmpty else { return }
-                if work.count == 1 {
-                    results = [.decision(try await client.classify(work[0].input, credential: credential))]
-                } else {
-                    do {
-                        results = try await client.classifyMail(work.map(\.input), credential: credential)
-                    } catch let error as DecisionError {
-                        switch error {
-                        case .invalid, .http(400), .http(413), .http(422):
-                            results = Array(repeating: .retry, count: work.count)
-                        default: throw error
-                        }
-                    }
-                }
-            }
-            for (job, result) in zip(work, results) where live(job) {
-                switch result {
-                case .decision(let decision):
-                    appleRefusals[job.input.id] = nil
-                    issue = nil
-                    lastMilliseconds = Int(start.duration(to: .now) / .milliseconds(1))
-                    job.deliver(decision)
-                    if job.existing {
-                        existingMail?.sorted += 1
-                        if job.isHidden?(job.input) ?? decision.canHide { existingMail?.hidden += 1 }
-                    }
-                case .retry:
-                    var single = job
-                    single.group = nil
-                    insert(single)
-                case .refused:
-                    if job.input.engine == .appleIntelligence && job.input.source == .gmail {
-                        appleRefusals[job.input.id] = job.input.revision
-                    }
-                    if job.existing { existingMail?.refused += 1 }
-                }
+            let results = try await provider.classify(inputs) { currentJob($0) != nil }
+            for (input, outcome) in results {
+                guard let job = currentJob(input) else { continue }
+                handle(outcome, for: job, started: start)
             }
         } catch {
-            guard jobs.contains(where: live) else { return }
-            if let api = first.input.engine.decisionAPI {
-                issue = (error as? DecisionError ?? .noKey).message(for: api)
-            } else {
-                issue = error.localizedDescription
-            }
-            // Do not fan out transport, authentication or quota failures.
-            retryAfter = Date.now.addingTimeInterval(60)
-            for job in active.values {
-                if !job.existing { remember(job.input) }
-                job.task.cancel()
-            }
-            for job in pending where !job.existing { remember(job.input) }
-            pending = []
-            active = [:]
+            guard let input = inputs.first(where: { currentJob($0) != nil }) else { return }
+            pause(after: error, api: input.engine.decisionAPI)
         }
+    }
+
+    private func handle(_ outcome: DecisionOutcome, for job: Job, started: ContinuousClock.Instant) {
+        switch outcome {
+        case .decision(let decision):
+            appleRefusals[job.input.id] = nil
+            issue = nil
+            lastMilliseconds = Int(started.duration(to: .now) / .milliseconds(1))
+            job.deliver(job.input, decision)
+            if job.existing {
+                existingMail?.sorted += 1
+                if job.isHidden?(job.input) ?? decision.canHide { existingMail?.hidden += 1 }
+            }
+        case .retry:
+            var single = job
+            single.transaction = nil
+            insert(single)
+        case .refused:
+            if job.input.engine == .appleIntelligence && job.input.source == .gmail {
+                appleRefusals[job.input.id] = job.input.revision
+            }
+            if job.existing { existingMail?.refused += 1 }
+        }
+    }
+
+    private func pause(after error: Error, api: DecisionAPI?) {
+        if let api {
+            issue = (error as? DecisionError ?? .noKey).message(for: api)
+        } else {
+            issue = error.localizedDescription
+        }
+        retryAfter = Date.now.addingTimeInterval(60)
+        // History requires a new pass. Retain only live arrivals for manual retry.
+        for request in active.values {
+            if !request.job.existing { remember(request.job.input) }
+            request.task.cancel()
+        }
+        for job in pending where !job.existing { remember(job.input) }
+        pending = []
+        active = [:]
     }
 }

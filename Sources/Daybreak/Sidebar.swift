@@ -101,9 +101,14 @@ struct ViewOptionsMenu: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var revealMailboxes = false
+}
+
 struct Sidebar: View {
     let m: Model
     var compact = false
+    @State private var optionHeld = false
     @AppStorage(ConversationLayout.preference) private var layout: ConversationLayout = .sender
     @AppStorage(ConversationLayout.previews) private var showPreviews = true
     @State private var visibleIDs = Set<String>()
@@ -143,7 +148,18 @@ struct Sidebar: View {
                 }
             }
             conversations
+                .environment(\.revealMailboxes, optionHeld && m.route.filters.mailAccount == nil)
             MailActivity(m: m, compact: compact)
+        }
+        .background {
+            InboxKeyMonitor(matching: .flagsChanged) { event in
+                optionHeld = event.modifierFlags.contains(.option)
+                return false
+            }
+        }
+        // The key-up event can go to a different window.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            optionHeld = false
         }
     }
 

@@ -342,6 +342,8 @@ private actor Generator {
         model.route.expandedPriority = true
         #expect(visible() == ["thread-2", "thread-700", "thread-950"])
         #expect(model.visiblePriorityRows(["thread-501"]).map(\.id) == ["thread-501"])
+        model.edit("thread-700") { $0.draft = "Updated" }
+        #expect(model.visiblePriorityRows(["thread-700"]).first?.draft == "Updated")
         model.edit("thread-950") { $0.pinned = true }
         #expect(visible() == ["thread-950", "thread-2", "thread-700"])
         model.edit("thread-700") { $0.bucket = .closed }
