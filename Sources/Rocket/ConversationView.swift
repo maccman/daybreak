@@ -28,7 +28,7 @@ struct ConversationView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .automatic) {
                     PriorityButton(m: m, item: item)
-                    SnoozeMenu(m: m, item: item)
+                    SnoozeMenu(m: m, item: item).imageScale(.large).fontWeight(.medium)
                     Button(
                         item.bucket == .closed ? "Reopen" : "Archive",
                         systemImage: item.bucket == .closed ? "arrow.uturn.backward" : "archivebox"
@@ -75,7 +75,7 @@ struct ConversationView: View {
                         Menu("Move") { MoveOptions(m: m, item: item) }
                     } label: {
                         Label("More actions", systemImage: "ellipsis")
-                    }.menuIndicator(.hidden).help("More actions")
+                    }.menuIndicator(.hidden).imageScale(.large).help("More actions")
                         .accessibilityLabel("More actions")
 
                 }

@@ -160,7 +160,7 @@ struct ThreadView: View {
 
     @ViewBuilder
     var controls: some View {
-        SnoozeMenu(m: m, item: item)
+        SnoozeMenu(m: m, item: item).imageScale(.large).fontWeight(.medium)
         Menu {
             MoveOptions(m: m, item: item)
             Divider()
@@ -175,7 +175,7 @@ struct ThreadView: View {
             ShareLink(item: item.markdown) { Label("Share Thread & Draft", systemImage: "square.and.arrow.up") }
         } label: {
             Label("More actions", systemImage: "ellipsis")
-        }.menuIndicator(.hidden).help("More actions")
+        }.menuIndicator(.hidden).imageScale(.large).help("More actions")
         Button {
             m.move(item, to: item.bucket == .closed ? .needs : .closed)
         } label: {
