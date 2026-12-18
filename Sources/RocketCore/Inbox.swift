@@ -183,8 +183,6 @@ package enum RefreshSchedule: Hashable, Sendable {
 }
 
 package struct Preferences: Codable, Sendable {
-    // People is shared across mailboxes. Existing mailbox grants never confer directory access.
-    package var mcpContacts: MCPAccess?
     package var mcpAccess: [String: MCPAccess]? {
         didSet { messageHooks = messageHooks?.filter { mcpAccess?[$0.key] == .update } }
     }

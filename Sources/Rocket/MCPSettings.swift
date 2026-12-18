@@ -119,14 +119,13 @@ struct MCPSettings: View {
                     Spacer()
                     Button(testing ? "Testing…" : "Test Server") {
                         let accounts = m.db.mcpAccounts
-                        let contacts = m.db.contactAccess
                         testing = true
                         result = nil
                         Task {
                             defer { testing = false }
                             do {
-                                try await installer.test(accounts: accounts, contacts: contacts)
-                                if accounts == m.db.mcpAccounts, contacts == m.db.contactAccess {
+                                try await installer.test(accounts: accounts)
+                                if accounts == m.db.mcpAccounts {
                                     result = "Rocket confirmed MCP access."
                                 }
                             } catch { result = error.localizedDescription }
@@ -135,7 +134,6 @@ struct MCPSettings: View {
                 }
             }
             .onChange(of: m.db.mcpAccounts) { result = nil }
-            .onChange(of: m.db.contactAccess) { result = nil }
         } else {
             Text("Open the packaged Rocket app to set up a local MCP server.")
         }
@@ -386,7 +384,7 @@ private struct MCPSetupSheet: View {
             Button("Try with Samples") {
                 perform { try m.enableMCPSamples() }
             }.disabled(!m.writable)
-        } else if m.db.contactAccess == .off && accounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
+        } else if accounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
             let prompt = "Use the connected Rocket MCP server. " + Model.samplePrompt
             Text("Try in a new chat").font(.headline)
             Text(prompt).textSelection(.enabled)
@@ -397,7 +395,7 @@ private struct MCPSetupSheet: View {
             }
         } else {
             Text(
-                "To try samples only, turn off access to People and your mailboxes in Settings → Agents."
+                "To try samples only, turn off mailbox access in Settings → Agents."
             ).fontWeight(.medium)
         }
         Text(
@@ -451,7 +449,7 @@ extension Model {
 
     func enableMCPSamples() throws {
         guard writable, !db.mcpEnabled else {
-            throw Problem("Check mailbox and People access before enabling samples.")
+            throw Problem("Check mailbox access before enabling samples.")
         }
         guard lookup("sample-support")?.sample == true else {
             throw Problem("Use Reset Samples in Help → Sample Inbox to restore the November invoice first.")
