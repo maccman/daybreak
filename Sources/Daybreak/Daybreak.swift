@@ -47,16 +47,16 @@ struct DaybreakApp: App {
                 Button("New Message…") {
                     model.compose()
                     openWindow(id: "main")
-                }.keyboardShortcut("n", modifiers: .command)
+                }.keyboardShortcut(Shortcut.newMessage.binding)
                 Button("New Agent Conversation…") { model.newAgent = model.db.preferences.agent }.keyboardShortcut(
-                    "n", modifiers: [.command, .shift])
-                Button("Quick Lookup…") { model.toggleLookup() }.keyboardShortcut("k")
-                Button("Search Conversations") { model.startSearch() }.keyboardShortcut("f")
-                Button("Sync Now") { model.refresh(manual: true) }.keyboardShortcut("r")
+                    Shortcut.newAgent.binding)
+                Button("Quick Lookup…") { model.toggleLookup() }.keyboardShortcut(Shortcut.quickLookup.binding)
+                Button("Search Conversations") { model.startSearch() }.keyboardShortcut(Shortcut.search.binding)
+                Button("Sync Now") { model.refresh(manual: true) }.keyboardShortcut(Shortcut.sync.binding)
             }
             CommandGroup(replacing: .sidebar) {
                 Button("Toggle Avatar Sidebar") { model.toggleSidebar += 1 }.keyboardShortcut(
-                    "s", modifiers: [.control, .command])
+                    Shortcut.toggleSidebar.binding)
                 SidebarPicker().pickerStyle(.menu)
                 ConversationLayoutMenu()
                 if model.route.page.supportsAccountFilter {
@@ -64,18 +64,24 @@ struct DaybreakApp: App {
                 }
             }
             CommandMenu("Go") {
-                Button("Back") { model.back() }.keyboardShortcut("[").disabled(model.backStack.isEmpty)
-                Button("Forward") { model.forward() }.keyboardShortcut("]").disabled(model.forwardStack.isEmpty)
+                Button("Back") { model.back() }.keyboardShortcut(Shortcut.back.binding).disabled(
+                    model.backStack.isEmpty)
+                Button("Forward") { model.forward() }.keyboardShortcut(Shortcut.forward.binding).disabled(
+                    model.forwardStack.isEmpty)
                 Divider()
-                Button("Priority") { model.chooseScope(.priority) }.keyboardShortcut("1")
-                Button("All") { model.chooseScope(.all) }.keyboardShortcut("2")
-                Button("Archive") { model.showMailboxPage(.archive) }.keyboardShortcut("3")
+                Button("Priority") { model.chooseScope(.priority) }.keyboardShortcut(Shortcut.priority.binding)
+                Button("All") { model.chooseScope(.all) }.keyboardShortcut(Shortcut.all.binding)
+                Button("Archive") { model.showMailboxPage(.archive) }.keyboardShortcut(Shortcut.archive.binding)
                 Divider()
-                Button("Newsletters") { model.showMailboxPage(.newsletters) }.keyboardShortcut("7")
-                Button("Updates") { model.showMailboxPage(.updates) }.keyboardShortcut("8")
-                Button("Promotions") { model.showMailboxPage(.promotions) }.keyboardShortcut("9")
-                Button(Page.workspace.rawValue) { model.showMailboxPage(.workspace) }.keyboardShortcut("5")
-                Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")
+                Button("Newsletters") { model.showMailboxPage(.newsletters) }.keyboardShortcut(
+                    Shortcut.newsletters.binding)
+                Button("Updates") { model.showMailboxPage(.updates) }.keyboardShortcut(Shortcut.updates.binding)
+                Button("Promotions") { model.showMailboxPage(.promotions) }.keyboardShortcut(
+                    Shortcut.promotions.binding)
+                Button(Page.workspace.rawValue) { model.showMailboxPage(.workspace) }.keyboardShortcut(
+                    Shortcut.workspace.binding)
+                Button("Connections") { model.showSettings(.connections) }.keyboardShortcut(
+                    Shortcut.connections.binding)
                 Divider()
                 Button("Later") { model.showMailboxPage(.later) }
                 Button("Hidden") { model.showMailboxPage(.hidden) }
@@ -92,7 +98,7 @@ struct DaybreakApp: App {
                         NSWorkspace.shared.open(LocalPaths.support)
                     }
                 }
-                Button("Keyboard Shortcuts") { model.showKeys = true }.keyboardShortcut("/")
+                Button("Keyboard Shortcuts") { model.showKeys = true }.keyboardShortcut(Shortcut.showKeys.binding)
             }
         }
 
@@ -160,14 +166,14 @@ struct RootView: View {
                     ToolbarItem(placement: .primaryAction) {
                         let name = compact ? "Expand Sidebar" : "Show Avatars Only"
                         Button(name, systemImage: "sidebar.left", action: flipSidebar)
-                            .help(name + "  ⌃⌘S")
+                            .help(name + "  " + Shortcut.toggleSidebar.label)
                     }
                     ToolbarItem(placement: .primaryAction) {
                         ViewOptionsMenu(m: model)
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Button("New Message", systemImage: "square.and.pencil") { model.compose() }
-                            .help("New message  ⌘N")
+                            .help("New message  " + Shortcut.newMessage.label)
                     }
                 }
         } detail: {
@@ -254,7 +260,8 @@ struct RootView: View {
                             }.buttonStyle(.plain)
                         }
                         if model.reversal != nil {
-                            Button("Undo") { model.undo() }.fontWeight(.semibold).buttonStyle(.plain).help("Undo  ⌘Z")
+                            Button("Undo") { model.undo() }.fontWeight(.semibold).buttonStyle(.plain).help(
+                                "Undo  " + Shortcut.undo.label)
                         }
                         Button {
                             model.message = nil
@@ -342,6 +349,7 @@ struct RootView: View {
 /// A separate Settings window can be key while the inbox remains onscreen.
 /// Only dispatch shortcuts to the window hosting this view.
 struct InboxKeyMonitor: NSViewRepresentable {
+    var matching: NSEvent.EventTypeMask = .keyDown
     let handle: (NSEvent) -> Bool
 
     final class Coordinator {
@@ -354,7 +362,7 @@ struct InboxKeyMonitor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         let coordinator = context.coordinator
-        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: matching) {
             [weak view, weak coordinator] event in
             guard let window = view?.window, event.window === window, window.isKeyWindow,
                 window.attachedSheet == nil

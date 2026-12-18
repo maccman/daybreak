@@ -8,6 +8,35 @@ import Testing
 private let home = "home@example.org"
 private let work = "work@example.org"
 
+@Test func mailboxLabelsDisambiguateAccountsWithoutShorteningTheReplyAddress() {
+    var inbox = Inbox()
+    var item = Samples.support()
+    let address = "support@studio.example"
+    let studio = Mailbox(email: address, cursor: "1")
+    let personal = Mailbox(email: home, cursor: "2")
+    inbox.mailboxes = [personal, studio]
+    #expect(inbox.mailboxLabel(for: item) == nil)
+    #expect(inbox.mailboxAddress(for: item) == nil)
+
+    item.destination = .gmail(thread: "thread", to: "anna@pine.example", messageID: "id", subject: item.title)
+    #expect(inbox.mailboxLabel(for: item) == "studio.example")
+    #expect(inbox.mailboxAddress(for: item) == address)
+
+    inbox.mailboxes.append(Mailbox(email: work, cursor: "3"))
+    #expect(inbox.mailboxLabel(for: item) == "studio.example")
+    for (account, label) in [(home, "home"), (work, "work")] {
+        item.mailAccount = account
+        #expect(inbox.mailboxLabel(for: item) == label)
+        #expect(inbox.mailboxAddress(for: item) == account)
+    }
+    inbox.mailboxes.append(Mailbox(email: "work@studio.example", cursor: "4"))
+    #expect(inbox.mailboxLabel(for: item) == work)
+    item.mailAccount = home
+    inbox.mailboxes = [personal]
+    #expect(inbox.mailboxLabel(for: item) == nil)
+    #expect(inbox.mailboxAddress(for: item) == nil)
+}
+
 /// Both accounts deliberately use the same thread, message and attachment IDs.
 private final class FakeGmail: Sendable {
     let credentials = Mutex<[String: String]>([:])

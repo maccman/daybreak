@@ -34,12 +34,16 @@ extension Item {
 /// A snapshot for one From account. Rebuild on mailbox sync, not on every keystroke.
 package struct RecipientHistory: Sendable {
     package let connection: Connection?
+    let account: String?
     let ranked: [String]
+    let received: [String]
     package let names: [String: String]
 
     package init() {
         connection = nil
+        account = nil
         ranked = []
+        received = []
         names = [:]
     }
 
@@ -55,7 +59,9 @@ package struct RecipientHistory: Sendable {
 
     init(mailbox: Mailbox, items: [Item], now: Date) {
         connection = mailbox.id
+        account = mailbox.email
         var activity: [String: Activity] = [:]
+        var lastReceived: [String: Date] = [:]
         var sentNames: [String: (Date, String)] = [:]
         var authors: [String: (Date, String)] = [:]
         for item in items where item.source == .gmail && !item.sample && item.mailAccount == mailbox.email {
@@ -63,9 +69,11 @@ package struct RecipientHistory: Sendable {
             for post in item.posts {
                 guard let mail = post.mail, mail.uncertainAudience != true else { continue }
                 if !post.mine {
-                    // Older local envelopes have no To/Cc names. An authenticated reply can
-                    // label an address we wrote to, but can never introduce or promote one.
-                    if mail.authenticated == true, post.date > authors[mail.from]?.0 ?? .distantPast,
+                    // Only the authenticated From address is evidence of a sender.
+                    // Keep incoming traffic out of the frequency score for sent mail.
+                    guard mail.authenticated == true, mail.from != mailbox.email else { continue }
+                    lastReceived[mail.from] = max(lastReceived[mail.from] ?? .distantPast, post.date)
+                    if post.date > authors[mail.from]?.0 ?? .distantPast,
                         let name = Address.contactName(post.author, for: mail.from)
                     {
                         authors[mail.from] = (post.date, name)
@@ -88,8 +96,12 @@ package struct RecipientHistory: Sendable {
             if $0.value.latest != $1.value.latest { return $0.value.latest > $1.value.latest }
             return $0.key < $1.key
         }.map(\.key)
+        received = lastReceived.filter { activity[$0.key] == nil && (try? Address.email($0.key)) == $0.key }
+            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+            .map(\.key)
         var labels: [String: String] = [:]
         for email in ranked { labels[email] = sentNames[email]?.1 ?? authors[email]?.1 }
+        for email in received { labels[email] = authors[email]?.1 }
         names = labels
     }
 }

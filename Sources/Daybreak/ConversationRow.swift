@@ -63,6 +63,26 @@ struct PriorityButton: View {
     }
 }
 
+extension Inbox {
+    func mailboxAddress(for item: Item) -> String? {
+        guard mailboxes.count > 1, item.source == .gmail, !item.sample,
+            let account = item.mailAccount, !account.isEmpty
+        else { return nil }
+        return account
+    }
+
+    func mailboxLabel(for item: Item) -> String? {
+        guard let account = mailboxAddress(for: item) else { return nil }
+        guard let at = account.lastIndex(of: "@") else { return account }
+        let suffix = account[at...].lowercased()
+        let others = mailboxes.lazy.map(\.email).filter { $0 != account }
+        guard others.contains(where: { $0.lowercased().hasSuffix(suffix) }) else { return String(suffix.dropFirst()) }
+        // Two accounts at one provider are easier to tell apart by username.
+        let name = String(account[..<at])
+        return others.contains(where: { $0.hasPrefix(name + "@") }) ? account : name
+    }
+}
+
 struct ConversationRow: View {
     let avatarsOnly: Bool
     let m: Model
@@ -73,6 +93,10 @@ struct ConversationRow: View {
     let showPreviews: Bool
     var hit: MessageMatch?
     @State private var hovering = false
+    @Environment(\.revealMailboxes) private var revealMailboxes
+
+    private var mailbox: String? { revealMailboxes ? m.db.mailboxLabel(for: item) : nil }
+    private var showActions: Bool { hovering && !avatarsOnly && !previewOnly && hit == nil && mailbox == nil }
 
     private var compact: Bool { layout == .compact }
     private var avatarSize: CGFloat { compact && !avatarsOnly ? 32 : 44 }
@@ -152,9 +176,14 @@ struct ConversationRow: View {
                         if item.unread { Circle().fill(.blue).frame(width: 10, height: 10) }
                     }
                     .frame(width: 64, height: 57).contentShape(.rect)
-                    .help(sender + " · " + item.title)
+                    .help(
+                        [sender, item.title, m.db.mailboxAddress(for: item)].compactMap { $0 }.joined(separator: " · ")
+                    )
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel([sender, hit?.context, item.title].compactMap { $0 }.joined(separator: ", "))
+                    .accessibilityLabel(
+                        [sender, hit?.context, item.title, m.db.mailboxAddress(for: item)].compactMap { $0 }
+                            .joined(separator: ", ")
+                    )
                     .accessibilityValue(item.unread ? "Unread" : "")
             } else {
                 HStack(spacing: 0) {
@@ -167,7 +196,7 @@ struct ConversationRow: View {
                     } else {
                         content.padding(.leading, 10)
                     }
-                }.padding(.trailing, 10).frame(minHeight: compact ? 55 : 76)
+                }.padding(.trailing, 10).frame(minHeight: compact ? 55 : 66)
                     .contentShape(.rect).accessibilityHint(details)
             }
         }
@@ -184,7 +213,7 @@ struct ConversationRow: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if hovering && !avatarsOnly && !previewOnly && hit == nil {
+            if showActions {
                 actions.padding(.top, compact ? 9 : 8).padding(.trailing, 6)
             }
         }
@@ -192,10 +221,13 @@ struct ConversationRow: View {
     }
 
     private var details: String {
-        if previewOnly { return "Open from Gmail and keep in local search" }
+        if previewOnly {
+            return [m.db.mailboxAddress(for: item), "Open from Gmail and keep in local search"]
+                .compactMap { $0 }.joined(separator: "\n")
+        }
         var lines = [item.source.rawValue, "Attention \(item.priority) of 4"]
         if hit == nil, match == nil, sender != item.sender { lines.append(item.sender) }
-        if m.db.mailboxes.count > 1, let account = item.mailAccount { lines.append(account) }
+        if let account = m.db.mailboxAddress(for: item) { lines.append(account) }
         if let decision = item.decision {
             if decision.categorical == true {
                 lines.append(decision.category.rawValue)
@@ -210,6 +242,18 @@ struct ConversationRow: View {
         return lines.joined(separator: "\n")
     }
 
+    @ViewBuilder private var timestampOrMailbox: some View {
+        if let mailbox {
+            Text(verbatim: mailbox)
+                .font(.system(size: 11.5, weight: .medium))
+                .lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: 105, alignment: .trailing).fixedSize()
+                .help(item.mailAccount ?? mailbox)
+        } else {
+            Text(age).font(hit == nil ? .system(size: 12) : .caption).fixedSize().opacity(showActions ? 0 : 1)
+        }
+    }
+
     private func matchContent(_ hit: MessageMatch) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
@@ -218,7 +262,7 @@ struct ConversationRow: View {
                     Image(systemName: "lock.fill").font(.caption2).accessibilityHidden(true)
                 }
                 Spacer(minLength: 0)
-                Text(age).font(.caption).foregroundStyle(.secondary).fixedSize()
+                timestampOrMailbox.foregroundStyle(.secondary)
             }
             Text(hit.audience == .message ? item.source.rawValue : hit.context)
                 .font(.callout.weight(.medium)).foregroundStyle(.secondary)
@@ -232,7 +276,7 @@ struct ConversationRow: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(layout == .subject ? item.title : sender, highlighting: m.searchPhrase)
                     .font(.system(size: compact ? 13 : 14, weight: .semibold))
@@ -247,14 +291,8 @@ struct ConversationRow: View {
                 }
                 Spacer(minLength: 0)
                 if previewOnly { Image(systemName: "cloud").accessibilityLabel("Gmail") }
-                Text(age).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize().opacity(
-                    hovering && !previewOnly ? 0 : 1)
+                timestampOrMailbox.foregroundStyle(.secondary)
             }.font(.caption).lineLimit(1)
-            if !item.sample, let account = item.mailAccount, m.db.mailboxes.count > 1,
-                m.route.filters.mailAccount == nil
-            {
-                Text(verbatim: account).lineLimit(1).font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
-            }
             Text(subtitle, highlighting: m.searchPhrase)
                 .font(.system(size: compact ? 12 : 13)).foregroundStyle(.secondary)
                 .lineLimit(compact || !showPreviews ? 1 : 2)
@@ -339,23 +377,16 @@ struct SearchResultGroup: View {
                 showPreviews: showPreviews)
         } else {
             if !compact {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(item.title, highlighting: m.searchPhrase).lineLimit(1).help(item.title)
-                        if m.related[item.id] != nil {
-                            Text("· Related").fixedSize().help("Similar meaning on this Mac")
-                        } else {
-                            Text(hits.count == 1 ? "· 1 match" : "· \(hits.count) matches").fixedSize()
-                        }
-                    }.font(.callout.weight(.semibold))
-                    if !item.sample, let account = item.mailAccount, m.db.mailboxes.count > 1,
-                        m.route.filters.mailAccount == nil
-                    {
-                        Text(verbatim: account).lineLimit(1).font(.caption).truncationMode(.middle)
+                HStack(spacing: 4) {
+                    Text(item.title, highlighting: m.searchPhrase).lineLimit(1).help(item.title)
+                    if m.related[item.id] != nil {
+                        Text("· Related").fixedSize().help("Similar meaning on this Mac")
+                    } else {
+                        Text(hits.count == 1 ? "· 1 match" : "· \(hits.count) matches").fixedSize()
                     }
-                }
-                .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
+                }.font(.callout.weight(.semibold))
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
             }
             ForEach(hits) { hit in
                 ConversationRow(

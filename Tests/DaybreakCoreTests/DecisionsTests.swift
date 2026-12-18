@@ -430,31 +430,45 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
 
 @MainActor private final class GroupTraffic {
     var sizes = [Int]()
-    var beforeGroupResponse: () -> Void = {}
-    func respond(_ request: URLRequest) throws -> Data {
+    var singles = [String]()
+    var groupResponse: ([String]) throws -> Data = { groupedAnswers(Array($0.indices)) }
+
+    func makeQueue() -> DecisionQueue {
+        DecisionQueue(client: Decisions(transport: Transport { try await self.respond($0) })) { api in
+            #expect(api == .openAI)
+            return .key("fixture")
+        }
+    }
+
+    private func respond(_ request: URLRequest) throws -> Data {
         let body = try JSON(data: #require(request.httpBody))
-        let size = body["questions"].items.count / Decisions.mailQuestionCount
+        let questions = body["questions"].items
+        let size = questions.count / Decisions.mailQuestionCount
         sizes.append(size)
         if size == 1 {
-            #expect(body["input"].items[0]["content"].items[0]["data"]["subject"].text == "Case 2")
+            singles.append(body["input"].items[0]["content"].items[0]["data"]["subject"].text)
             return Data(mailSuccess.utf8)
         }
-        beforeGroupResponse()
-        return groupedAnswers(Array(0..<size).filter { $0 != 2 })
+        let subjects = try stride(from: 0, to: questions.count, by: Decisions.mailQuestionCount).map { i in
+            let evidence = try #require(questions[i]["instructions"].items.last)
+            return try JSON(data: Data(evidence["text"].text.utf8))["subject"].text
+        }
+        return try groupResponse(subjects)
     }
 }
 
 @Test @MainActor func groupRetriesOnlyMissingResultsAndCancelsOneSibling() async throws {
     let traffic = GroupTraffic()
-    let queue = DecisionQueue(client: Decisions(transport: Transport { try await traffic.respond($0) })) { _ in
-        .key("fixture")
-    }
+    let queue = traffic.makeQueue()
     let inputs = try groupInputs(4)
     var delivered = [String]()
-    traffic.beforeGroupResponse = { [weak queue] in queue?.cancel(id: inputs[1].id) }
+    traffic.groupResponse = { [weak queue] _ in
+        queue?.cancel(id: inputs[1].id)
+        return groupedAnswers([0, 1, 3])
+    }
     queue.submit(inputs, current: { _ in true }, deliver: { input, _ in delivered.append(input.id) })
     try await drain(queue)
-    #expect(traffic.sizes == [4, 1])
+    #expect(traffic.sizes == [4, 1] && traffic.singles == ["Case 2"])
     #expect(delivered == [inputs[0].id, inputs[3].id, inputs[2].id])
     #expect(queue.issue == nil && queue.count == 0)
 }
@@ -624,4 +638,142 @@ private func groupedAnswers(_ indexes: [Int], extra: String = "") -> Data {
     #expect(queue.existingMail?.running == false && queue.existingMail?.sorted == 0)
     #expect(queue.issue != nil && queue.skippedCount == 0)
     #expect(throws: Problem.self) { try queue.submitExistingMail(inputs, current: { _ in true }, deliver: { _, _ in }) }
+}
+
+@Test(arguments: [DecisionError.invalid, .http(400), .http(413), .http(422)]) @MainActor
+func rejectedGroupsRetryEachMessageOnce(_ error: DecisionError) async throws {
+    let inputs = try groupInputs(3)
+    let traffic = GroupTraffic()
+    traffic.groupResponse = { _ in
+        if error == .invalid { return Data("{}".utf8) }
+        throw error
+    }
+    let queue = traffic.makeQueue()
+    var delivered = [String]()
+    queue.submit(inputs, current: { _ in true }, deliver: { input, _ in delivered.append(input.id) })
+    try await drain(queue)
+    #expect(traffic.sizes == [3, 1, 1, 1])
+    #expect(traffic.singles.sorted() == inputs.map(\.evidence.subject).sorted())
+    #expect(delivered.sorted() == inputs.map(\.id).sorted())
+    #expect(queue.issue == nil && queue.skippedCount == 0)
+}
+
+@Test(arguments: [DecisionError.http(401), .http(403), .http(500), .offline, .noKey]) @MainActor
+func providerFailuresPauseWithoutSplittingTheGroup(_ error: DecisionError) async throws {
+    let inputs = try groupInputs(3)
+    let client = Decisions(
+        transport: Transport { request in
+            let body = try JSON(data: #require(request.httpBody))
+            #expect(body["questions"].items.count == inputs.count * Decisions.mailQuestionCount)
+            throw error
+        })
+    let queue = DecisionQueue(client: client) { _ in
+        if error == .noKey { throw error }
+        return .key("fixture")
+    }
+    queue.submit(inputs, current: { _ in true }, deliver: { _, _ in Issue.record("Unexpected decision") })
+    try await drain(queue)
+    #expect(queue.issue == error.message(for: .openAI))
+    #expect(queue.retryAfter > Date.now)
+    #expect(queue.takeSkipped().map(\.id).sorted() == inputs.map(\.id).sorted())
+    #expect(queue.retryAfter == .distantPast)
+}
+
+@Test @MainActor func historyKeepsValidAnswersAndNeverResubmitsARefusalOrStaleRevision() async throws {
+    var db = testInbox()
+    db.items = (0..<4).map { index in
+        var item = mail("item-\(index)")
+        item.title = "Case \(index)"
+        return item
+    }
+    let inputs = db.items.compactMap(db.candidate)
+    try #require(inputs.count == 4)
+    let traffic = GroupTraffic()
+    traffic.groupResponse = { _ in
+        db.items[3].revision = "changed-during-request"
+        // One complete answer, one refusal, a duplicate answer and a missing (stale) result.
+        return groupedAnswers(
+            [0, 2],
+            extra: #",{"name":"m1_kind","type":"refusal"},{"name":"m2_request","type":"predicate","probability":0.4}"#)
+    }
+    let queue = traffic.makeQueue()
+    var delivered = [String]()
+    try queue.submitExistingMail(
+        inputs, current: { db.isCurrent($0) }, deliver: { input, _ in delivered.append(input.id) })
+    try await drain(queue)
+    #expect(traffic.sizes == [4, 1] && traffic.singles == ["Case 2"])
+    #expect(delivered == ["item-0", "item-2"])
+    #expect(queue.existingMail?.sorted == 2 && queue.existingMail?.refused == 1)
+    #expect(queue.existingMail?.remaining == 0 && queue.skippedCount == 0 && queue.issue == nil)
+}
+
+@Test @MainActor func replacingOneActiveRevisionPreservesItsSiblingAndDropsTheOldCallback() async throws {
+    let inputs = try groupInputs(2)
+    var updated = mail(inputs[0].id)
+    updated.title = "Updated"
+    updated.revision = "r2"
+    let replacement = try #require(testInbox().candidate(updated))
+    let traffic = GroupTraffic()
+    let queue = traffic.makeQueue()
+    var delivered = [DecisionInput]()
+    traffic.groupResponse = { [weak queue] _ in
+        queue?.submit(replacement, current: { true }, deliver: { _ in delivered.append(replacement) })
+        #expect(!Task.isCancelled)
+        return groupedAnswers([0, 1])
+    }
+    queue.submit(inputs, current: { _ in true }, deliver: { input, _ in delivered.append(input) })
+    try await drain(queue)
+    #expect(traffic.sizes == [2, 1] && traffic.singles == ["Updated"])
+    #expect(delivered.count == 2 && delivered.contains(inputs[1]) && delivered.contains(replacement))
+    #expect(queue.issue == nil && queue.skippedCount == 0)
+}
+
+@Test @MainActor func cancelingAMailboxCancelsOnlyItsOwnBatchAndIgnoresTheLateError() async throws {
+    let db = testInbox()
+    let inputs = try (0..<4).map { index in
+        var item = mail("item-\(index)")
+        item.title = "Case \(index)"
+        item.mailAccount = index < 2 ? "one@example.org" : "two@example.org"
+        return try #require(db.candidate(item))
+    }
+    let traffic = GroupTraffic()
+    let queue = traffic.makeQueue()
+    traffic.groupResponse = { [weak queue] subjects in
+        if subjects == ["Case 0", "Case 1"] {
+            queue?.cancel(source: .gmail, account: "one@example.org")
+            #expect(Task.isCancelled)
+            throw DecisionError.http(429)
+        }
+        #expect(subjects == ["Case 2", "Case 3"])
+        return groupedAnswers([0, 1])
+    }
+    var delivered = [String]()
+    queue.submit(inputs, current: { _ in true }, deliver: { input, _ in delivered.append(input.id) })
+    try await drain(queue)
+    #expect(traffic.sizes == [2, 2])
+    #expect(delivered == ["item-2", "item-3"])
+    #expect(queue.issue == nil && queue.skippedCount == 0 && queue.retryAfter == .distantPast)
+}
+
+@Test @MainActor func invalidSingleRetryPausesAndBoundsSkippedArrivals() async throws {
+    let inputs = try groupInputs(55)
+    let client = Decisions(
+        transport: Transport { request in
+            let body = try JSON(data: #require(request.httpBody))
+            if body["questions"].items.count == Decisions.mailQuestionCount * 2 { return groupedAnswers([0]) }
+            return Data("{}".utf8)
+        })
+    let queue = DecisionQueue(client: client) { _ in .key("fixture") }
+    var delivered = [DecisionInput]()
+    queue.submit(Array(inputs.prefix(2)), current: { _ in true }, deliver: { input, _ in delivered.append(input) })
+    try await drain(queue)
+    #expect(delivered == [inputs[0]] && queue.skippedCount == 1)
+    #expect(queue.issue == DecisionError.invalid.message(for: .openAI))
+    queue.submit(
+        Array(inputs.dropFirst(2)), current: { _ in true }, deliver: { _, _ in Issue.record("Retried during cooldown") }
+    )
+    #expect(queue.count == 0 && queue.skippedCount == 50)
+    queue.cancel(id: inputs[2].id)
+    let retry = queue.takeSkipped()
+    #expect(retry.count == 49 && retry.contains(inputs[1]) && !retry.contains(inputs[2]))
 }

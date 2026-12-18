@@ -1,6 +1,5 @@
 import DaybreakCore
 import DaybreakMetal
-import Security
 import SwiftUI
 
 extension DecisionAPI {
@@ -42,32 +41,28 @@ extension TriageEngine {
 }
 
 struct TriageSettings: View {
-    let m: Model
-    @State private var rules = false
-    @State private var key = ""
-    @State private var project = ""
-    @State private var desktop = Credential.desktopClient
-    @State private var login: GoogleLogin?
-    @State private var saved = false
-    @State private var replacing = false
+    @State private var setup: TriageSetup
     @State private var removing = false
     @State private var removingModel = false
-    @State private var test: Task<Void, Never>?
-    @State private var testResult: String?
-    @State private var failure: String?
 
+    init(m: Model) {
+        _setup = State(initialValue: TriageSetup(model: m))
+    }
+
+    private var m: Model { setup.model }
+    private var engine: TriageEngine { setup.engine }
+    private var enabled: Set<Source> { setup.enabled }
     private var device: DeviceModel { m.deviceModel }
     private var ready: Bool {
         switch engine {
         case .local: false
         case .appleIntelligence: AppleTriage.unavailableReason == nil
         case .onDevice: device.installed && !device.busy && DeviceClassifier.supported
-        case .api, .jev, .gemini, .geminiOAuth: saved
+        case .api, .jev, .gemini, .geminiOAuth: setup.saved
         case .codex, .claude: installed
         }
     }
 
-    private var enabled: Set<Source> { m.db.preferences.triageSources ?? [] }
     private var status: String {
         if enabled.isEmpty { return engine.agent == nil ? "Local sorting" : "CLI detected" }
         if m.decisions.issue != nil { return "Using local sorting" }
@@ -78,11 +73,9 @@ struct TriageSettings: View {
         return "Ready"
     }
 
-    private var engine: TriageEngine { m.db.preferences.triage }
-    private var cliPath: String { engine.agent.flatMap { m.db.preferences.paths[$0.rawValue] } ?? "" }
     private var installed: Bool {
         guard let agent = engine.agent else { return false }
-        return Agent.executable(agent, path: cliPath) != nil
+        return Agent.executable(agent, path: setup.cliPath) != nil
     }
 
     var body: some View {
@@ -90,7 +83,7 @@ struct TriageSettings: View {
             Section {
                 Picker(
                     "Sort with",
-                    selection: Binding(get: { engine == .gemini ? .geminiOAuth : engine }, set: { select($0) })
+                    selection: Binding(get: { engine == .gemini ? .geminiOAuth : engine }, set: { setup.select($0) })
                 ) {
                     Text("Local Rules Only").tag(TriageEngine.local)
                     Text("Gemini Decision 2").tag(TriageEngine.geminiOAuth)
@@ -101,7 +94,7 @@ struct TriageSettings: View {
                     Divider()
                     Text("Codex CLI · ChatGPT").tag(TriageEngine.codex)
                     Text("Claude Code").tag(TriageEngine.claude)
-                }.disabled(test != nil)
+                }.disabled(setup.testing)
                 if let agent = engine.agent {
                     HStack(spacing: 10) {
                         Mark(source: agent, size: 20)
@@ -109,7 +102,7 @@ struct TriageSettings: View {
                         Spacer()
                         if m.decisions.count > 0 { ProgressView().controlSize(.small) }
                         if installed {
-                            Button("Test") { check(save: false) }.disabled(test != nil)
+                            Button("Test") { setup.check(save: false) }.disabled(setup.testing)
                         } else {
                             Button("Set Up in Agents…") { m.settingsSection = .agents }
                         }
@@ -123,37 +116,35 @@ struct TriageSettings: View {
                         } else {
                             if m.decisions.count > 0 { ProgressView().controlSize(.small) }
                             Text(enabled.isEmpty ? "Ready on this Mac" : status).foregroundStyle(.secondary)
-                            Button("Test") { check(save: false) }.disabled(test != nil)
+                            Button("Test") { setup.check(save: false) }.disabled(setup.testing)
                         }
                     }
                 } else if engine == .onDevice {
                     deviceControls
                 } else if let api = engine.decisionAPI {
                     if api == .geminiOAuth || api == .gemini {
-                        Picker("Connect with", selection: Binding(get: { engine }, set: { select($0) })) {
+                        Picker("Connect with", selection: Binding(get: { engine }, set: { setup.select($0) })) {
                             Text("Google sign-in").tag(TriageEngine.geminiOAuth)
                             Text("API key").tag(TriageEngine.gemini)
-                        }.pickerStyle(.segmented).disabled(test != nil)
+                        }.pickerStyle(.segmented).disabled(setup.testing)
                     }
                     LabeledContent("Status", value: status)
                     if api == .geminiOAuth { googleAccount } else { apiKey(api) }
                 }
-                if test != nil {
+                if setup.testing {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text(login == nil ? "Testing with a sample message…" : "Waiting for Google sign-in…")
-                        if login != nil {
+                        Text(!setup.signingIn ? "Testing with a sample message…" : "Waiting for Google sign-in…")
+                        if setup.signingIn {
                             Spacer()
-                            Button("Cancel") {
-                                test?.cancel()
-                                login?.cancel()
-                            }
+                            Button("Cancel") { setup.cancelTest() }
                         }
                     }
-                } else if let problem = failure ?? (engine == .onDevice ? device.issue : nil) ?? m.decisions.issue {
+                } else if let problem = setup.failure ?? (engine == .onDevice ? device.issue : nil) ?? m.decisions.issue
+                {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange).textSelection(.enabled)
-                } else if let testResult {
+                } else if let testResult = setup.testResult {
                     Label(testResult, systemImage: "checkmark.circle").foregroundStyle(.secondary)
                 }
             } footer: {
@@ -177,7 +168,7 @@ struct TriageSettings: View {
                         HStack {
                             if api == .geminiOAuth {
                                 Link("Google Cloud Setup", destination: api.setupPage)
-                            } else if !saved || replacing {
+                            } else if !setup.saved || setup.replacing {
                                 Link("Get an API Key", destination: api.setupPage)
                             }
                             if api == .gemini {
@@ -198,7 +189,9 @@ struct TriageSettings: View {
                     )
                 }
             }
-            if engine != .local && (ready || !enabled.isEmpty || m.db.preferences.needsGmailConsent) { sources }
+            if engine != .local && (ready || !enabled.isEmpty || m.db.preferences.needsGmailConsent) {
+                TriageSources(setup: setup, ready: ready)
+            }
             if m.decisions.skippedCount > 0 {
                 Section {
                     Button("Retry skipped classifications (\(m.decisions.skippedCount))") {
@@ -210,53 +203,16 @@ struct TriageSettings: View {
                     if !engine.runsOnMac { Text("This uses your plan or API quota.") }
                 }
             }
-
-            Section {
-                LabeledContent("Sorting rules") { Button("Manage Rules…") { rules = true } }
-                PriorityLearningSettings(m: m)
-            } footer: {
-                Text("Mark a conversation as Priority or Not Priority to teach Daybreak what matters to you.")
-            }
+            TriageRules(m: m)
         }
-        .sheet(isPresented: $rules) {
-            SettingsSheet(title: "Sorting Rules") {
-                Form {
-                    Section {
-                        if m.db.rules.isEmpty {
-                            Text("Use the ••• menu in a conversation to create a rule for a sender or phrase.")
-                                .foregroundStyle(.secondary)
-                        }
-                        ForEach(m.db.rules) { rule in
-                            HStack {
-                                Mark(source: rule.source)
-                                VStack(alignment: .leading) {
-                                    Text(rule.subject).lineLimit(2).help(rule.subject)
-                                    if m.db.mailboxes.count > 1, let account = rule.mailAccount {
-                                        Text(account).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                Text(rule.bucket.label).foregroundStyle(.secondary)
-                                Button("Remove") { m.db.rules.removeAll { $0.id == rule.id } }
-                                    .accessibilityLabel("Remove rule for \(rule.subject)")
-                            }
-                        }
-                    }
-
-                }
-            }
-        }
-        .onAppear {
-            if let api = engine.decisionAPI { loadKeyStatus(api) }
-            if engine == .onDevice { device.refresh() }
-        }
+        .onAppear { setup.load() }
+        .onDisappear { setup.close() }
         .alert("Remove d3 from this Mac?", isPresented: $removingModel) {
             Button("Remove Model", role: .destructive) {
                 m.decisions.reset()
                 m.db.preferences.triageSources = nil
                 m.save()
-                failure = nil
-                testResult = nil
+                setup.clearFeedback()
                 device.remove()
             }
             Button("Cancel", role: .cancel) {}
@@ -265,17 +221,11 @@ struct TriageSettings: View {
                 "This frees 3.7 GB and turns off on-device sorting for every source. Existing results stay in your inbox."
             )
         }
-        .onDisappear {
-            test?.cancel()
-            login?.cancel()
-            key = ""
-            replacing = false
-        }
         .alert(
             engine == .geminiOAuth ? "Disconnect Gemini?" : "Remove the \(engine.decisionAPI?.rawValue ?? "") API key?",
             isPresented: $removing
         ) {
-            Button("Remove", role: .destructive) { remove() }
+            Button("Remove", role: .destructive) { setup.remove() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Daybreak will remove this credential from Keychain and switch all sources to local sorting.")
@@ -304,159 +254,52 @@ struct TriageSettings: View {
                 Spacer()
                 if m.decisions.count > 0 { ProgressView().controlSize(.small) }
                 if device.installed {
-                    Button("Test") { check(save: false) }
+                    Button("Test") { setup.check(save: false) }
                 } else {
                     Button("Download Model") {
-                        failure = nil
-                        testResult = nil
+                        setup.clearFeedback()
                         device.install()
                     }
                 }
                 if device.hasFile {
                     Button("Remove…", role: .destructive) { removingModel = true }
                 }
-            }.disabled(test != nil || device.busy)
+            }.disabled(setup.testing || device.busy)
         }
-    }
-
-    private var sources: some View {
-        let available: [Source] = m.db.mailboxes.isEmpty ? [.local] : [.gmail, .local]
-        let gmailAvailable = !m.db.activeMailboxes.isEmpty
-        return Section {
-            ForEach(available) { source in
-                Toggle(isOn: toggle(source)) {
-                    HStack(spacing: 10) {
-                        if source == .local {
-                            Image(systemName: "bell").frame(width: 20)
-                        } else {
-                            Mark(source: source, size: 17).frame(width: 20)
-                        }
-                        Text(source == .local ? "Agent notifications" : source.rawValue)
-                        if source == .gmail {
-                            if m.db.preferences.needsGmailConsent {
-                                Text("Paused. Turn on to include all syncing accounts.")
-                                    .font(.callout).foregroundStyle(.secondary)
-                            } else if m.db.mailboxes.count > 1 {
-                                Text("All syncing accounts").font(.callout).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                .disabled(
-                    test != nil || replacing
-                        || (!enabled.contains(source) && (!ready || (source == .gmail && !gmailAvailable))))
-                if source == .gmail && !gmailAvailable {
-                    Button("Resume sync in Connections…") { m.settingsSection = .connections }
-                }
-                if source == .gmail, enabled.contains(.gmail), gmailAvailable {
-                    ExistingMailTriage(m: m)
-                        .disabled(
-                            m.decisions.existingMail?.running != true
-                                && (test != nil || replacing || !m.writable || !ready))
-                }
-            }
-        } header: {
-            Text("Messages to classify")
-            if engine.runsOnMac {
-                Text(
-                    "\(engine.localModelName) reads subjects and excerpts on this Mac. Changing providers turns these sources off."
-                )
-            } else if let recipient = engine.cloudRecipient {
-                Text(
-                    "For selected sources, \(recipient) receives the source type, up to 320 bytes of the subject and up to 1,600 bytes of the latest incoming message. Changing providers turns these sources off."
-                )
-            }
-        } footer: {
-            VStack(alignment: .leading, spacing: 5) {
-                if !m.db.mailboxes.isEmpty {
-                    if engine.runsOnMac {
-                        Text(
-                            "For Gmail, \(engine.localModelName) reviews incoming mail on this Mac, including the last 30 days as they sync."
-                        )
-                    } else {
-                        Text(
-                            "Gmail includes new replies and mail from contacts. Daybreak skips recognized passcodes and attachment contents. Sharing older mail requires confirmation."
-                        )
-                    }
-                }
-                Link(
-                    "How Triage Works",
-                    destination: URL(string: "https://github.com/maccman/daybreak/blob/main/docs/TRIAGE.md")!)
-            }
-        }
-    }
-
-    private func loadKeyStatus(_ api: DecisionAPI) {
-        if api == .geminiOAuth {
-            project = m.db.preferences.geminiProject ?? ""
-            desktop = Credential.desktopClient
-        }
-        saved = SecItemCopyMatching(Vault.query(Vault.account(for: api)) as CFDictionary, nil) == errSecSuccess
-        if api == .geminiOAuth && !GoogleAccess.validProject(project) { saved = false }
-    }
-
-    private func select(_ new: TriageEngine) {
-        guard engine != new else { return }
-        m.decisions.reset()
-        if engine == .onDevice {
-            device.cancel()
-            Task { await device.classifier.unload() }
-        }
-        if new == .onDevice { device.refresh() }
-        m.db.preferences.selectTriage(new)
-        m.save()
-        key = ""
-        replacing = false
-        testResult = nil
-        failure = nil
-        saved = false
-        if let api = new.decisionAPI { loadKeyStatus(api) }
     }
 
     @ViewBuilder private var googleAccount: some View {
-        if saved && !replacing {
+        if setup.saved && !setup.replacing {
             HStack {
                 Label(m.db.preferences.geminiProject ?? "", systemImage: "checkmark.circle")
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Test") { check(save: false) }
-                Button("Change…") { replacing = true }
+                Button("Test") { setup.check(save: false) }
+                Button("Change…") { setup.replacing = true }
                 Button("Disconnect…", role: .destructive) { removing = true }
-            }.disabled(test != nil)
+            }.disabled(setup.testing)
         } else {
-            TextField("Cloud project ID", text: $project, prompt: Text("my-cloud-project"))
-                .disabled(test != nil)
-            if !project.trimmed.isEmpty && !GoogleAccess.validProject(project.trimmed) {
+            TextField("Cloud project ID", text: $setup.project, prompt: Text("my-cloud-project"))
+                .disabled(setup.testing)
+            if !setup.project.trimmed.isEmpty && !GoogleAccess.validProject(setup.project.trimmed) {
                 Text("Enter a 6–30 character project ID with lowercase letters, numbers or hyphens.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            if desktop == nil {
+            if setup.desktop == nil {
                 Text("Import a Google OAuth desktop client to sign in with this build.").foregroundStyle(.secondary)
             }
             HStack {
-                Button(desktop == nil ? "Import Desktop Client…" : "Change Client…") {
-                    let panel = NSOpenPanel()
-                    panel.allowedContentTypes = [.json]
-                    guard panel.runModal() == .OK, let file = panel.url else { return }
-                    do {
-                        let client = try DesktopClient.read(Data(contentsOf: file))
-                        desktop = client
-                        if project.trimmed.isEmpty { project = client.projectID ?? "" }
-                        failure = nil
-                    } catch { failure = error.localizedDescription }
+                Button(setup.desktop == nil ? "Import Desktop Client…" : "Change Client…") {
+                    setup.importClient(DesktopClient.choose)
                 }
                 Spacer()
-                if replacing {
-                    Button("Cancel") {
-                        replacing = false
-                        failure = nil
-                        loadKeyStatus(.geminiOAuth)
-                    }
+                if setup.replacing {
+                    Button("Cancel") { setup.cancelReplacement() }
                 }
-                Button("Sign In with Google") { check(save: true) }
-                    .disabled(desktop == nil || !GoogleAccess.validProject(project.trimmed))
-            }.disabled(test != nil)
-            if replacing && !enabled.isEmpty {
+                Button("Sign In with Google") { setup.check(save: true) }
+                    .disabled(!setup.canSignIn)
+            }.disabled(setup.testing)
+            if setup.replacing && !enabled.isEmpty {
                 Text("After signing in, choose which sources to enable for the new account.").foregroundStyle(
                     .secondary)
             }
@@ -464,179 +307,29 @@ struct TriageSettings: View {
     }
 
     @ViewBuilder private func apiKey(_ api: DecisionAPI) -> some View {
-        if !saved || replacing {
-            if replacing && !enabled.isEmpty {
+        if !setup.saved || setup.replacing {
+            if setup.replacing && !enabled.isEmpty {
                 Text("After saving a new key, choose the sources to enable for that project.")
                     .foregroundStyle(.secondary)
             }
             HStack {
                 let label = api == .jev ? "TypeSafe API key" : "\(api.rawValue) API key"
-                SecureField(label, text: $key, prompt: Text(label))
-                    .labelsHidden().textFieldStyle(.roundedBorder).onSubmit { check(save: true) }
-                if replacing {
-                    Button("Cancel") {
-                        key = ""
-                        replacing = false
-                        failure = nil
-                    }
+                SecureField(label, text: $setup.key, prompt: Text(label))
+                    .labelsHidden().textFieldStyle(.roundedBorder).onSubmit { setup.check(save: true) }
+                if setup.replacing {
+                    Button("Cancel") { setup.cancelReplacement() }
                 }
-                Button("Test and Save") { check(save: true) }
-                    .disabled(key.trimmed.isEmpty)
-            }.disabled(test != nil)
+                Button("Test and Save") { setup.check(save: true) }
+                    .disabled(setup.key.trimmed.isEmpty)
+            }.disabled(setup.testing)
         } else {
             HStack {
                 Label("Saved in Keychain", systemImage: "key").foregroundStyle(.secondary)
                 Spacer()
-                Button("Test") { check(save: false) }
-                Button("Replace…") { replacing = true }
+                Button("Test") { setup.check(save: false) }
+                Button("Replace…") { setup.replacing = true }
                 Button("Remove…", role: .destructive) { removing = true }
-            }.disabled(test != nil)
-        }
-    }
-
-    private func toggle(_ source: Source) -> Binding<Bool> {
-        Binding(
-            get: { enabled.contains(source) },
-            set: { value in
-                var updated = enabled
-                if value {
-                    updated.insert(source)
-                } else {
-                    updated.remove(source)
-                    m.decisions.cancel(source: source)
-                }
-                if updated.isEmpty {
-                    m.decisions.reset()
-                    if engine == .onDevice { Task { await device.classifier.unload() } }
-                }
-                m.db.preferences.triageSources = updated
-                m.save()
-            })
-    }
-
-    private func check(save: Bool) {
-        guard test == nil, !save || engine == .geminiOAuth || !key.trimmed.isEmpty else { return }
-        testResult = nil
-        failure = nil
-        let selected = engine
-        let enteredKey = key.trimmed
-        let projectID = project.trimmed
-        test = Task {
-            defer {
-                login = nil
-                test = nil
-            }
-            guard !Task.isCancelled, selected == engine else { return }
-            do {
-                var replacement: Credential?
-                if save && selected == .geminiOAuth {
-                    guard let desktop, GoogleAccess.validProject(projectID) else { return }
-                    let auth = GoogleLogin()
-                    login = auth
-                    var grant = try await auth.signIn(id: desktop.id, secret: desktop.secret, purpose: .gemini)
-                    login = nil
-                    try Task.checkCancellation()
-                    grant.projectID = projectID
-                    replacement = grant
-                } else if save {
-                    replacement = Credential(token: enteredKey)
-                }
-                let start = ContinuousClock.now
-                let decision: InboxDecision
-                if selected == .appleIntelligence {
-                    decision = try await AppleTriage.test()
-                } else if selected == .onDevice {
-                    decision = try await device.classifier.test()
-                } else if let agent = engine.agent {
-                    decision = try await CLITriage(agent: agent, path: cliPath).test()
-                } else {
-                    guard let api = selected.decisionAPI else { return }
-                    let entry = try replacement ?? Vault.get(Vault.account(for: api))
-                    let credential: DecisionCredential
-                    if api == .geminiOAuth {
-                        guard entry.projectID == projectID else { throw DecisionError.noKey }
-                        // Testing another account must leave an active grant's token refresh alone.
-                        let session = save ? GeminiSession() : .shared
-                        credential = try await session.access(entry)
-                    } else {
-                        credential = .key(entry.token)
-                    }
-                    decision = try await Decisions().test(api: api, credential: credential)
-                }
-                let elapsed = Int(start.duration(to: .now) / .milliseconds(1))
-                try Task.checkCancellation()
-                guard engine == selected else { return }
-                if let replacement, let api = selected.decisionAPI {
-                    try Vault.set(Vault.account(for: api), replacement)
-                    if api == .geminiOAuth { m.db.preferences.geminiProject = projectID }
-                    // A new credential can belong to a different project or account.
-                    m.db.preferences.triageSources = nil
-                    m.save()
-                    saved = true
-                    replacing = false
-                    key = ""
-                }
-                if save || m.decisions.issue != nil { m.decisions.reset() }
-                testResult = "Sample · \(decision.category.rawValue) · \(decision.label) · \(elapsed) ms"
-            } catch {
-                guard !Task.isCancelled, engine == selected else { return }
-                if let api = selected.decisionAPI, let issue = error as? DecisionError {
-                    failure =
-                        save && api != .geminiOAuth && issue == .noKey
-                        ? "Enter an API key without spaces or line breaks."
-                        : issue.message(for: api)
-                } else if selected == .geminiOAuth && error is SyncFailure {
-                    failure = "Google couldn’t complete sign-in. Check your desktop client and try again."
-                } else {
-                    failure = error.localizedDescription
-                }
-            }
-        }
-    }
-
-    private func remove() {
-        guard let api = engine.decisionAPI else { return }
-        do {
-            try Vault.remove(Vault.account(for: api))
-            m.decisions.reset()
-            if api == .geminiOAuth {
-                m.db.preferences.geminiProject = nil
-                project = ""
-                desktop = Credential.desktopClient
-                Task { await GeminiSession.shared.reset() }
-            }
-            m.db.preferences.triageSources = nil
-            m.save()
-            saved = false
-            failure = nil
-            testResult = nil
-            key = ""
-        } catch { failure = error.localizedDescription }
-    }
-}
-
-private struct PriorityLearningSettings: View {
-    let m: Model
-    @State private var resetting = false
-
-    var body: some View {
-        LabeledContent("Priority learning") {
-            if m.db.priorityCorrections?.isEmpty == false {
-                Button("Reset Learning…", role: .destructive) { resetting = true }
-                    .alert("Reset Priority learning for all accounts?", isPresented: $resetting) {
-                        Button("Reset Learning", role: .destructive) {
-                            m.db.priorityCorrections = nil
-                            m.forgetUndo { $0.priorityID != nil }
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text(
-                            "This clears learned preferences and correction history. Individual messages keep the priority you chose."
-                        )
-                    }
-            } else {
-                Text("No corrections yet").foregroundStyle(.secondary)
-            }
+            }.disabled(setup.testing)
         }
     }
 }

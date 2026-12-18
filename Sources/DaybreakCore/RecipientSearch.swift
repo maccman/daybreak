@@ -7,6 +7,8 @@ package struct RecipientSearch {
         package let email: String
         package var handle: String?
         package var kind: Identity.Kind?
+        package var otherAccount: String?
+        var requiresSelection = false
         package var id: String { email }
     }
 
@@ -19,7 +21,7 @@ package struct RecipientSearch {
 
     package init(
         _ field: String, people: [Identity], contacts: [PhotoContact], history: RecipientHistory = .init(),
-        otherField: String = ""
+        otherField: String = "", otherHistories: [RecipientHistory] = []
     ) {
         self.field = field
         var remainder = field[...]
@@ -46,8 +48,17 @@ package struct RecipientSearch {
         var seen = Set(completed(prefix))
         seen.formUnion(completed(otherField))
         var saved: [Match] = []
+        let words = needle.split(whereSeparator: \.isWhitespace)
         func matches(_ name: String, _ email: String) -> Bool {
-            needle.isEmpty || name.localizedStandardContains(needle) || email.localizedStandardContains(needle)
+            // A bare first.last@… address often has no display name. Match the
+            // words without inventing a name or changing the address we insert.
+            if words.count > 1 {
+                let local = email.prefix { $0 != "@" }
+                return words.allSatisfy { name != email && name.localizedStandardContains($0) }
+                    || words.allSatisfy { local.localizedStandardContains($0) }
+            }
+            return needle.isEmpty || email.localizedStandardContains(needle)
+                || (name != email && name.localizedStandardContains(needle))
         }
         for person in people {
             let handle = "@" + person.handle
@@ -67,15 +78,12 @@ package struct RecipientSearch {
         for person in contacts where matches(person.name, person.email) && seen.insert(person.email).inserted {
             saved.append(Match(name: person.name, email: person.email))
         }
-        guard !history.ranked.isEmpty else {
-            self.matches = saved
-            rankedCount = 0
-            return
-        }
         // Keep the saved identity at its history rank. Never let a message rename a saved contact.
         let savedByEmail = Dictionary(uniqueKeysWithValues: saved.map { ($0.email, $0) })
         seen.formUnion(people.map(\.email))
-        seen.formUnion(contacts.map(\.email))
+        // An address-only Google contact has no saved name to protect. Let a
+        // name query find it through history without changing the saved entry.
+        for contact in contacts where contact.name != contact.email { seen.insert(contact.email) }
         let ranked = history.ranked.compactMap { email -> Match? in
             if let match = savedByEmail[email] { return match }
             guard !seen.contains(email) else { return nil }
@@ -84,7 +92,33 @@ package struct RecipientSearch {
         }
         rankedCount = ranked.count
         let promoted = Set(ranked.map(\.email))
-        self.matches = ranked + saved.filter { !promoted.contains($0.email) }
+        var results = ranked + saved.filter { !promoted.contains($0.email) }
+        seen.formUnion(promoted)
+
+        // Incoming-only senders and other mailboxes are searchable, never
+        // unsolicited suggestions. Prefer past recipients over incoming senders.
+        func appendMatches(_ emails: [String], from source: RecipientHistory, otherAccount: String? = nil) {
+            for email in emails where !seen.contains(email) {
+                let name = source.names[email] ?? email
+                if matches(name, email) {
+                    seen.insert(email)
+                    results.append(Match(name: name, email: email, otherAccount: otherAccount, requiresSelection: true))
+                }
+            }
+        }
+        if !needle.isEmpty {
+            appendMatches(history.received, from: history)
+        }
+        if needle.count >= 2 {
+            if let account = history.account { seen.insert(account) }
+            for source in otherHistories {
+                appendMatches(source.ranked, from: source, otherAccount: source.account)
+            }
+            for source in otherHistories {
+                appendMatches(source.received, from: source, otherAccount: source.account)
+            }
+        }
+        self.matches = results
     }
 
     /// Fill any remaining spots with recent activity among existing matches.
@@ -106,7 +140,7 @@ package struct RecipientSearch {
     package func submitting(highlighted: String?) -> String? {
         if let highlighted { return matches.first { $0.id == highlighted }.map(completing) }
         if typedAddress != nil || query.isEmpty { return field }
-        guard matches.count == 1 else { return nil }
+        guard matches.count == 1, !matches[0].requiresSelection else { return nil }
         return completing(matches[0])
     }
 }

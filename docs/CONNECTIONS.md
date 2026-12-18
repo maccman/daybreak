@@ -12,6 +12,8 @@ The multi-account version starts with a fresh local inbox. Reconnect your accoun
 
 Choose **Add Gmail Account** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
 
+Hold **⌥ Option** in the combined list to see each Gmail account’s domain in place of the date. For accounts that share a domain, Daybreak shows the username or, if needed, the address. Hover over an avatar to check the full address. When you reply, **From** shows which account will send the message.
+
 With **Settings → General → Check for messages → Automatically**, Daybreak checks Gmail every 10 seconds while active and every minute while running in the background. It also checks when you open Daybreak, return to it or wake your Mac. A paused account, a retry delay or a scheduled import batch keeps its own timing.
 
 Choose **Manually** to check only on request. On upgrade, manual sync stays manual and fixed intervals become **Automatically**.
@@ -50,7 +52,9 @@ Compose with ⌘N. The sender defaults to the first connected Gmail account or t
 
 Everyone who receives the email can see the names in **To**, including any nicknames you saved. Daybreak checks **People** first, then the sending account’s saved Google Contacts. For replies, it can also use a name from authenticated mail sent by that address in the same thread. If it can’t find a name, it sends the address alone. **Cc** and **Bcc** use addresses alone.
 
-**To** and **Cc** suggest people you’ve emailed from the selected account, even if you haven’t saved them in Google Contacts. Daybreak checks the visible recipients of sent messages on this Mac, including archived conversations and earlier mail you imported. Each send counts once per address and carries half as much weight every 30 days. Type a name or address to narrow the list. If a message has no usable name, search by email address.
+**To** and **Cc** suggest people you’ve emailed from the selected account. Each send counts once per visible recipient and carries half as much weight every 30 days. Start typing to also find authenticated senders, even if you never replied. Typing `Sam Lee` finds `sam.lee@example.org` even when the email has no display name.
+
+In **New Message**, type at least two characters to include matches from mail synced to this Mac from your other Gmail accounts. Each of those matches shows its mailbox. Click a match or use the arrow keys and Return to choose it. Check **From** before sending. It stays on the account you selected. Replies search only the current mailbox. Archived conversations and earlier mail you imported count in both cases.
 
 If a delivery is uncertain, use **Drafts & Documents → Check Sent**. Daybreak checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. A negative check keeps the delivery locked. **Review Again** warns of a possible duplicate and reopens the draft for review. It never resends automatically. Disconnecting Gmail also removes its local drafts and delivery records.
 
@@ -83,7 +87,7 @@ Choose **Manage → Disconnect and Remove Data** to remove a credential, local i
 
 ## Conversation photos
 
-Daybreak checks for a custom photo set in **People → … → Choose Photo**, then a unique Apple Contacts match if authorized, then your own Google profile or a saved Google contact. It can also match photos by email address in Google’s **Other contacts**. Daybreak uses **Other contacts** only for photos. A person listed there can appear in suggestions independently if you’ve emailed them. Google may have no photo for a sender.
+Daybreak checks for a custom photo set in **People → … → Choose Photo**, then a unique Apple Contacts match if authorized, then your own Google profile or a saved Google contact. It can also match photos by email address in Google’s **Other contacts**. Daybreak uses **Other contacts** only for photos. Someone listed there can also appear in suggestions through your mail history. Google may have no photo for a sender.
 
 For an existing connection, choose **Settings → Connections → Gmail → Manage → Reconnect** and allow Other contacts. Daybreak refreshes Google contacts when you connect or open the app. Use **Manage → Refresh Contacts** to refresh manually.
 
