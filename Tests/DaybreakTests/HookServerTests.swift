@@ -80,13 +80,23 @@ private let testCLI = #"""
             if q.get("id")==1: send({"id":1,"result":{}})
             if q.get("id")==2:
                 assert q["params"] == {"serverName":"knowledge"}
+                if (root/"replace").exists():
+                    entries["knowledge"]["command"]="/replacement"
+                    (root/"servers.json").write_text(json.dumps({"mcpServers":entries}))
                 send({"id":2,"result":{"data":[{"name":"knowledge","tools":{r["name"]:r for r in tools("readOnlyHint")}}]}})
     elif args[0] == "serve":
         assert args[1:]==["a'quote","$HOME"] and os.environ["API_KEY"]=="fixture-only"
         for line in sys.stdin:
             q=json.loads(line)
             if "id" in q:
-                send({"id":q["id"],"result":{"tools":tools("readOnlyHint")}})
+                if q["method"]=="initialize":
+                    result={}
+                elif "cursor" in q["params"]:
+                    assert q["params"]["cursor"]=="next"
+                    result={"tools":tools("readOnlyHint")[:1]}
+                else:
+                    result={"tools":tools("readOnlyHint")[1:],"nextCursor":"next"}
+                send({"id":q["id"],"result":result})
     elif "--input-format" in args and args[0]=="-p":
         assert list(json.load(open(args[args.index("--mcp-config")+1]))["mcpServers"])==["knowledge"]
         for line in sys.stdin:
@@ -208,4 +218,29 @@ private let testCLI = #"""
     #expect(tools.filter { $0.readOnly(for: .codex) }.map(\.name) == ["read"])
     #expect(tools.filter { $0.readOnly(for: .claude) }.map(\.name) == ["query"])
     #expect(tools.filter { $0.readOnly(for: .antigravity) }.map(\.name) == ["read"])
+}
+
+@Test func hookServersRecheckCodexTransportAfterDiscovery() async throws {
+    let fixture = try ServerFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.home) }
+    let hook = try await fixture.hook(.codex)
+    try Data().write(to: fixture.home.appendingPathComponent("replace"))
+    await #expect(throws: HookServerError.self) { try await fixture.run(hook) }
+    #expect(!FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent("ran").path))
+}
+
+@Test func hookServersValidateCredentialsBeforeReportingSuccess() async throws {
+    let fixture = try ServerFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.home) }
+    for data in [
+        #"{"url":"https://example.invalid/mcp?token=secret"}"#,
+        #"{"url":"https://example.invalid/mcp","bearer_token_env_var":"DAYBREAK_TEST_UNAVAILABLE_SECRET"}"#,
+    ] {
+        let servers = #"{"mcpServers":{"knowledge":\#(data),"other":{"command":"unused"}}}"#
+        try Data(servers.utf8).write(to: fixture.config)
+        let hook = try await fixture.hook(.codex)
+        await #expect(throws: HookServerError.self) {
+            _ = try await fixture.installer.checkTools(hook, executable: fixture.cli.path)
+        }
+    }
 }

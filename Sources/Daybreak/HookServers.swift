@@ -66,7 +66,8 @@ extension MCPInstaller {
             }
         }
         return try entries.compactMap { name, entry in
-            guard HookServer.valid(name), !["daybreak", "daybreak_incoming", "codex_apps"].contains(name.lowercased())
+            guard HookServer.valid(name), !(agent == .claude && name.hasSuffix("_")),
+                !["daybreak", "daybreak_incoming", "codex_apps"].contains(name.lowercased())
             else { return nil }
             if let command = entry["command"] as? String {
                 // Also exclude the regular, mailbox-wide helper registered under an alias.
@@ -101,9 +102,14 @@ extension MCPInstaller {
             guard let grant = grants[name], let entry = entries.first(where: { $0.server.id == name }),
                 entry.server.fingerprint == grant.fingerprint
             else { throw HookServerError("An MCP server changed or is unavailable. Review your selection.") }
+            var probe = process
+            if hook.agent == .codex {
+                let transport = try CodexTransport.load(entry.data, name: name)
+                try transport.addEnvironment(to: &probe.environment)
+            }
             let catalog: [HookTool]
             do {
-                catalog = try await process.tools(
+                catalog = try await probe.tools(
                     for: name, agent: hook.agent, executable: executable, data: entry.data, workspace: workspace)
             } catch {
                 throw HookServerError("Couldn’t check tools on \(name). Check the server and sign-in.")
@@ -122,7 +128,59 @@ extension MCPInstaller {
             let server = SelectedServer(name: name, data: entry.data, tools: allowed, denied: denied)
             result.append(server)
         }
+        if hook.agent == .codex {
+            // Codex looks up a live registration by name. Discard its annotations
+            // if that registration changed while the CLI was connecting.
+            let current = try await registrations(hook.agent, executable: executable)
+            guard
+                grants.allSatisfy({ name, grant in
+                    current.contains { $0.server.id == name && $0.server.fingerprint == grant.fingerprint }
+                })
+            else { throw HookServerError("MCP configuration changed. Review your selection.") }
+        }
         return result
+    }
+}
+
+private struct CodexTransport: Decodable {
+    let command: String?, args: [String]?, env: [String: String]?, env_vars: [String]?, cwd: String?
+    let url: String?, bearer_token_env_var: String?, http_headers: [String: String]?,
+        env_http_headers: [String: String]?
+    let http_headers_helper: String?
+
+    static func load(_ data: Data, name: String) throws -> Self {
+        let invalid = HookServerError("Check the command, URL and authentication settings for \(name).")
+        guard let entry = try? JSONDecoder().decode(Self.self, from: data) else { throw invalid }
+        if let command = entry.command {
+            guard !command.hasPrefix("-"),
+                entry.env?.keys.allSatisfy({
+                    $0.wholeMatch(of: /[a-zA-Z_][a-zA-Z_0-9]*/) != nil
+                }) != false
+            else { throw invalid }
+        } else {
+            guard let url = entry.url, let parts = URLComponents(string: url), parts.host != nil,
+                ["http", "https"].contains(parts.scheme), parts.user == nil, parts.password == nil,
+                parts.query == nil, parts.fragment == nil, entry.http_headers_helper == nil
+            else { throw invalid }
+        }
+        return entry
+    }
+
+    // Only forward variables specifically named by a selected registration.
+    func addEnvironment(
+        to environment: inout [String: String]
+    ) throws {
+        let available = ProcessInfo.processInfo.environment
+        let required = (bearer_token_env_var.map { [$0] } ?? []) + Array((env_http_headers ?? [:]).values)
+        for key in required + (env_vars ?? []) where environment[key] == nil {
+            guard let value = available[key] else {
+                if required.contains(key) {
+                    throw HookServerError("A required MCP credential is unavailable to Daybreak.")
+                }
+                continue
+            }
+            environment[key] = value
+        }
     }
 }
 
@@ -130,13 +188,8 @@ extension MCPInstaller.SelectedServer {
     /// Keep --ignore-user-config. Forward only this transport and the nonempty
     /// allowlist, never the user's global grants, hooks or plugin configuration.
     func codexArguments(in directory: URL, environment: inout [String: String]) throws -> [String] {
-        struct Transport: Decodable {
-            let command: String?, args: [String]?, env: [String: String]?, env_vars: [String]?, cwd: String?
-            let url: String?, bearer_token_env_var: String?, http_headers: [String: String]?,
-                env_http_headers: [String: String]?
-            let http_headers_helper: String?
-        }
-        let entry = try JSONDecoder().decode(Transport.self, from: data)
+        let entry = try CodexTransport.load(data, name: name)
+        try entry.addEnvironment(to: &environment)
         var result = [String]()
         func literal<T: Encodable>(_ value: T) throws -> String {
             let encoder = JSONEncoder()
@@ -152,10 +205,8 @@ extension MCPInstaller.SelectedServer {
             func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
             var script = "#!/bin/sh\n"
             for (key, value) in entry.env ?? [:] {
-                guard key.wholeMatch(of: /[a-zA-Z_][a-zA-Z_0-9]*/) != nil else { throw HookServerError() }
                 script += "export \(key)=\(quote(value))\n"
             }
-            guard !command.hasPrefix("-") else { throw HookServerError() }
             script += "exec " + ([command] + (entry.args ?? [])).map(quote).joined(separator: " ") + "\n"
             let launcher = directory.appendingPathComponent(UUID().uuidString)
             try Data(script.utf8).write(to: launcher)
@@ -163,12 +214,7 @@ extension MCPInstaller.SelectedServer {
             set("command", try literal(launcher.path))
             if let cwd = entry.cwd { set("cwd", try literal(cwd)) }
             if let keys = entry.env_vars { set("env_vars", try literal(keys)) }
-        } else {
-            guard let url = entry.url, let parts = URLComponents(string: url),
-                ["http", "https"].contains(parts.scheme),
-                parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-                entry.http_headers_helper == nil
-            else { throw HookServerError("Check the URL and authentication settings for \(name).") }
+        } else if let url = entry.url {
             set("url", try literal(url))
             if let key = entry.bearer_token_env_var { set("bearer_token_env_var", try literal(key)) }
             var headers = entry.env_http_headers ?? [:]

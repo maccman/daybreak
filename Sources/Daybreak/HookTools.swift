@@ -82,6 +82,7 @@ enum HookProbe: Sendable {
                 ],
             ])
         }
+        var pages = ToolPages()
         var buffer = Data()
         var nextPoll = ContinuousClock.now
         while ContinuousClock.now < deadline {
@@ -126,12 +127,17 @@ enum HookProbe: Sendable {
                     }
                     return try JSONSerialization.data(withJSONObject: tools)
                 case .stdio:
-                    if row["id"] as? Int == 1, result != nil {
+                    guard let id = row["id"] as? Int, let result else { continue }
+                    if id == 1 {
                         try send(["jsonrpc": "2.0", "method": "notifications/initialized"])
-                        try send(["jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": [:] as [String: String]])
-                    } else if row["id"] as? Int == 2, let tools = result?["tools"] as? [Any] {
-                        return try JSONSerialization.data(withJSONObject: tools)
+                    } else if id == pages.requestID {
+                        let page = try JSONDecoder().decode(
+                            ToolPages.Page.self, from: JSONSerialization.data(withJSONObject: result))
+                        if try pages.append(page) { return try JSONEncoder().encode(pages.tools) }
+                    } else {
+                        continue
                     }
+                    try send(["jsonrpc": "2.0", "id": pages.requestID, "method": "tools/list", "params": pages.params])
                 }
             }
         }
@@ -168,6 +174,30 @@ extension MCPProcess {
     }
 }
 
+private struct ToolPages {
+    struct Page: Decodable {
+        let tools: [HookTool]?
+        let nextCursor: String?
+        let protocolVersion: String?
+    }
+
+    private(set) var tools = [HookTool]()
+    private var cursors = Set<String>()
+    private(set) var params = [String: String]()
+    var requestID: Int { cursors.count + 2 }
+
+    mutating func append(_ page: Page) throws -> Bool {
+        guard let batch = page.tools else { throw HookServerError() }
+        tools += batch
+        guard let cursor = page.nextCursor else { return true }
+        guard cursors.count < 32, cursor.utf8.count < 2048, cursors.insert(cursor).inserted else {
+            throw HookServerError()
+        }
+        params["cursor"] = cursor
+        return false
+    }
+}
+
 private final class HTTPToolCatalog: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -190,14 +220,13 @@ private final class HTTPToolCatalog: NSObject, URLSessionTaskDelegate {
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         struct Response: Decodable {
-            struct Result: Decodable {
-                let tools: [HookTool]?
-                let protocolVersion: String?
-            }
             let id: Int
-            let result: Result
+            let result: ToolPages.Page
         }
-        func send(_ method: String, id: Int?, params: [String: Any] = [:]) async throws -> Response.Result? {
+        var remaining = 8_000_000
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+        func send(_ method: String, id: Int?, params: [String: Any] = [:]) async throws -> ToolPages.Page? {
+            guard ContinuousClock.now < deadline else { throw HookServerError() }
             var body: [String: Any] = ["jsonrpc": "2.0", "method": method, "params": params]
             body["id"] = id
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -211,18 +240,29 @@ private final class HTTPToolCatalog: NSObject, URLSessionTaskDelegate {
             }
             var data = Data()
             let events = response.mimeType == "text/event-stream"
+            var line = Data()
             for try await byte in bytes {
-                guard data.count < 8_000_000 else { throw HookServerError() }
-                if events && byte == 10 {
-                    if data.starts(with: "data:".utf8),
-                        let row = try? JSONDecoder().decode(Response.self, from: data.dropFirst(5)), row.id == id
-                    {
+                remaining -= 1
+                guard remaining >= 0 else { throw HookServerError() }
+                if !events {
+                    data.append(byte)
+                    continue
+                }
+                if byte != 10 {
+                    line.append(byte)
+                    continue
+                }
+                if line.last == 13 { line.removeLast() }
+                if line.isEmpty {
+                    if let row = try? JSONDecoder().decode(Response.self, from: data), row.id == id {
                         return row.result
                     }
                     data.removeAll()
-                } else {
-                    data.append(byte)
+                } else if line.starts(with: "data:".utf8) {
+                    data.append(line.dropFirst(5))
+                    data.append(10)
                 }
+                line.removeAll()
             }
             let row = try JSONDecoder().decode(Response.self, from: data)
             guard row.id == id else { throw HookServerError() }
@@ -238,7 +278,10 @@ private final class HTTPToolCatalog: NSObject, URLSessionTaskDelegate {
         else { throw HookServerError() }
         request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version")
         _ = try await send("notifications/initialized", id: nil)
-        guard let tools = try await send("tools/list", id: 2)?.tools else { throw HookServerError() }
-        return tools
+        var pages = ToolPages()
+        while let page = try await send("tools/list", id: pages.requestID, params: pages.params) {
+            if try pages.append(page) { return pages.tools }
+        }
+        throw HookServerError()
     }
 }
