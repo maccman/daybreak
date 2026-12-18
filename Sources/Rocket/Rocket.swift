@@ -231,6 +231,16 @@ struct RootView: View {
 
     var body: some View {
         split
+            .modifier(
+                AttachmentDrop(
+                    title: model.firstMessage != nil
+                        ? "Attach to next message"
+                        : model.newMessage == nil ? "New message with attachments" : "Attach to message",
+                    accept: model.attachToMessage)
+            )
+            .onOpenURL { url in
+                if url.isFileURL { model.attachToMessage([.local(url)]) }
+            }
             .onChange(of: model.db.mcpAccounts, initial: true) { model.configureMCP() }
             .onChange(of: model.db.contactAccess) { model.configureMCP() }
             .onChange(of: model.settingsRequest) { openSettings() }

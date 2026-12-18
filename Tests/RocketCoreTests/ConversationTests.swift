@@ -877,3 +877,109 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     let unlocked = db.restoreDiscarded(discarded, at: 0)
     #expect(!unlocked && db.drafts.isEmpty)
 }
+
+@Test func fileOnlyRepliesSurviveRefreshAndStayWithTheirReviewedAudience() throws {
+    var db = mailbox(linked: true)
+    let root = db.items[0]
+    let target = Audience.customer(postID: root.posts[0].id)
+    let conversation = db.conversation(for: root)
+    let sender = try #require(conversation.recipients(for: target, senderOnly: true))
+    let invoice = MailFile(name: "Invoice.pdf", data: Data("customer copy".utf8))
+    let privateFile = MailFile(name: "Private.csv", data: Data("internal figures".utf8))
+    db.items[0].write("", for: .team, recipients: conversation.recipients(for: .team), files: [privateFile])
+    db.items[0].write("Hello", for: target, recipients: sender, files: [invoice])
+    db.items[0].write("", for: target)
+    var fresh = root
+    fresh.revision = "changed"
+    db.merge([fresh])
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = Persistence(url: dir.appendingPathComponent("inbox.sqlite"))
+    try store.save(db)
+    db = try store.load()
+    let current = db.conversation(for: db.items[0])
+    #expect(current.item.hasConversationDraft)
+    #expect(current.item.hasDraft(for: target))
+    #expect(current.displayedRecipients(for: target) == sender)
+    let customer = try current.draft(for: target)
+    #expect(customer.files == [invoice] && customer.cc.isEmpty && customer.bcc.isEmpty)
+    #expect(try db.verifiedConversationDraft(customer) == customer)
+    let wire = try decoded(customer)
+    #expect(wire.contains("Content-Type: application/pdf"))
+    #expect(wire.contains(invoice.data.base64EncodedString()))
+    #expect(!wire.contains(privateFile.name) && !wire.contains(privateFile.data.base64EncodedString()))
+    #expect(try current.draft(for: .team).files == [privateFile])
+    let outsider = Mention(email: "alex@example.org", name: "Alex", handle: "alex", team: false, agent: false)
+    #expect(throws: Problem.self) { try current.mentioning(outsider, in: .team, text: "@alex ") }
+
+    var replacement = invoice
+    replacement.data = Data("different bytes".utf8)
+    db.items[0].write("", for: target, files: [replacement])
+    #expect(throws: Problem.self) { try db.verifiedConversationDraft(customer) }
+    db.items[0].clearReply(matching: customer)
+    #expect(db.items[0].files(for: target) == [replacement])
+    var attempted = customer
+    attempted.attempted = Date.distantPast
+    attempted.missingFromSentAt = .now
+    db.keep(attempted)
+    #expect(throws: Problem.self) { try db.reopenForReview(attempted) }
+    db.items[0].write("", for: target, files: [])
+    _ = try db.reopenForReview(attempted)
+    #expect(db.items[0].files(for: target) == [invoice])
+    #expect(db.items[0].draftRecipients?[target.key] == sender)
+    db.items[0].clearReply(matching: customer)
+    #expect(!db.items[0].hasDraft(for: target) && db.items[0].files(for: .team) == [privateFile])
+}
+
+@Test func attachmentOnlyMailUsesSafeNamesTypesAndExactBytes() async throws {
+    var draft = MailDraft()
+    draft.to = anna
+    draft.from = support
+    let binary = Data(0...255)
+    draft.files = [
+        MailFile(name: "Café 100%.png", data: binary), MailFile(name: "Proof.unknown-format", data: Data()),
+    ]
+    let prepared = try draft.prepared(people: [], account: support)
+    #expect(prepared.subject == "Café 100%.png and 1 more" && prepared.body.isEmpty)
+    let service = Service(
+        token: "test",
+        transport: Transport { request in
+            #expect(request.url?.path.hasSuffix("/messages/send") == true)
+            let payload = try JSON(data: #require(request.httpBody))
+            let data = try #require(Data(urlEncoded: payload["raw"].text))
+            let wire = String(decoding: data, as: UTF8.self)
+            let parts = wire.components(separatedBy: "--Rocket-" + prepared.id.uuidString)
+            try #require(parts.count == 5)
+            #expect(parts[2].contains("Content-Type: image/png"))
+            #expect(parts[2].contains("filename*=UTF-8''Caf%C3%A9%20100%25.png"))
+            let encoded = try #require(parts[2].components(separatedBy: "\r\n\r\n").last)
+            #expect(Data(base64Encoded: encoded, options: .ignoreUnknownCharacters) == binary)
+            #expect(parts[3].contains("Content-Type: application/octet-stream"))
+            #expect(parts[4] == "--")
+            return Data(#"{"id":"sent","threadId":"new"}"#.utf8)
+        })
+    _ = try await service.deliver(prepared, senderName: nil)
+    for invalid in ["", ".", "..", "a\r\nBcc: stranger@example.org", "dir/report.pdf", "report\u{202E}fdp.exe"] {
+        draft.files[0].name = invalid
+        #expect(throws: Problem.self) { try draft.prepared(people: [], account: support) }
+    }
+    draft.files = []
+    draft.subject = "Missing body"
+    #expect(throws: Problem.self) { try draft.prepared(people: [], account: support) }
+}
+
+@Test func filenamesFindTheRightMessageWithoutIndexingAttachmentBytes() throws {
+    var db = mailbox()
+    let doc = MailFile(name: "Agreement v2.pdf", data: Data("confidential terms".utf8))
+    var draft = MailDraft()
+    draft.from = support
+    draft.to = anna
+    draft.files = [doc]
+    let post = try draft.outgoingPost()
+    db.items[0].posts.append(post)
+    let item = db.items[0]
+    #expect(item.searchText.contains(doc.name) && !item.searchText.contains("confidential terms"))
+    let match = try #require(SearchPhrase("v2.pdf"))
+    let hits = db.conversation(for: item).matches(match)
+    #expect(hits.map(\.id) == [.post(post.id)] && hits.first?.excerpt == doc.name)
+}

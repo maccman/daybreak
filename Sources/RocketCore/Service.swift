@@ -114,7 +114,7 @@ struct JSON {
 
 extension String {
     package var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    func fallback(_ other: String) -> String { isEmpty ? other : self }
+    package func fallback(_ other: String) -> String { isEmpty ? other : self }
     func matches(_ pattern: String) -> Bool { range(of: pattern, options: .regularExpression) != nil }
 }
 

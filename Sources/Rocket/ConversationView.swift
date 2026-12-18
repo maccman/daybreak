@@ -55,7 +55,7 @@ struct ConversationView: View {
                         }
                         if !item.sample {
                             if conversation.forwardableEmail != nil {
-                                Button("Forward Latest Email as Text…") { m.forwardEmail(item) }
+                                Button("Forward Latest Email…") { m.forwardEmail(item) }
                             }
                             let saved = m.db.replyDraft(for: item)
                             if saved == nil || saved?.id != m.posting {
@@ -183,7 +183,7 @@ struct ConversationView: View {
                             .searchTarget(.post(post.id), current: current)
                             .padding(.top, first ? 16 : 3)
                             .transition(preview ? .outgoingMessage : .identity)
-                            if let mail = post.mail, !mail.attachments.isEmpty {
+                            if !preview, let mail = post.mail, !mail.attachments.isEmpty {
                                 MailAttachments(m: m, account: item.mailAccount ?? "", mail: mail, post: post.id)
                                     .padding(.leading, 40)
                             }

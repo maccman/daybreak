@@ -47,14 +47,48 @@ extension Model {
 
     func forwardEmail(_ item: Item) {
         guard composing == nil, let current = visibleItem(item.id), current.revision == item.revision,
-            db.mailbox(for: current.mailAccount) != nil,
-            let draft = Conversation(item: current, linked: [], team: db.team).forwardDraft()
+            let owner = db.mailbox(for: current.mailAccount)
         else {
             notify("Open an external email to forward it.")
             return
         }
+        let conversation = Conversation(item: current, linked: [], team: db.team)
+        guard let draft = conversation.forwardDraft(), let post = conversation.forwardableEmail else {
+            notify("Open an external email to forward it.")
+            return
+        }
         composing = draft
-        notify("Forwarding message text only. Attach files separately.")
+        let files = post.mail?.visibleAttachments ?? []
+        attachToMessage(
+            files.map {
+                .received(MailAttachment(account: owner.email, message: post.id, part: $0, connection: owner.id))
+            })
+    }
+
+    /// A drop outside a reply starts unaddressed. An open draft always keeps its recipients.
+    func attachToMessage(_ sources: [AttachmentSource]) {
+        guard !sources.isEmpty else { return }
+        if let firstMessage {
+            composeImport.add(
+                sources, store: attachments, files: { self.nextFiles(after: firstMessage) },
+                commit: { files in
+                    guard self.firstMessage?.nextDraftID == firstMessage.nextDraftID else {
+                        throw Problem("Delivery finished. Add the files to your next reply.")
+                    }
+                    self.updateNextMessage(after: firstMessage) { $0.files = files }
+                })
+            return
+        }
+        if composing == nil { compose() }
+        guard let id = composing?.id else { return }
+        composeImport.add(
+            sources, store: attachments, files: { self.composing?.files ?? [] },
+            commit: { files in
+                guard var current = self.composing, current.id == id else { throw CancellationError() }
+                current.files = files
+                self.composing = current
+                self.db.keep(current)
+            })
     }
 
     func compose(reply: Item? = nil, all: Bool = true, address: String = "") {

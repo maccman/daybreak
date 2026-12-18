@@ -101,9 +101,12 @@ extension Inbox {
         let editable = try draft.retryCopy()
         if let intent = draft.intent {
             guard let i = items.firstIndex(where: { $0.id == intent.root }),
-                [draft.text, ""].contains(items[i].text(for: intent.audience))
+                !items[i].hasDraft(for: intent.audience) || items[i].matchesReply(draft, for: intent.audience)
             else { throw Problem("This draft has changed. Keep the delivery record and check Gmail.") }
-            items[i].write(draft.text, for: intent.audience)
+            if let reviewed = intent.reviewedRecipients {
+                items[i].setRecipients(reviewed, for: intent.audience)
+            }
+            items[i].write(draft.text, for: intent.audience, files: draft.files)
             outbox?.removeAll { $0.id == draft.id }
         } else {
             keep(editable)
@@ -113,9 +116,15 @@ extension Inbox {
 }
 
 extension Item {
+    fileprivate func matchesReply(_ draft: MailDraft, for mode: Audience) -> Bool {
+        text(for: mode) == draft.text && files(for: mode) == draft.files
+    }
+
     package mutating func clearReply(matching message: MailDraft) {
         if let intent = message.intent {
-            if id == intent.root, text(for: intent.audience) == message.text { write("", for: intent.audience) }
+            if id == intent.root, matchesReply(message, for: intent.audience) {
+                write("", for: intent.audience, files: [])
+            }
         } else if message.record.update == nil && draft == message.text {
             draft = ""
             draftedBy = nil

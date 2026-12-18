@@ -125,7 +125,39 @@ struct MailAttachment: Identifiable, Sendable {
         return try await task.value
     }
 
-    func save(_ file: MailAttachment, to destination: URL) async throws {
+    /// Reserve names by writing without replacement, including when another process
+    /// creates a matching file while Gmail is downloading.
+    func saveAll(_ files: [MailAttachment], to directory: URL) async throws {
+        let versions = files.map { generation(for: $0.account) }
+        for (index, file) in files.enumerated() {
+            guard generation(for: file.account) == versions[index] else { throw CancellationError() }
+            let name = file.name as NSString
+            var destination = directory.appendingPathComponent(file.name)
+            var number = 1
+            do {
+                let data = try await bytes(for: file)
+                while true {
+                    try Task.checkCancellation()
+                    guard generation(for: file.account) == versions[index] else { throw CancellationError() }
+                    do {
+                        try await Self.write(data, to: destination, temporary: false, replace: false)
+                        break
+                    } catch CocoaError.fileWriteFileExists {
+                        number += 1
+                        destination = directory.appendingPathComponent(name.deletingPathExtension + " \(number)")
+                        if !name.pathExtension.isEmpty { destination.appendPathExtension(name.pathExtension) }
+                    }
+                }
+            } catch is CancellationError { throw CancellationError() } catch {
+                throw Problem(
+                    "Saved \(index) of \(files.count) files. Couldn’t save “\(file.name)”. \(error.localizedDescription)"
+                )
+            }
+        }
+    }
+
+    func bytes(for file: MailAttachment) async throws -> Data {
+        if let bytes = file.part.bytes { return bytes }
         let version = generation(for: file.account)
         let data: Data
         if file.part.size > limit {
@@ -135,21 +167,28 @@ struct MailAttachment: Identifiable, Sendable {
             data = try await Self.read(url)
         }
         guard version == generations[file.account] else { throw CancellationError() }
+        return data
+    }
+
+    func save(_ file: MailAttachment, to destination: URL) async throws {
+        let data = try await bytes(for: file)
         try await Self.write(data, to: destination, temporary: false)
     }
 
     @concurrent private static func read(_ url: URL) async throws -> Data {
-        try Data(contentsOf: url, options: .mappedIfSafe)
+        try Data(contentsOf: url)
     }
 
-    @concurrent private static func write(_ bytes: Data, to url: URL, temporary: Bool) async throws {
+    @concurrent private static func write(_ bytes: Data, to url: URL, temporary: Bool, replace: Bool = true)
+        async throws
+    {
         try Task.checkCancellation()
         if temporary {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
         }
-        try bytes.write(to: url, options: .atomic)
+        try bytes.write(to: url, options: replace ? .atomic : .withoutOverwriting)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         try (url as NSURL).setResourceValue(
             [

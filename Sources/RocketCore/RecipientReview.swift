@@ -44,7 +44,7 @@ package struct ReplyRecipientReview {
         applyTeam(to: &item)
         // Sender Only must survive an empty draft. Otherwise let a blank
         // composer follow the current envelope until the user starts typing.
-        let keep = senderOnly || !item.text(for: mode).isEmpty
+        let keep = senderOnly || item.hasDraft(for: mode)
         item.setRecipients(keep ? proposed : nil, for: mode)
     }
 }

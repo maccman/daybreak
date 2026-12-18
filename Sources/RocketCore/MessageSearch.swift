@@ -99,6 +99,8 @@ extension Conversation {
                 excerpt = related.excerpt
             } else if let found = phrase.excerpt(in: post.messageText) {
                 excerpt = found
+            } else if let file = post.mail?.visibleAttachments.first(where: { phrase.excerpt(in: $0.name) != nil }) {
+                excerpt = file.name
             } else {
                 continue
             }

@@ -28,6 +28,8 @@ package struct MailIntent: Codable, Equatable, Sendable {
     var linkedRevisions: [String: String]?
     // Kept only in the sender’s reviewed draft, never in team linkage or the public envelope.
     package let blindCopies: [String]?
+    // Restore the same reviewed envelope even if an attachment-only reply needs recovery.
+    var reviewedRecipients: ConversationRecipients?
 }
 
 package struct ReplyCopies: Equatable {
@@ -50,10 +52,26 @@ extension Envelope {
 extension Item {
     package var hasConversationDraft: Bool {
         conversationDrafts?.values.contains(where: { !$0.trimmed.isEmpty }) == true
+            || conversationFiles?.isEmpty == false
     }
-    package mutating func write(_ value: String, for audience: Audience, recipients: ConversationRecipients? = nil) {
+
+    package func files(for audience: Audience) -> [MailFile] { conversationFiles?[audience.key] ?? [] }
+
+    package func hasDraft(for audience: Audience) -> Bool {
+        !text(for: audience).isEmpty || !files(for: audience).isEmpty
+    }
+
+    /// Editing text preserves the attachments and the reviewed envelope, even at zero characters.
+    package mutating func write(
+        _ value: String, for audience: Audience, recipients: ConversationRecipients? = nil, files: [MailFile]? = nil
+    ) {
+        if let files {
+            var saved = conversationFiles ?? [:]
+            saved[audience.key] = files.isEmpty ? nil : files
+            conversationFiles = saved.isEmpty ? nil : saved
+        }
         if replyProposal?.audience == audience { replyProposal = nil }
-        if value.isEmpty {
+        if value.isEmpty && self.files(for: audience).isEmpty {
             // Erasing a line while editing must not expand Sender Only back to Reply All.
             setRecipients(recipients?.senderOnly == true ? recipients : nil, for: audience)
         } else if let recipients, draftRecipients?[audience.key] == nil {
@@ -89,7 +107,7 @@ extension Inbox {
             draft.attempted == nil, draft.accepted == nil
         else { throw Problem("Check the connected mailbox.") }
         let conversation = conversation(for: root)
-        guard !draft.text.trimmed.isEmpty, root.text(for: intent.audience) == draft.text else {
+        guard draft.hasContent, root.text(for: intent.audience) == draft.text else {
             throw Problem("The draft changed. Review the message again.")
         }
         let expected = try conversation.draft(for: intent.audience, id: draft.id)
@@ -343,6 +361,7 @@ package struct Conversation {
         draft.id = id
         draft.from = account
         draft.text = item.text(for: audience)
+        draft.files = item.files(for: audience)
         var tag: String?
         var blindCopies: [String]?
         switch audience {
@@ -389,7 +408,7 @@ package struct Conversation {
             root: item.id, revision: item.revision, audience: audience, teamReference: tag,
             linkedRevisions: linked.isEmpty
                 ? nil : Dictionary(uniqueKeysWithValues: linked.map { ($0.id, $0.revision) }),
-            blindCopies: blindCopies)
+            blindCopies: blindCopies, reviewedRecipients: draft.files.isEmpty ? nil : recipients)
         return try draft.prepared(people: [], account: account)
     }
 }

@@ -99,8 +99,8 @@ Rocket automatically looks up BIMI logos for incoming Gmail messages that pass D
 
 Gmail sync reads message text and attachment information. It makes no separate attachment download calls. [Gmail message parts](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages.attachments) can contain the file itself. Rocket keeps those bytes with the message when present.
 
-Opening a conversation lets Rocket fetch visible photos and PDFs up to 8 MB each from Gmail to generate thumbnails. It waits briefly as you scroll and limits concurrent automatic downloads to three. Other files wait for a preview, drag or save. Rocket never loads web images embedded in HTML mail. Detected signature logos and tracking pixels are omitted from the gallery. Use **Email details** to inspect them on an external message.
+Opening a conversation lets Rocket fetch visible photos and PDFs up to 8 MB each from Gmail to generate thumbnails. It waits briefly as you scroll and limits concurrent automatic downloads to three. Other files download when you preview, drag, save or reattach them, or forward the email. Forwarding includes the visible files from the latest external email. Review the list before sending. Rocket never loads web images embedded in HTML mail. Detected signature logos and tracking pixels are omitted from the gallery. Use **Email details** to inspect them on an external message.
 
 - Click a file or press **Space** when it has keyboard focus to open Quick Look.
-- Drag to Finder or hover and use the download arrow. Right-click also offers **Save As…**.
+- Drag to Finder or hover and use the download arrow. Right-click also offers **Save As…** and **Attach to New Message…**. Choose **Save All…** to save the visible files together. Rocket numbers duplicate filenames to preserve existing files.
 - Downloaded preview files share a 100 MB session cache. Files larger than the cache require **Save As…**. A saved copy remains in the location you chose after the cache is cleared.

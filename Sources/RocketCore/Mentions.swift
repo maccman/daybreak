@@ -181,6 +181,9 @@ extension Conversation {
                 if case .external = mode {
                     added = current.to
                 } else if mode == .team {
+                    guard item.files(for: mode).isEmpty else {
+                        throw Problem("Remove Team attachments before adding an external recipient.")
+                    }
                     guard externalDraft == nil else {
                         throw Problem("An external draft is already open. Finish it before moving this team message.")
                     }
@@ -209,11 +212,12 @@ extension Conversation {
         var updated = item
         let remaining = added.filter { $0 != email }
         if case .external = mode, remaining.isEmpty {
-            guard item.text(for: .team).isEmpty else {
+            guard !item.hasDraft(for: .team) else {
                 throw Problem("Finish the existing team draft before returning this message to Team.")
             }
-            updated.write("", for: mode)
-            updated.write(item.text(for: mode), for: .team, recipients: recipients(for: .team))
+            updated.write("", for: mode, files: [])
+            updated.write(
+                item.text(for: mode), for: .team, recipients: recipients(for: .team), files: item.files(for: mode))
             return (updated, .team)
         }
         guard let list = recipients(for: mode, adding: remaining) else { throw Problem("Check the recipients.") }

@@ -108,7 +108,8 @@ struct ConversationRow: View {
     private var date: Date { match?.date ?? last?.date ?? item.date }
     private var excerpt: String {
         guard item.usesTimeline, let last else { return item.preview }
-        let body = last.readableText.singleLine
+        let body = last.readableText.singleLine.fallback(
+            last.mail?.visibleAttachments.map(\.name).joined(separator: ", ") ?? "")
         guard !body.isEmpty else { return "" }
         let conversation = Conversation(item: item, linked: [], team: m.db.team)
         if conversation.internalPost(last), !conversation.internalOnly {
@@ -303,6 +304,9 @@ struct ConversationRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(layout == .subject ? item.title : sender, highlighting: m.searchPhrase)
                     .font(.system(size: compact ? 13 : 14, weight: .semibold))
+                if item.posts.contains(where: { $0.mail?.attachments.contains { $0.decoration != true } == true }) {
+                    Image(systemName: "paperclip").accessibilityLabel("Has attachments")
+                }
                 if item.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
                 if let tags = item.tags, !tags.isEmpty {
                     Image(systemName: "tag").accessibilityLabel(tags.joined(separator: ", "))
