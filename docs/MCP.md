@@ -98,6 +98,20 @@ Installing a skill leaves MCP registration, mailbox access and schedules unchang
 3. Under **On new mail**, select an agent for that mailbox. Every mailbox starts off, even if you already granted mailbox access. Daybreak supplies its own temporary MCP connection for each run. You can skip both CLI installation and MCP registration.
 4. In the instructions field below the agent, name a trusted skill or describe what to do. For example, “Use my support skill for questions about returns. Draft a reply when the answer is in the exchange. Leave me a private note if I need to look something up. Ignore receipts.” Review the note or suggestion in the conversation. You can edit or dismiss a suggestion. Only you can send, with the usual Undo window.
 
+### Give a mailbox access to other MCP servers
+
+In **Settings → Agents → Mailbox access**, open the Gmail address and select its **On new mail** agent. Under **Additional MCP servers**, click **Choose…**. Check a server, leave it on **Read only**, then click **Check Tools** to see which tools the agent could use. This connects to selected servers without sharing email. Click **Save**. No additional servers are selected by default.
+
+For example, select your company’s knowledge base for your work mailbox and add “Use the knowledge base to check current return policies. Keep internal details in a private note.” Personal mailboxes keep their own selections. Manual drafts and triage are unchanged.
+
+- **Read only** allows only tools the server explicitly marks as read-only. An unmarked tool stays blocked. These declarations come from the server. Use trusted servers and read-only credentials where possible. Even a lookup can share customer details with another service.
+- **All tools** requires confirmation. It can expose tools that change records or send messages without your review. Daybreak’s own connection still accepts only notes and editable suggestions.
+- To revoke access, uncheck a server and save. Switching agents or turning the hook off clears the selection. If a server changes or disappears, remove the old entry before selecting it again. If a tool check fails or finds no allowed tools, Daybreak stops the run. Review the status under the mailbox instructions.
+
+Daybreak lists enabled user registrations from `codex mcp list --json`, Claude Code’s `mcpServers` in `.claude.json`, or Antigravity’s `~/.gemini/config/mcp_config.json`. Use a user registration for project or plugin servers. Names must be safe in CLI permission rules (letters, digits, hyphens and single underscores). Claude server names cannot end in an underscore. Daybreak excludes its own inbox server. Codex and Claude Code need versions that report tool annotations. Codex remote connections require a plain endpoint URL without embedded credentials, query parameters or a header helper. Any referenced credential environment variables must be available to the Daybreak app. Antigravity checks stdio and Streamable HTTP servers directly, so servers requiring the CLI’s private OAuth tokens cannot be checked. Use **Check Tools** to verify access on this Mac.
+
+### How new mail runs work
+
 **What triggers a run.** When sync confirms a new incoming Gmail message, Daybreak checks the latest message in the thread. It must be an external exchange still in the local Inbox. The initial snapshot, historical imports, search results, label changes, your sent copies, team-only discussions and agent edits do not trigger runs. Live deliveries during import still count. Daybreak skips uncertain audiences and recognized passcodes. This is the only way Daybreak starts automatic drafting. The old priority drafting switch never enables an agent.
 
 **Batching.** Daybreak groups eligible conversations by mailbox and sync cycle. A single conversation can run immediately. If one mailbox gets 23 conversations in a sync, the agent processes 10, then 10, then 3 in separate runs. Daybreak never fills a partial batch from a different mailbox or a later sync. Multiple arrivals in a conversation count once, using its latest confirmed message.

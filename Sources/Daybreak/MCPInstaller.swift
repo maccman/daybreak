@@ -6,9 +6,14 @@ struct MCPProcess: Sendable {
     let home: URL
     var environment: [String: String] = [:]
 
+    var claudeConfig: URL {
+        let folder = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) } ?? home
+        return folder.appendingPathComponent(".claude.json")
+    }
+
     func run(
         _ executable: String, _ arguments: [String], input: String = "", directory: URL? = nil,
-        timeout: Duration = .seconds(15), captureOutput: Bool = true
+        timeout: Duration = .seconds(15), captureOutput: Bool = true, probe: HookProbe? = nil
     ) async throws
         -> Data
     {
@@ -21,6 +26,8 @@ struct MCPProcess: Sendable {
         try Data().write(to: file)
         let output = try FileHandle(forUpdating: file)
         defer { try? output.close() }
+        let monitor = try probe.map { _ in try FileHandle(forReadingFrom: file) }
+        defer { try? monitor?.close() }
         // Unlink before launch. CLI output can include environment settings or mailbox names.
         try manager.removeItem(at: file)
         let process = Process()
@@ -37,13 +44,20 @@ struct MCPProcess: Sendable {
         let reader = try FileHandle(forReadingFrom: request)
         defer { try? reader.close() }
         try manager.removeItem(at: request)
-        process.standardInput = reader
+        let pipe = probe.map { _ in Pipe() }
+        if let pipe { process.standardInput = pipe } else { process.standardInput = reader }
         process.standardOutput = captureOutput ? output : FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try Task.checkCancellation()
         try process.run()
         do {
             let deadline = ContinuousClock.now.advanced(by: timeout)
+            if let probe, let pipe, let monitor {
+                defer { if process.isRunning { process.terminate() } }
+                return try await probe.discover(
+                    process: process, input: pipe.fileHandleForWriting,
+                    output: monitor, deadline: deadline)
+            }
             while process.isRunning {
                 guard ContinuousClock.now < deadline else {
                     throw Problem("The command timed out. Check the app and try again.")
@@ -97,8 +111,7 @@ struct MCPInstaller: Sendable {
         switch tool {
         case .claude:
             // `claude mcp get` can start the configured command, including an unrelated server with this name.
-            let folder = process.environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) } ?? process.home
-            let url = folder.appendingPathComponent(".claude.json")
+            let url = process.claudeConfig
             let data: Data
             do { data = try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return .missing }
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
