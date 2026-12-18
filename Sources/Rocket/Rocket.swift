@@ -201,7 +201,8 @@ struct RootView: View {
             }
             .navigationTitle("")
         }
-        .containerBackground(reduceTransparency ? Color.shell : Color.clear, for: .window)
+        // The avatar strip supplies its own material. Keep the reader toolbar backed when the split sidebar closes.
+        .containerBackground(compact || reduceTransparency ? Color.shell : Color.clear, for: .window)
         .frame(minWidth: 880, minHeight: 560)
         .onGeometryChange(for: Bool.self) {
             $0.size.width < 1000
