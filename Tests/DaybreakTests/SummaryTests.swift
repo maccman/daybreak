@@ -326,3 +326,27 @@ private actor Generator {
     try await waitFor { reader.state == .failed }
     #expect(queue.request(request) === reader)
 }
+
+@Test @MainActor func expandedPriorityKeepsVisibleSummaryTargetsInListOrderAcrossChanges() async {
+    await withInbox { model in
+        let now = Date.now
+        model.db.items = (0..<1000).map { index in
+            var item = message("thread-\(index)")
+            item.posts[0].date = now.addingTimeInterval(Double(-index))
+            return item
+        }
+        model.route.scope = .priority
+        let ids: Set<String> = ["thread-950", "thread-2", "thread-700", "missing"]
+        @MainActor func visible() -> [String] { model.visiblePriorityRows(ids).map(\.id) }
+        #expect(visible() == ["thread-2"])
+        model.route.expandedPriority = true
+        #expect(visible() == ["thread-2", "thread-700", "thread-950"])
+        #expect(model.visiblePriorityRows(["thread-501"]).map(\.id) == ["thread-501"])
+        model.edit("thread-950") { $0.pinned = true }
+        #expect(visible() == ["thread-950", "thread-2", "thread-700"])
+        model.edit("thread-700") { $0.bucket = .closed }
+        #expect(visible() == ["thread-950", "thread-2"])
+        model.route.scope = .all
+        #expect(visible().isEmpty)
+    }
+}

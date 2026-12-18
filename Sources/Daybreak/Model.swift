@@ -237,7 +237,8 @@ import SwiftUI
     @ObservationIgnored private var positionsGeneration: Int?
     @ObservationIgnored private var cachedIndex: (generation: Int, value: ConversationIndex)?
     @ObservationIgnored private var cachedOverview: (generation: Int, clock: Date, value: InboxOverview)?
-    @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
+    @ObservationIgnored private var cachedList:
+        (generation: Int, key: ListRequest, items: [Item], positions: [String: Int]?)?
 
     init(
         folder: URL = LocalPaths.support,
@@ -434,8 +435,22 @@ import SwiftUI
             bucket: key.page.bucket, filters: key.filters,
             newest: key.newest, index: conversations, priorityAt: key.scope == .priority ? clock : nil,
             including: { key.includes($0) })
-        cachedList = (dbGeneration, key, items)
+        cachedList = (dbGeneration, key, items, nil)
         return items
+    }
+
+    /// Visibility callbacks can arrive in any order. Reuse the row index as an expanded list scrolls.
+    func visiblePriorityRows(_ ids: Set<String>) -> [Item] {
+        guard inboxScope == .priority, !ids.isEmpty else { return [] }
+        let items = rows
+        if priorityLimit != nil { return items.filter { ids.contains($0.id) } }
+        if cachedList?.positions == nil {
+            var positions = [String: Int](minimumCapacity: items.count)
+            for i in items.indices { positions[items[i].id] = i }
+            cachedList?.positions = positions
+        }
+        guard let positions = cachedList?.positions else { return [] }
+        return ids.compactMap { positions[$0] }.sorted().map { items[$0] }
     }
 
     func notify(_ text: String, undo: Reversal? = nil) {

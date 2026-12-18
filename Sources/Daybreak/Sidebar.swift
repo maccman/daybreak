@@ -115,12 +115,9 @@ struct Sidebar: View {
 
     private var preparesSummaries: Bool { m.inboxScope == .priority && m.automaticSummaries }
 
-    private func summaryTargets(_ list: [Item]) -> [SummaryTarget] {
-        guard preparesSummaries, !visibleIDs.isEmpty else { return [] }
-        // Visibility callbacks can arrive in any order. Start with the topmost visible row.
-        return list.compactMap { item in
-            visibleIDs.contains(item.id) ? SummaryTarget(id: item.id, revision: item.revision) : nil
-        }
+    private var summaryTargets: [SummaryTarget] {
+        guard preparesSummaries else { return [] }
+        return m.visiblePriorityRows(visibleIDs).map { SummaryTarget(id: $0.id, revision: $0.revision) }
     }
 
     var body: some View {
@@ -203,7 +200,7 @@ struct Sidebar: View {
 
     private var conversations: some View {
         let list = m.rows
-        let summaries = summaryTargets(list)
+        let summaries = summaryTargets
         let localStart = m.gmailSearch.map { $0.rows(in: m).count }
         let index = m.conversations
         let selected = m.newMessage?.id.uuidString ?? m.gmailSearch?.openingID ?? m.route.thread ?? m.selection
