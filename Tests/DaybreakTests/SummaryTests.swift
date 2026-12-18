@@ -268,3 +268,61 @@ private actor Generator {
     try await waitFor { cancelled.state == .cancelled }
     #expect(await generator.requests.count == 1)
 }
+
+@Test @MainActor func openingAThreadInterruptsUnrelatedPrefetchAndResumesItAfterward() async throws {
+    let generator = Generator()
+    let first = try #require(input(message("first", body: "Background")))
+    let second = try #require(input(message("second", body: "Reader")))
+    let third = try #require(input(message("third", body: "Scrolled away")))
+    let started = AsyncStream<Void>.makeStream()
+    let queue = SummaryQueue(
+        available: { true },
+        generate: { text in
+            let result = await generator.generate(text)
+            if await generator.requests.count == 1 {
+                started.continuation.finish()
+                try await Task.sleep(for: .seconds(5))
+            }
+            return result
+        })
+    defer { queue.clear() }
+    let background = queue.request(first, prefetch: true)
+    for await _ in started.stream {}
+    let scrolled = queue.request(third, prefetch: true)
+    let visible = queue.request(second, prefetch: true)
+    #expect(queue.request(second) === visible)
+    queue.cancelPrefetch(id: second.id)
+    queue.cancelPrefetch(id: third.id)
+    try await waitFor { background.state == .ready(sampleDigest) }
+    #expect(scrolled.state == .cancelled)
+    #expect(visible.state == .ready(sampleDigest))
+    #expect(queue.cached(first) == sampleDigest)
+    #expect(await generator.requests == [first.text, second.text, first.text])
+    #expect(await generator.peak == 1)
+}
+
+@Test @MainActor func openingAPrefetchInProgressSharesTheCallAndProtectsItFromScrollCancellation() async throws {
+    let generator = Generator()
+    let queue = SummaryQueue(available: { true }, generate: { await generator.generate($0) })
+    let original = try #require(input(message("thread")))
+    let job = queue.request(original, prefetch: true)
+    #expect(queue.request(original) === job)
+    queue.cancelPrefetch(id: original.id)
+    try await waitFor { job.state == .ready(sampleDigest) }
+    let changed = try #require(input(message("thread", body: "Changed")))
+    #expect(queue.cached(changed) == nil)
+    #expect(queue.request(original) === job)
+    #expect(await generator.requests == [original.text])
+}
+
+@Test @MainActor func failedPrefetchGetsOneFreshAttemptWhenOpened() async throws {
+    let queue = SummaryQueue(available: { true }, generate: { _ in throw Problem("Busy") })
+    let request = try #require(input(message("conversation")))
+    let background = queue.request(request, prefetch: true)
+    try await waitFor { background.state == .failed }
+    #expect(queue.request(request, prefetch: true) === background)
+    let reader = queue.request(request)
+    #expect(reader !== background)
+    try await waitFor { reader.state == .failed }
+    #expect(queue.request(request) === reader)
+}
