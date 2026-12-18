@@ -70,11 +70,74 @@ struct ReaderTitle: View {
     }
 }
 
-struct ViewOptionsMenu: View {
+struct SidebarToolbar: View {
     @Bindable var m: Model
+    let compact: Bool
+    let toggle: () -> Void
+    private enum Control { case options, search, compose }
+    @State private var hovered: Control?
+    @Namespace private var highlight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Menu {
+        let name = compact ? "Expand Sidebar" : "Show Avatars Only"
+        HStack(spacing: 11) {
+            Button(action: toggle) {
+                Image(systemName: "sidebar.left").frame(width: 38, height: 38).contentShape(.circle)
+            }
+            .accessibilityLabel(name)
+            .help(name + "  " + Shortcut.toggleSidebar.label)
+            .glassEffect(.regular.interactive(), in: .circle)
+
+            HStack(spacing: 0) {
+                viewOptions
+                    .controlSize(.large)
+                    .frame(width: 36, height: 38)
+                    .background { rollover(.options) }
+                if !compact {
+                    Button(action: m.startSearch) {
+                        icon("magnifyingglass").background { rollover(.search) }
+                    }
+                    .accessibilityLabel("Search Conversations")
+                    .help("Search Conversations  " + Shortcut.search.label)
+                }
+                Button {
+                    m.compose()
+                } label: {
+                    icon("square.and.pencil").background { rollover(.compose) }
+                }
+                .accessibilityLabel("New Message")
+                .help("New message  " + Shortcut.newMessage.label)
+            }
+            .padding(.horizontal, 4)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: hovered)
+            .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .font(.system(size: 16.5))
+        .buttonStyle(.plain)
+        .padding(.trailing, compact ? 0 : 9)
+    }
+
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol).frame(width: 36, height: 38).contentShape(.rect)
+    }
+
+    private func rollover(_ id: Control) -> some View {
+        Color.clear.contentShape(.rect)
+            .onHover { inside in
+                if inside { hovered = id } else if hovered == id { hovered = nil }
+            }
+            .overlay {
+                if hovered == id {
+                    Circle().fill(.primary.opacity(0.07)).padding(1)
+                        .matchedGeometryEffect(id: "hover", in: highlight)
+                }
+            }
+    }
+
+    private var viewOptions: some View {
+        let filtered = m.route.filters != .init()
+        return Menu {
             if m.route.page.supportsAccountFilter {
                 ConversationFilterMenu(m: m)
                 Divider()
@@ -91,12 +154,13 @@ struct ViewOptionsMenu: View {
             Button("Sync Now") { m.refresh(manual: true) }
             Button("Keyboard Shortcuts") { m.showKeys = true }
         } label: {
-            Label(
-                "View options",
-                systemImage: m.route.filters == .init()
-                    ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            icon(filtered ? "line.3.horizontal.decrease.circle.fill" : "slider.horizontal.3")
+                .foregroundStyle(filtered ? Color.accentColor : .primary)
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
         .accessibilityLabel("View options")
+        .accessibilityValue(filtered ? "Filters active" : "")
         .help("View options")
     }
 }
@@ -152,6 +216,13 @@ struct Sidebar: View {
             MailActivity(m: m, compact: compact)
         }
         .background {
+            if !compact {
+                // Let the split view's native material show through the tint.
+                LinearGradient(
+                    colors: [.paired(0xe7ecff, 0x202036), .paired(0xd7d0ff, 0x393456), .paired(0xfbf9ff, 0x222231)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ).opacity(0.56).ignoresSafeArea()
+            }
             InboxKeyMonitor(matching: .flagsChanged) { event in
                 optionHeld = event.modifierFlags.contains(.option)
                 return false
@@ -189,7 +260,7 @@ struct Sidebar: View {
                     destination(.workspace, "doc.text")
                     destination(.people, "person.2")
                 } label: {
-                    Text(m.route.page.rawValue).font(.system(size: 19, weight: .bold))
+                    Text(m.route.page.rawValue).font(.system(size: m.route.page == .inbox ? 21 : 19, weight: .bold))
                 }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
                     .help("Mailboxes").accessibilityLabel("Mailboxes, " + m.route.page.rawValue)
                 Spacer(minLength: 4)
@@ -206,7 +277,8 @@ struct Sidebar: View {
                     }.buttonStyle(.plain).foregroundStyle(Color.accentColor).accessibilityLabel("Back to Inbox")
                 }
             }
-        }.frame(height: 30).padding(.leading, 19).padding(.trailing, 15).padding(.top, 3).padding(.bottom, 8)
+        }.frame(height: 30).padding(.leading, 19).padding(.trailing, 15)
+            .padding(.top, m.route.page == .inbox ? 13 : 3).padding(.bottom, m.route.page == .inbox ? 13 : 8)
     }
 
     private func destination(_ page: Page, _ symbol: String) -> some View {
@@ -314,6 +386,7 @@ struct Sidebar: View {
 private struct InboxScopePicker: View {
     @Binding var selection: InboxScope
     @Namespace private var positions
+    @GestureState private var dragging: InboxScope?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -328,12 +401,20 @@ private struct InboxScopePicker: View {
             }
         }
         .background {
-            Capsule().fill(.white.opacity(scheme == .light ? 0.42 : 0.09))
-                .glassEffect(.regular, in: .capsule)
+            Capsule().fill(.white.opacity(scheme == .light ? 1 : 0.2))
+                .shadow(color: .black.opacity(0.15), radius: 1.6, y: 0.8)
                 .overlay { if contrast == .increased { Capsule().strokeBorder(.primary) } }
-                .matchedGeometryEffect(id: selection, in: positions, isSource: false)
+                .matchedGeometryEffect(id: dragging ?? selection, in: positions, isSource: false)
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: selection)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: dragging ?? selection)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 3)
+                .updating($dragging) { value, state, _ in state = scope(at: value.location.x) }
+                .onEnded { value in
+                    let target = scope(at: value.location.x)
+                    if target != selection { selection = target }
+                }
+        )
         .padding(2).background(.primary.opacity(0.07), in: .capsule)
         .fixedSize()
         .onKeyPress(keys: [.leftArrow, .rightArrow]) { key in
@@ -350,22 +431,22 @@ private struct InboxScopePicker: View {
         }
     }
 
+    private let priorityWidth: CGFloat = 71
+    private let allWidth: CGFloat = 53
+
+    private func scope(at x: CGFloat) -> InboxScope {
+        let leading = direction == .leftToRight ? x < priorityWidth : x >= allWidth
+        return leading ? .priority : .all
+    }
+
     private func tab(_ scope: InboxScope) -> some View {
-        let selected = selection == scope
-        let tint: Color = scope == .priority ? .orange : .accentColor
+        let selected = (dragging ?? selection) == scope
         return Button {
-            if !selected { selection = scope }
+            if selection != scope { selection = scope }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: scope == .priority ? "sun.horizon" : "tray.full")
-                    .symbolVariant(selected ? .fill : .none)
-                    .foregroundStyle(selected ? tint : .primary)
-                    .frame(width: 16)
-                Text(scope.rawValue)
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .opacity(selected || hovered == scope || contrast == .increased ? 1 : 0.7)
-            .padding(.horizontal, 12).frame(height: 26).contentShape(.rect)
+            Text(scope.rawValue)
+                .font(.system(size: 13.5, weight: .medium))
+                .frame(width: scope == .priority ? priorityWidth : allWidth, height: 25).contentShape(.rect)
         }
         .buttonStyle(.plain)
         .focused($focused, equals: scope)

@@ -199,27 +199,60 @@ private actor Generator {
     failing.clear()
 }
 
-@MainActor private func subtitle(
+@MainActor private func sidebarRow(
     _ item: Item, in model: Model, layout: ConversationLayout = .sender, showPreviews: Bool = true
-) -> String {
+) -> ConversationRow {
     ConversationRow(
         avatarsOnly: false, m: model, item: item, last: model.conversations.latest(in: item),
         layout: layout, showPreviews: showPreviews
-    ).subtitle
+    )
 }
 
 @Test @MainActor func sidebarShowsTheLatestReplyAndRespectsPreviewSettings() async {
     await withInbox { model in
         var mail = Samples.support()
-        #expect(subtitle(mail, in: model) == "Team · You: " + mail.posts[4].text)
+        let original = sidebarRow(mail, in: model)
+        #expect(original.subtitle == mail.title)
+        #expect(original.preview == "Team · You: " + mail.posts[4].text)
         mail.posts.removeLast()
         mail.posts[3].text = "I'll check\nwith finance.\n\nOn Monday, Lee wrote:\n> Please send the invoice."
-        #expect(subtitle(mail, in: model) == "I'll check with finance.")
-        #expect(subtitle(mail, in: model, layout: .subject) == "Anna Park · I'll check with finance.")
-        #expect(subtitle(mail, in: model, showPreviews: false) == mail.title)
-        #expect(subtitle(mail, in: model, layout: .subject, showPreviews: false) == mail.sender)
+        let reply = sidebarRow(mail, in: model)
+        #expect(reply.subtitle == mail.title)
+        #expect(reply.preview == "I'll check with finance.")
+        let subjectFirst = sidebarRow(mail, in: model, layout: .subject)
+        #expect(subjectFirst.subtitle == "Anna Park")
+        #expect(subjectFirst.preview == reply.preview)
+        for layout in [ConversationLayout.sender, .subject] {
+            let hidden = sidebarRow(mail, in: model, layout: layout, showPreviews: false)
+            #expect(hidden.subtitle == (layout == .sender ? mail.title : mail.sender))
+            #expect(hidden.preview == nil)
+        }
         mail.posts.removeLast()
-        #expect(subtitle(mail, in: model, layout: .compact) == "Team · Finance: " + mail.posts[2].text)
+        let compact = sidebarRow(mail, in: model, layout: .compact)
+        #expect(compact.subtitle == "Team · Finance: " + mail.posts[2].text)
+        #expect(compact.preview == nil)
+    }
+}
+
+@Test @MainActor func emptyMessagesAndSearchResultsDoNotRepeatTheSubjectAsAPreview() async {
+    await withInbox { model in
+        let empty = sidebarRow(message("empty", body: ""), in: model)
+        #expect(empty.subtitle == "Agreement")
+        #expect(empty.preview == nil)
+        var mail = Samples.support()
+        mail.posts[4].text = ""
+        #expect(sidebarRow(mail, in: model).preview == nil)
+        model.startSearch()
+        let recent = message("search", body: "Friday works.")
+        let beforeTyping = sidebarRow(recent, in: model)
+        #expect(beforeTyping.subtitle == recent.preview)
+        #expect(beforeTyping.preview == nil)
+        #expect(sidebarRow(recent, in: model, layout: .subject).subtitle == "Lee · Friday works.")
+        #expect(sidebarRow(recent, in: model, showPreviews: false).subtitle == recent.title)
+        model.route.query = "Agreement"
+        let match = sidebarRow(recent, in: model)
+        #expect(match.subtitle == "Agreement")
+        #expect(match.preview == nil)
     }
 }
 
@@ -241,23 +274,23 @@ private actor Generator {
     let backfill = message("historical")
     model.merge([incoming, backfill], arrivals: [incoming.id], initial: true)
     let arrived = try #require(model.lookup(incoming.id))
-    #expect(subtitle(arrived, in: model) == incoming.preview)
+    #expect(sidebarRow(arrived, in: model).preview == incoming.preview)
     #expect(availabilityChecks == 0)
     let request = try #require(input(incoming))
     let job = queue.request(request)
     try await waitFor { job.state == .ready(sampleDigest) }
     #expect(await generator.requests == [request.text])
-    #expect(subtitle(arrived, in: model) == incoming.preview)
+    #expect(sidebarRow(arrived, in: model).preview == incoming.preview)
     #expect(model.lookup(incoming.id)?.markdown == incoming.markdown)
     var updated = incoming
     updated.posts.append(Post("Lee", "Friday works.", id: "reply"))
     updated.revision = "reply"
     model.merge([updated])
     let latest = try #require(model.lookup(incoming.id))
-    #expect(subtitle(latest, in: model) == "Friday works.")
+    #expect(sidebarRow(latest, in: model).preview == "Friday works.")
     model.automaticSummaries = false
     #expect(job.state == .cancelled)
-    #expect(subtitle(latest, in: model) == "Friday works.")
+    #expect(sidebarRow(latest, in: model).preview == "Friday works.")
     model.save()
     let unavailable = SummaryQueue(available: { false }, generate: { await generator.generate($0) })
     let reopened = Model(folder: folder, summaries: unavailable)

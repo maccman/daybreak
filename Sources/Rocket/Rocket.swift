@@ -164,17 +164,8 @@ struct RootView: View {
                 .toolbar {
                     if !compact { ToolbarSpacer(.flexible, placement: .primaryAction) }
                     ToolbarItem(placement: .primaryAction) {
-                        let name = compact ? "Expand Sidebar" : "Show Avatars Only"
-                        Button(name, systemImage: "sidebar.left", action: flipSidebar)
-                            .help(name + "  " + Shortcut.toggleSidebar.label)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        ViewOptionsMenu(m: model)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("New Message", systemImage: "square.and.pencil") { model.compose() }
-                            .help("New message  " + Shortcut.newMessage.label)
-                    }
+                        SidebarToolbar(m: model, compact: compact, toggle: flipSidebar)
+                    }.sharedBackgroundVisibility(.hidden)
                 }
         } detail: {
             HStack(spacing: 0) {
