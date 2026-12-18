@@ -12,7 +12,7 @@ In **People**, add a colleague or agent, verify the exact email address and sele
 
 Conversations open at the bottom with the latest message above the composer. Scroll up to the **New messages** divider to see where unread messages start. If another message arrives while you’re reading further up, Daybreak keeps your place. Use the new-message button to catch up. When you search for a sender’s email address, Daybreak takes you to their last matching message.
 
-Each email starts with the sender, recipients and time. Daybreak highlights changes to the audience. Click the recipient names to check the full addresses and access private tracking. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Hover over the reply arrow beside the timestamp to see the recipient’s name.
+Each email starts with the sender, recipients and time. Daybreak highlights changes to the audience. Click the recipient names to check the full addresses. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Hover over the reply arrow beside the timestamp to see the recipient’s name.
 
 After a group exchange, a colleague on your work domain may reply or forward a note just to you. Daybreak highlights that email in green and labels it **Direct to you** when Gmail authenticates the sender and your mailbox is the only visible recipient. Click the label to check the addresses. Normal email reply rules still apply. Only approved teammates can participate in a locked **Team only** discussion.
 
@@ -74,10 +74,6 @@ Each teammate sees only the emails their own account received or sent. A teammat
 
 With teammates selected and a blank team composer, **I’ll reply** fills in a short team note. Send it through the usual team flow. Daybreak displays the latest volunteer until the next customer exchange. Only recognized team messages count. This indication is advisory and can arrive late. If a new team message arrives during the countdown, Daybreak stops the customer reply and keeps the draft even if the recipients stayed the same.
 
-## Follow-ups
+## Shared requests
 
-Open **Go → Follow-ups** (⌘6). **Your turn** includes requests for you and answers ready for review. **Waiting on others** includes requests you sent. Both sections show [AI suggestions](TRIAGE.md) alongside explicit requests. Search the list by subject, person or request.
-
-For an ordinary conversation, use **••• → Follow-up** to add it or change sides. Choose **Done** to clear a suggestion without archiving. A new message replaces the previous suggestion or correction. Daybreak can add the thread again after review.
-
-Explicit [requests](REQUESTS.md) keep their owners and due dates when you archive a conversation. The **History** tab shows resolved and cancelled requests.
+Expand [requests](REQUESTS.md) at the top of the conversation to see owners, due dates, replies and outcomes. Archiving leaves these details in the thread.

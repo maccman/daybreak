@@ -65,11 +65,11 @@ extension Item {
         return (mailRoute == .correspondence ? 4 : 3) + freshness
     }
 
-    /// A view over the inbox, never a move. Explicit FYIs stay in All and Following.
+    /// A view over the inbox, never a move. Explicit FYIs stay in All.
     package func isPriority(at now: Date, team: Set<String> = []) -> Bool {
         guard inInbox else { return false }
         if pinned == true { return true }
-        if isNotification, reportAttention == .fyi, bucket == .seeing { return keepInPriority }
+        if isNotification, reportAttention == .fyi, bucket == .inbox { return keepInPriority }
         guard source == .gmail, !sample else { return true }
         if let priorityOverride { return priorityOverride }
         if userPriority { return true }

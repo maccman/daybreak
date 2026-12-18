@@ -258,7 +258,7 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         m.showMailboxPage(.hidden)
         m.selection = row.id
         m.press("i")
-        #expect(m.lookup(row.id)?.bucket == .seeing)
+        #expect(m.lookup(row.id)?.bucket == .inbox)
         m.db.items = []
         #expect(!m.press("e"))
     }
@@ -288,7 +288,7 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
     }
 }
 
-@Test @MainActor func forwardAndFollowUpKeysRespectTheOriginalMailboxAndPrivateMessages() async throws {
+@Test @MainActor func forwardAndReplyKeysRespectTheOriginalMailboxAndPrivateMessages() async throws {
     try await withInbox { m in
         var mail = Samples.support()
         let account = try #require(mail.mailAccount)
@@ -303,14 +303,8 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         m.db.items = [mail]
         m.chooseScope(.all)
         m.selection = mail.id
-        m.press("y")
-        #expect(m.lookup(mail.id)?.conversationFollowUp == .yourTurn)
-        m.press("w")
-        #expect(m.lookup(mail.id)?.conversationFollowUp == .waiting)
-        m.press("d")
-        #expect(m.lookup(mail.id)?.conversationFollowUp == nil)
-        m.press("z")
-        #expect(m.lookup(mail.id)?.conversationFollowUp == .waiting)
+        for key in ["y", "w", "d"] { #expect(!m.press(key)) }
+        #expect(m.lookup(mail.id) == mail)
         m.press("v")
         #expect(m.composing?.thread == "test" && m.composing?.from == account)
         #expect(!m.press("e"))
@@ -607,18 +601,14 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
 @Test @MainActor func commandZRestoresOnlyTheEditedFieldsAndIgnoresResetSamples() async throws {
     try await withInbox { m in
         let first = try #require(m.rows.first)
-        let ask = Ask(owner: "me@example.org", title: "Check totals")
         m.edit(first.id) {
             $0.draft = "A draft"
             $0.draftedBy = "Test"
-            $0.privateAsks = ["request": [ask]]
-            $0.linkedResponses = ["response": ask.id]
             $0.tags = ["Red", "Blue"]
         }
         let before = try #require(m.lookup(first.id))
         m.discardReply(before)
         m.setDocument(before, to: "Document")
-        m.stopTracking(ask.id, in: before)
         m.change(before, \.tags, to: ["Red"], notice: "Tag removed")
         let rule = Rule(before.source, phrase: "Total", bucket: .needs)
         m.addRule(rule)
@@ -626,9 +616,6 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         #expect(!m.db.rules.contains(rule))
         #expect(m.press("z", flags: .command))
         #expect(m.lookup(first.id)?.tags == before.tags)
-        #expect(m.press("z", flags: .command))
-        #expect(m.lookup(first.id)?.linkedResponses == before.linkedResponses)
-        #expect(m.lookup(first.id)?.privateAsks == before.privateAsks)
         #expect(m.lookup(first.id)?.document == "Document")
         #expect(m.press("z", flags: .command))
         #expect(m.press("z", flags: .command))
@@ -674,25 +661,6 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         for _ in 0..<29 { #expect(m.press("z", flags: .command)) }
         #expect(!m.press("z", flags: .command))
         #expect(m.lookup(first.id)?.pinned != first.pinned)
-    }
-}
-
-@Test @MainActor func commandZRestoresFollowUpsAndKeepsLaterEdits() async throws {
-    try await withInbox { m in
-        var item = Samples.support()
-        item.destination = .gmail(thread: "invoice", to: "anna@pine.example", messageID: "1", subject: item.title)
-        m.db.items = [item]
-        m.setFollowUp(item, to: .waiting)
-        m.showMailboxPage(.followUps)
-        m.open(item.id)
-        let waiting = try #require(m.item)
-        m.dismissFollowUp(waiting)
-        m.edit(item.id) { $0.document = "New document" }
-        #expect(m.press("z", flags: .command))
-        #expect(m.item?.conversationFollowUp == .waiting && m.item?.document == "New document")
-        #expect(m.press("z", flags: .command))
-        #expect(m.lookup(item.id)?.manualFollowUp == item.manualFollowUp)
-        #expect(m.lookup(item.id)?.document == "New document")
     }
 }
 

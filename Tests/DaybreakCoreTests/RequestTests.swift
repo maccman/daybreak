@@ -78,7 +78,7 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     #expect(start.body.contains("finance@example.org — Model the runway impact · Due 2027-01-08"))
     #expect(start.body.contains("marketing@example.org — Propose an allocation"))
     let incoming = try mailbox([start], user: cmo)
-    #expect(incoming.directAsk)
+    #expect(incoming.requestRouting == .assigned)
     #expect(incoming.requests.count == 2)
     var db = Inbox()
     db.merge([incoming])
@@ -108,7 +108,7 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     #expect(sender.requests.map(\.outcome) == peer.requests.map(\.outcome))
     #expect(sender.id != peer.id)
     #expect(peer.requests.allSatisfy { !$0.outgoing })
-    #expect(!peer.directAsk)
+    #expect(peer.requestRouting != .assigned)
 }
 
 @Test func rejectForgedResolutionAndMalformedMetadata() throws {
@@ -157,48 +157,6 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     start.record.asks[0].owner = cfo
     start.record.asks[0].due = "2026-02-30"
     #expect(throws: Problem.self) { try start.prepared(people: [], account: alex) }
-}
-
-@Test func privateTrackingSurvivesRefreshWithoutChangingTheWire() throws {
-    let start = try budget()
-    let first = try mailbox([start], strip: [0])
-    var db = Inbox()
-    db.merge([first])
-    let post = first.posts[0]
-    #expect(first.localOwners(for: post) == [cfo, cmo])
-    let ask = Ask(owner: cfo, title: "Private projection")
-    try db.items[0].track(ask, postID: post.id)
-    #expect(db.items[0].localOwners(for: post) == [cmo])
-    #expect(throws: Problem.self) { try db.items[0].track(ask, postID: post.id) }
-    #expect(throws: Problem.self) {
-        try db.items[0].track(Ask(owner: "other@example.org", title: "Unrelated"), postID: post.id)
-    }
-    let next = try reply(cfo, start, "Here is the model")
-    db.merge([try mailbox([start, next], strip: [0, 1])])
-    let restored = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
-    let item = restored.items[0]
-    #expect(item.requests[0].privateOnly && item.requests[0].status == .review)
-    #expect(item.searchText.contains("Private projection"))
-    #expect(!item.posts[0].text.contains("Private projection"))
-    #expect(throws: Problem.self) { try publish(.resolve, 0, item, "Private update") }
-    #expect(throws: Problem.self) { try publish(.followUp, 0, item, "Private update") }
-    db.items[0].stopTracking(ask.id)
-    #expect(db.items[0].requests.isEmpty)
-    #expect(db.items[0].posts == item.posts)
-}
-
-@Test func privateIncomingRequestStaysPrivate() throws {
-    let start = try budget()
-    var item = try mailbox([start], user: cmo, strip: [0])
-    #expect(item.localOwners(for: item.posts[0]) == [cmo])
-    let ask = Ask(owner: cmo, title: "Plan next month")
-    try item.track(ask, postID: item.posts[0].id)
-    #expect(item.directAsk)
-    #expect(throws: Problem.self) { try publish(.answer, 0, item, "Private", from: cmo) }
-    let shared = try mailbox([start], user: cmo)
-    #expect(shared.localOwners(for: shared.posts[0]).isEmpty)
-    item.stopTracking(ask.id)
-    #expect(!item.directAsk && item.requests.isEmpty)
 }
 
 @Test func classificationCannotDemoteAnAssignedRequest() throws {
@@ -272,13 +230,13 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     observerInbox.preferences.selectTriage(.api)
     observerInbox.preferences.triageSources = [.gmail]
     observerInbox.merge([try mailbox([start], user: observer)])
-    #expect(observerInbox.items[0].bucket == .seeing)
+    #expect(observerInbox.items[0].bucket == .inbox)
     #expect(observerInbox.items[0].requests.allSatisfy { !$0.outgoing })
     #expect(observerInbox.candidate(observerInbox.items[0]) == nil)
     let input = try #require(DecisionInput(observerInbox.items[0], rules: [], preferences: observerInbox.preferences))
     let urgent = InboxDecision(attention: .urgent, category: .task, confidence: 1, categoryConfidence: 1)
     #expect(observerInbox.apply(urgent, for: input) == false)
-    #expect(observerInbox.items[0].bucket == .seeing)
+    #expect(observerInbox.items[0].bucket == .inbox)
     let finance = try reply(cfo, start, "The estimate is ready.")
     var requester = Inbox()
     requester.merge([try mailbox([start, finance])])
@@ -286,7 +244,7 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     let decision = try publish(.resolve, 0, requester.items[0], "Proceed with planning.")
     #expect(decision.cc == observer)
     observerInbox.merge([try mailbox([start, decision], user: observer)])
-    #expect(observerInbox.items[0].bucket == .seeing)
+    #expect(observerInbox.items[0].bucket == .inbox)
     #expect(observerInbox.items[0].requests[0].status == .resolved)
     #expect(observerInbox.items[0].posts.count == 2)
     var marketing = Inbox()
@@ -294,7 +252,7 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     #expect(marketing.items[0].bucket == .needs)
 }
 
-@Test func sampleRequestBoardUsesOnlySyntheticMail() throws {
+@Test func sampleRequestUsesOnlySyntheticMail() throws {
     let example = try #require(Samples.make().first { !$0.requests.isEmpty })
     #expect(example.sample)
     #expect(example.requests.map(\.status) == [.review, .waiting])

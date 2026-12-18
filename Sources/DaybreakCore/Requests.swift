@@ -32,7 +32,9 @@ package struct Ask: Codable, Equatable, Identifiable, Sendable {
 }
 
 package enum RequestAction: String, Codable, Sendable {
-    case answer, followUp, resolve, cancel
+    case answer, resolve, cancel
+    // Previously sent updates and saved drafts must still decode with their original footer.
+    case followUp
     package var label: String {
         switch self {
         case .answer: "Answer"
@@ -95,7 +97,6 @@ package struct TrackedRequest: Identifiable, Equatable, Sendable {
     package let requester: String
     package let outgoing: Bool
     package let origin: Envelope
-    package var privateOnly = false
     package var status: Status = .waiting
     package var response: Post?
     package var outcome: String?
@@ -117,24 +118,17 @@ extension Post {
 extension Item {
     /// The mailbox is the log. Rebuilding projections never changes personal state.
     package var requests: [TrackedRequest] {
-        guard source == .gmail, privateAsks?.isEmpty == false || posts.contains(where: { $0.mail?.record != nil })
+        guard source == .gmail, posts.contains(where: { $0.mail?.record != nil })
         else { return [] }
         var rows = [TrackedRequest]()
         for post in posts {
             guard let mail = post.mail, !mail.from.isEmpty else { continue }
-            if mail.record == nil {
-                for ask in privateAsks?[post.id] ?? [] {
-                    rows.append(
-                        TrackedRequest(
-                            ask: ask, requester: mail.from, outgoing: post.mine, origin: mail, privateOnly: true))
-                }
-            }
             if let record = mail.record {
                 for ask in record.asks where !rows.contains(where: { $0.id == ask.id }) && ask.owner != mail.from {
                     rows.append(TrackedRequest(ask: ask, requester: mail.from, outgoing: post.mine, origin: mail))
                 }
                 guard let change = record.update,
-                    let i = rows.firstIndex(where: { $0.ask == change.ask && $0.open && !$0.privateOnly }),
+                    let i = rows.firstIndex(where: { $0.ask == change.ask && $0.open }),
                     mail.references.contains(rows[i].origin.messageID)
                 else { continue }
                 if change.action == .answer {
@@ -173,40 +167,8 @@ extension Item {
         }
         return rows
     }
-    package func localOwners(for post: Post) -> [String] {
-        guard source == .gmail, !sample, let account = mailAccount, let mail = post.mail,
-            !mail.from.isEmpty, mail.record == nil, post.mine == (mail.from == account)
-        else { return [] }
-        let targets = post.mine ? mail.to.filter { $0 != account } : [account]
-        return targets.filter { target in !(privateAsks?[post.id] ?? []).contains { $0.owner == target } }
-    }
 
-    package mutating func track(_ ask: Ask, postID: String) throws {
-        guard ask.valid, let post = posts.first(where: { $0.id == postID }),
-            localOwners(for: post).contains(ask.owner)
-        else {
-            throw Problem("Choose a valid owner and give the request a short title.")
-        }
-        var tracked = privateAsks ?? [:]
-        tracked[postID, default: []].append(ask)
-        privateAsks = tracked
-        if !post.mine && bucket != .later {
-            bucket = .needs
-            priority = 4
-            reason = "Tracking on this Mac"
-        }
-    }
-
-    package mutating func stopTracking(_ id: UUID) {
-        privateAsks = privateAsks?.compactMapValues { values in
-            let remaining = values.filter { $0.id != id }
-            return remaining.isEmpty ? nil : remaining
-        }
-        linkedResponses = linkedResponses?.filter { $0.value != id }
-        if reason == "Tracking on this Mac" && !directAsk { reason = Triage.moved }
-    }
-
-    enum RequestRouting { case assigned, review, following }
+    enum RequestRouting { case assigned, review, informational }
     var requestRouting: RequestRouting? {
         guard let account = mailAccount, !account.isEmpty, let last = posts.last else { return nil }
         let rows = requests
@@ -219,12 +181,11 @@ extension Item {
         if !record.asks.isEmpty && !record.asks.contains(where: { $0.owner == account })
             && rows.contains(where: { $0.origin.messageID == mail.messageID })
         {
-            return .following
+            return .informational
         }
-        if rows.contains(where: { !$0.open && $0.event?.id == last.id }) { return .following }
+        if rows.contains(where: { !$0.open && $0.event?.id == last.id }) { return .informational }
         return nil
     }
-    package var directAsk: Bool { requestRouting == .assigned }
 }
 
 extension MailDraft {
@@ -259,8 +220,8 @@ extension MailDraft {
 
     package init(action: RequestAction, request: TrackedRequest, item: Item, from: String) throws {
         try self.init(reply: item, from: from, all: false)
-        guard request.open, !request.privateOnly,
-            item.requests.contains(where: { $0.id == request.id && $0.open && !$0.privateOnly }),
+        guard request.open,
+            item.requests.contains(where: { $0.id == request.id && $0.open }),
             action == .answer ? request.ask.owner == from : request.outgoing && request.requester == from,
             Self.validID(request.origin.messageID)
         else { throw Problem("This account can’t update that request.") }

@@ -19,7 +19,7 @@ private func notice(
         id: "gmail:\(account):\(id)", source: .gmail, sender: post.author, title: title, posts: [post],
         destination: .gmail(thread: "\(id)", to: sender, messageID: post.id, subject: title), revision: post.id)
     item.mailAccount = account
-    item.bucket = .seeing
+    item.bucket = .inbox
     item.priority = 2
     item.mailSignals = MailSignals(request: 0, response: 0, priority: score, kind: kind, kindConfidence: 1)
     return item
@@ -209,7 +209,7 @@ private func notice(
             request: 0.91, response: 0.02, automated: 0.95, important: 0.6, priority: 0.7,
             kind: .update, kindConfidence: 0.9)
         item.initialGmailImport = true
-        item.bucket = id == 4 ? .needs : .seeing
+        item.bucket = id == 4 ? .needs : .inbox
         return item
     }
     for i in 0..<3 {

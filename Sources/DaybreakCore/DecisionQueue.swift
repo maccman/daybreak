@@ -189,10 +189,6 @@ import Observation
         startAvailable()
     }
 
-    package func cancelSentMail() {
-        cancelMatching { $0.sent }
-    }
-
     package func cancel(source: Source? = nil, account: String? = nil) {
         func matches(_ input: DecisionInput) -> Bool {
             (source == nil || source == (input.source.agent ? .local : input.source))

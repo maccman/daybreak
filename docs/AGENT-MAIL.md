@@ -22,7 +22,7 @@ For scheduled jobs that only need to leave a note on your own Mac, use [daybreak
 ## Pilot checklist
 
 - Open one conversation from the sender’s mailbox, an owner’s mailbox and an observer’s mailbox. Confirm that someone copied for information can see the eventual decision without receiving a private reply.
-- Reply once from a regular mail client and once from the agent mailbox. Check that only the corresponding owner moves into review. Try a follow-up and cancellation.
-- Archive or snooze the thread on one Mac. Verify that no email is generated. Look up the final outcome in **Go → Follow-ups → History** from a second account that received it.
-- Test a mail route that removes custom headers. The visible message should remain useful. Use **••• → Follow-up** to keep the conversation on your list.
-- Count missed requests, follow-up pings and incorrect suggestions for two weeks. Review with participants before expanding access. Keep urgent incident escalation separate.
+- Reply once from a regular mail client and once from the agent mailbox. Check that only the corresponding owner moves into review. Try cancelling a request.
+- Archive or snooze the thread on one Mac. Verify that no email is generated. Look up the final outcome in the original conversation from a second account that received it.
+- Test a mail route that removes custom headers. The visible message should remain useful. Use **Pin to Priority** to keep the conversation in view.
+- Count missed requests, reminders and incorrect suggestions for two weeks. Review with participants before expanding access. Keep urgent incident escalation separate.

@@ -183,7 +183,7 @@ struct ConversationFilterMenu: View {
             if m.route.page == .inbox { Toggle("Agent reports only", isOn: $m.route.filters.reportsOnly) }
             Divider()
         }
-        if !m.route.page.isMailSection && m.route.page != .followUps {
+        if !m.route.page.isMailSection {
             Picker(
                 "Source",
                 selection: Binding(
@@ -219,7 +219,7 @@ struct ConversationFilterMenu: View {
 
 extension Item {
     var ruleBuckets: [Bucket] {
-        source == .gmail ? [.needs, .seeing, .promotions, .hidden] : [.needs, .seeing, .hidden]
+        source == .gmail ? [.needs, .inbox, .promotions, .hidden] : [.needs, .inbox, .hidden]
     }
 }
 
@@ -227,16 +227,16 @@ struct MoveOptions: View {
     var m: Model
     let item: Item
     var body: some View {
-        if m.route.page.isMailSection && item.bucket == .seeing {
-            Button("Move to Inbox") { m.move(item, to: .seeing) }
+        if m.route.page.isMailSection && item.bucket == .inbox {
+            Button("Move to Inbox") { m.move(item, to: .inbox) }
         }
         ForEach(
             Bucket.allCases.filter {
-                $0 != item.bucket && $0 != .later
+                $0 != item.bucket && $0 != .later && ($0 != .inbox || !item.inInbox || m.route.page.isMailSection)
                     && ($0 != .promotions || (item.source == .gmail && m.route.page != .promotions))
             }, id: \.self
         ) { bucket in
-            Button(item.bucket.isFiltered && bucket == .seeing ? "Move to Inbox" : "Move to \(bucket.label)") {
+            Button("Move to \(bucket.label)") {
                 m.move(item, to: bucket)
             }
         }

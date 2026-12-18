@@ -224,9 +224,7 @@ struct AccountSheet: View {
                         let provider = preferences.triage.cloudRecipient
                     {
                         Text(
-                            preferences.reviewSentMail
-                                ? "Mail will appear in the same inbox. For triage, \(provider) will receive excerpts of new incoming and sent mail from this account."
-                                : "Mail will appear in the same inbox. For triage, \(provider) will receive excerpts of new incoming mail from this account."
+                            "Mail will appear in the same inbox. For triage, \(provider) will receive excerpts of new incoming mail from this account."
                         )
                         .fixedSize(horizontal: false, vertical: true)
                     } else {
@@ -492,11 +490,6 @@ struct KeysView: View {
                             ("Snooze until 9 AM tomorrow", "L"), ("Pick a snooze date and time", "⇧L"),
                             ("Hide", "H"), ("Move to Inbox", "I"),
                         ])
-                    section(
-                        "Follow-ups",
-                        [
-                            ("Your turn", "Y"), ("Waiting on others", "W"), ("Done", "D"),
-                        ])
                 }
                 Divider()
                 VStack(spacing: 18) {
@@ -533,7 +526,7 @@ struct KeysView: View {
                         [
                             ("Priority / All", "⌘1 / ⌘2"), ("Archive", "⌘3"),
                             ("Connections", "⌘4"), (Page.workspace.rawValue, "⌘5"),
-                            ("Follow-ups", "⌘6"), ("Newsletters / Updates", "⌘7 / ⌘8"), ("Promotions", "⌘9"),
+                            ("Newsletters / Updates", "⌘7 / ⌘8"), ("Promotions", "⌘9"),
                         ])
                 }
             }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)

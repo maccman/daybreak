@@ -124,12 +124,4 @@ extension Model {
         }
         notify("Reply discarded", undo: undo)
     }
-
-    func stopTracking(_ id: UUID, in item: Item) {
-        guard let current = visibleItem(item.id), current.revision == item.revision,
-            current.privateAsks?.values.contains(where: { $0.contains { $0.id == id } }) == true
-        else { return }
-        let undo = undoableEdit(current, fields: \.privateAsks, \.linkedResponses, \.reason) { $0.stopTracking(id) }
-        notify("Stopped tracking on this Mac", undo: undo)
-    }
 }

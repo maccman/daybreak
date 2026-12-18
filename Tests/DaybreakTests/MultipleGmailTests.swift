@@ -446,7 +446,7 @@ private final class FakeGmail: Sendable {
         await model.runSearch()
         #expect(Set(model.rows.compactMap(\.mailAccount)) == Set([home, work]))
         model.closeSearch()
-        model.showMailboxPage(.followUps)
+        model.showMailboxPage(.updates)
         #expect(model.route.filters.mailAccount == work)
         model.showMailboxPage(.inbox)
         #expect(model.route.filters.mailAccount == work && model.inboxScope == .priority)
@@ -611,11 +611,9 @@ private final class FakeGmail: Sendable {
     }
     m.db.preferences.selectTriage(.api)
     m.db.preferences.triageSources = [.gmail, .local]
-    m.db.preferences.reviewSentMail = true
     try await m.connect(.gmail, credential: Credential(token: home))
     try await waitForSync(m)
     #expect(m.db.preferences.triageSources == [.local])
-    #expect(!m.db.preferences.reviewSentMail)
     m.db.preferences.triageSources = [.gmail, .local]
     try await m.connect(.gmail, credential: Credential(token: work))
     try await waitForSync(m)
@@ -623,6 +621,9 @@ private final class FakeGmail: Sendable {
     #expect(m.db.mcpAccounts.isEmpty)
     let added = try #require(m.db.items.first { $0.mailAccount == work })
     #expect(m.db.candidate(added) != nil)
-    #expect(!m.db.preferences.reviewSentMail)
+    var sent = added
+    sent.posts.append(Post("You", "Can you confirm?", mine: true))
+    sent.revision = try #require(sent.posts.last?.id)
+    #expect(m.db.candidate(sent) == nil)
     #expect(m.decisions.count == 0)
 }

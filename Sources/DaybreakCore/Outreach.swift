@@ -30,7 +30,7 @@ extension Item {
             lastReadPostID != posts.last?.id,
             mail.teamReference == nil, mail.record == nil, mail.hasPasscodeHeader != true,
             reason != Triage.moved, !reason.hasPrefix("Your rule for "),
-            reason != "Team reply", reason != "Snooze ended", ignoredSuggestion != revision,
+            reason != "Team reply", reason != "Snooze ended",
             mailSignals?.possibleAnswer != true, requestRouting == nil
         else { return false }
         return true
@@ -40,7 +40,6 @@ extension Item {
         bucket = .promotions
         priority = 1
         reason = Triage.coldOutreach
-        followUpRevision = nil
     }
 }
 

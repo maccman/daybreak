@@ -53,7 +53,7 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     var read = try event("2", agent: "Pipeline")
     read.unread = false
     var update = try event("3", agent: "QA")
-    update.bucket = .seeing
+    update.bucket = .inbox
     inbox.items = [blocker, read, update] + Samples.make()
     var filters = InboxFilters()
     filters.reportsOnly = true
@@ -147,9 +147,8 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     db = try store.load()
     let info = try #require(db.items.first)
     #expect(info.reportAttention == .fyi && info.priority == 2)
-    #expect(info.bucket == .seeing && info.inInbox && !info.isPriority(at: .now))
+    #expect(info.bucket == .inbox && info.inInbox && !info.isPriority(at: .now))
     #expect(info.unread && db.candidate(info) == nil)
-    #expect(!info.awaitingMe && info.followUps.isEmpty)
     let action = try AgentNotice.parse(args + ["--id", "2", "--attention", "action", "Ship?", "Review QA."]) { Data() }
     db.receive([try action.item()])
     #expect(db.items.count == 1 && db.items[0].posts.count == 2)
@@ -163,7 +162,7 @@ private func event(_ id: String, agent: String = "Checks", title: String = "Read
     let later = try AgentNotice.parse(args + ["--id", "4", "--attention", "fyi", "Done", "Shipped."]) { Data() }
     db.receive([try later.item()])
     #expect(!db.isCurrent(input))
-    #expect(db.items[0].bucket == .seeing && db.items[0].posts.count == 4)
+    #expect(db.items[0].bucket == .inbox && db.items[0].posts.count == 4)
 }
 
 @Test func explicitAttentionHonorsLocalOverridesAndNewerEvents() throws {

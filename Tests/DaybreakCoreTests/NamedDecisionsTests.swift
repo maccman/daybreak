@@ -156,7 +156,6 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
                 kindConfidence: 0.95))
     #expect(db.apply(result, for: candidate) == true)
     #expect(db.items[0].bucket == .needs && db.items[0].reason == "Gemini · Action needed")
-    #expect(db.items[0].followUpRevision == db.items[0].revision)
     let incomplete = Decisions(transport: Transport { _ in Data(report.utf8) })
     await #expect(throws: DecisionError.invalid) {
         try await incomplete.classify(candidate, credential: .key("synthetic"))
@@ -164,7 +163,7 @@ func namedProviderConsentIsSeparateAcrossSwitchesAndDowngrades(_ engine: TriageE
 }
 
 @Test(arguments: [TriageEngine.gemini, .geminiOAuth])
-func geminiStrongRequestsReachFollowUpsDespiteSplitAttention(_ engine: TriageEngine) throws {
+func geminiStrongRequestsRetainActionLabelsDespiteSplitAttention(_ engine: TriageEngine) throws {
     for (attention, confidence, priority) in [(InboxDecision.Attention.action, 0.49, 3), (.urgent, 0.79, 4)] {
         var db = namedInbox(engine)
         db.items[0].initialGmailImport = true
@@ -175,7 +174,7 @@ func geminiStrongRequestsReachFollowUpsDespiteSplitAttention(_ engine: TriageEng
         #expect(db.apply(decision, for: input) == true)
         let item = db.items[0]
         #expect(item.bucket == .needs && item.priority == priority)
-        #expect(item.awaitingMe && !item.isPriority(at: .now))
+        #expect(!item.isPriority(at: .now))
         #expect(item.decision == decision)
     }
 }
@@ -194,7 +193,7 @@ func geminiStrongRequestsReachFollowUpsDespiteSplitAttention(_ engine: TriageEng
             signals: MailSignals(request: request, response: 0))
         #expect(db.apply(decision, for: input) == true)
         let item = db.items[0]
-        #expect(item.bucket == .seeing && !item.awaitingMe && !item.isPriority(at: .now))
+        #expect(item.bucket == .inbox && !item.isPriority(at: .now))
     }
 }
 
@@ -418,12 +417,7 @@ func namedProviderFailuresStayLocalAndIdentifyTheCorrectProvider(_ engine: Triag
     #expect(client.projectID == "test-cloud")
 }
 
-@Test func geminiOnlyAsksForPriorityOnIncomingMailAndRequiresAValidScore() throws {
-    var evidence = DecisionInput.Evidence(source: "Gmail", subject: "Review", message: "Here is the draft.")
-    evidence.sent = true
-    let body = try JSON(data: JSONEncoder().encode(NamedDecisions.Gemini(evidence)))
-    #expect(body["questions"]["priority"].value == nil)
-    #expect(body["questions"]["request"]["instructions"].text == MailSignals.sentRequestQuestion)
+@Test func geminiRequiresAValidPriorityScore() throws {
     let negative = geminiMail.replacingOccurrences(of: "\"noul\":0.88", with: "\"noul\":0.12")
     let decoded = try NamedDecisions.decode(Data(negative.utf8), mail: true, expectsPriority: true)
     #expect(decoded.signals?.priority == 0.12)
@@ -453,11 +447,10 @@ func priorityCanLeadWithAnImportedReplyWithoutAnOpenTask(_ engine: TriageEngine)
     #expect(db.apply(answer, for: reply) == true)
     #expect(db.apply(automated, for: signature) == true)
     let now = Date.now
-    #expect(db.items[0].decision == nil && !db.items[0].awaitingMe)
-    #expect(db.items[1].awaitingMe)
+    #expect(db.items[0].decision == nil)
+    #expect(db.items[1].bucket == .needs)
     #expect(db.filtered(priorityAt: now).map(\.id) == [reply.id, signature.id])
     let score = db.items[0].priorityRank(at: now)
-    db.items[0].followUpRevision = db.items[0].revision
     db.items[0].bucket = .needs
     db.items[0].priority = 4
     #expect(db.items[0].priorityRank(at: now) == score)

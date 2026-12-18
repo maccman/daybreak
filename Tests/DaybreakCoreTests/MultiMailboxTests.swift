@@ -111,7 +111,6 @@ func retiringMailboxRestrictionsDoesNotExpandSavedAccess(engine: TriageEngine) t
     let second = try old.addMailbox(Mailbox(email: "work@example.org", cursor: "2"))
     old.preferences.selectTriage(engine)
     old.preferences.triageSources = [.gmail, .local]
-    old.preferences.reviewSentMail = true
     old.preferences.mcpAccess = [first.id.key: .update, second.id.key: .update]
     old.preferences.messageHooks = [first.id.key: MessageHook(agent: .codex)]
     old.mailboxes[1].localAutomationOnly = true
@@ -123,19 +122,15 @@ func retiringMailboxRestrictionsDoesNotExpandSavedAccess(engine: TriageEngine) t
     #expect(inbox.preferences.triage == engine)
     #expect(inbox.preferences.needsGmailConsent == !engine.runsOnMac)
     #expect(inbox.preferences.triageSources == (engine.runsOnMac ? [.gmail, .local] : [.local]))
-    #expect(inbox.preferences.reviewSentMail == engine.runsOnMac)
 
-    // Renewing Gmail access cannot revive the old sent-mail or MCP permissions.
+    // Renewing Gmail triage access cannot revive the old MCP grant.
     inbox.preferences.triageSources = [.gmail, .local]
-    #expect(inbox.preferences.reviewSentMail == engine.runsOnMac)
     #expect(inbox.mcpAccounts[second.id.key] == nil)
     inbox.preferences.mcpAccess?[second.id.key] = .read
-    inbox.preferences.reviewSentMail = true
     try store.save(inbox)
     let reopened = try store.load()
     #expect(reopened.mcpAccounts[second.id.key] == .read)
     #expect(reopened.preferences.triageSources == [.gmail, .local])
-    #expect(reopened.preferences.reviewSentMail)
 }
 
 @Test func accountPickerIsSpecificToGmailOAuth() throws {

@@ -71,7 +71,6 @@ struct DaybreakApp: App {
                 Button("All") { model.chooseScope(.all) }.keyboardShortcut("2")
                 Button("Archive") { model.showMailboxPage(.archive) }.keyboardShortcut("3")
                 Divider()
-                Button("Follow-ups") { model.showMailboxPage(.followUps) }.keyboardShortcut("6")
                 Button("Newsletters") { model.showMailboxPage(.newsletters) }.keyboardShortcut("7")
                 Button("Updates") { model.showMailboxPage(.updates) }.keyboardShortcut("8")
                 Button("Promotions") { model.showMailboxPage(.promotions) }.keyboardShortcut("9")
@@ -79,7 +78,6 @@ struct DaybreakApp: App {
                 Button("Connections") { model.showSettings(.connections) }.keyboardShortcut("4")
                 Divider()
                 Button("Later") { model.showMailboxPage(.later) }
-                Button("Following") { model.showMailboxPage(.seeing) }
                 Button("Hidden") { model.showMailboxPage(.hidden) }
                 Button("People") { model.showMailboxPage(.people) }
             }
@@ -144,8 +142,6 @@ struct RootView: View {
             } else {
                 ThreadView(m: model, item: item).id(item.id)
             }
-        } else if model.route.page == .followUps {
-            FollowUpsView(m: model)
         } else if model.route.page == .people {
             PeopleView(m: model)
         } else {
@@ -206,12 +202,6 @@ struct RootView: View {
             }
             .navigationTitle("")
             .toolbar {
-                if model.route.page == .followUps && model.item != nil {
-                    ToolbarItem(placement: .navigation) {
-                        Button("Back to Follow-ups", systemImage: "chevron.left") { model.back() }
-                            .help("Back to Follow-ups  ⌘[")
-                    }
-                }
                 ToolbarItem(placement: .navigation) {
                     ReaderTitle(m: model)
                 }.sharedBackgroundVisibility(.hidden)

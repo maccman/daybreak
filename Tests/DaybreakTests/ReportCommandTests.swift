@@ -66,7 +66,7 @@ private struct CommandFixture {
     defer { model.stop() }
     try await model.testDelivery(using: delivery)
     let report = try #require(model.db.items.first { $0.isNotification })
-    #expect(report.bucket == .seeing && report.posts.count == 1)
+    #expect(report.bucket == .inbox && report.posts.count == 1)
     try fixture.installHelper("exit 0")
     await #expect(throws: Problem.self) { try await model.testDelivery(using: delivery) }
     #expect(model.lookup(report.id)?.posts.count == 1)

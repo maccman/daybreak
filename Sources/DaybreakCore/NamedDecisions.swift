@@ -9,7 +9,7 @@ enum NamedDecisions {
         private let questions: [String: Question]
 
         static func asksPriority(_ evidence: DecisionInput.Evidence) -> Bool {
-            evidence.source == Source.gmail.rawValue && !evidence.sent
+            evidence.source == Source.gmail.rawValue
         }
 
         init(_ evidence: DecisionInput.Evidence) throws {

@@ -197,7 +197,7 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
     let original = try #require(other.candidate(other.items[0]))
     let result = InboxDecision(attention: .information, category: .other, confidence: 0.93, categoryConfidence: 0.52)
     #expect(other.apply(result, for: original) == true)
-    #expect(other.items[0].bucket == .seeing && other.items[0].priority == 2)
+    #expect(other.items[0].bucket == .inbox && other.items[0].priority == 2)
     #expect(other.items[0].decision == nil)
 }
 
@@ -217,7 +217,7 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
     #expect(ids == [latest.id])
     let first = try #require(db.candidate(db.items[0]))
     #expect(db.apply(routine, for: first) == true)
-    #expect(db.items[0].priority == 1 && db.items[0].bucket == .seeing && db.unreadNotifications == 1)
+    #expect(db.items[0].priority == 1 && db.items[0].bucket == .inbox && db.unreadNotifications == 1)
     ids.removeAll()
     #expect(db.receive([early, latest], changed: &ids) == 0 && ids.isEmpty)
     db.receive([try report("3", 3)])
@@ -366,7 +366,7 @@ private actor Traffic {
     #expect(db.apply(result, for: input) == true)
     let item = db.items[0]
     #expect(item.mailSignals?.possibleRequest == true && item.mailSignals?.possibleAnswer == false)
-    #expect(item.decision == nil && item.requests.isEmpty && item.privateAsks == nil)
+    #expect(item.decision == nil && item.requests.isEmpty)
     #expect(db.drafts.isEmpty)
     var updated = mail()
     updated.revision = "later"

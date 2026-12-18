@@ -15,7 +15,7 @@ Keep the same source (`claude`, `codex` or `local`), agent label and thread key 
 
 ## Pass/fail checks
 
-When recording each check, send exactly one result per run with `--status failure` or `--status success`. By default, repeats stay in history without reopening read or archived work. A failure goes to Needs you. A recovery goes to Following. Use the actual outcome, never infer success from missing data.
+When recording each check, send exactly one result per run with `--status failure` or `--status success`. By default, repeats stay in history without reopening read or archived work. A failure goes to Needs you. A recovery appears in All with lower priority. Use the actual outcome, never infer success from missing data.
 
 Example of a failed run
 

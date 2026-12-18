@@ -30,7 +30,7 @@ package struct AgentNotice: Codable, Sendable {
         --agent NAME     Sender shown in the inbox (e.g. "Build monitor")
         --source SOURCE  claude, codex, or local (default)
         --thread KEY     Group successive runs from this agent
-        --attention TYPE fyi (Following) or action (Needs you). Omit to allow automatic triage.
+        --attention TYPE fyi (All) or action (Needs you). Omit to allow automatic triage.
         --status STATUS  success or failure for checks with --thread, instead of --attention
         --id KEY         Ignore retries of this event in that thread
 
@@ -154,12 +154,12 @@ package struct AgentNotice: Codable, Sendable {
             item.reason = "Check failed"
         case .success:
             item.priority = 1
-            item.bucket = .seeing
+            item.bucket = .inbox
             item.reason = "Check passed"
         case nil:
             if attention == .fyi {
                 item.priority = 2
-                item.bucket = .seeing
+                item.bucket = .inbox
                 item.reason = "For your information"
             } else {
                 item.priority = 3

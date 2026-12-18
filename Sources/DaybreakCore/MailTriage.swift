@@ -13,7 +13,7 @@ struct MailHints: Codable, Equatable, Sendable {
 }
 
 /// Retain the old keyword routes so existing inboxes still decode. New mail
-/// starts in Following. Only explicit requests, user rules or AI assign work.
+/// starts in the inbox. Only explicit requests, user rules or AI assign work.
 enum MailRoute: String, Codable, Sendable {
     case urgent, request, important, correspondence, bulk, question, uncertain, mixed
 
@@ -29,7 +29,7 @@ enum MailRoute: String, Codable, Sendable {
         item.knownCorrespondent = protected
         let route = classify(item, protected: protected)
         item.mailRoute = route
-        item.bucket = .seeing
+        item.bucket = .inbox
         item.priority = 2
         switch route {
         case .important: item.reason = "Starred or marked important in Gmail"
@@ -89,7 +89,7 @@ extension Item {
             if mail.hasPasscodeHeader == true { posts[i].mail?.hasPasscodeHeader = true }
         }
         if hasGmailStar && automaticallyFiltered {
-            bucket = .seeing
+            bucket = .inbox
             priority = 2
             reason = "Starred in Gmail"
         }
@@ -141,8 +141,8 @@ extension Item {
 
     // Clearing this value on a user correction invalidates any in-flight check.
     var unverifiedAppleDecision: InboxDecision? {
-        guard bucket == .needs, followUpRevision == revision, awaitingMe,
-            pinned != true, priorityOverride == nil, !hasGmailStar, manualFollowUp == nil,
+        guard source == .gmail, bucket == .needs, posts.last?.mine == false,
+            pinned != true, priorityOverride == nil, !hasGmailStar,
             let decision, decision.categorical == true, decision.actionable,
             decision.signals?.worthSeeing == true, decision.signals?.applePriorityChecked != true
         else { return nil }
@@ -174,8 +174,8 @@ extension Item {
     }
 
     var hasMailWorkInProgress: Bool {
-        manualFollowUp != nil || !draft.isEmpty || hasConversationDraft || !notes.isEmpty
-            || privateAsks?.isEmpty == false || teamTo?.isEmpty == false || linkedResponses?.isEmpty == false
+        !draft.isEmpty || hasConversationDraft || !notes.isEmpty
+            || teamTo?.isEmpty == false || linkedResponses?.isEmpty == false
             || document != nil
     }
 }

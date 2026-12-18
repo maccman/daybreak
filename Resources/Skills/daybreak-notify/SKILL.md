@@ -11,7 +11,7 @@ Use the link installed by Daybreak → Settings → Agents → Manage Skills. Ch
 
 Pick the attention level from what the person needs to do.
 
-- Use `--attention fyi` for a result with no next step. It goes to Following.
+- Use `--attention fyi` for a result with no next step. It appears in All.
 - Use `--attention action` for a review, blocker, reminder requiring action or decision. It goes to Needs you. Lead with the question and say **where to respond**. Include the recommendation, what is waiting and any known deadline.
 - Omit the flag if genuinely unsure. Optional cloud triage may receive the title and a message excerpt. Keep secrets, private correspondence and raw logs out of all reports.
 

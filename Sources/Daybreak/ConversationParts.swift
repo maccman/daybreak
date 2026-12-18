@@ -136,10 +136,7 @@ struct EmailMessage: View {
             .foregroundStyle(directWorkNote ? teamInk : color)
             .frame(minHeight: 24).contentShape(.rect)
         }.buttonStyle(.plain)
-            .help(
-                (outgoingStatus == nil ? "Email details and private tracking\n" : "Email details\n")
-                    + (mail.to + mail.cc).joined(separator: ", ")
-            )
+            .help("Email details\n" + (mail.to + mail.cc).joined(separator: ", "))
             .accessibilityLabel((changedAudience ? "Recipients changed, " : "") + label)
             .accessibilityValue(details ? "Expanded" : "Collapsed")
     }

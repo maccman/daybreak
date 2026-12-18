@@ -4,7 +4,7 @@
 
 [![Build and test](https://github.com/maccman/daybreak/actions/workflows/ci.yml/badge.svg)](https://github.com/maccman/daybreak/actions/workflows/ci.yml) [![GitHub release](https://img.shields.io/github/v/release/maccman/daybreak)](https://github.com/maccman/daybreak/releases/latest) [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Follow-ups shows what you owe people and what they owe you. Daybreak also collects notifications from GitHub and local agents.
+A native Mac inbox for people and agents. Read customer email and discuss it with your team in a single timeline. Reply to the latest email or switch to a private team discussion in the same composer. Daybreak also collects notifications from GitHub and local agents.
 
 [Download the latest release](https://github.com/maccman/daybreak/releases/latest) · [Agent notifications](docs/AGENT-NOTIFICATIONS.md) · [Connect accounts](docs/CONNECTIONS.md) · [Privacy](SECURITY.md) · [Build a release](docs/RELEASING.md) · [MIT license](LICENSE)
 
@@ -31,18 +31,18 @@ For repeated local builds, use `./scripts/build-app.sh debug --preview` or `./sc
 
 1. Open **November invoice** in the sample inbox. If you have older examples, **Help → Sample Inbox → Reset Samples** replaces your sample conversations and any edits to them. Write a message in **Team** and click **Simulate send**. Your message appears in the thread immediately. Click **Undo** beneath it within five seconds to keep editing.
 2. Choose **Reply All** in the composer. Review the suggested reply, then edit or dismiss it. Click Anna’s name to inspect the recipients or switch to **Sender Only**. Write a reply and choose **Simulate send**. Both sample actions stay on this Mac.
-3. Open **Go → Follow-ups** and select **Estimate the impact on runway**. Choose **Resolve**, enter a sample outcome and open **History** in Follow-ups. Marketing’s question remains open.
+3. Open **Marketing budget** and expand the requests at the top of the conversation. Choose **Resolve** beside **Estimate the impact on runway** and enter a sample outcome. Marketing’s question remains open.
 4. In **Inbox**, choose **Priority** for a shortlist of up to 12 conversations, or **All** for every active conversation, newest first. For Gmail, choose **Not Priority** or **Mark as Priority** (⇧P) to [teach Daybreak](docs/TRIAGE.md#priority-learning) what belongs there. **Pin to Priority** keeps a conversation at the top across replies. Priority includes recent direct mail from teammates and agent decisions and alerts.
 5. Press **E** to archive a conversation in Daybreak and **⌘Z** to undo. Archived conversations leave both inbox views and stay searchable. Click the **Inbox** heading to open **Archive**, **Later**, **Hidden** and other mailboxes.
 6. Press **⌘K** and search for Anna. Press **Tab** for actions such as **Discuss with Team**, or **Return** to open the conversation. **⌘F** opens a search field above the reading pane for the full local history. Use **View options** in the sidebar toolbar to filter by account, source, category, unread status or agent reports. Use **View → Layout** to change the row layout or hide previews.
-7. Click the sidebar button or press **⌃⌘S** to switch between the full list and avatars. **View → Sidebar → Automatic** switches to avatars below 1,000 points. Choose **Daybreak → Settings** or press **⌘,** to open Settings. Press **⌘4** for Connections. Connecting an account hides the samples. Show or reset them in **Help → Sample Inbox**. The **Go** menu includes Follow-ups, Promotions, Later and Hidden.
+7. Click the sidebar button or press **⌃⌘S** to switch between the full list and avatars. **View → Sidebar → Automatic** switches to avatars below 1,000 points. Choose **Daybreak → Settings** or press **⌘,** to open Settings. Press **⌘4** for Connections. Connecting an account hides the samples. Show or reset them in **Help → Sample Inbox**. The **Go** menu includes Promotions, Later and Hidden.
 
 [How team discussions and customer replies travel over Gmail](docs/CONVERSATIONS.md)
 
 ## How it works
 
 - **Newsletters, Updates and Promotions.** Press **⌘7** for newsletters and digests, **⌘8** for receipts and account notices, or **⌘9** for cold pitches and marketing campaigns. These lists use [AI triage and local delivery hints](docs/TRIAGE.md#how-daybreak-sorts-gmail) and show the newest mail first. Choose **Move to Inbox** to take a conversation out of a list.
-- **Triage.** Gmail starts in Following unless a rule, a tracked request or your own activity takes precedence. AI can flag work and important updates. Gmail labels, list headers and unsubscribe links help sort the initial view. Open a thread to see the reason. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in **Settings → Triage**.
+- **Triage.** Gmail starts in the inbox unless a rule, an assigned request or your own activity takes precedence. AI can flag work and important updates. Gmail labels, list headers and unsubscribe links help sort the initial view. Open a thread to see the reason. Create a phrase rule under the ••• menu, or use a sender rule for a connected account. The most recent matching rule wins. Manage rules in **Settings → Triage**.
 - **Previews and summaries.** The sidebar shows a snippet of the latest message. When you open a conversation, Apple Intelligence can summarize it on this Mac. Turn off **Summarize messages automatically** in **Settings → General**.
 - **Snooze.** Click the clock on a conversation or in the reader. Choose a preset or **Pick Date & Time…**. In **Go → Later**, the conversations due back soonest appear first. Use the clock again to change the time or choose **Unsnooze**. When the snooze ends, the conversation returns to your inbox unread.
 - **Clean up a draft.** Click the sparkles in the composer to edit your text with Codex CLI. Click the undo arrow to restore the original. Edit the prompt in **Settings → Agents → Clean Up**.
@@ -70,15 +70,15 @@ Press **⌘N** or click the rightmost sidebar button to start a fresh message. E
 
 Daybreak holds the message on this Mac for five seconds. Click **Undo** to resume editing. Closing the main window or quitting during the countdown leaves an unsent draft. Daybreak keeps local drafts and uncertain deliveries in **Drafts & Documents**. Choose **Check Sent** before attempting to send again. [Gmail setup and directory format](docs/CONNECTIONS.md)
 
-Select text and choose **More → Add request** to give each recipient a separate question and due date. Track replies in **Go → Follow-ups**, then **Resolve** to share the outcome with the original recipients. Search published outcomes in **Go → Follow-ups → History**. Anyone can answer with ordinary email. [Try a two-owner request](docs/REQUESTS.md)
+Select text and choose **More → Add request** to give each recipient a separate question and due date. Expand the requests in the conversation to review replies. Choose **Resolve** to share the outcome with the original recipients. Anyone can answer with ordinary email. [Try a two-owner request](docs/REQUESTS.md)
 
-Use **More → Suggest requests** to extract questions from a draft with Claude Code or Codex. Check the owners and dates before adding them. To add a conversation to your own list, choose **••• → Follow-up → Your turn** or **Waiting on others**.
+Use **More → Suggest requests** to extract questions from a draft with Claude Code or Codex. Check the owners and dates before adding them.
 
 For a teammate agent, sync `daybreak-mail` under **Settings → Agents → Manage Skills**. Its runner needs a separate mailbox. [Agent mailbox setup and pilot checklist](docs/AGENT-MAIL.md)
 
 ### Reading email
 
-Conversations open at the bottom unless you open a search match. In threads with six or more messages, Daybreak shows the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results, follow-ups and conversations with an inline draft include the full history. Click the recipients beside a sender to check addresses. The composer starts on the most recent incoming email unless the last message was a team post. External replies default to **Reply All**. Click the reply arrow on an earlier email to answer that message instead.
+Conversations open at the bottom unless you open a search match. In threads with six or more messages, Daybreak shows the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results and conversations with an inline draft include the full history. Click the recipients beside a sender to check addresses. The composer starts on the most recent incoming email unless the last message was a team post. External replies default to **Reply All**. Click the reply arrow on an earlier email to answer that message instead.
 
 Daybreak folds recognized signatures and quoted replies. Click **•••** below a message or right-click and choose **Show Original** to read the full text without losing your place. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
 
@@ -92,8 +92,6 @@ Click an attachment or focus it and press **Space** for Quick Look. Drag it to F
 
 Daybreak keeps new Gmail in **All** during AI review. Open **Go → Promotions** for pitches and offers. **Go → Hidden** keeps conversations you hide, messages hidden by rules and other filtered updates. Search includes both mailboxes. Choose **Move to Inbox** to bring one back. Sorting leaves your Gmail mailbox unchanged.
 
-**Follow-ups** (⌘6) shows **Your turn** and **Waiting on others**. Apple Intelligence and d3 check incoming and sent Gmail automatically when Gmail triage is on. With a cloud or CLI provider, enable **Find follow-ups in sent mail** in **Settings → Triage** to include messages you send. See [Follow-ups](docs/CONVERSATIONS.md#follow-ups) for corrections and history.
-
 Gmail AI triage moves clear sales, recruiting, partnership and fundraising pitches from unfamiliar senders to **Promotions**, even when they ask for a reply. Daybreak checks contacts and sent mail available on this Mac. An unfamiliar sender alone is never enough.
 
 New installs offer **Gemini Decision 2** under **Settings → Triage**. Daybreak keeps sorting locally until you connect a provider and enable individual sources. With [Google sign-in](docs/GOOGLE.md#gemini-decision-2), your Google Cloud project pays for decisions. You can also select **API key** and enter a [Google AI Studio key](https://aistudio.google.com/apikey). Use a paid project for private messages. Switching from d3 unloads the model and turns off all sources.
@@ -102,7 +100,7 @@ Other cloud options include **Jev · API Key** ([TypeSafe AI](https://docs.types
 
 To sort with the system model, choose **Settings → Triage → Sort with → Apple Intelligence**. Click **Test** to try a fictional message, then enable the sources you want. Classification runs on this Mac without an API key. With Gmail enabled, Daybreak catches up on eligible mail from the last 30 days at launch and as each batch syncs. Imported requests from the past seven days can appear in Priority if they still need a reply or action. If the model is unavailable, Daybreak keeps local sorting.
 
-For private sorting with d3 on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews eligible Gmail conversations from the last 30 days at launch and as they sync for Inbox, Follow-ups, Newsletters, Updates and Promotions when Gmail is enabled. No API key or separate app is needed.
+For private sorting with d3 on Apple silicon, choose **Settings → Triage → Sort with → On-device AI · d3**. Click **Download Model** (3.7 GB), try **Test**, then enable **Gmail** or another source. The model runs on this Mac and reviews eligible incoming Gmail messages from the last 30 days at launch and as they sync for Inbox, Newsletters, Updates and Promotions when Gmail is enabled. No API key or separate app is needed.
 
 Daybreak shows incoming items immediately. With cloud triage enabled for Gmail, Daybreak sends excerpts of new mail from all syncing accounts, including accounts you add later. It skips recognized passcodes and excludes attachment contents. If Gmail triage is paused after an upgrade, turn **Gmail** back on in **Settings → Triage** to allow the wider scope. To have a cloud provider sort older mail, choose [Settings → Triage → Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
@@ -146,7 +144,6 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | H / I | Hide / move back to Inbox |
 | P | Pin or unpin in Priority |
 | ⇧P | Mark a Gmail conversation as Priority or remove it from Priority |
-| Y / W / D | Set a conversation follow-up to Your turn / Waiting on others / Done |
 | C or ⌘N | New message |
 | R / A / T | Reply / review Reply All or Sender Only for the latest incoming email / focus team chat |
 | F | Forward the latest external email as text in a new, unaddressed draft. Attach files separately. |
@@ -164,15 +161,15 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⇧⌘F | Send the current search to Gmail from Search or Quick Lookup → All |
 | ⌃⌘S / ⌘R | Toggle the avatar sidebar / sync |
 | ⌘1 / ⌘2 / ⌘3 | Priority / All / Archive |
-| ⌘4 / ⌘5 / ⌘6 | Connections / Drafts & Documents / Follow-ups |
+| ⌘4 / ⌘5 | Connections / Drafts & Documents |
 | ⌘7 / ⌘8 / ⌘9 | Newsletters / Updates / Promotions |
 | ⇧⌘N / ⌘, | New agent conversation / Settings |
 
-Press **⌘Z** repeatedly to undo up to 30 recent actions in this session. This includes moves, snoozes, read status, pins, Priority corrections, follow-ups, discarded drafts, workspace documents and contact changes.
+Press **⌘Z** repeatedly to undo up to 30 recent actions in this session. This includes moves, snoozes, read status, pins, Priority corrections, discarded drafts, workspace documents and contact changes.
 
 For five seconds after Send, **⌘Z** cancels the send from the empty message field. Once you start typing the next message, **⌘Z** undoes text edits. You can still click **Undo** on the pending message during the countdown.
 
-Archive and read shortcuts only affect Daybreak. To change read status in Gmail, use **More actions → Gmail Read Status**. Follow-up keys apply to conversations and leave assigned requests alone.
+Archive and read shortcuts only affect Daybreak. To change read status in Gmail, use **More actions → Gmail Read Status**.
 
 ## Scope of this release
 

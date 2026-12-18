@@ -18,7 +18,7 @@ Choose **Manually** to check only on request. On upgrade, manual sync stays manu
 
 Each mailbox starts with [MCP access and new mail agents](MCP.md#run-an-agent-on-new-mail) off. Set permissions for each address in **Settings → Agents → MCP access**.
 
-The **Gmail** choice in **Settings → Triage** applies to all syncing accounts. If you already use a cloud or CLI provider for Gmail, it will receive excerpts of new mail from any account you add. This includes new sent mail only if you enabled **Find follow-ups in sent mail**.
+The **Gmail** choice in **Settings → Triage** applies to all syncing accounts. If you already use a cloud or CLI provider for Gmail, it will receive excerpts of new incoming mail from any account you add.
 
 Daybreak opens the local inbox before reading credentials. If macOS requires Keychain approval, choose **Allow Access** in the inbox or press ⌘R for **Sync Now**. You can continue reading local conversations while sync waits.
 

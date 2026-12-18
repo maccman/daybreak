@@ -49,10 +49,10 @@ package enum Triage {
             item.bucket = rule.bucket
             item.reason = "Your rule for \(rule.subject)"
             item.priority = rule.bucket == .needs ? 4 : 1
-        } else if routing == .following {
-            item.bucket = .seeing
+        } else if routing == .informational {
+            item.bucket = .inbox
             item.priority = 2
-            item.reason = "Following a team request"
+            item.reason = "Team request update"
         } else if routing == .review {
             item.bucket = .needs
             item.priority = 3
@@ -83,7 +83,7 @@ package enum Triage {
             item.priority = max(3, item.priority)
             item.reason = item.source.agent ? "Waiting for you" : "Asks you"
         } else {
-            item.bucket = .seeing
+            item.bucket = .inbox
             item.reason = "No direct request detected"
             item.priority = 2
         }

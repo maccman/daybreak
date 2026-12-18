@@ -4,12 +4,11 @@ import SwiftUI
 /// The original nine glyphs share one transparent source sheet and a common stroke width.
 /// These optical centers are in the source image's top-left pixel coordinates.
 enum SidebarIcon: CaseIterable {
-    case inbox, followUps, newsletters, updates, people, later, archive, search, connections, settings
+    case inbox, newsletters, updates, people, later, archive, search, connections, settings
 
     private var center: (Int, Int)? {
         switch self {
         case .inbox: (222, 249)
-        case .followUps: (627, 235)
         case .newsletters, .updates: nil
         case .people: (1030, 240)
         case .later: (626, 642)
