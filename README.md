@@ -80,7 +80,7 @@ For a teammate agent, sync `daybreak-mail` under **Settings → Agents → Manag
 
 Conversations open at the bottom unless you open a search match. In threads with six or more messages, Daybreak shows the latest three and any earlier unread messages. Select **earlier messages** to read back from the beginning. Search results and conversations with an inline draft include the full history. Click the recipients beside a sender to check addresses. The composer starts on the most recent incoming email unless the last message was a team post. External replies default to **Reply All**. Click the reply arrow on an earlier email to answer that message instead.
 
-Daybreak folds recognized signatures and quoted replies. Click **•••** below a message or right-click and choose **Show Original** to read the full text without losing your place. Search and **Copy Full Message** include the original. Replies between quoted lines stay visible.
+Daybreak folds recognized signatures and quoted replies. Click the recipients next to the sender’s name and choose **Show Original** to read the full email without losing your place. **Copy Full Message** and search include the original. Replies between quoted lines stay visible.
 
 When someone adds a note above a forwarded email, Daybreak keeps the note visible. Click **Show forwarded message** to read the rest in place. A forward with no note stays open unless it repeats a visible email. Only then can Daybreak group likely copies of attachments by filename, type and size without downloading them.
 

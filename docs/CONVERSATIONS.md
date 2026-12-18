@@ -20,7 +20,9 @@ After a group exchange, a colleague on your work domain may reply or forward a n
 
 Daybreak shortens long links next to descriptive text to show the destination domain. Hover over a link to see its full address or right-click and choose **Copy Link**. Search still finds text inside the full address. To copy the original email with all its links, right-click the message and choose **Copy Full Message**.
 
-Use **earlier messages** to expand long threads. Click **Show forwarded message** below the sender’s note to read the full forward in place, even when the original email is in another thread. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
+Use **earlier messages** to expand long threads. Click **Show forwarded message** below the sender’s note to read the full forward in place, even when the original email is in another thread.
+
+To see a folded signature or quoted reply, click the recipients beside the sender’s name (for example, **to you**) and choose **Show Original**. Choose **Done** to return to the same spot. The same popover offers **Copy Full Message**. You can also right-click a folded email for both actions.
 
 When Gmail provides both plain text and HTML, Daybreak keeps the plain text and checks the HTML for a marked signature. It folds the matching lines in the reading copy. Search and **Copy Full Message** still include the signature. Older messages can pick up this change the next time Gmail supplies the full thread.
 

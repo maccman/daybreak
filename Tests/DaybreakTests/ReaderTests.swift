@@ -137,6 +137,46 @@ private let planURL = "https://drive.google.com/file/d/another-test-id/view?usp=
     #expect(text.attribute(.toolTip, at: plan, effectiveRange: nil) as? String == planURL)
 }
 
+@MainActor private func reader(in view: NSView) -> MailText.Reader? {
+    if let text = view as? MailText.Reader { return text }
+    return view.subviews.lazy.compactMap { reader(in: $0) }.first
+}
+
+@Test(arguments: [false, true]) @MainActor
+func foldedReplyKeepsOriginalActionsWithoutAFooter(bubble: Bool) throws {
+    _ = NSApplication.shared
+    var post = Samples.support().posts[0]
+    post.text = "Friday works.\n\nSent from my iPhone\n\nOn Monday Alex wrote:\n> How about Friday?"
+    post.mine = bubble
+    let host = NSHostingView(
+        rootView: MessageBody(post: post, speaker: bubble ? "You" : nil, content: .includingForward)
+            .fixedSize(horizontal: false, vertical: true).frame(width: 420))
+    host.setFrameSize(host.fittingSize)
+    host.layoutSubtreeIfNeeded()
+    let view = try #require(reader(in: host))
+    #expect(view.string == "Friday works.")
+    #expect(abs(host.bounds.height - view.bounds.height) <= 1)
+    if bubble {
+        #expect(view.bounds.width > 0 && view.bounds.width < 200)
+        let ink = view.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        #expect(ink == .white)
+    }
+    let click = try #require(
+        NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 0))
+    let menu = try #require(view.menu(for: click))
+    for title in ["Show Original", "Copy Full Message"] {
+        let action = try #require(menu.item(withTitle: title))
+        #expect(action.target === view)
+    }
+
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    post.copyFullMessage(to: pasteboard)
+    #expect(pasteboard.string(forType: .string) == post.text)
+}
+
 @Test @MainActor func wrappedListsAlignWithTheirTextAndStaySelectableTogether() throws {
     _ = NSApplication.shared
     let raw = """
@@ -152,10 +192,6 @@ private let planURL = "https://drive.google.com/file/d/another-test-id/view?usp=
         rootView: MailText(content: copy, showOriginal: {}, copyFull: {}).fixedSize(horizontal: false, vertical: true))
     host.frame = NSRect(x: 0, y: 0, width: 600, height: 800)
     host.layoutSubtreeIfNeeded()
-    func reader(in view: NSView) -> NSTextView? {
-        if let text = view as? NSTextView { return text }
-        return view.subviews.lazy.compactMap { reader(in: $0) }.first
-    }
     let view = try #require(reader(in: host))
     #expect(view.isSelectable && !view.isEditable)
     let storage = try #require(view.textStorage)

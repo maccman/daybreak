@@ -60,6 +60,11 @@ extension Model {
     // Keep single keys local to the inbox. A menu key equivalent would also fire while typing.
     func handleInboxKey(_ event: NSEvent, editor: NSText?) -> Bool {
         guard let shortcut = event.daybreakShortcut else { return false }
+        if messageDetailsID != nil {
+            guard shortcut == .escape, event.shortcutModifiers.isEmpty else { return false }
+            messageDetailsID = nil
+            return true
+        }
         // Only send the query in the focused search field. In particular, a
         // command in Quick Lookup must never submit a conversation search behind it.
         if shortcut == .searchGmail {

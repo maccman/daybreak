@@ -131,6 +131,7 @@ import SwiftUI
                 selectedMatch = nil
                 gmailSearch?.cancelOpening()
                 recipientReview = nil
+                messageDetailsID = nil
             }
             // Back and Forward restore routes without calling open again.
             if let openingUnread, openingUnread.thread != route.thread { self.openingUnread = nil }
@@ -167,6 +168,7 @@ import SwiftUI
                 gmailSearch?.cancelOpening()
                 previewSendID = nil
                 recipientReview = nil
+                messageDetailsID = nil
             }
         }
     }
@@ -194,6 +196,7 @@ import SwiftUI
         let id: Audience
     }
     var recipientReview: RecipientReview?
+    var messageDetailsID: String?
     struct ComposeFocus: Equatable {
         let thread: String
         let audience: Audience?
