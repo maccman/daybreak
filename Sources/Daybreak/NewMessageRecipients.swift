@@ -72,12 +72,15 @@ struct NewMessageRecipients: View {
 
     private var includesCc: Bool { showCc || !cc.isEmpty || editing == .cc }
 
+    private var addresses: DraftAddresses { DraftAddresses(to: to, cc: cc, people: m.db.people) }
+
     private func finishAddress() {
-        guard let targets = try? Address.resolve(to, people: m.db.people), !targets.isEmpty else {
+        let addresses = self.addresses
+        guard let targets = addresses.to, !targets.isEmpty else {
             focus.wrappedValue = .to
             return
         }
-        guard (try? Address.resolve(cc, people: m.db.people)) != nil else {
+        guard addresses.cc != nil else {
             focus.wrappedValue = .cc
             return
         }
@@ -85,10 +88,10 @@ struct NewMessageRecipients: View {
     }
 
     var body: some View {
+        let addresses = self.addresses
         Group {
             if edit == nil, focus.wrappedValue != .to, focus.wrappedValue != .cc,
-                let targets = try? Address.resolve(to, people: m.db.people), !targets.isEmpty,
-                let copies = try? Address.resolve(cc, people: m.db.people)
+                let targets = addresses.to, !targets.isEmpty, let copies = addresses.cc
             {
                 addressed(to: targets, cc: copies)
             } else {
