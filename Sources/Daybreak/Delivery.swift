@@ -468,8 +468,8 @@ extension Model {
             do {
                 let token = try await access.read(connection, true).access()
                 let service = Service(token: token, transport: access.transport)
-                let result = try await collect(connection, token: token)
-                integrate(result.0, batch: result.1)
+                let batch = try await collectMail(owner, using: service)
+                integrate(batch)
                 if db.drafts.contains(where: { $0.id == draft.id }), let remote = try await service.lookup(draft) {
                     let found = owner.localItem(remote)
                     mergeMail([found], arrivals: found.posts.last.map(draft.matches) == true ? [found.id] : [])
