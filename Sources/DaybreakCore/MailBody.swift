@@ -30,6 +30,10 @@ enum MailBody {
         pattern: #"^(?:[-–—]\s*)?[\p{Lu}\p{Lo}][\p{L}.'’\-]*(?: [\p{Lu}\p{Lo}][\p{L}.'’\-]*){0,3}$"#)
     private static let contact = regex(#"@|https?://|www\.|\+?\d[\d() .-]{6,}\d|[|•]|^(?:tel|mobile|phone|email):"#)
     private static let footerMarker = regex(#"^(?:--|__{4,}|–|—)$"#)
+    private static let postscript = regex(#"^p\.?s(?:\.|:|\s|$)"#)
+    private static let promotion = regex(
+        #"^[^?]{1,48}\?\s+(?:check out|learn more|sign up|subscribe|visit|explore|join)\b[^?]*$"#)
+    private static let webLink = regex(#"\b(?:https?://|www\.)"#)
 
     private static func regex(_ pattern: String) -> NSRegularExpression {
         try! NSRegularExpression(pattern: pattern, options: .caseInsensitive)
@@ -162,14 +166,46 @@ enum MailBody {
             let tail = lines[(i + 1)...].map(\.trimmed).filter { !$0.isEmpty }
             let footer = tail.prefix { !matches(legal, $0) && !matches(device, $0) }
             guard let first = footer.first, footer.count <= 9, matches(name, first),
-                !footer.contains(where: { $0.contains("?") || $0.lowercased().hasPrefix("p.s.") })
+                !containsReply(footer, divider: divider)
             else { continue }
             if footer.count == 1 || footer.contains(where: { matches(contact, $0) })
                 || (divider && footer.allSatisfy({ matches(name, $0) }))
             {
+                if divider, let signed = signOffIndex(in: lines[..<i], matching: first) { return signed }
                 return i
             }
         }
         return nil
+    }
+
+    // Fold "- Sam" above a signature for Sam Jones. Keep names in a list,
+    // even when the sender left blank lines between items.
+    private static func signOffIndex(in lines: ArraySlice<String>, matching name: String) -> Int? {
+        let markers = "-–—•*"
+        guard let last = lines.lastIndex(where: { !$0.trimmed.isEmpty }) else { return nil }
+        let line = lines[last].trimmed
+        guard let marker = line.first, markers.contains(marker) else { return nil }
+        let signed = String(line.dropFirst()).trimmed
+        guard signed == name || name.hasPrefix(signed + " "),
+            let prior = lines[..<last].last(where: { !$0.trimmed.isEmpty })?.trimmed,
+            !prior.hasSuffix(":"), let first = prior.first, !markers.contains(first)
+        else { return nil }
+        return last
+    }
+
+    private static func containsReply(_ footer: ArraySlice<String>, divider: Bool) -> Bool {
+        for i in footer.indices {
+            let line = footer[i]
+            if matches(postscript, line) || line.hasSuffix("?") { return true }
+            guard line.contains("?") else { continue }
+            let prose = MailRoute.cleaned(line)
+            guard prose.contains("?") else { continue }  // URL query string
+            // Only allow a promotional question below a divider with a link on
+            // the same line or wrapped onto the next one by the mail client.
+            guard divider, matches(promotion, prose),
+                footer[i...].prefix(2).contains(where: { matches(webLink, $0) })
+            else { return true }
+        }
+        return false
     }
 }

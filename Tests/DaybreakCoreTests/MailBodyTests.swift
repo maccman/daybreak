@@ -29,6 +29,59 @@ private func parsedMail(_ body: String, html: Bool = false, files: [[String: Any
     #expect(input.evidence.message == "All set.")
 }
 
+@Test func gmailSignatureWithLinkedPromotionsFoldsAfterTheLastRealQuestion() throws {
+    let body = "Here are the plans ( https://example.org/plans ). Would you like a tour?"
+    let text = """
+        \(body)
+
+        - Taylor
+
+        --
+        Taylor Jones
+        Director, Example Studio
+        Already a member? Check out the new space
+        ( https://example.org/members?from=email ), open every day!
+        Sign up for our newsletter ( https://example.org/news ).
+        """.replacingOccurrences(of: "\n", with: "\r\n")
+    let item = try parsedMail(text)
+    let post = try #require(item.posts.first)
+    #expect(post.readableText == body)
+    #expect(item.preview == body)
+    #expect(post.messageText == text)
+    #expect(item.searchText.contains("newsletter"))
+    let summary = try #require(SummaryInput(Conversation(item: item, linked: [], team: [])))
+    #expect(summary.text.contains("Would you like a tour?"))
+    #expect(!summary.text.contains("newsletter"))
+}
+
+@Test func signatureFoldsMatchingSignOffsAndLinksWithQueryParameters() {
+    for signOff in ["-Taylor", "– Taylor Jones", "• Taylor", "* Taylor"] {
+        let text = "Done.\n\n\(signOff)\n\n-- \nTaylor Jones\nhttps://example.org/?ref=mail"
+        #expect(MailBody.visible(text) == "Done.")
+    }
+    #expect(MailBody.visible("Thanks!\n\n- Taylor\n\n--\nTaylor Jones") == "Thanks!")
+    #expect(MailBody.visible("Done.\n\nBest,\nTaylor\nwww.example.org/?ref=mail") == "Done.")
+    let compact = "Done.\n-Taylor\n--\nTaylor Jones\nNew here? Visit our site ( https://example.org )."
+    #expect(MailBody.visible(compact) == "Done.")
+}
+
+@Test func signaturesPreserveListsQuestionsAndPostscripts() {
+    for body in [
+        "Invite:\n- Morgan\n- Taylor", "Invite:\n- Morgan\n\n- Taylor", "Invite:\n\n- Taylor",
+        "Done.\n\n- Morgan", "Done.\n\n- Taylor can help", "- Taylor",
+    ] {
+        #expect(MailBody.visible(body + "\n\n--\nTaylor Jones") == body)
+    }
+    for extra in [
+        "Can you send the details?", "Can you review this? https://example.org/plans",
+        "New here? Visit our site.", "New here? Visit https://example.org and let me know?",
+        "Did you see https://example.org/plans?", "P.S. Please call.", "PS: Please call.",
+    ] {
+        let text = "Done.\n\n- Taylor\n\n--\nTaylor Jones\ntaylor@example.org\n\n" + extra
+        #expect(MailBody.visible(text) == text)
+    }
+}
+
 @Test func standaloneGmailForwardKeepsOnlyTheNoteInPreviewsAndSummaries() throws {
     let note = "Could we move this form into the app?\nI’d like to have it ready for January."
     let text = """
