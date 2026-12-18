@@ -135,6 +135,85 @@ private let copyBody = """
     }
 }
 
+private func groupThenDirect(
+    domain: String = "studio.example", senderDomain: String? = nil,
+    group: [String: String] = [:], note: [String: String] = [:]
+) throws -> Conversation {
+    let account = "me@" + domain
+    let sender = "maya@" + (senderDomain ?? domain)
+    func message(_ id: String, from: String, to: String, extra: [String: String]) -> [String: Any] {
+        var fields = [
+            "From": from, "To": to, "Subject": "Details", "Message-ID": "<\(id)@studio.example>",
+            "Authentication-Results": "mx.google.com; dmarc=pass header.from=\(from.split(separator: "@").last!)",
+        ]
+        fields.merge(extra) { _, new in new }
+        return [
+            "id": id, "internalDate": id, "snippet": "Note \(id)",
+            "payload": ["headers": fields.map { ["name": $0.key, "value": $0.value] }],
+        ]
+    }
+    let messages = [
+        message("1", from: "sender@" + domain, to: "\(sender), \(account)", extra: group),
+        message("2", from: sender, to: account, extra: note),
+    ]
+    var item = try #require(Service.parseThread(JSON(["messages": messages]), id: "thread", account: account))
+    item.posts[1].text = """
+        Can we discuss this?
+        ---------- Forwarded message ---------
+        From: sender@\(domain)
+        Subject: Details
+
+        Note 1
+        """
+    return Conversation(item: item, linked: [], team: [])
+}
+
+@Test func directWorkForwardUsesDiscussionStylingWithoutChangingTheReply() throws {
+    let c = try groupThenDirect()
+    #expect(c.directWorkNoteIDs == ["2"])
+    #expect(c.forwardDisclosure(at: 1, startingAt: 0)?.introduction == "Can we discuss this?")
+    #expect(!c.internalPost(c.posts[1]))
+    #expect(c.teamRecipients.isEmpty)
+    #expect(c.defaultAudience == .customer(postID: "2"))
+    let reply = try #require(c.recipients(for: .customer(postID: "2")))
+    #expect(reply.to == ["maya@studio.example"] && reply.cc.isEmpty && reply.bcc.isEmpty)
+    #expect(c.visible(to: "sender@studio.example") == [c.posts[0]])
+    #expect(SummaryInput(c)?.text.contains("Can we discuss this?") == true)
+
+    let approved = Conversation(item: c.item, linked: [], team: Samples.members)
+    #expect(approved.directWorkNoteIDs.isEmpty)
+    #expect(approved.internalPost(approved.posts[1]))
+    #expect(approved.defaultAudience == .team)
+    #expect(SummaryInput(approved)?.text.contains("Can we discuss this?") == false)
+}
+
+@Test func directWorkStylingRequiresAnAuthenticatedChangeFromGroupToIndividual() throws {
+    let cc = try groupThenDirect(group: ["To": "me@studio.example", "Cc": "maya@studio.example"])
+    var item = cc.item
+    item.posts[1].text = "Can we discuss this?"
+    #expect(Conversation(item: item, linked: [], team: []).directWorkNoteIDs == ["2"])
+    item.posts[0].date = item.posts[1].date.addingTimeInterval(60)
+    #expect(Conversation(item: item, linked: [], team: []).directWorkNoteIDs.isEmpty)
+
+    for domain in ["gmail.com", "googlemail.com"] {
+        #expect(try groupThenDirect(domain: domain).directWorkNoteIDs.isEmpty)
+    }
+    for domain in ["other.example", "sub.studio.example", "notstudio.example"] {
+        #expect(try groupThenDirect(senderDomain: domain).directWorkNoteIDs.isEmpty)
+    }
+    #expect(try groupThenDirect(group: ["To": "me@studio.example"]).directWorkNoteIDs.isEmpty)
+    #expect(try groupThenDirect(group: ["To": "me@studio.example, other@studio.example"]).directWorkNoteIDs.isEmpty)
+    #expect(try groupThenDirect(group: ["Authentication-Results": ""]).directWorkNoteIDs.isEmpty)
+    for headers in [
+        ["Authentication-Results": ""], ["To": "me@studio.example, other@studio.example"],
+        ["Cc": "other@studio.example"], ["Cc": "malformed"], ["Bcc": "hidden@studio.example"],
+        ["Reply-To": "other@studio.example"], ["List-ID": "list"], ["Auto-Submitted": "auto-generated"],
+        ["X-Daybreak-Team-V1": "unverified"],
+    ] {
+        #expect(try groupThenDirect(note: headers).directWorkNoteIDs.isEmpty)
+    }
+}
+
 @Test func valedictionBeforeSignatureFoldsButShortThanksStaysVisible() {
     #expect(MailBody.visible("Done!\n\nWarm Regards,\n\n-- \nPat Smith") == "Done!")
     #expect(MailBody.visible("Thanks!\n\n-- \nPat Smith") == "Thanks!")

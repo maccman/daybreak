@@ -89,6 +89,11 @@ struct ReaderBar: View {
         }
     }
 
+    private var summaryTitle: String {
+        guard conversation.item.source == .gmail else { return "Summary" }
+        return conversation.directWorkNoteIDs.isEmpty ? "External email summary" : "Email summary"
+    }
+
     @ViewBuilder
     private func controls(_ input: SummaryInput, state: SummaryQueue.Job.State?) -> some View {
         switch state {
@@ -102,7 +107,7 @@ struct ReaderBar: View {
                 expanded.toggle()
             } label: {
                 HStack(spacing: 5) {
-                    Label(input.source == .gmail ? "External email summary" : "Summary", systemImage: "sparkles")
+                    Label(summaryTitle, systemImage: "sparkles")
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
                 }
             }

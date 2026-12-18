@@ -77,6 +77,33 @@ package struct ForwardDisclosure: Equatable {
 }
 
 extension Conversation {
+    /// A reader hint for a colleague writing directly after a wider exchange.
+    /// A domain match never establishes team membership or changes reply routing.
+    package var directWorkNoteIDs: Set<String> {
+        guard case .gmail = item.destination, let address = try? Address.email(account),
+            let domain = address.split(separator: "@").last, domain != "gmail.com", domain != "googlemail.com"
+        else { return [] }
+        var participants = Set<String>()
+        var notes = Set<String>()
+        for post in posts {
+            guard let mail = post.mail, mail.teamReference == nil, mail.uncertainAudience == false,
+                post.mine ? mail.from == account : mail.authenticated == true
+            else { continue }
+            let audience = mail.participants
+            if audience.count > 2, audience.contains(account) {
+                participants.formUnion(audience)
+                continue
+            }
+            guard !post.mine, mail.from != account, participants.contains(mail.from),
+                mail.from.hasSuffix("@" + domain), !teamAddresses.contains(mail.from),
+                mail.to == [account], mail.cc.isEmpty, mail.replyTo == [mail.from],
+                mail.hints?.list != true, mail.hints?.automated != true, mail.hints?.promoted != true
+            else { continue }
+            notes.insert(post.id)
+        }
+        return notes
+    }
+
     /// The note can stand alone even if the original is outside this thread.
     /// Only a complete match against visible external mail can group attachments.
     package func forwardDisclosure(at index: Int, startingAt start: Int) -> ForwardDisclosure? {

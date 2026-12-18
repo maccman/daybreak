@@ -136,6 +136,7 @@ struct ConversationView: View {
         let unread = m.unreadRange(for: item)
         let status = outgoing.map { OutgoingStatus(m: m, outgoing: $0) }
         let posts = outgoing.map { c.posts + [$0.post] } ?? c.posts
+        let directNotes = c.directWorkNoteIDs
         let start = showingEarlier ? 0 : earlier
         return ScrollViewReader { reader in
             ScrollView {
@@ -151,6 +152,8 @@ struct ConversationView: View {
                     }
                     ForEach(posts.enumerated().dropFirst(start), id: \.element.id) { i, post in
                         let preview = i == c.posts.count
+                        let team = c.internalPost(post)
+                        let direct = directNotes.contains(post.id)
                         let newDay = i == start || !Calendar.current.isDate(posts[i - 1].date, inSameDayAs: post.date)
                         if newDay {
                             HStack(spacing: 12) {
@@ -159,17 +162,19 @@ struct ConversationView: View {
                                     .fixedSize()
                                 line
                             }.padding(.top, i == start ? 6 : 24)
-                        } else if !c.internalPost(post) && !c.internalPost(posts[i - 1]) {
+                        } else if !team && !direct && !c.internalPost(posts[i - 1])
+                            && !directNotes.contains(posts[i - 1].id)
+                        {
                             line.padding(.leading, 44).padding(.top, 20)
                         }
                         if unread?.first == post.id { UnreadDivider() }
-                        if c.internalPost(post) && !c.internalOnly {
+                        if team && !c.internalOnly {
                             TeamMessage(m: m, c: c, post: post, status: preview ? status : nil) {
                                 switchTo(.team)
                             }.searchTarget(.post(post.id), current: current)
                                 .padding(.top, 12)
                                 .transition(preview ? .outgoingMessage : .identity)
-                        } else if c.internalPost(post) {
+                        } else if team {
                             let person = c.contact(post)
                             let first =
                                 i == start || unread?.first == post.id || !c.groups(posts[i - 1], with: post)
@@ -196,6 +201,7 @@ struct ConversationView: View {
                                 canReply: outgoing?.message.intent?.audience != target
                                     && c.customer(for: target) != nil,
                                 changedAudience: !preview && c.audienceChanged(at: i),
+                                directWorkNote: direct,
                                 forward: searching || preview ? nil : c.forwardDisclosure(at: i, startingAt: start),
                                 mentions: Mention.sentHandles(
                                     in: post, people: item.sample ? Samples.members : m.db.people,
@@ -204,7 +210,7 @@ struct ConversationView: View {
                             ) {
                                 switchTo(target)
                             }.searchTarget(.post(post.id), current: current)
-                                .padding(.top, newDay ? 14 : 19)
+                                .padding(.top, direct ? 12 : (newDay ? 14 : 19))
                                 .transition(preview ? .outgoingMessage : .identity)
                         }
                     }
