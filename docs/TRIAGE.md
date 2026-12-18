@@ -107,7 +107,7 @@ Use an up-to-date CLI. Automatic detection prefers the Codex executable bundled 
 
 ## Turn on individual sources
 
-Turn on the connected sources you want. When you connect a service for the first time, turn it on here even if you had selected it before connecting in an older version. **Gmail** covers all syncing mailboxes, including any you add later. MCP access in **Settings → Agents** is independent of triage.
+Turn on the connected sources you want. When you connect a service for the first time, turn it on here even if you had selected it before connecting in an older version. **Gmail** covers all syncing mailboxes, including any you add later. Mailbox access in **Settings → Agents** is independent of triage.
 
 If an earlier version excluded a mailbox from cloud triage or used keyword filters, Daybreak pauses cloud and CLI triage for Gmail on upgrade. Turn **Gmail** back on to share new incoming mail across accounts. Mailboxes previously excluded from MCP stay off in **Agents**.
 

@@ -5,7 +5,7 @@ description: Deliver checks, digests or monitoring results from an existing recu
 
 # Report a scheduled result
 
-If the job also reviews Daybreak email, use `daybreak-inbox` for that step. The inbox window must be open. Store a separate MCP cursor per account in the job’s private state. Keep the report thread and run ID independent of the mail cursor. If the mailbox check fails, report the incomplete check under the job’s delivery rules. Never describe it as “no new mail”.
+If the job also reviews Daybreak email, use `daybreak-inbox` for that step. The inbox window must be open. Store a separate mail cursor per account in the job’s private state. Keep the report thread and run ID independent of the mail cursor. If the mailbox check fails, report the incomplete check under the job’s delivery rules. Never describe it as “no new mail”.
 
 Preserve the user's schedule and delivery conditions. For “only on failure”, skip successes unless recovery was requested. Never change a schedule or add another channel without permission.
 

@@ -104,21 +104,29 @@ For private sorting with d3 on Apple silicon, choose **Settings → Triage → S
 
 Daybreak shows incoming items immediately. With cloud triage enabled for Gmail, Daybreak sends excerpts of new mail from all syncing accounts, including accounts you add later. It skips recognized passcodes and excludes attachment contents. If Gmail triage is paused after an upgrade, turn **Gmail** back on in **Settings → Triage** to allow the wider scope. To have a cloud provider sort older mail, choose [Settings → Triage → Triage Existing Mail](docs/TRIAGE.md#sort-mail-already-in-daybreak) and confirm the newest 25 or all eligible conversations. If the provider fails, Daybreak keeps local sorting. [Setup, privacy and timing](docs/TRIAGE.md)
 
-### Local agents over MCP
+### Local inbox agents
 
-Open **Settings → Agents → Connected Apps** to add Daybreak to Claude Desktop, ChatGPT Desktop and Codex, Claude Code, Cursor or VS Code. Choose **Try with Samples** to ask about a fictional invoice before sharing your own mail. **Agents → Advanced → Manual setup** provides the command, JSON and TOML for other local apps.
+Open **Settings → Agents**, choose Codex or Claude Code and click **Install CLI & Skill**. Daybreak links its command at `~/.local/bin/daybreak` and installs [daybreak-inbox](Resources/Skills/daybreak-inbox/SKILL.md) for that agent. Start a new session. For another agent, use **Manage Skills** to install the CLI and choose a custom skills folder.
 
-In setup, choose **Install Skill** to give Codex or Claude Code [daybreak-inbox](Resources/Skills/daybreak-inbox/SKILL.md). It explains how to spot unanswered requests, suggest replies and track new mail between runs. Other clients offer **Copy Instructions**. You can also install or update the skill under **Settings → Agents → Manage Skills**.
+Try **Mailbox access → Try with Samples** and ask about Anna’s November invoice. You can also check it directly in Terminal.
+
+```sh
+"$HOME/.local/bin/daybreak" accounts
+"$HOME/.local/bin/daybreak" inbox --account samples
+"$HOME/.local/bin/daybreak" read sample-support --account samples
+```
+
+Installation leaves mailbox access unchanged. For apps that require MCP, open **Settings → Agents → Advanced → Local MCP server**. The CLI works without registering an MCP server.
 
 Every mailbox starts off. Select **Read only** or **Read and update** for each mailbox you want to share. All processes running as your Mac user share this access while the inbox window is open. Updates allow searchable tags, private notes, local archive and editable reply suggestions. Only you can send.
 
-To [run an agent on new mail](docs/MCP.md#run-an-agent-on-new-mail), choose **Read and update** for a Gmail mailbox, then select Codex, Claude Code or Antigravity in the same settings. Add instructions for that mailbox, such as “Use my billing skill and leave a private note if an invoice needs review.” Each sync groups new mail by mailbox and starts one agent run per batch of up to 10 conversations. It stays off until you choose an agent.
+To [run an agent on new mail](docs/MCP.md#run-an-agent-on-new-mail), choose **Read and update** for a Gmail mailbox, then select Codex, Claude Code or Antigravity in the same settings. Add instructions for that mailbox, such as “Use my billing skill and leave a private note if an invoice needs review.” Each sync groups new mail by mailbox and starts one agent run per batch of up to 10 conversations. Each run uses a temporary MCP connection, even if you skip CLI and MCP setup. It stays off until you choose an agent.
 
 [Connect a client and try the sample inbox](docs/MCP.md)
 
 ### Notifications from local agents
 
-Open **Settings → Agents → Manage Skills** in the app that should receive reports. Choose **Install CLI**, then select Claude Code, Codex or a custom folder and click **Sync Reports**. Check the link with **Agents → Advanced → Test Delivery**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. Install `daybreak-inbox` and `daybreak-mail` separately if needed.
+Open **Settings → Agents → Manage Skills** in the app that should receive reports. If the CLI is missing, choose **Install CLI**. Then select Claude Code, Codex or a custom folder and click **Sync Reports**. Check the link with **Agents → Advanced → Test Delivery**. Use `daybreak-notify` for results and decisions or `daybreak-scheduled-report` for recurring jobs. Install `daybreak-inbox` and `daybreak-mail` separately if needed.
 
 ```sh
 "$HOME/.local/bin/daybreak" notify --attention fyi "Release checks passed" "All 24 tests passed."
