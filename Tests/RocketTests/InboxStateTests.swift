@@ -95,7 +95,7 @@ private func linkedInbox() -> Inbox {
         check()
         m.edit(id) { $0.write("Updated", for: .team) }
         check()
-        m.route = Route(page: .workspace)
+        m.route = Route(page: .drafts)
         check()
         m.edit(id) { $0.write("", for: .team) }
         check()

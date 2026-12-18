@@ -93,12 +93,12 @@ struct Listing: View {
     var body: some View {
         VStack(spacing: 0) {
             let list = m.rows
-            if m.route.page == .workspace && !m.visibleDrafts.isEmpty { OutboxView(m: m) }
+            if m.route.page == .drafts && !m.visibleDrafts.isEmpty { OutboxView(m: m) }
             if m.searching || (m.gmailSearch?.loading != nil && list.isEmpty) {
                 Spacer()
                 ProgressView("Searching…").controlSize(.small)
                 Spacer()
-            } else if list.isEmpty && !(m.route.page == .workspace && !m.visibleDrafts.isEmpty) {
+            } else if list.isEmpty && !(m.route.page == .drafts && !m.visibleDrafts.isEmpty) {
                 Spacer()
                 ContentUnavailableView {
                     Label(emptyTitle, systemImage: m.route.page == .search ? "magnifyingglass" : "tray")
@@ -140,7 +140,7 @@ struct Listing: View {
         case .newsletters: "No newsletters yet"
         case .updates: "No updates yet"
         case .promotions: "No promotions yet"
-        case .workspace: "No drafts or documents"
+        case .drafts: "No drafts"
         case .inbox: "You’re all caught up"
         default: "Nothing here yet"
         }
@@ -161,7 +161,7 @@ struct Listing: View {
         case .newsletters: "Newsletters and editorial digests from Gmail appear here."
         case .promotions: "Cold pitches, offers and marketing campaigns from Gmail appear here."
         case .updates: "Receipts, delivery notices and account updates from Gmail appear here."
-        case .workspace: "Unsent messages and workspace documents appear here."
+        case .drafts: "Unsent messages appear here."
         case .archive: "Conversations you archive in Rocket appear here."
         case .hidden: "Automated updates and threads you hide appear here."
         case .later: "Use the clock to snooze a conversation. Press L for tomorrow at 9 AM or ⇧L to pick a time."

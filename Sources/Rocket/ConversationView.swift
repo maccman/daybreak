@@ -11,7 +11,6 @@ struct ConversationView: View {
     let m: Model
     let item: Item
     @State private var replyTarget: Audience?
-    @State private var document = false
     @State private var reviewingAgent = false
     @State private var expanded = false
     @State private var history: ReaderHistory?
@@ -50,9 +49,6 @@ struct ConversationView: View {
                         {
                             Button("Suggest Reply with \(m.db.preferences.agent.rawValue)…") { reviewingAgent = true }
                         }
-                        Button(item.document == nil ? "New Workspace Document…" : "Edit Workspace Document…") {
-                            document = true
-                        }
                         if !item.sample {
                             if conversation.forwardableEmail != nil {
                                 Button("Forward Latest Email as Text…") { m.forwardEmail(item) }
@@ -90,7 +86,6 @@ struct ConversationView: View {
                     "The agent receives the subject, messages visible to this customer and your writing preferences. If style matching is on, it also receives up to three recent replies to this person from this account. Team discussions and private notes stay out. You review the reply before sending."
                 )
             }
-            .sheet(isPresented: $document) { DocumentEditor(m: m, item: item) }
     }
 
     private func timeline(_ c: Conversation) -> some View {

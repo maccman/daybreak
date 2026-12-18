@@ -67,7 +67,6 @@ private func thread(_ id: String, _ text: String, account: String = "a@example.o
         "mail", String(repeating: "hello ", count: 95) + "refund " + String(repeating: "more ", count: 2000))
     item.draft = "draft-secret"
     item.notes = [Post("Rocket", "note-secret")]
-    item.document = "doc-secret"
     item.conversationDrafts = ["a": "team-secret"]
     item.tags = ["tag-secret"]
     inbox.items = [item, Samples.support()]

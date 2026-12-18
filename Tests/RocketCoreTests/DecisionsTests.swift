@@ -44,13 +44,11 @@ private let routine = InboxDecision(attention: .routine, category: .update, conf
     var db = testInbox()
     db.items[0].draft = "excluded-draft"
     db.items[0].notes = [Post("agent", "excluded-notes")]
-    db.items[0].document = "excluded-document"
     db.items[0].posts[1].text += String(repeating: "!", count: 2000)
     #expect(db.candidate(db.items[0]) == nil)
     let input = try #require(DecisionInput(db.items[0], rules: [], preferences: db.preferences))
     db.items[0].draft = ""
     db.items[0].notes = []
-    db.items[0].document = nil
     #expect(db.candidate(db.items[0]) == input)
     let api = Decisions(
         transport: Transport { request in

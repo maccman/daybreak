@@ -78,10 +78,6 @@ extension Model {
         notify(notice, undo: undo)
     }
 
-    func setDocument(_ item: Item, to content: String?) {
-        change(item, \.document, to: content, notice: content == nil ? "Document removed" : "Document saved")
-    }
-
     func addRule(_ rule: Rule) {
         db.rules.append(rule)
         let id = rule.id

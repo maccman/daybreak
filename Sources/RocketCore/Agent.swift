@@ -24,7 +24,7 @@ package enum Agent {
     }
 
     package enum Purpose {
-        case chat, draft, document
+        case chat, draft
     }
 
     package static func prompt(item: Item, instruction: String, purpose: Purpose, voice: String, examples: [String])

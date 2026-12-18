@@ -181,7 +181,6 @@ extension Item {
     var hasMailWorkInProgress: Bool {
         !draft.isEmpty || hasConversationDraft || !notes.isEmpty
             || teamTo?.isEmpty == false || linkedResponses?.isEmpty == false
-            || document != nil
     }
 }
 

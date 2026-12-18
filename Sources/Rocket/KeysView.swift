@@ -84,7 +84,7 @@ enum ShortcutSection: String, CaseIterable {
                 Row("Priority / All", .priority, .all),
                 Row("Archive", .archive),
                 Row("Connections", .connections),
-                Row(Page.workspace.rawValue, .workspace),
+                Row(Page.drafts.rawValue, .drafts),
                 Row("Newsletters / Updates", .newsletters, .updates),
                 Row("Promotions", .promotions),
                 Row("Show Gmail accounts", gesture: "Hold ⌥"),

@@ -56,7 +56,7 @@ Everyone who receives the email can see the names in **To**, including any nickn
 
 In **New Message**, type at least two characters to include matches from mail synced to this Mac from your other Gmail accounts. Each of those matches shows its mailbox. Click a match or use the arrow keys and Return to choose it. Check **From** before sending. It stays on the account you selected. Replies search only the current mailbox. Archived conversations and earlier mail you imported count in both cases.
 
-If a delivery is uncertain, use **Drafts & Documents → Check Sent**. Rocket checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. A negative check keeps the delivery locked. **Review Again** warns of a possible duplicate and reopens the draft for review. It never resends automatically. Disconnecting Gmail also removes its local drafts and delivery records.
+If a delivery is uncertain, use **Drafts → Check Sent**. Rocket checks for matching sent messages. Inspect Sent in Gmail before retrying if a match is missing. Gmail can accept a message before it becomes searchable. A negative check keeps the delivery locked. **Review Again** warns of a possible duplicate and reopens the draft for review. It never resends automatically. Disconnecting Gmail also removes its local drafts and delivery records.
 
 **People** stores local handles. The directory menu imports or exports a JSON array like the one below. Choose Human, Agent, Role or Group for each entry. Duplicate handles are rejected. Review address changes before sending and only import directories you trust.
 
@@ -83,7 +83,7 @@ Both kinds of Gmail suggestions use **Writing preferences**. Turn on **Match my 
 
 Choose **Manage → Pause Sync** to keep data and stop automatic imports. **Resume Sync** checks for updates. Temporary failures retry with backoff when polling is enabled. Reconnect if access expires.
 
-Choose **Manage → Disconnect and Remove Data** to remove a credential, local imports, pending drafts, workspace documents, private notes and sorting rules associated with that account. Other Gmail accounts keep their own messages and settings. Export any work to keep first. Revoke the app or token in the provider’s own settings to terminate authorization there.
+Choose **Manage → Disconnect and Remove Data** to remove a credential, local imports, pending drafts, private notes and sorting rules associated with that account. Other Gmail accounts keep their own messages and settings. Copy any drafts and notes you want to keep first. Revoke the app or token in the provider’s own settings to terminate authorization there.
 
 ## Conversation photos
 

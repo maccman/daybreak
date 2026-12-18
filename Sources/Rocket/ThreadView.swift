@@ -7,7 +7,6 @@ struct ThreadView: View {
     @State private var question = ""
     @State private var cleanup = ComposerCleanup()
     @State private var showRule = false
-    @State private var showDocument = false
     @State private var rulePhrase = ""
     @State private var ruleBucket = Bucket.needs
     @FocusState private var focus: Field?
@@ -50,27 +49,6 @@ struct ThreadView: View {
                                 }
                             }
                         }
-                        if let document = item.document {
-                            Button {
-                                showDocument = true
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "doc.text").font(.system(size: 20)).foregroundStyle(Color.sun)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(
-                                            document.split(separator: "\n").first.map {
-                                                String($0).trimmingCharacters(in: CharacterSet(charactersIn: "# "))
-                                            } ?? item.title
-                                        ).fontWeight(.medium).lineLimit(1)
-                                        Text("Workspace document · Markdown").font(.callout).foregroundStyle(
-                                            Color.faint)
-                                    }
-                                    Spacer()
-                                    Text("Edit").foregroundStyle(Color.dim)
-                                    Image(systemName: "chevron.right").font(.caption)
-                                }.padding(15).background(Color.shell, in: .rect(cornerRadius: 12))
-                            }.buttonStyle(.plain)
-                        }
                         if outgoing == nil, let saved = m.db.replyDraft(for: item) {
                             HStack {
                                 Image(systemName: saved.attempted == nil ? "doc" : "paperplane")
@@ -79,7 +57,7 @@ struct ThreadView: View {
                                 if saved.attempted == nil {
                                     Button("Continue reply") { m.composing = saved }
                                 } else {
-                                    Button("View delivery") { m.navigate(Route(page: .workspace)) }
+                                    Button("View delivery") { m.navigate(Route(page: .drafts)) }
                                 }
                             }.padding(15).background(Color.shell, in: .rect(cornerRadius: 12))
                         }
@@ -118,7 +96,6 @@ struct ThreadView: View {
             m.focusCompose = nil
             if !item.isNotification { focus = item.source.agent ? .question : .reply }
         }
-        .sheet(isPresented: $showDocument) { DocumentEditor(m: m, item: item) }
         .sheet(isPresented: $showRule) {
             VStack(alignment: .leading, spacing: 15) {
                 Text("Teach Rocket").font(.title2.weight(.medium))
@@ -167,9 +144,6 @@ struct ThreadView: View {
             if !item.source.agent {
                 Button("Create Sorting Rule…") { showRule = true }
             }
-            Button(item.document == nil ? "New Workspace Document…" : "Edit Workspace Document…") {
-                showDocument = true
-            }
             Button("Export Thread & Draft…") { m.export(item) }
             Button("Copy Thread & Draft") { copy(item.markdown) }
             ShareLink(item: item.markdown) { Label("Share Thread & Draft", systemImage: "square.and.arrow.up") }
@@ -194,23 +168,11 @@ struct ThreadView: View {
             )
             .contextMenu {
                 Button("Copy message", systemImage: "doc.on.doc") { copy(post.text) }
-                if agent && item.document == nil {
-                    Button("Save as document", systemImage: "doc") { saveDocument(post) }
-                }
             }
             .searchTarget(.post(post.id), current: current)
-            if agent && item.document == nil {
-                Button("Save as document", systemImage: "doc") { saveDocument(post) }
-                    .controlSize(.small).padding(.leading, 48)
-            }
         } else {
             messageCard(post, agent: agent).searchTarget(.post(post.id), current: current)
         }
-    }
-
-    private func saveDocument(_ post: Post) {
-        m.setDocument(item, to: post.text)
-        showDocument = true
     }
 
     private func messageCard(_ post: Post, agent: Bool, outgoing: OutgoingMessage? = nil) -> some View {
@@ -230,9 +192,6 @@ struct ThreadView: View {
                 )
                 .font(.system(size: 12)).foregroundStyle(Color.faint)
                 Spacer()
-                if agent && item.document == nil {
-                    Button("Save as document") { saveDocument(post) }
-                }
                 Tool("doc.on.doc", "Copy message") { copy(post.text) }
             }
             if let subject = post.subject, item.posts.count > 1 {
@@ -277,16 +236,6 @@ struct ThreadView: View {
                 .padding(.horizontal, 18).padding(.bottom, 16).focused($focus, equals: .reply)
             HStack(spacing: 11) {
                 Menu {
-                    if item.document == nil {
-                        Button("Prepare work with \(agent.rawValue)") {
-                            m.ask(
-                                item,
-                                instruction:
-                                    "Prepare the written deliverable requested in the thread as an editable Markdown document. If the ask is ambiguous, prepare a brief with open questions and a proposed next step. Begin with a heading. Return the document only.",
-                                purpose: .document)
-                        }
-                        Divider()
-                    }
                     Button("Draft a reply") { m.ask(item, instruction: "Draft a reply.", purpose: .draft) }
                     if !item.draft.isEmpty {
                         Button("Make shorter") {
@@ -358,49 +307,5 @@ struct ThreadView: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         m.notify("Copied to clipboard")
-    }
-}
-
-struct DocumentEditor: View {
-    var m: Model
-    let item: Item
-    @Environment(\.dismiss) private var dismiss
-    @State private var content = ""
-    @State private var discarding = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Label("Workspace document", systemImage: "doc.text").font(.title3.weight(.medium))
-                Spacer()
-                ShareLink(item: content) { Label("Share", systemImage: "square.and.arrow.up") }.disabled(
-                    content.trimmed.isEmpty)
-                Button("Export…") { m.export(item, content: content) }.disabled(content.trimmed.isEmpty)
-            }
-            Text(item.title).foregroundStyle(Color.dim).lineLimit(1)
-            TextEditor(text: $content).font(.system(size: 14)).lineSpacing(4)
-                .scrollContentBackground(.hidden).padding(14).background(Color.paper, in: .rect(cornerRadius: 10))
-                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.edge) }
-            HStack {
-                if item.document != nil {
-                    Button("Remove…", role: .destructive) { discarding = true }
-                }
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    m.setDocument(item, to: content)
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction).disabled(content.trimmed.isEmpty)
-            }
-        }.padding(22).frame(width: 620, height: 500)
-            .onAppear { content = item.document ?? "# \(item.title)\n\n" }
-            .alert("Remove this document from your workspace?", isPresented: $discarding) {
-                Button("Remove", role: .destructive) {
-                    m.setDocument(item, to: nil)
-                    dismiss()
-                }
-                Button("Cancel", role: .cancel) {}
-            }
     }
 }

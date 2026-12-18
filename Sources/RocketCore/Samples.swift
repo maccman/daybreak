@@ -74,23 +74,6 @@ package enum Samples {
         add(
             .gmail, "Maya Chen", "Write the launch brief", "We’re collecting a few more customer quotes.", 18, 2,
             bucket: .active, read: true, email: "maya@studio.example")
-        items[items.count - 1].document = """
-            # Launch brief
-
-            ## Audience
-            People who manage support, product work and code reviews across several apps.
-
-            ## Email subject
-            Meet the inbox that brings your team and agents together
-
-            ## Opening
-            Tomorrow morning, open one list. Find the customer who needs help with a charge, the teammate waiting for feedback and the fix that’s ready for review. Your draft replies are there too.
-
-            ## Before Thursday
-            - Confirm permission to quote two customers.
-            - Check the download link on a clean Mac.
-            - Ask Sam to approve the send time.
-            """
         add(
             .claude, "Claude", "Compare customer interviews",
             "Here are the recurring themes so far. Speed, setup time, and control over notifications came up in all three interviews.",

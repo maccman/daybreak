@@ -602,13 +602,13 @@ struct ActionNotice: Identifiable {
             $0.draftedBy = nil
         }
     }
-    func export(_ item: Item, content: String? = nil) {
+    func export(_ item: Item) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = String(item.title.replacingOccurrences(of: "/", with: "-").prefix(80)) + ".md"
         panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url {
             do {
-                try (content ?? item.markdown).write(to: url, atomically: true, encoding: .utf8)
+                try item.markdown.write(to: url, atomically: true, encoding: .utf8)
                 notify("Markdown saved")
             } catch { self.error = error.localizedDescription }
         }

@@ -113,7 +113,7 @@ struct InlineComposer: View {
                 HStack {
                     Text("Delivery pending").foregroundStyle(Color.dim)
                     Spacer()
-                    Button("View delivery") { m.navigate(Route(page: .workspace)) }
+                    Button("View delivery") { m.navigate(Route(page: .drafts)) }
                 }
             } else if let recipients {
                 if reply.changed && outgoing == nil {

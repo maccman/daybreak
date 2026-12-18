@@ -62,7 +62,7 @@ import Testing
         #expect(model.lookup(row.id) == row)
         model.db.items.reverse()
         model.write("Only this draft", for: row.id)
-        model.navigate(Route(page: .workspace))
+        model.navigate(Route(page: .drafts))
         #expect(model.rows.filter { $0.draft == "Only this draft" }.map(\.id) == [row.id])
         model.db.items.removeAll { $0.id == row.id }
         let remaining = model.db.items

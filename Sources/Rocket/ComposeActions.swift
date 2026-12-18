@@ -23,7 +23,7 @@ extension Model {
         if !item.sample {
             do {
                 guard db.replyDraft(for: current) == nil else {
-                    throw Problem("Continue the saved reply in \(Page.workspace.rawValue).")
+                    throw Problem("Continue the saved reply in \(Page.drafts.rawValue).")
                 }
                 try queueSend(MailDraft(reply: current, from: current.mailAccount ?? "", all: true), archive: archive)
             } catch { self.error = error.localizedDescription }
@@ -68,7 +68,7 @@ extension Model {
                 draft = try MailDraft(reply: reply, from: owner.email, all: all)
                 if let existing = db.replyDraft(for: reply) {
                     guard existing.attempted == nil, existing.id != posting else {
-                        throw Problem("Check delivery in \(Page.workspace.rawValue) before replying again.")
+                        throw Problem("Check delivery in \(Page.drafts.rawValue) before replying again.")
                     }
                     // Never widen the audience of an existing draft when reopening it.
                     draft = existing

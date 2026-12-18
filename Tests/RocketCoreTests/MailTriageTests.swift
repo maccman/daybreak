@@ -376,7 +376,8 @@ private func legacyHide() throws -> Item {
     let input = try #require(inputs.first)
     let alert = prediction(action: 0.98, waiting: 0.95, priority: 0.83)
     for edit: (inout Item) -> Void in [
-        { $0.reason = Triage.moved }, { $0.document = "Notes" }, { $0.bucket = .closed }, { $0.bucket = .later },
+        { $0.reason = Triage.moved }, { $0.notes = [Post("You", "Notes")] }, { $0.bucket = .closed },
+        { $0.bucket = .later },
         { $0.lastReadPostID = "read" }, { $0.decision = routine() }, { $0.draft = "Draft" },
         { $0.historyOnly = true }, { $0.mailSignals = routine().signals },
     ] {
@@ -727,7 +728,7 @@ private func prediction(action: Double, waiting: Double, priority: Double) -> In
     let input = try #require(inputs.first)
     #expect(await db.existingMail(contacts: [], automaticSince: mail.date.addingTimeInterval(1)).isEmpty)
     for edit: (inout Item) -> Void in [
-        { $0.document = "Notes" }, { $0.draft = "Started" }, { $0.bucket = .later },
+        { $0.notes = [Post("You", "Notes")] }, { $0.draft = "Started" }, { $0.bucket = .later },
         { $0.reason = Triage.moved }, { $0.reason = "Team reply" }, { $0.posts[0].mine = true },
         { $0.historyOnly = true },
     ] {
