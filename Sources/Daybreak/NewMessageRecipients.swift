@@ -42,7 +42,6 @@ struct NewMessageRecipients: View {
     let m: Model
     let from: String
     let history: RecipientHistory
-    let otherHistories: [RecipientHistory]
     @Binding var to: String
     @Binding var cc: String
     @Binding var showCc: Bool
@@ -51,6 +50,12 @@ struct NewMessageRecipients: View {
     let next: Field
     @State private var highlighted: String?
     @State private var recent: [String] = []
+    @State private var histories: [Connection: RecipientHistory] = [:]
+
+    private var otherMailboxes: [Mailbox] {
+        guard m.db.mailbox(for: from) != nil else { return [] }
+        return m.db.mailboxes.filter { $0.email != from }
+    }
 
     private var samples: [PhotoContact] {
         guard m.db.preferences.showSample, m.db.mailboxes.isEmpty else { return [] }
@@ -114,13 +119,24 @@ struct NewMessageRecipients: View {
             highlighted = nil
             recent = m.recentRecipients(from: from)
         }
+        .task(id: otherMailboxes) {
+            // Load independently so the selected mailbox never waits on the others.
+            let db = m.db
+            var snapshots: [Connection: RecipientHistory] = [:]
+            for box in otherMailboxes {
+                snapshots[box.id] = await db.recipientHistory(for: box)
+                if Task.isCancelled { return }
+            }
+            histories = snapshots
+        }
     }
 
     private var picker: some View {
         let field = editing == .cc ? $cc : $to
         let search = RecipientSearch(
             field.wrappedValue, people: m.db.people, contacts: (m.photos.google[from]?.contacts ?? []) + samples,
-            history: history, otherField: editing == .cc ? to : cc, otherHistories: otherHistories)
+            history: history, otherField: editing == .cc ? to : cc,
+            otherHistories: otherMailboxes.compactMap { histories[$0.id] })
         let suggestions = search.query.isEmpty ? search.recent(recent) : []
         let showAgents = editing == .to && to.isEmpty && cc.isEmpty
         let others = search.matches.filter { person in !suggestions.contains { $0.id == person.id } }
