@@ -211,7 +211,12 @@ struct MCPInstaller: Sendable {
             struct Result: Decodable {
                 struct Accounts: Decodable {
                     let accounts: [Row]
-                    let contacts_access: MCPAccess
+                    let contactsAccess: MCPAccess
+
+                    enum CodingKeys: String, CodingKey {
+                        case accounts
+                        case contactsAccess = "contacts_access"
+                    }
                 }
                 let structuredContent: Accounts
                 let isError: Bool?
@@ -222,7 +227,7 @@ struct MCPInstaller: Sendable {
         guard !accounts.isEmpty || contacts != .off, let last = data.split(separator: 10).last,
             let response = try? JSONDecoder().decode(Response.self, from: Data(last)), response.id == 2,
             response.result.isError != true,
-            response.result.structuredContent.contacts_access == contacts,
+            response.result.structuredContent.contactsAccess == contacts,
             Set(response.result.structuredContent.accounts.map(\.account)) == Set(accounts.keys),
             response.result.structuredContent.accounts.allSatisfy({ accounts[$0.account] == $0.access })
         else { throw Problem("Open the Daybreak inbox window, check MCP access and try again.") }

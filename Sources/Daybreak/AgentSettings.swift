@@ -214,7 +214,7 @@ private struct MailboxSettings: View {
             Text("Contact access")
         } footer: {
             Text(
-                "People is shared across mailboxes. Any app running as you can use this access through the CLI or MCP while the inbox is open. Updates allow adding, editing and removing contacts. Team contacts stay read-only."
+                "Any app running as you can use this shared directory via CLI or MCP while the inbox is open. Team contacts stay read-only."
             )
         }
     }
