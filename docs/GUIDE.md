@@ -62,7 +62,7 @@ When someone adds a note above a forwarded email, Rocket keeps the note visible.
 
 **AI Summary** at the top of a conversation leads with the latest email. Longer exchanges can include up to four points covering decisions, deadlines and open questions. Click the heading to hide or show the summary, or right-click to copy it. Rocket includes email marked **Direct to you**. Team discussions, drafts and attachments stay out of the summary. When automatic summaries are off, you can still choose **Summarize** in long email conversations on Macs with Apple Intelligence.
 
-Click an attachment or focus it and press **Space** for Quick Look. Drag it to Finder or choose **Save As…**. Photos and PDF pages load as you scroll. [How attachments are downloaded](CONNECTIONS.md#reading-attachments)
+Click an attachment or focus it and press **Space** for Quick Look. Drag it to Finder, choose **Save As…** or use **Save All…** for several files. Right-click a file and choose **Attach to New Message…** to send a copy. Photos and PDF pages load as you scroll. [How attachments are downloaded](CONNECTIONS.md#reading-attachments)
 
 ### Reply to a message
 
@@ -73,6 +73,14 @@ Rocket holds the message on this Mac for five seconds. Click **Undo** to resume 
 ## Write a new message
 
 Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts & Documents** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top. Click a recipient to edit the address or add someone else. Start typing at the bottom. Rocket previews a subject from your first line. Click it to change it, or use **+** to add a subject, Cc or attachments. Check the recipients and files, then click the up arrow or press **⌘Return**.
+
+### Attach files
+
+Drop files from Finder onto Rocket’s window or Dock icon to start an unaddressed message. If a message editor is open, the files go into that draft. To attach files to a specific reply or Team discussion, drop them directly on its reply box and check the highlighted destination.
+
+In the editor, click the paperclip, press **⇧⌘A**, or paste copied files or a screenshot with **⌘V**. Click a file to preview it, drag it to Finder to save a copy or use **×** to remove it. Rocket saves a copy with the draft. You can send just the files and use the suggested filename as the subject.
+
+Attach up to 18 MB per message. To send a folder, compress it in Finder and attach the ZIP file.
 
 ### People and addresses
 
@@ -175,10 +183,10 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⇧P | Mark a Gmail conversation as Priority or remove it from Priority |
 | C or ⌘N | New message |
 | R / A / T | Reply / review Reply All or Sender Only for the latest incoming email / focus team chat |
-| F | Forward the latest external email as text in a new, unaddressed draft. Attach files separately. |
+| F | Forward the latest external email and its visible attachments in a new, unaddressed draft. |
 | V | Open the full Gmail reply editor or continue a saved reply |
 | Esc | Leave the text field and keep your draft open. Press again to close the editor or go back. |
-| ⇧⌘A / ⇧⌘C | Attach files / focus Cc in New Message or the full reply editor |
+| ⇧⌘A / ⇧⌘C | Attach files to a message or reply / focus Cc in New Message or the full reply editor |
 | Return | Start a new line in the message body, or accept a highlighted @mention |
 | ⌘Return | Send email or simulate a sample reply |
 | ⇧⌘Return | Send & Archive in Rocket. Undo during the countdown cancels both actions. |

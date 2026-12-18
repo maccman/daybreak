@@ -250,6 +250,15 @@ struct ThreadView: View {
     }
 
     private func composer(_ outgoing: OutgoingMessage?) -> some View {
+        // Older Gmail rows without a timeline still use the full editor for attachments.
+        let canAttach = item.source == .gmail && !item.sample && outgoing == nil
+        func attach(_ files: [AttachmentSource]) {
+            guard canAttach, !files.isEmpty, m.composing == nil, let current = m.item, current.id == item.id else {
+                return
+            }
+            m.compose(reply: current)
+            if m.composing?.thread != nil { m.attachToMessage(files) }
+        }
         let text =
             outgoing.map { m.nextMessage(after: $0) }
             ?? Binding(
@@ -262,7 +271,7 @@ struct ThreadView: View {
                     .replyFrom(m.db.mailboxAddress(for: item))
                 if !item.sample {
                     Button("Reply All") { m.compose(reply: item, all: true) }
-                    Tool("paperclip", "Compose with attachments") { m.compose(reply: item) }
+                    AttachButton { attach(AttachmentSource.choose()) }.disabled(!canAttach)
                 }
                 Spacer()
                 CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: text)
@@ -325,6 +334,18 @@ struct ThreadView: View {
             }.font(.callout).padding(.horizontal, 16).padding(.bottom, 12)
         }.frame(maxWidth: 750)
             .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .background {
+                ComposerTextDrops()
+                InboxKeyMonitor { event in
+                    guard canAttach, focus == .reply, m.quickLookup == nil else { return false }
+                    return event.pasteAttachments(attach)
+                }
+            }
+            .modifier(
+                AttachmentDrop(title: canAttach ? "Attach to reply" : "New message with attachments") {
+                    if canAttach { attach($0) } else { m.attachToMessage($0) }
+                }
+            )
             .composerMargins()
     }
     var agentBar: some View {

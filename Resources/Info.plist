@@ -11,6 +11,15 @@
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Email attachment</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>None</string>
+            <key>LSItemContentTypes</key><array><string>public.data</string></array>
+        </dict>
+    </array>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>NSContactsUsageDescription</key><string>Match email addresses with contact photos on your Mac. Photos and matches stay on this Mac.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>

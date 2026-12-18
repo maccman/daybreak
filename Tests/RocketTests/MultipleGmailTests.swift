@@ -376,8 +376,9 @@ private final class FakeGmail: Sendable {
     }
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: [16, 100_000_001])
-@MainActor func disconnectDuringSaveOnlyInvalidatesThatAccountsAttachments(size: Int) async throws {
+// Exercise both cached and direct downloads using the actual byte count returned by FakeGmail.
+@Test(.timeLimit(.minutes(1)), arguments: [work.utf8.count - 1, work.utf8.count + 1])
+@MainActor func disconnectDuringSaveOnlyInvalidatesThatAccountsAttachments(cacheLimit: Int) async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let server = FakeGmail()
@@ -390,7 +391,8 @@ private final class FakeGmail: Sendable {
         for await _ in resume {}
         return try await fetch(request)
     }
-    let model = Model(folder: folder, access: access)
+    let model = Model(
+        folder: folder, access: access, attachments: AttachmentStore(access: access, limit: cacheLimit))
     defer {
         gate.finish()
         model.stop()
@@ -408,7 +410,8 @@ private final class FakeGmail: Sendable {
     let keptURL = try await model.attachments.url(for: kept)
     let target = folder.appendingPathComponent("report.txt")
     let download = MailAttachment(
-        account: work, message: "in", part: MailPart(id: "part", name: "report.txt", size: size), connection: second.id)
+        account: work, message: "in", part: MailPart(id: "part", name: "report.txt", size: work.utf8.count),
+        connection: second.id)
     let save = Task { try await model.attachments.save(download, to: target) }
     for await _ in started {}
     model.disconnect(first.id)

@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Decode MIME parts without letting attachment contents enter the message text.
 struct GmailContent {
@@ -35,7 +36,10 @@ struct GmailContent {
                     && $0["value"].text.components(separatedBy: ";").first?.trimmed.lowercased() == "attachment"
             }
             let name = part["filename"].text
-            if attachment || !name.isEmpty || (!remote.isEmpty && type.hasPrefix("image/")) {
+            let media =
+                type == "application/pdf" || type.hasPrefix("image/") || type.hasPrefix("audio/")
+                || type.hasPrefix("video/")
+            if attachment || !name.isEmpty || (media && (!remote.isEmpty || !body["data"].text.isEmpty)) {
                 appendFile(name: name, type: type, body: body, headers: headers, attachment: attachment)
                 return
             }
@@ -50,9 +54,16 @@ struct GmailContent {
 
         private mutating func appendFile(name: String, type: String, body: JSON, headers: [JSON], attachment: Bool) {
             let image = type.hasPrefix("image/")
-            let filename = (name as NSString).lastPathComponent.fallback(image ? "Image" : "Attachment")
+            var filename = (name as NSString).lastPathComponent
+            if filename.isEmpty {
+                filename = image ? "Image" : "Attachment"
+                if let ext = UTType(mimeType: type)?.preferredFilenameExtension { filename += "." + ext }
+            }
             let remote = body["attachmentId"].text
-            let size = body["size"].int
+            // Missing data is not an empty attachment. Preserve Gmail's expected size
+            // so an incomplete copy cannot be forwarded as a successful download.
+            let bytes = remote.isEmpty ? (body["data"].value as? String).flatMap { Data(urlEncoded: $0) } : nil
+            let size = body["size"].value as? Int ?? bytes?.count ?? 0
             let contentID = headers.first { $0["name"].text.lowercased() == "content-id" }
             if image, let contentID {
                 let cid = contentID["value"].text.trimmed.trimmingCharacters(in: .init(charactersIn: "<>"))
@@ -71,7 +82,7 @@ struct GmailContent {
             files.append(
                 MailPart(
                     id: remote.fallback("part-\(files.count)"), name: filename, size: size,
-                    bytes: remote.isEmpty ? Data(urlEncoded: body["data"].text) : nil,
+                    bytes: bytes,
                     contentType: type, decoration: decoration))
         }
 

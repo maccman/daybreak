@@ -8,6 +8,7 @@ struct InlineComposer: View {
     let scrollToEnd: () -> Void
     @State private var selection = ComposerSelection()
     @State private var editor = DraftEditor<Audience>()
+    @State private var imports = AttachmentImport()
     @FocusState private var writing: Audience?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var item: Item { c.item }
@@ -22,7 +23,7 @@ struct InlineComposer: View {
             }
         }
         .onAppear {
-            if let mode = selection.current(in: c), !item.text(for: mode).isEmpty {
+            if let mode = selection.current(in: c), item.hasDraft(for: mode) {
                 selection.select(mode)
             }
         }
@@ -72,6 +73,12 @@ struct InlineComposer: View {
         let outgoing = reply.outgoing
         let recipients = reply.recipients
         let pending = reply.pending
+        func add(_ files: [AttachmentSource]) {
+            guard !files.isEmpty else { return }
+            selection.select(mode)
+            writing = mode
+            imports.add(files, store: m.attachments, files: { reply.files }, commit: reply.updateFiles)
+        }
         return VStack(alignment: .leading, spacing: 8) {
             if let owner = c.replyOwner {
                 Label("\(owner) will reply to the customer", systemImage: "person.crop.circle.badge.checkmark")
@@ -125,7 +132,13 @@ struct InlineComposer: View {
                         }
                     }
                 }
+                DraftAttachments(store: m.attachments, account: c.account, files: reply.files, loading: imports) { id in
+                    do { try reply.updateFiles(reply.files.filter { $0.id != id }) } catch {
+                        editor.issue = error.localizedDescription
+                    }
+                }
                 HStack(alignment: .bottom, spacing: 8) {
+                    AttachButton { add(AttachmentSource.choose()) }
                     MessageEditor(
                         placeholder: c.placeholder(for: mode, model: m), text: value, selection: $editor.selection
                     )
@@ -138,7 +151,13 @@ struct InlineComposer: View {
                     .modifier(SendSource())
                     .lineSpacing(3)
                     .padding(.horizontal, 4).padding(.vertical, 6)
-                    submitButton(reply, empty: value.wrappedValue.trimmed.isEmpty)
+                    submitButton(reply, empty: value.wrappedValue.trimmed.isEmpty && reply.files.isEmpty)
+                }
+                .background {
+                    InboxKeyMonitor { event in
+                        guard m.quickLookup == nil, m.recipientReview == nil, writing == mode else { return false }
+                        return event.pasteAttachments(add)
+                    }
                 }
             } else {
                 HStack {
@@ -148,7 +167,11 @@ struct InlineComposer: View {
             }
         }
         .padding(.horizontal, 13).padding(.vertical, 10)
-        .onChange(of: mode) { editor.cleanup.reset() }
+        .onChange(of: mode) {
+            imports.cancel()
+            editor.cleanup.reset()
+        }
+        .onDisappear { imports.cancel() }
         .onChange(of: outgoing?.nextDraftID) { editor.cleanup.reset() }
         .onChange(of: recipients) { editor.cleanup.reset() }
         .frame(maxWidth: 750, alignment: .leading)
@@ -159,6 +182,18 @@ struct InlineComposer: View {
                 lineWidth: 1
             ).allowsHitTesting(false)
         }
+        .background { ComposerTextDrops() }
+        .modifier(
+            AttachmentDrop(
+                title: team ? "Attach to Team only" : "Attach to reply to " + c.replyName(for: mode, model: m)
+            ) { sources in
+                if pending || recipients == nil {
+                    m.error = "Check the recipients and delivery before attaching files."
+                } else {
+                    add(sources)
+                }
+            }
+        )
         .popover(item: $m.recipientReview) { request in
             RecipientPicker(m: m, c: c, mode: request.id) {
                 switchTo(request.id)
@@ -173,8 +208,9 @@ struct InlineComposer: View {
         let choose = reply.needsReview
         let label = choose ? "Recipients" : item.sample ? "Simulate send" : "Send"
         let busy = choose ? m.posting != nil : m.delivery != nil
-        let disabled = empty || editor.cleanup.running || busy
+        let disabled = empty || editor.cleanup.running || busy || imports.blocksSend
         func submit(archive: Bool) {
+            guard !imports.blocksSend else { return }
             do {
                 switch try reply.submit(selection: selection, archive: archive) {
                 case .inactive: return

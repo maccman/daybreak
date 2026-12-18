@@ -68,7 +68,7 @@ extension Conversation {
         guard item.hasConversationDraft else { return nil }
         for post in item.posts.reversed() {
             for mode in [Audience.followUp(postID: post.id), .external(postID: post.id)] {
-                if !item.text(for: mode).isEmpty { return mode }
+                if item.hasDraft(for: mode) { return mode }
             }
         }
         return nil
@@ -162,7 +162,7 @@ package struct ComposerSelection {
     private func resolved(_ mode: Audience?, in conversation: Conversation) -> Audience? {
         // After sending, follow the new message instead of replying to the first
         // one again. Keep an in-progress follow-up pinned to its original audience.
-        if case .followUp = mode, let mode, conversation.item.text(for: mode).isEmpty {
+        if case .followUp = mode, let mode, !conversation.item.hasDraft(for: mode) {
             return conversation.replyAudience
         }
         if case .external = mode, let mode, conversation.displayedRecipients(for: mode) == nil { return nil }
@@ -198,13 +198,13 @@ extension Inbox {
             let c = Conversation(item: root, linked: index.discussions[root.id] ?? [], team: members)
             for post in root.posts {
                 let mode = Audience.customer(postID: post.id)
-                guard root.draftRecipients?[mode.key] == nil, !root.text(for: mode).isEmpty,
+                guard root.draftRecipients?[mode.key] == nil, root.hasDraft(for: mode),
                     let list = c.recipients(for: mode)
                 else { continue }
                 let existing = Set(list.cc).isSubset(of: teammates) ? list : c.recipients(for: mode, senderOnly: true)
                 items[i].setRecipients(existing, for: mode)
             }
-            if root.draftRecipients?[Audience.team.key] == nil, !root.text(for: .team).isEmpty {
+            if root.draftRecipients?[Audience.team.key] == nil, root.hasDraft(for: .team) {
                 items[i].setRecipients(c.recipients(for: .team), for: .team)
             }
         }

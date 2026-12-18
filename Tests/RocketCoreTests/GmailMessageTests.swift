@@ -59,3 +59,26 @@ import Testing
     #expect(content.files.map(\.name) == ["note.eml"])
     #expect(content.files.first?.id == "file" && content.files.first?.bytes == nil)
 }
+
+@Test func unnamedMediaCanBeSavedAndDoesNotLeakIntoTheBody() {
+    let parts: [[String: Any]] = [
+        ["mimeType": "application/pdf", "body": ["attachmentId": "doc", "size": 240]],
+        ["mimeType": "image/png", "body": ["data": Data([1, 2, 3]).base64URL]],
+    ]
+    let content = GmailContent(payload: JSON(["parts": parts]), snippet: "Embedded text")
+    #expect(content.body.isEmpty)
+    #expect(content.files.map(\.name) == ["Attachment.pdf", "Image.png"])
+    #expect(content.files.map(\.size) == [240, 3])
+    #expect(content.files.last?.bytes == Data([1, 2, 3]))
+}
+
+@Test func missingGmailFileDataDoesNotBecomeAnEmptyFile() {
+    let parts: [[String: Any]] = [
+        ["filename": "missing.txt", "body": ["size": 10]],
+        ["filename": "empty.txt", "body": ["size": 0, "data": ""]],
+        ["filename": "partial.txt", "body": ["size": 10, "data": Data([1, 2]).base64URL]],
+    ]
+    let content = GmailContent(payload: JSON(["parts": parts]), snippet: "")
+    #expect(content.files.map(\.size) == [10, 0, 10])
+    #expect(content.files.map(\.bytes) == [nil, Data(), Data([1, 2])])
+}

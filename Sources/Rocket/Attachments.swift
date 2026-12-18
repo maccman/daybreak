@@ -11,6 +11,7 @@ struct MailAttachments: View {
     let post: String
     var details = false
     var repeatedParts: Set<String> = []
+    @State private var saving: Task<Void, Never>?
 
     var body: some View {
         let connection = m.db.mailbox(for: account)?.id
@@ -25,6 +26,17 @@ struct MailAttachments: View {
                     field("Cc", mail.cc)
                     if mail.replyTo != [mail.from] { field("Reply-To", mail.replyTo) }
                 }.font(.callout).textSelection(.enabled).padding(.bottom, 4)
+            }
+            if files.count > 1 {
+                HStack {
+                    Label("\(files.count) attachments", systemImage: "paperclip").foregroundStyle(.secondary)
+                    if let saving {
+                        ProgressView().controlSize(.small)
+                        Button("Cancel") { saving.cancel() }
+                    } else {
+                        Button("Save All…") { saveAll(files) }
+                    }
+                }.font(.callout).buttonStyle(.link)
             }
             if images.count > 1 {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 122, maximum: 196), spacing: 5)], spacing: 5) {
@@ -41,6 +53,23 @@ struct MailAttachments: View {
         }
     }
 
+    private func saveAll(_ files: [MailAttachment]) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Save All"
+        guard panel.runModal() == .OK, let directory = panel.url else { return }
+        saving = Task {
+            defer { saving = nil }
+            do {
+                guard files.allSatisfy({ $0.available(in: m) }) else { throw Problem("Account disconnected.") }
+                try await m.attachments.saveAll(files, to: directory)
+                m.notify("Saved \(files.count) attachments to \(directory.lastPathComponent)")
+            } catch is CancellationError {} catch { m.error = error.localizedDescription }
+        }
+    }
+
     @ViewBuilder
     private func field(_ title: String, _ addresses: [String]) -> some View {
         if !addresses.isEmpty {
@@ -52,8 +81,15 @@ struct MailAttachments: View {
     }
 }
 
+extension MailAttachment {
+    @MainActor fileprivate func available(in model: Model) -> Bool {
+        if let connection { return model.db.mailbox(for: account)?.id == connection }
+        return part.bytes != nil && model.item?.sample == true
+    }
+}
+
 /// Finder requests a file only when the drop is accepted.
-private struct AttachmentExport: Transferable {
+struct AttachmentExport: Transferable {
     let file: MailAttachment
     let store: AttachmentStore
     let generation: UUID
@@ -119,6 +155,11 @@ private struct AttachmentTile: View {
         .contextMenu {
             Button("Quick Look", systemImage: "eye") { open() }
             Button("Save As…", systemImage: "arrow.down.to.line") { save() }
+            Button("Attach to New Message…", systemImage: "paperclip") {
+                guard file.available(in: m) else { return }
+                m.compose()
+                m.attachToMessage([.received(file)])
+            }
         }
         .quickLookPreview($preview)
         .onScrollVisibilityChange(threshold: 0.05) { visible = $0 }
@@ -126,7 +167,7 @@ private struct AttachmentTile: View {
             guard visible, file.automatic, thumbnail == nil, !failed else { return }
             do {
                 try await Task.sleep(for: .milliseconds(150))
-                guard file.connection != nil, m.db.mailbox(for: file.account)?.id == file.connection else { return }
+                guard file.available(in: m) else { return }
                 loading = true
                 defer { loading = false }
                 let url = try await m.attachments.url(for: file, automatic: true)
@@ -187,7 +228,7 @@ private struct AttachmentTile: View {
     private func open() {
         perform {
             let url = try await m.attachments.url(for: file)
-            if file.connection != nil, m.db.mailbox(for: file.account)?.id == file.connection { preview = url }
+            if file.available(in: m) { preview = url }
         }
     }
 
@@ -199,7 +240,7 @@ private struct AttachmentTile: View {
     }
 
     private func perform(_ work: @escaping @MainActor () async throws -> Void) {
-        guard !busy, file.connection != nil, m.db.mailbox(for: file.account)?.id == file.connection else { return }
+        guard !busy, file.available(in: m) else { return }
         busy = true
         Task {
             defer { busy = false }

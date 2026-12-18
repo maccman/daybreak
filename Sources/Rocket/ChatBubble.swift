@@ -75,13 +75,15 @@ struct ChatBubble: View {
                             .fixedSize()
                     }.font(.callout).foregroundStyle(.secondary).padding(.leading, 12)
                 }
-                MessageBody(post: post, speaker: post.mine ? "You" : name, mentions: mentions)
-                    .foregroundStyle(post.mine ? Color.white : Color.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(BubbleShape.padding)
-                    .background(fill, in: BubbleShape(mine: post.mine, tail: last))
-                    .sendDestination(post, bubble: true)
-                    .help(post.date.formatted(date: .abbreviated, time: .shortened))
+                if !post.text.trimmed.isEmpty || post.mail?.visibleAttachments.isEmpty != false {
+                    MessageBody(post: post, speaker: post.mine ? "You" : name, mentions: mentions)
+                        .foregroundStyle(post.mine ? Color.white : Color.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(BubbleShape.padding)
+                        .background(fill, in: BubbleShape(mine: post.mine, tail: last))
+                        .sendDestination(post, bubble: true)
+                        .help(post.date.formatted(date: .abbreviated, time: .shortened))
+                }
                 if let outgoingStatus {
                     outgoingStatus.padding(.top, 3)
                 } else if last && post.mine {
