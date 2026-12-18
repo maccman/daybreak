@@ -102,7 +102,7 @@ private final class SearchFixture: Sendable {
 }
 
 @MainActor private func withSearch(
-    semantic: SemanticSearch = SemanticSearch { nil }, _ run: (Model, SearchFixture) async throws -> Void
+    semantic: SemanticSearch? = nil, _ run: (Model, SearchFixture) async throws -> Void
 ) async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let fixture = SearchFixture()
@@ -138,6 +138,7 @@ private final class SearchFixture: Sendable {
         #expect(m.gmailQuery(from: lookup) == nil)
         lookup.query = "Private note"
         await lookup.search(in: m)
+        #expect(m.indexJob == nil)
         #expect(lookup.rows(in: m, compact: false).compactMap(\.conversationID) == [cached.id])
         let stale = try #require(m.gmailQuery(from: lookup))
         lookup.query = address
@@ -415,6 +416,8 @@ private final class FixtureEncoder: SearchEncoder {
         var exact = try fixture.cached(office, id: "literal")
         exact.posts[0].text = "Get your money back."
         m.db.items = [hit, other, exact]
+        // Keep the first search unindexed until the explicit indexing pass below.
+        m.indexJob?.cancel()
         m.filterMailbox(office.email)
         m.showMailboxPage(.search, query: "money back")
         await m.runSearch()
