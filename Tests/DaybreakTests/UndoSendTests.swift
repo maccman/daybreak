@@ -548,3 +548,53 @@ func delayedTeamSendArchivesOnlyTheReviewedConversation(newerReply: Bool) async 
         #expect(model.item?.id == other.id && model.item?.bucket == other.bucket)
     }
 }
+
+@Test @MainActor func checkSentOwnsDeliveryUntilTheLookupFinishes() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let access = AccountAccess(
+        read: { _, _ in Credential(token: "fixture") },
+        transport: Transport { request in
+            #expect(request.httpMethod == "GET")
+            switch request.url?.lastPathComponent {
+            case "profile": return Data(#"{"emailAddress":"support@studio.example","historyId":"1"}"#.utf8)
+            case "history": return Data(#"{"historyId":"1"}"#.utf8)
+            case "threads", "messages": return Data("{}".utf8)
+            default: throw Problem("Unexpected request")
+            }
+        })
+    let model = Model(folder: folder, access: access)
+    defer { model.stop() }
+    let draft = newDraft(model)
+    var attempt = try model.db.preparedForDelivery(draft)
+    attempt.attempted = .now
+    model.db.keep(attempt)
+    model.checkSent(attempt)
+    model.cancelPendingSend()
+    model.discardDraft(attempt)
+    #expect(model.delivery?.draftID == draft.id && model.posting == nil && model.pendingSend == nil)
+    #expect(model.db.drafts == [attempt])
+    #expect(throws: Problem.self) { try model.queueSend(draft, service: unexpectedService) }
+    try await waitForSync(model)
+    let checked = try #require(model.db.drafts.first)
+    #expect(checked.missingFromSentAt != nil && model.delivery == nil && model.error == nil)
+    #expect(!model.db.canQueue(draft))
+    model.reviewAgain(checked)
+    let editable = try checked.retryCopy()
+    #expect(model.composing == editable && model.db.canQueue(editable))
+    #expect(try model.store.load().drafts == [editable])
+}
+
+@Test @MainActor func failedInboxWriteDoesNotPublishOrQueueADraft() async throws {
+    try await withInbox { model in
+        let draft = newDraft(model)
+        model.save()
+        let first = try #require(model.db.items.first)
+        model.db.items.append(first)  // Persistence rejects duplicate thread IDs.
+        let generation = model.dbGeneration
+        #expect(throws: Problem.self) { try model.queueSend(draft, service: unexpectedService) }
+        #expect(model.dbGeneration == generation && model.db.drafts.isEmpty && model.delivery == nil)
+        #expect(try model.store.load().drafts.isEmpty)
+        model.db.items.removeLast()
+    }
+}

@@ -55,39 +55,34 @@ extension Model {
         mergeMail(batch.items, arrivals: batch.arrivals, initial: batch.initial)
     }
 
+    @discardableResult
+    func mergeSentCopy(_ item: Item, of draft: MailDraft) -> Bool {
+        let latest = item.posts.last.map(draft.matches) == true
+        mergeMail([item], arrivals: latest ? [item.id] : [])
+        return latest
+    }
+
     func mergeMail(_ items: [Item], arrivals: Set<String>? = nil, initial: Bool = false) {
-        var archives: [(id: String, draft: MailDraft)] = []
-        for draft in db.drafts where draft.attempted != nil {
-            if let matched = items.first(where: {
-                $0.mailAccount == draft.from && $0.posts.contains(where: draft.matches)
-            }) {
-                // Sync can find the sent copy while the delivery task is still fetching the thread.
-                if delivering?.message.id == draft.id { delivering?.reconciled = true }
-                db.outbox?.removeAll { $0.id == draft.id }
-                if draft.archiveAfterSend == true {
-                    archives.append((draft.intent?.root ?? db.threadID(for: draft) ?? matched.id, draft))
-                }
-                if let intent = draft.intent {
-                    edit(intent.root) { root in
-                        if root.text(for: intent.audience) == draft.text { root.write("", for: intent.audience) }
-                    }
-                    if let delivering, delivering.message.id == draft.id {
-                        continueWriting(after: delivering, in: intent.root)
-                    }
-                    continue
-                }
-                edit(matched.id) {
-                    if draft.record.update == nil && $0.draft == draft.text {
-                        $0.draft = ""
-                        $0.draftedBy = nil
-                    }
-                }
+        let confirmed = db.confirmedDeliveries(in: items)
+        if !confirmed.isEmpty {
+            let ids = Set(confirmed.map { $0.draft.id })
+            db.outbox?.removeAll { ids.contains($0.id) }
+        }
+        for (draft, threadID) in confirmed {
+            let root = draft.intent?.root ?? threadID
+            edit(root) { $0.clearReply(matching: draft) }
+            // Sync can find the sent copy before the delivery request returns.
+            if var outgoing = delivering, outgoing.message.id == draft.id {
+                outgoing.reconciled = true
+                delivery = .sending(outgoing)
+                if draft.intent != nil { continueWriting(after: outgoing, in: root) }
             }
         }
         merge(items, arrivals: arrivals, initial: initial)
         // Merging a new revision can reopen a thread. Archive only if the confirmed
         // send is still the last message, including any linked team discussion.
-        for (id, draft) in archives {
+        for (draft, threadID) in confirmed where draft.archiveAfterSend == true {
+            let id = draft.intent?.root ?? db.threadID(for: draft) ?? threadID
             guard let root = lookup(id), root.mailAccount == draft.from,
                 let latest = conversations.latest(in: root), draft.matches(latest)
             else { continue }

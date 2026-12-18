@@ -281,3 +281,21 @@ private func publish(_ action: RequestAction, _ index: Int, _ item: Item, _ body
     db.merge([try mailbox([start, answer])])
     #expect(db.items[0].requests[0].status == .resolved)
 }
+
+@Test func preparingARequestUpdateRechecksTheThreadAndRecipientList() throws {
+    let box = Mailbox(email: alex, cursor: "1")
+    var inbox = Inbox()
+    inbox.mailboxes = [box]
+    let thread = box.localItem(try mailbox([budget()]))
+    inbox.items = [thread]
+    let update = try publish(.followUp, 0, thread, "Any news?")
+    #expect(try inbox.preparedForDelivery(update) == update)
+    var widened = update
+    widened.cc = cmo
+    #expect(throws: Problem.self) { try inbox.preparedForDelivery(widened) }
+    var changed = update
+    changed.references.append("<private@example.org>")
+    #expect(throws: Problem.self) { try inbox.preparedForDelivery(changed) }
+    inbox.items[0].revision = "newer"
+    #expect(throws: Problem.self) { try inbox.preparedForDelivery(update) }
+}

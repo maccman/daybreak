@@ -83,9 +83,9 @@ extension Service {
 
     /// Advance the background checkpoint only after its whole download succeeds.
     /// On failure, keep live changes and any overlap with the listing for classification.
-    private func includeRecentMail(in batch: inout MailBatch, plan: GmailImport, started: Date) async throws -> Set<
-        String
-    > {
+    private func includeRecentMail(
+        in batch: inout MailBatch, plan: GmailImport, started: Date
+    ) async throws -> Set<String> {
         guard batch.mailbox.loadingRecent, var history = batch.mailbox.recentHistory else { return [] }
         var recent = Set<String>()
         do {

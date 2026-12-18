@@ -108,7 +108,7 @@ struct Connections: View {
                 Button("Disconnect and Remove Data…", role: .destructive) { removing = connection }
             }.fixedSize().frame(width: 92, alignment: .trailing).disabled(
                 m.syncing.contains(connection)
-                    || (source == .gmail && (m.posting != nil || m.checking != nil))
+                    || (source == .gmail && m.delivery != nil)
                     || m.db.items.contains { $0.source == source && m.sending.contains($0.id) }
             )
             .accessibilityLabel("Manage " + (account ?? source.rawValue))

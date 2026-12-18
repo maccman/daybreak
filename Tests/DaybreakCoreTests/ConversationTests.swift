@@ -815,3 +815,65 @@ private func externalPost(_ sender: String, to: [String] = [support], cc: [Strin
     unread.unreadOnly = true
     #expect(try await semantic.related("money back", in: inbox, index: index, filters: unread).isEmpty)
 }
+
+@Test func uncertainTeamDeliveryLocksOnlyItsAudienceAndPreservesNewerText() throws {
+    var db = mailbox(linked: true)
+    let customer = Audience.customer(postID: db.items[0].posts[0].id)
+    db.items[0].write("For the team", for: .team)
+    db.items[0].write("For Anna", for: customer)
+    let conversation = db.conversation(for: db.items[0])
+    var attempt = try conversation.draft(for: .team)
+    let sameAudience = try conversation.draft(for: .team)
+    let otherAudience = try conversation.draft(for: customer)
+    attempt.attempted = .now
+    attempt.missingFromSentAt = .now
+    db.keep(attempt)
+    #expect(attempt.id != sameAudience.id && !db.canQueue(sameAudience))
+    #expect(db.canQueue(otherAudience))
+    db.items[0].write("New team draft", for: .team)
+    db.items[0].clearReply(matching: attempt)
+    #expect(throws: Problem.self) { try db.reopenForReview(attempt) }
+    #expect(db.drafts == [attempt] && db.items[0].text(for: .team) == "New team draft")
+    db.items[0].write("", for: .team)
+    let editable = try db.reopenForReview(attempt)
+    #expect(db.drafts.isEmpty && editable.attempted == nil && db.canQueue(sameAudience))
+    #expect(db.items[0].text(for: .team) == "For the team")
+    #expect(db.items[0].text(for: customer) == "For Anna")
+}
+
+@Test func confirmingDeliveryRequiresASentCopyInTheDraftMailbox() throws {
+    var db = mailbox()
+    var draft = MailDraft()
+    draft.from = support
+    draft.to = anna
+    draft.subject = "Invoice"
+    draft.text = "Please review"
+    draft.attempted = .now
+    draft.accepted = "shared"
+    db.keep(draft)
+    var sent = db.items[0]
+    sent.posts = [Post("You", draft.text, mine: true, id: "shared")]
+    var other = sent
+    other.mailAccount = "home@example.org"
+    var incoming = sent
+    incoming.posts[0].mine = false
+    #expect(db.confirmedDeliveries(in: [other, incoming]).isEmpty)
+    let confirmed = db.confirmedDeliveries(in: [other, incoming, sent])
+    #expect(confirmed.count == 1 && confirmed.first?.draft == draft && confirmed.first?.threadID == sent.id)
+}
+
+@Test func undoDiscardDoesNotDisplaceANewerReplyOrUnlockAnAttempt() throws {
+    var db = mailbox()
+    var discarded = try MailDraft(reply: db.items[0], from: support, all: false)
+    discarded.text = "Original draft"
+    var replacement = discarded
+    replacement.id = UUID()
+    replacement.text = "New reply"
+    db.keep(replacement)
+    let replaced = db.restoreDiscarded(discarded, at: 0)
+    #expect(!replaced && db.drafts == [replacement])
+    db.outbox = []
+    discarded.attempted = .now
+    let unlocked = db.restoreDiscarded(discarded, at: 0)
+    #expect(!unlocked && db.drafts.isEmpty)
+}

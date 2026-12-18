@@ -85,7 +85,7 @@ extension Model {
         guard writable, db.connections.contains(connection), !syncing.contains(connection) else { return }
         let source = connection.source
         let email = db.mailbox(for: connection)?.email
-        if source == .gmail && (posting != nil || checking != nil || composing != nil) {
+        if source == .gmail && (delivery != nil || composing != nil) {
             error = "Finish composing or sending before disconnecting this account."
             return
         }

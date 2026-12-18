@@ -132,5 +132,4 @@ extension Model {
         }
         startSync(connection, mode: .earlier)
     }
-
 }

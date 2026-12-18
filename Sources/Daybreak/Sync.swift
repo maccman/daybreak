@@ -156,6 +156,29 @@ extension Model {
         }
     }
 
+    func markMail(_ item: Item, thread: String, read: Bool) {
+        guard !item.sample, let connection = db.mailbox(for: item.mailAccount)?.id, !syncing.contains(connection),
+            case .gmail(let current, _, _, _) = item.destination, current == thread
+        else {
+            error = "Wait for Gmail to finish syncing and try again."
+            return
+        }
+        syncing.insert(connection)
+        Task {
+            defer { syncing.remove(connection) }
+            do {
+                let credential = try await access.read(connection, true)
+                if let scopes = credential.scopes, !scopes.contains(GoogleAccess.mail) {
+                    throw Problem("Reconnect Gmail to allow read status changes.")
+                }
+                let service = Service(token: try await credential.access(), transport: access.transport)
+                try await service.setMailRead(read, thread: thread)
+                edit(item.id) { $0.unread = !read }
+                notify(read ? "Marked read in Gmail" : "Marked unread in Gmail")
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
     @discardableResult func importReports() -> Bool {
         guard writable else { return false }
         do {

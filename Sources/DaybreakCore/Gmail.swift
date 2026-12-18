@@ -189,9 +189,3 @@ extension Service {
         return draft
     }
 }
-
-extension MailDraft {
-    package func matches(_ post: Post) -> Bool {
-        post.mine && (post.id == accepted || post.mail?.deliveryID == id || post.mail?.messageID == messageID)
-    }
-}
