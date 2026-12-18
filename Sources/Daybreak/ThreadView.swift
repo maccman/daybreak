@@ -26,29 +26,37 @@ struct ThreadView: View {
     var body: some View {
         let search = m.readerSearch
         let outgoing = m.outgoing(in: item)
+        let conversation = Conversation(item: item, linked: [], team: [])
+        let entries = conversation.readerEntries(outgoing: outgoing?.post)
         // Local and chat replies are appended directly, without a Gmail preview.
         let sent = item.posts.last.flatMap { $0.mine && (item.source != .gmail || item.sample) ? $0.id : nil }
         let arrival = outgoing?.post.id ?? sent
         let unread = m.unreadRange(for: item)
         VStack(spacing: 0) {
-            ReaderBar(
-                m: m, conversation: Conversation(item: item, linked: [], team: []),
-                showingEarlier: .constant(false))
+            ReaderBar(m: m, conversation: conversation, showingEarlier: .constant(false))
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 17) {
                         metadata
                         if !item.requests.isEmpty { ThreadRequests(m: m, item: item, requests: item.requests) }
-                        ForEach(item.posts) { post in
-                            if unread?.first == post.id { UnreadDivider() }
-                            postView(post, agent: item.source.agent && !post.mine, current: search?.current.id)
-                                .transition(post.id == sent ? .outgoingMessage : .identity)
-                            if let mail = post.mail {
-                                MailAttachments(
-                                    m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
+                        ForEach(entries) { entry in
+                            let post = entry.post
+                            switch entry.kind {
+                            case .note:
+                                AgentNote(note: post, current: search?.current.id)
+                            case .outgoing:
+                                messageCard(post, agent: false, outgoing: outgoing)
+                                    .transition(.outgoingMessage)
+                            case .message:
+                                if unread?.first == post.id { UnreadDivider() }
+                                postView(post, agent: item.source.agent && !post.mine, current: search?.current.id)
+                                    .transition(post.id == sent ? .outgoingMessage : .identity)
+                                if let mail = post.mail {
+                                    MailAttachments(
+                                        m: m, account: item.mailAccount ?? "", mail: mail, post: post.id, details: true)
+                                }
                             }
                         }
-                        AgentNotes(notes: item.notes, current: search?.current.id)
                         if let document = item.document {
                             Button {
                                 showDocument = true
@@ -70,10 +78,7 @@ struct ThreadView: View {
                                 }.padding(15).background(Color.shell, in: .rect(cornerRadius: 12))
                             }.buttonStyle(.plain)
                         }
-                        if let outgoing {
-                            messageCard(outgoing.post, agent: false, outgoing: outgoing)
-                                .transition(.outgoingMessage)
-                        } else if let saved = m.db.replyDraft(for: item) {
+                        if outgoing == nil, let saved = m.db.replyDraft(for: item) {
                             HStack {
                                 Image(systemName: saved.attempted == nil ? "doc" : "paperplane")
                                 Text(saved.text.isEmpty ? "Saved reply" : saved.text).lineLimit(1)
@@ -102,7 +107,7 @@ struct ThreadView: View {
                 .environment(\.messageSearch, search?.phrase)
                 .modifier(
                     ReadingPosition(
-                        reader: reader, posts: item.posts, searchMatch: search?.current.id, outgoingID: arrival)
+                        reader: reader, entries: entries, searchMatch: search?.current.id, outgoingID: arrival)
                 )
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if item.source.agent && !item.isNotification {
@@ -295,8 +300,8 @@ struct ThreadView: View {
                 if !text.wrappedValue.isEmpty { Tool("doc.on.doc", "Copy draft") { copy(text.wrappedValue) } }
             }.frame(height: 40).padding(.horizontal, 16)
             cleanup.issue.padding(.horizontal, 18)
-            TextField("Write a reply…", text: text, axis: .vertical)
-                .textFieldStyle(.plain).lineLimit(2...7).font(.system(size: 15)).lineSpacing(2)
+            MessageEditor(placeholder: "Write a reply…", text: text, lines: 2...7)
+                .lineSpacing(2)
                 .padding(.horizontal, 18).padding(.bottom, 16).focused($focus, equals: .reply).disabled(sending)
             HStack(spacing: 11) {
                 Menu {

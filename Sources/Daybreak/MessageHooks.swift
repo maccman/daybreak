@@ -184,14 +184,14 @@ extension MCPInstaller {
             try await installer.run(batch, executable: executable)
             guard !Task.isCancelled else { return }
             if read.isEmpty {
-                status[account] = "No message read. Check the CLI login and MCP permissions."
+                status[account] = "No message read. Check the CLI login and mailbox access."
             } else {
                 status[account] =
                     count == 1 ? "Last message reviewed." : "Reviewed \(read.count) of \(count) conversations."
             }
         } catch {
             guard !Task.isCancelled else { return }
-            status[account] = "\(agent.rawValue) couldn’t finish. Check the CLI version, login and MCP permissions."
+            status[account] = "\(agent.rawValue) couldn’t finish. Check the CLI version, login and mailbox access."
         }
     }
 }

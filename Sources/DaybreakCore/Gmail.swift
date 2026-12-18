@@ -586,9 +586,13 @@ extension Service {
             // A Gmail snippet can echo text from an attachment-only message.
             let body = plain.joined(separator: "\n").fallback(Self.htmlText(html.first ?? "")).fallback(
                 files.isEmpty ? message["snippet"].text : "")
-            let unquoted = (plain.isEmpty || !inlineIDs.isEmpty) ? html.first.flatMap(MailBody.withoutContainers) : nil
-            if let unquoted, let markup = html.first {
-                for (index, reference) in inlineIDs where markup.contains(reference) && !unquoted.contains(reference) {
+            let parts = html.first.flatMap { markup in
+                plain.isEmpty || !inlineIDs.isEmpty || markup.localizedCaseInsensitiveContains("signature")
+                    ? MailBody.htmlParts(markup) : nil
+            }
+            if let parts, let markup = html.first {
+                for (index, reference) in inlineIDs
+                where markup.contains(reference) && !parts.unquoted.contains(reference) {
                     files[index].decoration = true
                 }
             }
@@ -609,9 +613,11 @@ extension Service {
             }) {
                 post.mail?.hasPasscodeHeader = true
             }
-            if plain.isEmpty, let unquoted {
-                let cleaned = Self.htmlText(unquoted)
+            if plain.isEmpty, let parts {
+                let cleaned = Self.htmlText(parts.unquoted)
                 if !cleaned.isEmpty && cleaned != body { post.mail?.unquotedHTMLText = cleaned }
+            } else if plain.count == 1, html.count == 1, let signature = parts?.signature {
+                post.mail?.unquotedHTMLText = MailBody.removingHTMLSignature(signature, from: body)
             }
             let automatic = header("auto-submitted").lowercased()
             post.mail?.hints = MailHints(

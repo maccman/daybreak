@@ -71,3 +71,40 @@ private struct CommandFixture {
     await #expect(throws: Problem.self) { try await model.testDelivery(using: delivery) }
     #expect(model.lookup(report.id)?.posts.count == 1)
 }
+
+@Test func inboxSetupLinksOnlyThisCLIAndInstallsOnlyTheSelectedInboxSkill() throws {
+    let fixture = CommandFixture()
+    defer { fixture.cleanup() }
+    try fixture.installHelper("exit 0")
+    let command = fixture.delivery
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent()
+    let library = SkillLibrary(
+        source: root.appendingPathComponent("Resources/Skills"),
+        destination: fixture.home.appendingPathComponent(".agents/skills"), support: fixture.home)
+    let initial = library.inspect(.inbox)
+    #expect(throws: Problem.self) { try command.installInbox(library.inspect(.mail), from: library) }
+    #expect(command.status == .missing)
+    try command.installInbox(initial, from: library)
+    #expect(command.status == .installed)
+    #expect(library.scan().filter { $0.status == .current }.map(\.skill) == [.inbox])
+    #expect(!FileManager.default.fileExists(atPath: fixture.home.appendingPathComponent(".claude").path))
+    try command.installInbox(library.inspect(.inbox), from: library)
+    try FileManager.default.removeItem(at: command.link)
+    try Data("Local edit".utf8).write(to: initial.target)
+    let edited = library.inspect(.inbox)
+    #expect(throws: Problem.self) { try command.installInbox(edited, from: library) }
+    #expect(command.status == .missing)
+    try Data("Later edit".utf8).write(to: initial.target)
+    #expect(throws: Problem.self) { try command.installInbox(edited, from: library, overwrite: true) }
+    let changed = library.inspect(.inbox)
+    try Data("Custom CLI".utf8).write(to: command.link)
+    #expect(throws: Problem.self) { try command.installInbox(changed, from: library, overwrite: true) }
+    #expect(try String(contentsOf: initial.target, encoding: .utf8) == "Later edit")
+    try FileManager.default.removeItem(at: command.link)
+    try command.installInbox(changed, from: library, overwrite: true)
+    #expect(command.status == .installed && library.inspect(.inbox).status == .current)
+    let backups = try FileManager.default.contentsOfDirectory(at: library.backups, includingPropertiesForKeys: nil)
+    let backup = try #require(backups.first?.appendingPathComponent("daybreak-inbox/SKILL.md"))
+    #expect(try String(contentsOf: backup, encoding: .utf8) == "Later edit")
+}

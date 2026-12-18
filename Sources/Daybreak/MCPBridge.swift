@@ -5,7 +5,7 @@ import Foundation
 /// Each call uses a short-lived Unix socket. Only the app owns the live inbox and writer.
 /// The CLI doesn't open SQLite, start SwiftUI or touch Keychain.
 final class MCPBridge {
-    private static let unavailable = Problem("Open Daybreak and enable local MCP access in Settings → Agents.")
+    private static let unavailable = Problem("Open the Daybreak inbox and check Settings → Agents → Mailbox access.")
     private let source: DispatchSourceRead
     private let path: String
 
@@ -179,7 +179,7 @@ extension Model {
         guard mcpBridge == nil else { return }
         do {
             mcpBridge = try MCPBridge(folder: store.url.deletingLastPathComponent()) { [weak self] request in
-                guard let self, self.mcpBridge != nil else { throw Problem("MCP access is off.") }
+                guard let self, self.mcpBridge != nil else { throw Problem("Mailbox access is off.") }
                 return try self.handleMCP(request)
             }
         } catch { self.error = error.localizedDescription }

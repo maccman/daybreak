@@ -5,10 +5,43 @@ An agent running on your Mac can check customer conversations, add a private upd
 ## Connect on your Mac
 
 1. Open the packaged Daybreak app and keep the inbox window open. It can stay in the background.
-2. Choose **Settings → Agents → Connected Apps**. Select the app you want and finish the setup below. Registration leaves mailbox permissions unchanged. An app can use any permissions already enabled.
-3. With all mailboxes off, choose **Try with Samples**. This shows the sample inbox and gives local processes read-only access to it. Choose **Copy Prompt**, then paste the question into a new chat. The answer should mention Pine Studio LLC and keeping the original November invoice number. If the invoice is missing, **Help → Sample Inbox → Reset Samples** replaces sample threads and edits.
-4. Under **Agents → Advanced**, choose **Test Server**. Daybreak launches its bundled command and checks `list_accounts` against the enabled mailboxes and permissions. This checks the local server. Asking the sample question checks the whole connection with your chosen app.
-5. Under **Agents → MCP access**, click a mailbox to set its permissions. Enable only the mailboxes you want to share. **Read and update** allows local changes. Choose **Off** to revoke access. Pausing sync suspends access. Changing MCP access leaves triage unchanged. Disconnecting a mailbox clears its grant.
+2. Choose **Settings → Agents**. Select Codex or Claude Code and click **Install CLI & Skill**. This links `~/.local/bin/daybreak` to the command inside this app and installs [daybreak-inbox](../Resources/Skills/daybreak-inbox/SKILL.md) in `~/.agents/skills` or `~/.claude/skills` respectively. Repeat for your other agent if needed. For another destination, use **Manage Skills → Install CLI** if needed, then **Other folder** and install `daybreak-inbox`.
+3. Start a new session. With all mailboxes off, choose **Try with Samples**. This gives local processes read-only access to fictional messages. Ask what should change on Anna’s November invoice and what should stay the same. Look for Pine Studio LLC and the original invoice number. **Help → Sample Inbox → Reset Samples** replaces sample threads and edits if the invoice is missing.
+4. Under **Agents → Mailbox access**, click a mailbox and choose **Read only** or **Read and update**. Choose **Off** to revoke access. Pausing sync suspends access. Disconnecting a mailbox clears its grant. CLI and MCP clients share these permissions. Any local process running as you can use them.
+
+Installation leaves mailbox grants, reporting skills, schedules and MCP registrations unchanged. Daybreak asks before replacing a skill and backs up the old copy. If the command already points to another copy of Daybreak, review **Manage Skills → Relink CLI…**. This link also handles notification delivery. Daybreak and Daybreak Preview have separate inboxes. If your MCP client points to a different copy, specify which connection to use before reviewing mail. Daybreak leaves unrelated files alone.
+
+## Use the inbox CLI
+
+The installed command needs permission to run and reach Daybreak’s local socket. No MCP client setup is required. Use the full path even if your agent has a minimal `PATH`. These examples work after **Try with Samples**.
+
+```sh
+"$HOME/.local/bin/daybreak" accounts
+"$HOME/.local/bin/daybreak" inbox --account samples
+"$HOME/.local/bin/daybreak" read sample-support --account samples
+```
+
+Inbox commands print JSON to stdout. `--json` is optional. On error, check stderr and the nonzero exit status. If the command cannot connect, check the app copy, open inbox window, mailbox permissions and agent sandbox. The command never opens the mail database or initiates a network sync.
+
+| Command | Options |
+| --- | --- |
+| `accounts` | Lists enabled mailboxes and permission levels |
+| `inbox --account ACCOUNT` | Pass `--cursor CURSOR` to continue the change feed across all folders, including Archive |
+| `read ID --account ACCOUNT` | Pass `--before MESSAGE` for older messages |
+| `update ID` | Combine `--note TEXT`, `--suggested-reply TEXT`, `--add-tag TAG`, `--remove-tag TAG` and `--archive` within the [update rules](#one-local-update) |
+| `note ID TEXT`, `suggest ID TEXT`, `archive ID` | Shortcuts for a single change |
+
+Every change requires `--account ACCOUNT --version VERSION --operation-id KEY`. Use the version from the latest read and a unique key per intended change. On an uncertain save, retry with the same key and payload. A stale version requires a fresh read. Use `-` for one text field to keep the content out of process arguments. For example, with **Read and update** on Samples, replace `VERSION_FROM_READ` with the value returned above.
+
+```sh
+printf '%s' 'Check the PDF before replying.' | "$HOME/.local/bin/daybreak" update sample-support --account samples --version VERSION_FROM_READ --operation-id invoice-note-1 --add-tag billing --note -
+```
+
+The [same pagination, privacy and retry rules](#tools) apply over both interfaces. Only you can send.
+
+## Optional MCP setup
+
+For a client that uses MCP, open **Settings → Agents → Advanced → Local MCP server** and select the app. Manual setup is available in the same section. Registration leaves mailbox permissions unchanged. With a mailbox enabled, choose **Test Server** to check the bundled server and permissions. Ask the sample question in a new session to check the client connection.
 
 | App | Setup and removal |
 | --- | --- |
@@ -21,12 +54,12 @@ For ChatGPT Desktop, Codex and Claude Code, opening the setup sheet checks your 
 
 This setup works with local apps. Claude and ChatGPT on the web require a separate remote connection. Daybreak does not expose a public endpoint.
 
-## Give your agent inbox instructions
+### Optional MCP client instructions
 
 The optional [daybreak-inbox](../Resources/Skills/daybreak-inbox/SKILL.md) skill explains how to review customer conversations, make approved local changes and track progress between runs. You can use MCP without installing a skill.
 
 - In the ChatGPT Desktop or Codex setup sheet, choose **Install Skill** for Codex (`~/.agents/skills`). In Claude Code setup, the same button uses `~/.claude/skills`. Start a new session after installing.
-- For Claude Desktop, Cursor, VS Code or manual setup, choose **Copy Instructions**. Paste the instructions into your chat with the task. For a client with its own skills folder, choose **Settings → Agents → Manage Skills → Other folder** and install `daybreak-inbox` there.
+- For Claude Desktop, Cursor, VS Code or manual setup, choose **Copy Instructions**. Paste the instructions into your chat with the task. They specify the connected MCP server even if the CLI points to another copy. For a client with its own skills folder, choose **Settings → Agents → Manage Skills → Other folder** and install `daybreak-inbox` there.
 - To update an existing copy, choose **Resync Skill…** in setup or **Resync…** next to `daybreak-inbox` in **Settings → Agents → Manage Skills**. Review the destination before replacing a local copy. Daybreak backs up the original under **Show Backups**.
 
 Installing a skill leaves MCP registration, mailbox access and schedules unchanged. **Sync Reports** manages [one-way notifications](AGENT-NOTIFICATIONS.md) separately. Use [daybreak-mail](AGENT-MAIL.md) only for an agent with its own dedicated mailbox.
@@ -34,8 +67,8 @@ Installing a skill leaves MCP registration, mailbox access and schedules unchang
 ## Run an agent on new mail
 
 1. Install and sign in to [Codex](https://developers.openai.com/codex/cli/), [Claude Code](https://code.claude.com/docs/en/cli-reference) or the [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`). Check **Settings → Agents → Advanced → Command-line tools** if Daybreak doesn't find the executable.
-2. Keep the packaged app’s inbox window open. Under **Settings → Agents → MCP access**, click your Gmail address and choose **Read and update**. If sync is paused, choose **Settings → Connections → Manage → Resume Sync**. This general MCP permission applies to all processes running as you on this Mac.
-3. Under **On new mail**, select an agent for that mailbox. Every mailbox starts off, even if you already granted MCP access. Daybreak supplies its own temporary MCP connection for each run. You can skip the separate client registration above.
+2. Keep the packaged app’s inbox window open. Under **Settings → Agents → Mailbox access**, click your Gmail address and choose **Read and update**. If sync is paused, choose **Settings → Connections → Manage → Resume Sync**. This mailbox permission applies to all processes running as you on this Mac.
+3. Under **On new mail**, select an agent for that mailbox. Every mailbox starts off, even if you already granted mailbox access. Daybreak supplies its own temporary MCP connection for each run. You can skip both CLI installation and MCP registration.
 4. In the instructions field below the agent, name a trusted skill or describe what to do. For example, “Use my support skill for questions about returns. Draft a reply when the answer is in the exchange. Leave me a private note if I need to look something up. Ignore receipts.” Review the note or suggestion in the conversation. You can edit or dismiss a suggestion. Only you can send, with the usual Undo window.
 
 **What triggers a run.** When sync confirms a new incoming Gmail message, Daybreak checks the latest message in the thread. It must be an external exchange still in the local Inbox. The initial snapshot, historical imports, search results, label changes, your sent copies, team-only discussions and agent edits do not trigger runs. Live deliveries during import still count. Daybreak skips uncertain audiences and recognized passcodes. This is the only way Daybreak starts automatic drafting. The old priority drafting switch never enables an agent.
@@ -44,11 +77,11 @@ Installing a skill leaves MCP registration, mailbox access and schedules unchang
 
 **What the agent sees.** Daybreak passes your instructions and temporary conversation references such as `C1` and `C2` on standard input. The agent calls `daybreak_incoming.read_conversation` with `conversation` set to one reference. It can call `daybreak_incoming.update_conversation` once per thread with the same reference, that thread’s returned `version` and a `note`, `suggested_reply` or both. Daybreak supplies the destination and retry key. The temporary server cannot browse mailboxes, tag, archive, send or choose recipients. Daybreak ignores the CLI’s printed answer. A successful review can leave the thread unchanged.
 
-**Writing style.** The agent suggests a reply when the exchange supports one and your mailbox instructions allow it. Set your tone in **Settings → Agents → Writing preferences**. When `can_suggest` is true, the temporary connection includes any `writing_preferences` in that conversation’s read result. With **Match my writing style** on, `style_examples` can include up to three recent direct replies to that person from the same account, up to 500 characters each. The agent uses those examples for tone only. **Suggest Reply** uses the same settings with your manual assistant. Regular MCP reads omit both fields.
+**Writing style.** The agent suggests a reply when the exchange supports one and your mailbox instructions allow it. Set your tone in **Settings → Agents → Writing preferences**. When `can_suggest` is true, the temporary connection includes any `writing_preferences` in that conversation’s read result. With **Match my writing style** on, `style_examples` can include up to three recent direct replies to that person from the same account, up to 500 characters each. The agent uses those examples for tone only. **Suggest Reply** uses the same settings with your manual assistant. Interactive CLI and MCP reads omit both fields.
 
 **Privacy and cost.** Conversations in a batch share the same agent context. Check suggested replies for details from other conversations before sending. Each run can use your subscription or incur charges. Your CLI may share messages with its model provider and retain history. Skills that require other tools may be unavailable. Codex runs with the shell disabled and uses its skill reader when available. Claude Code can use its Skill tool. Antigravity uses a temporary [workspace MCP configuration](https://antigravity.google/docs/mcp/) and [command and tool permissions](https://antigravity.google/docs/permissions/). Review your CLI settings and installed skills first. Daybreak cannot restrict every capability of a program running as your user.
 
-**Stopping and troubleshooting.** Runs start one at a time. The time limit is three minutes for one conversation plus 30 seconds for each additional conversation. A newer delivery replaces pending work for the same thread. If the thread changes during a run, its reference expires and the other conversations can still be reviewed. Check the latest status below the instructions. If no message was read, check the CLI version, sign-in and MCP permissions. Daybreak does not automatically retry failures or replay unfinished work after closing the window. Pausing sync suspends runs. Selecting **Off** under new mail, reducing MCP access, changing the selected executable path or disconnecting the account clears that mailbox’s hook. This cannot recall data already shared.
+**Stopping and troubleshooting.** Runs start one at a time. The time limit is three minutes for one conversation plus 30 seconds for each additional conversation. A newer delivery replaces pending work for the same thread. If the thread changes during a run, its reference expires and the other conversations can still be reviewed. Check the latest status below the instructions. If no message was read, check the CLI version, sign-in and MCP permissions. Daybreak does not automatically retry failures or replay unfinished work after closing the window. Pausing sync suspends runs. Selecting **Off** under new mail, reducing mailbox access, changing the selected executable path or disconnecting the account clears that mailbox’s hook. This cannot recall data already shared.
 
 ## Manual setup
 
@@ -125,7 +158,7 @@ export DAYBREAK_TEST_HOME="$(mktemp -d)"
 build/Daybreak.app/Contents/MacOS/Daybreak &
 ```
 
-In the new window open **November invoice**. Click **Review suggested reply** and dismiss the built-in sample suggestion with the ×. In **Settings → Agents → MCP access**, open **Sample inbox** and choose **Read and update**. Leave the invoice open. With `uv` installed, run the sample-only [Python MCP client](../scripts/test-mcp.py).
+In the new window open **November invoice**. Click **Review suggested reply** and dismiss the built-in sample suggestion with the ×. In **Settings → Agents → Mailbox access**, open **Sample inbox** and choose **Read and update**. Leave the invoice open. With `uv` installed, run the sample-only [Python MCP client](../scripts/test-mcp.py).
 
 ```sh
 uv run scripts/test-mcp.py

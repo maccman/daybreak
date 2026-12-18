@@ -198,26 +198,24 @@ struct TeamMessage: View {
     }
 }
 
-struct AgentNotes: View {
-    let notes: [Post]
+struct AgentNote: View {
+    let note: Post
     var current: MessageMatch.ID?
     @Environment(\.messageSearch) private var phrase
     var body: some View {
-        ForEach(notes) { note in
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "sparkles").foregroundStyle(.white)
-                    .frame(width: 30, height: 30).background(Color.indigo.gradient, in: .circle)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 7) {
-                        Text(verbatim: note.author).fontWeight(.medium)
-                        Label("Only you", systemImage: "lock.fill")
-                        Text(note.date, style: .time)
-                    }.font(.callout).foregroundStyle(.secondary)
-                    Text(note.text, highlighting: phrase).textSelection(.enabled)
-                }
-                Spacer()
-            }.padding(.vertical, 8)
-                .searchTarget(.note(note.id), current: current)
-        }
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "sparkles").foregroundStyle(.white)
+                .frame(width: 30, height: 30).background(Color.indigo.gradient, in: .circle)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 7) {
+                    Text(verbatim: note.author).fontWeight(.medium)
+                    Label("Only you", systemImage: "lock.fill")
+                    Text(note.date, style: .time)
+                }.font(.callout).foregroundStyle(.secondary)
+                Text(note.text, highlighting: phrase).textSelection(.enabled)
+            }
+            Spacer()
+        }.padding(.vertical, 8)
+            .searchTarget(.note(note.id), current: current)
     }
 }
