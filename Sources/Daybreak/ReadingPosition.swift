@@ -68,10 +68,13 @@ struct ReadingPosition: ViewModifier {
                 }
             }
             .onScrollGeometryChange(for: Viewport.self, of: { Viewport($0) }) { old, new in
-                // A thread that fit before the summary appeared can still report atBottom during
-                // the resize. Use its previous position before SwiftUI updates the content offset.
                 if searchMatch == nil, old.size != new.size, old.atBottom {
-                    reader.scrollTo("end", anchor: .bottom)
+                    // A short thread has a negative offset for bottom alignment. Let the new
+                    // viewport and composer inset settle before targeting the last line.
+                    Task { @MainActor in
+                        await Task.yield()
+                        reader.scrollTo("end", anchor: .bottom)
+                    }
                 }
                 following = new.nearBottom
                 if new.nearBottom { additions = 0 }

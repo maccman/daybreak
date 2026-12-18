@@ -186,9 +186,11 @@ func summaryArrivalKeepsTheLatestReplyVisibleUnlessReadingHistory(atBottom: Bool
     var gap: CGFloat { document.frame.height + scroll.contentInsets.bottom - scroll.documentVisibleRect.maxY }
     if atBottom {
         // The messages fit until the summary appears.
-        window.setContentSize(CGSize(width: frame.width, height: frame.height + gap + 20))
+        let contentHeight = document.frame.height + scroll.contentInsets.bottom
+        let headerHeight = frame.height - scroll.frame.height
+        window.setContentSize(CGSize(width: frame.width, height: headerHeight + contentHeight + 20))
         try await layout()
-        #expect(gap <= 0)
+        #expect(scroll.frame.height > contentHeight)
     } else {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 60))
         scroll.reflectScrolledClipView(scroll.contentView)
@@ -204,6 +206,7 @@ func summaryArrivalKeepsTheLatestReplyVisibleUnlessReadingHistory(atBottom: Bool
     }
     #expect(scroll.frame.height < height)
     if atBottom {
+        #expect(document.frame.height + scroll.contentInsets.bottom > scroll.frame.height)
         #expect(abs(gap) <= 1)
     } else {
         #expect(abs(scroll.documentVisibleRect.minY - 60) <= 1)
