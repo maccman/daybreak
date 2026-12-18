@@ -157,7 +157,7 @@ private func thread(_ posts: [Post], owner: Mailbox = account) -> Item {
     #expect(partial.submitting(highlighted: nil) == "ana@example.org, unfinished, ana.lee@example.org")
 }
 
-@Test func gmailNamesSurviveSyncAndOnlyEnrichPreviousRecipients() async throws {
+@Test func gmailNamesSurviveSyncForSentRecipientsAndAuthenticatedSenders() async throws {
     func message(_ id: String, sent: Bool, from: String, to: String, cc: String = "", bcc: String = "") -> [String: Any]
     {
         [
@@ -187,7 +187,15 @@ private func thread(_ posts: [Post], owner: Mailbox = account) -> Item {
     let restored = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
     let history = await restored.recipientHistory(for: account, now: now)
     #expect(
-        history.names == ["ac@example.org": "Chen, Ana", "jd@example.org": "Jane Doe", "dp@example.org": "Dev Patel"])
+        history.names == [
+            "ac@example.org": "Chen, Ana", "jd@example.org": "Jane Doe", "dp@example.org": "Dev Patel",
+            "uk@example.org": "Unknown",
+        ])
+    #expect(history.received == ["uk@example.org"])
+    let incoming = RecipientSearch("unknown", people: [], contacts: [], history: history)
+    #expect(incoming.matches.map(\.email) == ["uk@example.org"])
+    #expect(incoming.submitting(highlighted: nil) == nil)
+    #expect(incoming.submitting(highlighted: "uk@example.org") == "uk@example.org")
     #expect(history.ranked == ["ac@example.org", "dp@example.org", "jd@example.org"])
     let result = RecipientSearch("ana", people: [], contacts: [], history: history)
     #expect(result.submitting(highlighted: nil) == "ac@example.org")
@@ -199,4 +207,93 @@ private func thread(_ posts: [Post], owner: Mailbox = account) -> Item {
     unverified.posts[1].mail?.authenticated = false
     let limited = RecipientHistory(mailbox: account, items: [unverified], now: now)
     #expect(limited.names["jd@example.org"] == nil && limited.ranked.contains("jd@example.org"))
+}
+
+private func received(_ from: String, name: String? = nil, daysAgo: Int = 0) -> Post {
+    var post = Post(name ?? from, "Hello", at: now.addingTimeInterval(-Double(daysAgo * 86400)))
+    post.mail = Envelope(
+        from: from, to: [account.email, "bystander@example.org"], cc: ["copy@example.org"],
+        replyTo: ["redirect@example.org"], messageID: post.id, references: [], attachments: [],
+        authenticated: true, uncertainAudience: false)
+    return post
+}
+
+@Test func incomingSuggestionsUseOnlyTheAuthenticatedSenderAndStayOutOfRecents() {
+    let bare = "jane.doe@example.org"
+    let named = "author@example.org"
+    var spoofed = received("spoofed@example.org", name: "Jane Doe")
+    spoofed.mail?.authenticated = false
+    var uncertain = received("hidden@example.org")
+    uncertain.mail?.uncertainAudience = true
+    var archive = thread([received(bare, daysAgo: 2), received(named, name: "First Name", daysAgo: 4)])
+    archive.historyOnly = true
+    archive.bucket = .closed
+    var sample = thread([received("sample@example.org")])
+    sample.destination = .sample
+    let history = RecipientHistory(
+        mailbox: account,
+        items: [
+            thread([
+                received(named, name: "Latest Name"), received(account.email), received("bad address"),
+                spoofed, uncertain,
+            ]), archive, sample,
+        ], now: now)
+    #expect(history.received == [named, bare])
+    #expect(history.names == [named: "Latest Name"])
+    let empty = RecipientSearch("", people: [], contacts: [], history: history)
+    #expect(empty.matches.isEmpty && empty.recent([named, bare]).isEmpty)
+    for query in ["Jane", "dOE", "jane  do", "jane.doe@", bare] {
+        let search = RecipientSearch(query, people: [], contacts: [], history: history)
+        #expect(search.matches.map(\.email) == [bare])
+        #expect(search.matches.first?.name == bare)
+        #expect(search.matches.first?.otherAccount == nil)
+    }
+    let copies = RecipientSearch("other@example.org, latest", people: [], contacts: [], history: history)
+    #expect(copies.submitting(highlighted: named) == "other@example.org, " + named)
+    let addressOnly = [PhotoContact(email: named, name: named)]
+    let lookup = RecipientSearch("latest", people: [], contacts: addressOnly, history: history)
+    #expect(lookup.matches.map(\.name) == ["Latest Name"])
+    #expect(lookup.submitting(highlighted: nil) == nil)
+    let saved = [PhotoContact(email: named, name: "My contact")]
+    #expect(RecipientSearch("latest", people: [], contacts: saved, history: history).matches.isEmpty)
+    #expect(
+        RecipientSearch("author", people: [], contacts: saved, history: history).matches.map(\.name) == ["My contact"])
+}
+
+@Test func newMessageSearchFindsDistinctAddressesInAnotherMailboxOnlyWhileTyping() async {
+    let work = Mailbox(email: "work@example.org", cursor: "2")
+    let direct = "rich.hunter@example.org"
+    let event = "rich.hunter@event.example.org"
+    var db = Inbox()
+    db.mailboxes = [account, work]
+    db.items = [
+        thread([received(direct), sent([direct], daysAgo: 2)]),
+        thread([received(event, name: "Rich Hunter")]),
+        thread([received(work.email)]),
+    ]
+    let active = await db.recipientHistory(for: work, now: now)
+    let personal = await db.recipientHistory(for: account, now: now)
+    func search(_ query: String, cc: String = "") -> RecipientSearch {
+        RecipientSearch(query, people: [], contacts: [], history: active, otherField: cc, otherHistories: [personal])
+    }
+    for query in ["", "r", "@rich", work.email] { #expect(search(query).matches.isEmpty) }
+    for query in ["rich", "Rich Hunter", "hunter", "RICH.HU"] {
+        let result = search(query)
+        #expect(result.matches.map(\.email) == [direct, event])
+        #expect(result.matches.allSatisfy { $0.otherAccount == account.email })
+        #expect(result.submitting(highlighted: direct) == direct)
+    }
+    let remaining = search("prior@example.org, rich", cc: event + ", unfinished name")
+    #expect(remaining.matches.map(\.email) == [direct])
+    #expect(remaining.submitting(highlighted: nil) == nil)
+    #expect(remaining.submitting(highlighted: direct) == "prior@example.org, " + direct)
+    #expect(search(direct).submitting(highlighted: nil) == direct)
+    #expect(search(direct + ", rich").matches.map(\.email) == [event])
+    let saved = [PhotoContact(email: direct, name: "Local Name")]
+    let duplicate = RecipientSearch("rich", people: [], contacts: saved, history: active, otherHistories: [personal])
+    #expect(duplicate.matches.map(\.name) == ["Local Name", "Rich Hunter"])
+    #expect(duplicate.matches.first?.otherAccount == nil)
+    #expect(RecipientSearch("rich", people: [], contacts: [], history: active).matches.isEmpty)
+    db.removeConnection(account.id)
+    #expect(await db.recipientHistory(for: account, now: now).received.isEmpty)
 }
