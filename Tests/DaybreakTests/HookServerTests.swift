@@ -235,6 +235,8 @@ private let testCLI = #"""
     for data in [
         #"{"url":"https://example.invalid/mcp?token=secret"}"#,
         #"{"url":"https://example.invalid/mcp","bearer_token_env_var":"DAYBREAK_TEST_UNAVAILABLE_SECRET"}"#,
+        #"{"url":"https://example.invalid/mcp","env_http_headers":{"X-API-Key":"DAYBREAK_TEST_UNAVAILABLE_SECRET"}}"#,
+        #"{"url":"https://example.invalid/mcp","http_headers_helper":"unsupported"}"#,
     ] {
         let servers = #"{"mcpServers":{"knowledge":\#(data),"other":{"command":"unused"}}}"#
         try Data(servers.utf8).write(to: fixture.config)
