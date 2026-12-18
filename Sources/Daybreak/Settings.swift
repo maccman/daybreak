@@ -527,6 +527,7 @@ struct KeysView: View {
                             ("Priority / All", "⌘1 / ⌘2"), ("Archive", "⌘3"),
                             ("Connections", "⌘4"), (Page.workspace.rawValue, "⌘5"),
                             ("Newsletters / Updates", "⌘7 / ⌘8"), ("Promotions", "⌘9"),
+                            ("Show Gmail accounts", "Hold ⌥"),
                         ])
                 }
             }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)

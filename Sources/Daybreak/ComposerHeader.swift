@@ -24,6 +24,27 @@ extension Conversation {
     }
 }
 
+extension View {
+    @ViewBuilder func replyFrom(_ account: String?) -> some View {
+        if let account {
+            let address = Text(verbatim: "From " + account)
+                .font(.callout.weight(.medium)).foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    self
+                    address
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    self
+                    address.fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else {
+            self
+        }
+    }
+}
+
 struct ComposerHeader: View {
     let m: Model
     let c: Conversation
@@ -104,6 +125,7 @@ struct ComposerHeader: View {
                 .buttonStyle(Hover()).help(details).accessibilityValue(details)
                 .foregroundStyle(mode == .team ? Color.paired(0x157143, 0x72db9e) : Color.letterBlue)
                 .disabled(recipients == nil || sending)
+                .replyFrom(m.db.mailboxAddress(for: c.item))
                 Spacer(minLength: 0)
                 if mode == .team, c.replyOwner == nil, !c.teamRecipients.isEmpty, !c.customers.isEmpty,
                     c.item.text(for: .team).isEmpty
