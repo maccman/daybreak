@@ -98,14 +98,14 @@ private func desktopClient() throws -> DesktopClient {
             let setup = TriageSetup(model: model, access: fixture.access)
             setup.select(.jev)
             setup.setEnabled(true, for: .gmail)
-            setup.setEnabled(true, for: .github)
+            setup.setEnabled(true, for: .local)
             setup.load()
             #expect(setup.saved && fixture.reads.isEmpty)
 
             setup.check(save: false)
             await setup.test?.value
             #expect(fixture.reads == [.jev] && fixture.verified == [.key("previous")])
-            #expect(fixture.saves.isEmpty && setup.enabled == [.gmail, .github])
+            #expect(fixture.saves.isEmpty && setup.enabled == [.gmail, .local])
             #expect(setup.testResult?.hasPrefix("Sample · Task · Action needed · ") == true)
 
             setup.replacing = true
@@ -248,11 +248,11 @@ private func desktopClient() throws -> DesktopClient {
             let persisted = try model.store.load()
             #expect(persisted.preferences.geminiProject == "new-project")
 
-            model.db.preferences.triageSources = [.github]
+            model.db.preferences.triageSources = [.local]
             fixture.locked = true
             setup.remove()
             #expect(setup.failure == "Can't remove fixture" && setup.saved)
-            #expect(model.db.preferences.geminiProject == "new-project" && setup.enabled == [.github])
+            #expect(model.db.preferences.geminiProject == "new-project" && setup.enabled == [.local])
             fixture.locked = false
             setup.remove()
             #expect(fixture.credentials[.geminiOAuth] == nil && !setup.saved)
@@ -324,7 +324,6 @@ private final class AccountFixture: Sendable {
                     return Data(#"{"emailAddress":"\#(email)","historyId":"101"}"#.utf8)
                 case "history": return Data(#"{"historyId":"101"}"#.utf8)
                 case "threads": return Data("{}".utf8)
-                case "notifications": return Data("[]".utf8)
                 default: throw Problem("Unexpected request")
                 }
             })
@@ -354,7 +353,7 @@ private final class AccountFixture: Sendable {
             model.db.preferences.triageSources = [.gmail]
             let original = [mailbox.id.key: "original", work.id.key: "work"]
             fixture.tokens.withLock { $0 = original }
-            let setup = AccountSetup(source: .gmail, reconnecting: mailbox.id, desktop: nil)
+            let setup = AccountSetup(reconnecting: mailbox.id, desktop: nil)
             setup.oauth = false
             var connected = false
             for token in ["wrong", "disabled", "locked"] {
@@ -392,7 +391,7 @@ private final class AccountFixture: Sendable {
             let pause = Pause()
             let login = Login()
             login.pause = pause
-            let setup = AccountSetup(source: .gmail, desktop: try desktopClient(), makeLogin: { login })
+            let setup = AccountSetup(desktop: try desktopClient(), makeLogin: { login })
             #expect(setup.builtIn && setup.canConnect)
             setup.toggleAdvanced()
             #expect(!setup.canConnect)
@@ -402,7 +401,7 @@ private final class AccountFixture: Sendable {
             #expect(setup.secret.isEmpty && !setup.canConnect)
             setup.secret = "private"
             setup.toggleAdvanced()
-            #expect(setup.secret.isEmpty && setup.google && setup.builtIn)
+            #expect(setup.secret.isEmpty && setup.oauth && setup.builtIn)
             setup.connect(to: model) { Issue.record("Canceled sign-in dismissed the sheet as connected") }
             let task = try #require(setup.task)
             try await pause.waitUntilSuspended()
@@ -416,21 +415,23 @@ private final class AccountFixture: Sendable {
         }
     }
 
-    @Test func firstServiceConnectionClearsHiddenConsentOnlyAfterSave() async {
-        await withAccount { model, fixture in
+    @Test func firstMailboxConnectionClearsHiddenConsentOnlyAfterSave() async throws {
+        try await withAccount { model, fixture in
             model.db.preferences.selectTriage(.api)
-            model.db.preferences.triageSources = [.github, .local]
-            let setup = AccountSetup(source: .github, desktop: nil)
+            model.db.preferences.triageSources = [.gmail, .local]
+            let setup = AccountSetup(desktop: nil)
+            setup.oauth = false
             setup.secret = "locked"
             setup.connect(to: model) { Issue.record("Failed save dismissed the sheet") }
             await setup.task?.value
             #expect(setup.issue?.localizedDescription == "Can't save account")
-            #expect(model.db.connections.isEmpty && model.db.preferences.triageSources == [.github, .local])
+            #expect(model.db.connections.isEmpty && model.db.preferences.triageSources == [.gmail, .local])
             setup.secret = "new"
             setup.connect(to: model) {}
             await setup.task?.value
-            #expect(model.db.connections == [.service(.github)] && model.db.preferences.triageSources == [.local])
-            #expect(fixture.tokens.withLock { $0 } == [Connection.service(.github).key: "new"])
+            let mailbox = try #require(model.db.mailboxes.first)
+            #expect(mailbox.email == fixture.mailbox.email && model.db.preferences.triageSources == [.local])
+            #expect(fixture.tokens.withLock { $0 } == [mailbox.id.key: "new"])
         }
     }
 }

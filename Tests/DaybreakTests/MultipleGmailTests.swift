@@ -126,8 +126,8 @@ private final class FakeGmail: Sendable {
         try? FileManager.default.removeItem(at: folder)
     }
     model.db = Inbox()
-    try await model.connect(.gmail, credential: Credential(token: home))
-    try await model.connect(.gmail, credential: Credential(token: work))
+    try await model.connect(credential: Credential(token: home))
+    try await model.connect(credential: Credential(token: work))
     try await waitForSync(model)
     #expect(model.db.mailboxes.allSatisfy { $0.loadingRecent })
     #expect(model.nextRefresh != nil)
@@ -196,7 +196,7 @@ private final class FakeGmail: Sendable {
     let model = Model(folder: folder, access: server.access)
     defer { model.stop() }
     try #require(model.writable && model.db.connections.isEmpty)
-    try await model.connect(.gmail, credential: Credential(token: work))
+    try await model.connect(credential: Credential(token: work))
     try await waitForSync(model)
     model.save()
     let saved = try model.store.load()
@@ -211,11 +211,11 @@ private final class FakeGmail: Sendable {
         let original = server.credentials.withLock { $0 }
         #expect(original == [first.id.key: home, second.id.key: work])
         await #expect(throws: Problem.self) {
-            try await model.connect(.gmail, credential: Credential(token: home))
+            try await model.connect(credential: Credential(token: home))
         }
         await #expect(throws: Problem.self) {
             try await model.connect(
-                .gmail, credential: Credential(token: work), reconnecting: first.id)
+                credential: Credential(token: work), reconnecting: first.id)
         }
         #expect(server.credentials.withLock { $0 } == original)
         #expect(model.db.mailboxes == [first, second])
@@ -226,7 +226,7 @@ private final class FakeGmail: Sendable {
         try await waitForSync(model)
         #expect(model.db.mailbox(for: first.id) == first)
         #expect(model.db.mailbox(for: second.id)?.importing == false)
-        try await model.connect(.gmail, credential: Credential(token: home), reconnecting: first.id)
+        try await model.connect(credential: Credential(token: home), reconnecting: first.id)
         try await waitForSync(model)
         #expect(model.db.mailbox(for: home)?.id == first.id)
         #expect(model.db.mailbox(for: home)?.importing == false)
@@ -524,14 +524,11 @@ private final class FakeGmail: Sendable {
     }
 }
 
-@Test @MainActor func automaticGmailChecksFollowActivityWithoutAdvancingOtherAccounts() async throws {
+@Test @MainActor func automaticGmailChecksFollowActivityAndRespectPausedAccounts() async throws {
     try await withMailboxes { model, server, first, second in
-        model.db.services = [.github]
-        let github = Connection.service(.github)
         let now = Date.now
-        model.db.synced = [first.id: now, second.id: now.addingTimeInterval(-2), github: now]
+        model.db.synced = [first.id: now, second.id: now.addingTimeInterval(-2)]
         #expect(model.nextRefresh == now.addingTimeInterval(58))
-        #expect(model.nextSync(github) == now.addingTimeInterval(600))
         model.appActive = true
         #expect(model.nextRefresh == now.addingTimeInterval(8))
         model.refresh(manual: false)
@@ -548,7 +545,6 @@ private final class FakeGmail: Sendable {
         #expect(model.dbGeneration == generation)
         let checked = try #require(model.lastSync(first.id))
         #expect(checked >= now && model.nextSync(first.id) == checked.addingTimeInterval(10))
-        #expect(model.nextSync(github) == now.addingTimeInterval(600))
 
         model.appActive = false
         #expect(model.nextSync(first.id) == checked.addingTimeInterval(60))
@@ -640,11 +636,11 @@ private final class FakeGmail: Sendable {
     }
     m.db.preferences.selectTriage(.api)
     m.db.preferences.triageSources = [.gmail, .local]
-    try await m.connect(.gmail, credential: Credential(token: home))
+    try await m.connect(credential: Credential(token: home))
     try await waitForSync(m)
     #expect(m.db.preferences.triageSources == [.local])
     m.db.preferences.triageSources = [.gmail, .local]
-    try await m.connect(.gmail, credential: Credential(token: work))
+    try await m.connect(credential: Credential(token: work))
     try await waitForSync(m)
     #expect(m.db.preferences.triageSources == [.gmail, .local])
     #expect(m.db.mcpAccounts.isEmpty)

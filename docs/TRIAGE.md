@@ -1,6 +1,6 @@
 # Automatic triage
 
-Daybreak can classify incoming agent notifications and messages from Gmail and GitHub. Every source starts with local sorting. You can enable just **Agent notifications** and keep all connected accounts on local sorting.
+Daybreak can classify incoming agent notifications and Gmail messages. Every source starts with local sorting. You can enable just **Agent notifications** and keep all connected accounts on local sorting.
 
 ## How Daybreak sorts Gmail
 
@@ -107,7 +107,7 @@ Use an up-to-date CLI. Automatic detection prefers the Codex executable bundled 
 
 ## Turn on individual sources
 
-Turn on the connected sources you want. When you connect a service for the first time, turn it on here even if you had selected it before connecting in an older version. **Gmail** covers all syncing mailboxes, including any you add later. Mailbox access in **Settings → Agents** is independent of triage.
+Turn on the connected sources you want. After connecting your first mailbox, turn on Gmail here if you want Daybreak to classify your mail. **Gmail** covers all syncing mailboxes, including any you add later. Mailbox access in **Settings → Agents** is independent of triage.
 
 If an earlier version excluded a mailbox from cloud triage or used keyword filters, Daybreak pauses cloud and CLI triage for Gmail on upgrade. Turn **Gmail** back on to share new incoming mail across accounts. Mailboxes previously excluded from MCP stay off in **Agents**.
 
@@ -135,7 +135,7 @@ New arrivals go ahead of waiting older mail. Progress appears in Settings and in
 
 ## Timing and routing
 
-The app imports new items immediately using its local rules. A running Daybreak receives a signal from the local command. If the app is closed, processing starts on its next launch. By default, Daybreak checks Gmail every 10 seconds while active and every minute in the background. GitHub refreshes every 10 minutes. Choose manual sync in **Settings → General → Check for messages**, or press ⌘R to check now.
+The app imports new items immediately using its local rules. A running Daybreak receives a signal from the local command. If the app is closed, processing starts on its next launch. By default, Daybreak checks Gmail every 10 seconds while active and every minute in the background. Choose manual sync in **Settings → General → Check for messages**, or press ⌘R to check now.
 
 For [local reports](AGENT-NOTIFICATIONS.md), `--attention fyi` keeps a report in **All** and `--attention action` puts it in **Priority**. Use `--status` instead for pass/fail checks. Both flags bypass AI classification, including category assignment, and respect your sorting rules. The **Settings → Agents → Advanced → Test Delivery** check uses an FYI. Omit both flags to test AI triage.
 

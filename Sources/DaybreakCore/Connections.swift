@@ -2,19 +2,11 @@ import Foundation
 
 /// A connection owns one credential and sync schedule.
 package enum Connection: Hashable, Identifiable, Codable, Sendable {
-    case service(Source)
     case gmail(UUID)
 
     package var id: Self { self }
-    package var source: Source {
-        switch self {
-        case .service(let source): source
-        case .gmail: .gmail
-        }
-    }
     package var key: String {
         switch self {
-        case .service(let source): source.rawValue
         case .gmail(let id): "Gmail:" + id.uuidString
         }
     }
@@ -39,7 +31,7 @@ extension Mailbox: Identifiable {
 
 extension Inbox {
     package var connections: [Connection] {
-        mailboxes.map(\.id) + services.map(Connection.service)
+        mailboxes.map(\.id)
     }
 
     package func mailbox(for email: String?) -> Mailbox? {
@@ -97,12 +89,6 @@ extension Inbox {
         preferences.messageHooks?[connection.key] = nil
         setPaused(false, for: connection)
         synced[connection] = nil
-        if case .service(let source) = connection {
-            services.removeAll { $0 == source }
-            items.removeAll { !$0.sample && $0.source == source }
-            rules.removeAll { $0.source == source }
-            return
-        }
         guard let previous = mailbox(for: connection) else { return }
         mailboxes.removeAll { $0.id == connection }
         items.removeAll { !$0.sample && $0.source == .gmail && $0.mailAccount == previous.email }

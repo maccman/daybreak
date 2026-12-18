@@ -236,7 +236,6 @@ import SwiftUI
     var syncing: Set<Connection> = []
     var issues: [Connection: String] = [:]
     var retries: [Connection: SyncRetry] = [:]
-    var sending: Set<String> = []
     var jobs: [String: Task<Void, Never>] = [:]
     var clock = Date()
     let access: AccountAccess

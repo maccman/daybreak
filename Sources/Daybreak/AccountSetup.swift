@@ -11,7 +11,6 @@ extension GoogleLogin: GoogleSigningIn {}
 
 /// One sheet owns one connection attempt at a time, including its browser sign-in.
 @MainActor @Observable final class AccountSetup: Identifiable {
-    let source: Source
     let reconnecting: Connection?
     let desktop: DesktopClient?
     private let makeLogin: () -> any GoogleSigningIn
@@ -29,19 +28,17 @@ extension GoogleLogin: GoogleSigningIn {}
     }
 
     init(
-        source: Source, reconnecting: Connection? = nil, desktop: DesktopClient? = Credential.desktopClient,
+        reconnecting: Connection? = nil, desktop: DesktopClient? = Credential.desktopClient,
         makeLogin: @escaping () -> any GoogleSigningIn = { GoogleLogin() }
     ) {
-        self.source = source
         self.reconnecting = reconnecting
         self.desktop = desktop
         self.makeLogin = makeLogin
     }
 
-    var google: Bool { source == .gmail && oauth }
-    var builtIn: Bool { source == .gmail && !advanced && desktop != nil }
+    var builtIn: Bool { !advanced && desktop != nil }
     var canConnect: Bool {
-        task == nil && (builtIn || (!secret.trimmed.isEmpty && (!google || !client.trimmed.isEmpty)))
+        task == nil && (builtIn || (!secret.trimmed.isEmpty && (!oauth || !client.trimmed.isEmpty)))
     }
 
     func toggleAdvanced() {
@@ -64,7 +61,7 @@ extension GoogleLogin: GoogleSigningIn {}
         let selectedClient = builtIn ? desktop : nil
         let id = selectedClient?.id ?? client.trimmed
         let token = selectedClient?.secret ?? secret.trimmed
-        task = Task { [google] in
+        task = Task { [oauth] in
             defer {
                 if !Task.isCancelled {
                     login = nil
@@ -74,7 +71,7 @@ extension GoogleLogin: GoogleSigningIn {}
             guard !Task.isCancelled else { return }
             do {
                 let credential: Credential
-                if google {
+                if oauth {
                     let auth = makeLogin()
                     login = auth
                     credential = try await auth.signIn(id: id, secret: token, purpose: .gmail)
@@ -83,7 +80,7 @@ extension GoogleLogin: GoogleSigningIn {}
                 } else {
                     credential = Credential(token: token)
                 }
-                try await model.connect(source, credential: credential, reconnecting: reconnecting)
+                try await model.connect(credential: credential, reconnecting: reconnecting)
                 if !Task.isCancelled { onConnected() }
             } catch {
                 if !Task.isCancelled { issue = error }

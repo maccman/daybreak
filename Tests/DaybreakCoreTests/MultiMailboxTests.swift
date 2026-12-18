@@ -30,7 +30,6 @@ private func sharedThread(_ account: String) throws -> Item {
     var box = Mailbox(email: original, cursor: "21")
     box.pending = .init(ids: ["pending"], initial: true, processed: 1, nextBatch: .now)
     _ = try initial.addMailbox(box)
-    initial.services.append(.github)
     initial.setPaused(true, for: box.id)
     initial.synced[box.id] = Date(timeIntervalSince1970: 600)
     var old = box.localItem(try sharedThread(original))
@@ -61,11 +60,11 @@ private func sharedThread(_ account: String) throws -> Item {
     inbox.removeConnection(added.id)
     #expect(inbox.mailboxes == [box] && inbox.paused(box.id))
     #expect(inbox.items.map(\.id) == [old.id] && inbox.drafts == [draft])
-    #expect(inbox.connections == [box.id, .service(.github)])
+    #expect(inbox.connections == [box.id])
     inbox.removeConnection(box.id)
     #expect(inbox.threadID(for: draft) == nil)
     #expect(
-        inbox.connections == [.service(.github)] && inbox.mailboxes.isEmpty && inbox.rules.isEmpty
+        inbox.connections.isEmpty && inbox.mailboxes.isEmpty && inbox.rules.isEmpty
             && inbox.drafts.isEmpty)
 }
 

@@ -6,21 +6,21 @@ extension Model {
         lastIdleCheck[connection] ?? db.synced[connection]
     }
 
-    private func interval(_ connection: Connection) -> TimeInterval {
-        db.preferences.refreshSchedule.interval(for: connection.source, active: appActive)
+    private var interval: TimeInterval {
+        db.preferences.refreshSchedule.interval(active: appActive)
     }
 
     var syncWarning: Connection? {
         db.connections.first { connection in
             issues[connection] != nil || paused(connection)
                 || (db.preferences.refreshMinutes > 0 && !syncing.contains(connection)
-                    && clock.timeIntervalSince(lastSync(connection) ?? .distantPast) > interval(connection) + 90)
+                    && clock.timeIntervalSince(lastSync(connection) ?? .distantPast) > interval + 90)
         }
     }
 
     func accountName(_ connection: Connection) -> String {
         if db.mailboxes.count > 1, let box = db.mailbox(for: connection) { return box.email }
-        return connection.source.rawValue
+        return Source.gmail.rawValue
     }
 
     func syncStatus(_ connection: Connection) -> String {
@@ -70,7 +70,7 @@ extension Model {
             return max(date, box?.nextBatch ?? .distantPast)
         }
         if let box, box.importing { return box.nextBatch ?? .distantPast }
-        let deadline = lastSync(connection)?.addingTimeInterval(interval(connection)) ?? .distantPast
+        let deadline = lastSync(connection)?.addingTimeInterval(interval) ?? .distantPast
         guard box != nil, db.preferences.refreshSchedule == .automatic else { return deadline }
         return immediateGmail ? .distantPast : min(deadline, historyDeadline(connection))
     }

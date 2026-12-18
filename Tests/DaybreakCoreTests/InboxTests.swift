@@ -17,7 +17,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     inbox.items = Samples.make()
     #expect(inbox.filtered(bucket: .needs).count == 6)
     #expect(inbox.filtered(bucket: .active).count == 3)
-    #expect(inbox.filtered(bucket: .needs, filters: .init(source: .gmail)).count == 2)
+    #expect(inbox.filtered(bucket: .needs, filters: .init(source: .gmail)).count == 4)
     #expect(inbox.filtered(search: "dana ANNUAL").count == 1)
     #expect(inbox.filtered(search: "invoice").count == 2)
     #expect(inbox.filtered(search: "invoice subscription").first?.bucket == .hidden)
@@ -40,7 +40,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     var inbox = Inbox()
     inbox.rules = [
         Rule(.gmail, sender: "dana@example.com", bucket: .hidden), Rule(.gmail, phrase: "annual", bucket: .needs),
-        Rule(.github, phrase: "annual", bucket: .inbox),
+        Rule(.claude, phrase: "annual", bucket: .inbox),
     ]
     inbox.merge([mail("Weekly digest")])
     #expect(inbox.items.first?.bucket == .needs)
@@ -93,14 +93,13 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
 @Test func forgetAccount() {
     var inbox = Inbox()
     let box = Mailbox(email: "me@example.org", cursor: "1")
-    inbox.services = [.github]
     inbox.mailboxes = [box]
     var item = mail("Ready?")
     item.mailAccount = box.email
     inbox.items = Samples.make() + [box.localItem(item)]
     inbox.rules = [Rule(.gmail, phrase: "year", bucket: .inbox, mailAccount: box.email)]
     inbox.removeConnection(box.id)
-    #expect(inbox.connections == [.service(.github)])
+    #expect(inbox.connections.isEmpty)
     #expect(inbox.items.allSatisfy { $0.sample })
     #expect(inbox.rules.isEmpty)
 }

@@ -1,20 +1,20 @@
 # Connecting your accounts
 
-Open **Settings → Connections** with ⌘4. The Settings window opens alongside the inbox. Daybreak verifies Gmail against the mailbox profile and GitHub by importing recent notifications. It saves credentials in Keychain after validation. A successful import does not establish write access. If a send fails, check the original conversation before retrying.
+Open **Settings → Connections** with ⌘4. The Settings window opens alongside the inbox. Daybreak checks each Gmail account against its mailbox profile before saving its credentials in Keychain. A successful import does not establish write access. If a send fails, check the original conversation before retrying.
 
 The multi-account version starts with a fresh local inbox. Reconnect your accounts in **Settings → Connections**. Earlier inbox files remain on disk. Local drafts, notes and settings from those files are not imported.
 
 ## Gmail
 
-1. Choose **Add Account → Gmail**. Google sign-in requests read-only Google Contacts access for names, photos and address suggestions. If you previously declined it, choose **Manage → Reconnect** to grant access.
+1. Choose **Add Gmail Account**. Google sign-in requests read-only Google Contacts access for names, photos and address suggestions. If you previously declined it, choose **Manage → Reconnect** to grant access.
 2. Choose **Sign In with Google** and complete the browser prompt. A build without a configured client asks for a [desktop client](GOOGLE.md). Use **Import Desktop Client** to load its JSON. For temporary connections you can use an access token that cannot refresh itself.
 3. Daybreak requests offline Gmail read/write access and your profile. You can decline Contacts and still use Gmail. Gmail triage starts off when you connect your first account. The browser redirects to an ephemeral loopback port. Daybreak checks the state value and uses PKCE.
 
-Choose **Add Account → Gmail** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
+Choose **Add Gmail Account** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
 
 Hold **⌥ Option** in the combined list to see each Gmail account’s domain in place of the date. For accounts that share a domain, Daybreak shows the username or, if needed, the address. Hover over an avatar to check the full address. When you reply, **From** shows which account will send the message.
 
-With **Settings → General → Check for messages → Automatically**, Daybreak checks Gmail every 10 seconds while active and every minute while running in the background. It also checks when you open Daybreak, return to it or wake your Mac. GitHub refreshes every 10 minutes. A paused account, a retry delay or a scheduled import batch keeps its own timing.
+With **Settings → General → Check for messages → Automatically**, Daybreak checks Gmail every 10 seconds while active and every minute while running in the background. It also checks when you open Daybreak, return to it or wake your Mac. A paused account, a retry delay or a scheduled import batch keeps its own timing.
 
 Choose **Manually** to check only on request. On upgrade, manual sync stays manual and fixed intervals become **Automatically**.
 
@@ -68,12 +68,6 @@ If a delivery is uncertain, use **Drafts & Documents → Check Sent**. Daybreak 
 ```
 
 See Google’s [desktop flow](https://developers.google.com/identity/protocols/oauth2/native-app) and [thread guide](https://developers.google.com/workspace/gmail/api/guides/threads).
-
-## GitHub
-
-Create a [classic personal access token](https://github.com/settings/tokens) with `notifications`. Grant only the repository access you need for content and commenting. Use `public_repo` for public repositories or `repo` where access to private repositories is required. Your organization may require separate SSO authorization.
-
-Daybreak checks up to 25 unread notifications and imports issue and pull request subjects. It fetches the issue body and up to eight comments from the final page when accessible. Otherwise it shows the notification summary. A reply adds an issue conversation comment, including on pull requests. It never approves or merges the PR. See [notifications](https://docs.github.com/en/rest/activity/notifications) and [comments](https://docs.github.com/en/rest/issues/comments).
 
 ## Claude Code and Codex
 

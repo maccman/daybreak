@@ -10,10 +10,10 @@ struct TriageSources: View {
     private var enabled: Set<Source> { setup.enabled }
 
     var body: some View {
-        let connected = Set(m.db.connections.map(\.source))
+        let available: [Source] = m.db.mailboxes.isEmpty ? [.local] : [.gmail, .local]
         let gmailAvailable = !m.db.activeMailboxes.isEmpty
         return Section {
-            ForEach(Source.services.filter { connected.contains($0) } + [.local]) { source in
+            ForEach(available) { source in
                 Toggle(isOn: toggle(source)) {
                     HStack(spacing: 10) {
                         if source == .local {

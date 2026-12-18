@@ -17,13 +17,9 @@ private func payload(_ request: URLRequest) throws -> JSON {
     return try JSON(data: #require(request.httpBody))
 }
 
-@Test func sampleHasNoDestination() async {
-    let api = mock { _ in
-        Issue.record("Network attempted")
-        return "{}"
-    }
+@Test func sampleHasNoDestination() {
     for item in Samples.make() {
-        await #expect(throws: Problem.self) { try await api.reply(to: item, text: "Hello") }
+        #expect(throws: Problem.self) { try MailDraft(reply: item, from: "me@example.org", all: true) }
     }
 }
 
@@ -59,12 +55,17 @@ private func payload(_ request: URLRequest) throws -> JSON {
         default: throw Problem("Unexpected path")
         }
     }
-    let list = try await service.sync(.gmail)
+    let list = try await service.syncMail(previous: nil, known: []).items
     let item = try #require(list.first)
     #expect(item.sender == "Priya Shah")
     #expect(item.preview == "Hello?")
     #expect(item.posts.count == 1)
-    try await service.reply(to: item, text: "Looks good")
+    let sender = try await service.mailSender(account: item.mailAccount)
+    var reply = try MailDraft(reply: item, from: sender.email, all: false)
+    reply.text = "Looks good"
+    let draft = try reply.prepared(people: [], account: sender.email)
+    let sent = try await service.deliver(draft, senderName: sender.name)
+    #expect(sent.id == "sent1" && sent.thread == "thread1")
 }
 
 @Test func gmailSenderUsesOnlyTheMatchingOwnerProfileWhenThePrimaryNameIsEmpty() async throws {
@@ -96,47 +97,16 @@ private func payload(_ request: URLRequest) throws -> JSON {
     await #expect(throws: Problem.self) { try await api.mailSender(account: nil, profile: owner) }
 }
 
-@Test func mailHeadersAreValidated() {
-    #expect(throws: Problem.self) {
-        try Service.mail(to: "a@example.org\r\nCc: b@example.org", id: "<x>", subject: "Re", text: "ok")
+@Test func invalidReplyHeadersAndBlankMessagesAreRejected() {
+    func reply(to: String = "a@example.org", id: String = "<x>", text: String = "ok") throws -> MailDraft {
+        var item = Item(
+            id: "1", source: .gmail, sender: "Sam", title: "Update", posts: [Post("Sam", "Ready?")],
+            destination: .gmail(thread: "1", to: to, messageID: id, subject: "Update"))
+        item.draft = text
+        return try MailDraft(reply: item, from: "me@example.org", all: false)
+            .prepared(people: [], account: "me@example.org")
     }
-    #expect(throws: Problem.self) {
-        try Service.mail(to: "a@example.org", id: "<x>\r\nBcc: another", subject: "Re", text: "ok")
-    }
-}
-
-@Test func githubReviewAndComment() async throws {
-    let service = mock { request in
-        switch request.url?.lastPathComponent {
-        case "notifications":
-            return #"""
-                [{"repository":{"full_name":"example/web"},"reason":"review_requested","updated_at":"2026-01-01T00:00:00Z",
-                  "subject":{"url":"https://api.github.com/repos/example/web/pulls/22","type":"PullRequest","title":"Review"}}]
-                """#
-        case "22": return #"{"body":"Ready?","user":{"login":"alex"},"created_at":"2026-01-01T00:00:00Z"}"#
-        case "comments":
-            #expect(request.url?.path == "/repos/example/web/issues/22/comments")
-            let body = try payload(request)
-            #expect(body["body"].text == "exact reply")
-            return #"{"id":4242}"#
-        default: throw Problem("Unknown path")
-        }
-    }
-    let list = try await service.sync(.github)
-    let item = try #require(list.first)
-    #expect(item.sender == "alex")
-    #expect(item.priority == 4)
-    try await service.reply(to: item, text: "exact reply")
-}
-
-@Test func wrongProviderOrBlankRejected() async {
-    let service = mock { _ in
-        Issue.record("Invalid request escaped")
-        return "{}"
-    }
-    let item = Item(
-        id: "1", source: .gmail, sender: "Sam", title: "PR", posts: [],
-        destination: .github(repo: "example/web", number: 1))
-    await #expect(throws: Problem.self) { try await service.reply(to: item, text: "Hi") }
-    await #expect(throws: Problem.self) { try await service.reply(to: item, text: "  ") }
+    #expect(throws: Problem.self) { try reply(to: "a@example.org\r\nCc: b@example.org") }
+    #expect(throws: Problem.self) { try reply(id: "<x>\r\nBcc: another") }
+    #expect(throws: Problem.self) { try reply(text: "  ") }
 }
