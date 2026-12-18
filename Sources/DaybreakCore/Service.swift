@@ -105,11 +105,6 @@ struct JSON {
     var text: String { value as? String ?? "" }
     var bool: Bool { value as? Bool ?? false }
     var int: Int { value as? Int ?? 0 }
-    var date: Date {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions.insert(.withFractionalSeconds)
-        return parser.date(from: text) ?? ISO8601DateFormatter().date(from: text) ?? .distantPast
-    }
     func required(_ field: String) throws -> String {
         let s = self[field].text
         guard !s.isEmpty else { throw Problem("Missing \(field) in response.") }
@@ -138,7 +133,7 @@ package struct Service: Sendable {
         -> JSON
     {
         guard var url = URLComponents(string: endpoint), url.scheme == "https", let host = url.host,
-            ["gmail.googleapis.com", "people.googleapis.com", "api.github.com"].contains(host),
+            ["gmail.googleapis.com", "people.googleapis.com"].contains(host),
             !token.isEmpty, !token.contains(where: \.isNewline)
         else { throw Problem("Invalid service or credential.") }
         if !parameters.isEmpty || !additionalQuery.isEmpty {
@@ -158,80 +153,5 @@ package struct Service: Sendable {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         return try JSON(data: await transport.fetch(req))
-    }
-
-    package func sync(_ source: Source) async throws -> [Item] {
-        switch source {
-        case .gmail: return try await syncMail(previous: nil, known: []).items
-        case .github: return try await github()
-        default: throw Problem("Agents use the local CLI.")
-        }
-    }
-
-    package func reply(to item: Item, text: String) async throws {
-        guard !text.trimmed.isEmpty else { throw Problem("The draft is empty.") }
-        switch (item.source, item.destination) {
-        case (.gmail, .gmail(let thread, let to, let id, let subject)):
-            var draft = try Self.mail(to: to, id: id, subject: subject, text: text)
-            draft.thread = thread
-            let sender = try await mailSender(account: item.mailAccount)
-            let names = item.authenticatedName(for: draft.to).map { [draft.to: $0] } ?? [:]
-            _ = try await deliver(
-                draft.prepared(people: [], account: sender.email), senderName: sender.name, toNames: names)
-        case (.github, .github(let repo, let number)):
-            guard Self.validRepo(repo), number > 0 else { throw Problem("Invalid issue.") }
-            let result = try await request(
-                "https://api.github.com/repos/\(repo)/issues/\(number)/comments", body: ["body": text])
-            guard result["id"].int > 0 else { throw Problem("No comment ID returned. Check GitHub before retrying.") }
-        default: throw Problem("This item has no valid reply destination.")
-        }
-    }
-
-    private static func validRepo(_ name: String) -> Bool {
-        name.matches(#"^[a-zA-Z0-9_-]+/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$"#)
-    }
-
-    private func github() async throws -> [Item] {
-        let result = try await request("https://api.github.com/notifications", parameters: ["per_page": "25"])
-        var items: [Item] = []
-        for note in result.items {
-            try Task.checkCancellation()
-            let subject = note["subject"]
-            let repo = note["repository"]["full_name"].text
-            guard ["PullRequest", "Issue"].contains(subject["type"].text), Self.validRepo(repo),
-                let number = Int(URL(string: subject["url"].text)?.lastPathComponent ?? ""), number > 0
-            else { continue }
-            let reason = note["reason"].text
-            let title = subject["title"].text
-            let context = "\(repo) #\(number)"
-            var author = String(repo.split(separator: "/")[0])
-            var posts = [
-                Post(
-                    author, reason.replacingOccurrences(of: "_", with: " ").capitalized + " · " + title,
-                    at: note["updated_at"].date)
-            ]
-            let base = "https://api.github.com/repos/\(repo)/issues/\(number)"
-            if let issue = try? await request(base) {
-                author = issue["user"]["login"].text.fallback(author)
-                posts = [Post(author, issue["body"].text.fallback(title), at: issue["created_at"].date)]
-                if issue["comments"].int > 0 {
-                    let page = (issue["comments"].int + 29) / 30
-                    if let comments = try? await request(base + "/comments", parameters: ["page": String(page)]) {
-                        for c in comments.items.suffix(8) {
-                            author = c["user"]["login"].text.fallback(author)
-                            posts.append(Post(author, c["body"].text, at: c["created_at"].date))
-                        }
-                    }
-                }
-            }
-            let kind = subject["type"].text == "Issue" ? "issues" : "pull"
-            var item = Item(
-                id: "github:\(context)", source: .github, sender: author, title: title, context: context,
-                posts: posts, destination: .github(repo: repo, number: number),
-                link: URL(string: "https://github.com/\(repo)/\(kind)/\(number)"), revision: note["updated_at"].text)
-            if ["review_requested", "mention", "assign", "team_mention"].contains(reason) { item.priority = 4 }
-            items.append(item)
-        }
-        return items
     }
 }

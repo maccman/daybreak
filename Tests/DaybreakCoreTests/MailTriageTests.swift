@@ -904,7 +904,7 @@ func oldCloudConsentDoesNotExpandToMoreGmail(engine: TriageEngine) async throws 
     let overview = InboxOverview(inbox: db, index: index)
     #expect(overview.updatesUnread == 1 && overview.newslettersUnread == 0 && overview.unread == 0)
     for edit: (inout Item) -> Void in [
-        { $0.reason = Triage.moved }, { $0.historyOnly = true }, { $0.source = .github },
+        { $0.reason = Triage.moved }, { $0.historyOnly = true }, { $0.source = .local },
         { $0.bucket = .later }, { $0.bucket = .closed }, { $0.receiveTeamReply() },
         { $0.posts.insert(Post("You", "Thanks", mine: true), at: 0) },
     ] {

@@ -13,14 +13,14 @@ extension Model {
     }
 
     func send(_ item: Item, archive: Bool = false) {
-        guard !item.source.agent, !sending.contains(item.id), !item.draft.trimmed.isEmpty else { return }
+        guard item.source == .gmail, !item.draft.trimmed.isEmpty else { return }
         guard let current = lookup(item.id),
             current.canSend(reviewed: item)
         else {
             error = "This thread changed. Review the current draft before sending."
             return
         }
-        if item.source == .gmail && !item.sample {
+        if !item.sample {
             do {
                 guard db.replyDraft(for: current) == nil else {
                     throw Problem("Continue the saved reply in \(Page.workspace.rawValue).")
@@ -29,34 +29,20 @@ extension Model {
             } catch { self.error = error.localizedDescription }
             return
         }
-        sending.insert(item.id)
-        Task {
-            defer { sending.remove(item.id) }
-            do {
-                if !item.sample {
-                    guard db.services.contains(item.source) else { throw Problem("Account disconnected.") }
-                    let token = try await Vault.get(item.source).access()
-                    try await Service(token: token).reply(to: item, text: item.draft)
-                }
-                edit(item.id) {
-                    $0.posts.append(Post("You", item.draft, mine: true))
-                    $0.draft = ""
-                    $0.draftedBy = nil
-                    $0.bucket = .active
-                    $0.reason = "You replied last"
-                    $0.wake = nil
-                }
-                if archive, let sent = lookup(item.id), sent.revision == item.revision {
-                    archiveSent(sent)
-                } else {
-                    notify(item.sample ? "Sample reply saved locally" : "Sent via \(item.source.rawValue)")
-                }
-                save()
-            } catch {
-                self.error =
-                    "Delivery unconfirmed. Check \(item.source.rawValue) before retrying.\n\(error.localizedDescription)"
-            }
+        edit(item.id) {
+            $0.posts.append(Post("You", item.draft, mine: true))
+            $0.draft = ""
+            $0.draftedBy = nil
+            $0.bucket = .active
+            $0.reason = "You replied last"
+            $0.wake = nil
         }
+        if archive, let sent = lookup(item.id) {
+            archiveSent(sent)
+        } else {
+            notify("Sample reply saved locally")
+        }
+        save()
     }
 
     func forwardEmail(_ item: Item) {

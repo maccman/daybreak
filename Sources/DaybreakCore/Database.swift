@@ -24,7 +24,10 @@ package final class Persistence {
             }
             let decoder = JSONDecoder()
             var state: Inbox
-            do { state = try decoder.decode(Inbox.self, from: packed) } catch DecodingError.dataCorrupted {
+            do {
+                state = try decoder.decode(Inbox.self, from: packed)
+            } catch DecodingError.dataCorrupted, DecodingError.typeMismatch {
+                // A retired Source fails raw-value decoding, while a retired Connection has an unknown enum key.
                 state = try decoder.decode(Inbox.self, from: RetiredServices.migrate(packed))
             }
             for i in state.mailboxes.indices where state.mailboxes[i].localAutomationOnly {
@@ -183,7 +186,7 @@ package final class Persistence {
 // Keep legacy source names at the persistence boundary. Never reinterpret a retired
 // connection as another account, or discard unrelated data on a decoding error.
 private enum RetiredServices {
-    static let names: Set<String> = ["Slack", "Linear"]
+    static let names: Set<String> = ["Slack", "Linear", "GitHub"]
 
     struct Thread: Decodable {
         let id: String

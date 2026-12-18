@@ -131,9 +131,7 @@ package struct DecisionInput: Equatable, Sendable {
             let post = item.posts.last, !post.mine,
             !item.isNotification || post.id == item.revision || item.id.hasPrefix("report:"),
             item.bucket == .needs || item.bucket == .inbox
-                || (preferences.triage.runsOnMac && item.legacyAutomaticHide)
-                || (item.source != .gmail && item.bucket == .hidden && !item.isNotification
-                    && item.reason == Triage.automated),
+                || (preferences.triage.runsOnMac && item.legacyAutomaticHide),
             item.reason != Triage.moved, !rules.contains(where: { $0.matches(item) })
         else { return nil }
         engine = preferences.triage

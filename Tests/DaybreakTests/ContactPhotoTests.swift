@@ -23,7 +23,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: folder) }
     let model = Model(folder: folder)
     model.db.preferences.useMacPhotos = true
-    model.db.services = [.github]
+    model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
     model.appActive = true
     await model.refreshContactPhotos()
     #expect(!model.useMacPhotos && model.photos.localAccess == nil)
@@ -59,12 +59,11 @@ import Testing
     model.appActive = true
     await model.refreshContactPhotos()
     #expect(requests == 1 && model.photos.localAccess == .authorized)
-    model.db.services = [.github]
+    model.db.mailboxes.append(Mailbox(email: "work@example.org", cursor: "2"))
     await model.refreshContactPhotos()
     #expect(requests == 1)
     let revision = model.photos.revision
     model.db.mailboxes = []
-    model.db.services = []
     await model.refreshContactPhotos()
     #expect(model.photos.localAccess == nil && model.photos.revision > revision)
     #expect(model.db.preferences.useMacPhotos == nil)
@@ -76,7 +75,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: folder) }
     let old = Model(folder: folder)
     old.db.preferences.useMacPhotos = previous
-    old.db.services = [.github]
+    old.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
     old.stop()
     var checks = 0
     let permission = ContactPhotoPermission(

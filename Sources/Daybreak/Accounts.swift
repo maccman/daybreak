@@ -121,9 +121,6 @@ enum Vault {
             kSecAttrAccount as String: account,
         ]
     }
-    static func get(_ source: Source) throws -> Credential {
-        try get(source.rawValue)
-    }
     struct InteractionRequired: LocalizedError {
         var errorDescription: String? { "Choose Sync Now to allow Keychain access." }
     }

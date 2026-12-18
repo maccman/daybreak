@@ -13,7 +13,7 @@ open build/Daybreak.app
 
 To include the offline MiniLM retrieval tests, run `./scripts/search-model.sh` before `swift test`. The script caches the verified test model under `.build/`. The Swift test job runs it automatically. App builds omit the model. To test related results in the app, choose **Settings → General → Semantic search → Download & Enable**. Once indexing finishes, search the sample inbox for **shipping status** and check for Parcel Post.
 
-Use fixture data and stub transports in tests. Avoid real credentials, raw inbox files and personal screenshots. For a new connector, cover both imports and outbound requests, verify the exact reply destination, and include at least one failure case. Keep Gmail delivery behind Send and the Undo countdown. Preserve the confirmation step for other live replies.
+Use fixture data and stub transports in tests. Avoid real credentials, raw inbox files and personal screenshots. For a new connector, cover both imports and outbound requests, verify the exact reply destination, and include at least one failure case. Keep Gmail delivery behind Send and the Undo countdown. Require confirmation before sending replies through any new connector.
 
 For interface changes, check both appearances, keyboard navigation, sample reset, an empty list, a long subject and a resized window. Describe the behavior you verified and any remaining limitations.
 
