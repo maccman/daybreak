@@ -1,19 +1,54 @@
-import AppKit
 import DaybreakCore
+import SwiftUI
 
 @MainActor extension NSEvent {
     var shortcutModifiers: ModifierFlags {
         modifierFlags.intersection([.command, .control, .option, .shift])
     }
 
+    private static let shortcuts = Dictionary(uniqueKeysWithValues: Shortcut.allCases.map { ($0.binding, $0) })
+
+    fileprivate var daybreakShortcut: Shortcut? {
+        let flags = shortcutModifiers
+        var modifiers: EventModifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.control) { modifiers.insert(.control) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+
+        let key: KeyEquivalent
+        switch keyCode {
+        case 36, 76: key = .return
+        case 53: key = .escape
+        case 125: key = .downArrow
+        case 126: key = .upArrow
+        default:
+            // Use the typed question mark even on layouts where it isn't Shift + slash.
+            let helpKey = Shortcut.help.binding.key.character
+            if modifiers.subtracting(.shift).isEmpty, characters == String(helpKey) { return .help }
+            // Never interpret a control character from another key as Return or Escape.
+            guard let text = charactersIgnoringModifiers?.lowercased(), text.count == 1,
+                let character = text.first, let ascii = character.asciiValue, (32...126).contains(ascii),
+                character != helpKey
+            else { return nil }
+            key = KeyEquivalent(character)
+        }
+
+        if let match = Self.shortcuts[KeyboardShortcut(key, modifiers: modifiers)] { return match }
+        // Single keys also work with Shift unless a more specific shortcut wins.
+        guard modifiers == .shift else { return nil }
+        return Self.shortcuts[KeyboardShortcut(key, modifiers: [])]
+    }
+
     var sendsAndArchives: Bool {
-        (keyCode == 36 || keyCode == 76) && shortcutModifiers == [.command, .shift] && !isARepeat
+        !isARepeat && daybreakShortcut == .sendAndArchive
             && (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
     }
 
     // Consume Escape before a sheet's Cancel or Save & Close key equivalent.
     func leaveEditor(_ editor: NSText? = nil) -> Bool {
-        guard keyCode == 53, shortcutModifiers.isEmpty, let editor = editor ?? window?.firstResponder as? NSText,
+        guard shortcutModifiers.isEmpty, daybreakShortcut == .escape,
+            let editor = editor ?? window?.firstResponder as? NSText,
             editor.isEditable, (editor as? NSTextView)?.hasMarkedText() != true
         else { return false }
         window?.makeFirstResponder(nil)
@@ -24,12 +59,10 @@ import DaybreakCore
 extension Model {
     // Keep single keys local to the inbox. A menu key equivalent would also fire while typing.
     func handleInboxKey(_ event: NSEvent, editor: NSText?) -> Bool {
+        guard let shortcut = event.daybreakShortcut else { return false }
         // Only send the query in the focused search field. In particular, a
         // command in Quick Lookup must never submit a conversation search behind it.
-        let modifiers = event.shortcutModifiers
-        if modifiers == [.command, .shift],
-            event.charactersIgnoringModifiers?.lowercased() == "f"
-        {
+        if shortcut == .searchGmail {
             guard !event.isARepeat, let editor = editor as? NSTextView, editor.isFieldEditor,
                 !editor.hasMarkedText(), quickLookup != nil || gmailSearch == nil,
                 let query = gmailQuery(from: quickLookup), query.text == editor.string.trimmed
@@ -41,12 +74,11 @@ extension Model {
             !showKeys, error == nil
         else { return false }
 
-        let key = event.charactersIgnoringModifiers?.lowercased()
-        if key == "z", modifiers == .command || modifiers.subtracting(.shift).isEmpty {
+        if shortcut == .undo || shortcut == .undoKey {
             guard !event.isARepeat else { return false }
             if let editor, editor.isEditable {
                 // Send keeps the next-message field focused. Once typing starts, leave undo to AppKit.
-                guard modifiers == .command, let pendingSend,
+                guard shortcut == .undo, let pendingSend,
                     firstMessage != nil || pendingSend.outgoing.belongs(to: item),
                     editor.string.isEmpty, (editor as? NSTextView)?.hasMarkedText() != true
                 else { return false }
@@ -55,48 +87,45 @@ extension Model {
             undo()
             return true
         }
-        if key == "g", modifiers == .command || modifiers == [.command, .shift],
-            editor?.isEditable != true, firstMessage == nil, gmailSearch?.openingID == nil,
-            let search = readerSearch, search.matches.count > 1
-        {
-            selectedMatch = search.adjacent(modifiers.contains(.shift) ? -1 : 1)
+        if shortcut == .nextMatch || shortcut == .previousMatch {
+            guard editor?.isEditable != true, firstMessage == nil, gmailSearch?.openingID == nil,
+                let search = readerSearch, search.matches.count > 1
+            else { return false }
+            selectedMatch = search.adjacent(shortcut == .previousMatch ? -1 : 1)
             return true
         }
-        guard modifiers.subtracting(.shift).isEmpty else { return false }
+        guard event.shortcutModifiers.subtracting(.shift).isEmpty else { return false }
 
-        let enter = event.keyCode == 36 || event.keyCode == 76
-        let escape = event.keyCode == 53
         if let editor, editor.isEditable {
             guard (editor as? NSTextView)?.hasMarkedText() != true else { return false }
-            if route.page == .search, item == nil, enter, let first = active {
+            if route.page == .search, item == nil, shortcut == .enter, let first = active {
                 event.window?.makeFirstResponder(nil)
                 open(first.id)
                 return true
             }
-            return route.page != .people && event.leaveEditor(editor)
+            return shortcut == .escape && route.page != .people && event.leaveEditor(editor)
         }
 
         // Holding a key may scroll the list, but must never archive the next row too.
-        if event.isARepeat, ![125, 126].contains(event.keyCode), key != "j", key != "k" { return false }
+        if event.isARepeat, ![.down, .up, .next, .previous].contains(shortcut) { return false }
         if firstMessage != nil {
-            guard escape else { return false }
+            guard shortcut == .escape else { return false }
             leaveNewMessage()
             return true
         }
-        if event.characters == "?" {
-            showKeys = true
-            return true
+        switch shortcut {
+        case .help: showKeys = true
+        case .compose: compose()
+        case .startSearch: startSearch()
+        default:
+            guard route.page != .people else { return false }
+            return navigateInbox(shortcut)
         }
-        if key == "c" {
-            compose()
-            return true
-        }
-        if key == "/" {
-            startSearch()
-            return true
-        }
-        guard route.page != .people else { return false }
-        if escape {
+        return true
+    }
+
+    private func navigateInbox(_ shortcut: Shortcut) -> Bool {
+        if shortcut == .escape {
             if route.thread == nil && route.filters != .init() {
                 route.filters = .init()
             } else if route.thread != nil || route.page != .inbox {
@@ -105,47 +134,48 @@ extension Model {
             return true
         }
         guard let target = active else { return false }
-        if event.keyCode == 125 || key == "j" {
-            step(1)
-        } else if event.keyCode == 126 || key == "k" {
-            step(-1)
-        } else if (enter || key == "o") && item == nil {
+        switch shortcut {
+        case .down, .next: step(1)
+        case .up, .previous: step(-1)
+        case .enter, .open:
+            guard item == nil else { return false }
             open(target.id)
-        } else {
+        default:
             // active falls back to the first row for navigation, even after a selection disappears.
             guard (route.thread ?? selection) == target.id, gmailSearch?.openingID == nil,
-                lookup(target.id) != nil, let key
+                lookup(target.id) != nil
             else { return false }
-            return performThreadKey(key, shift: event.modifierFlags.contains(.shift), on: target)
+            return performThreadKey(shortcut, on: target)
         }
         return true
     }
 
-    private func performThreadKey(_ key: String, shift: Bool, on item: Item) -> Bool {
-        switch key {
-        case "e" where item.bucket == .closed: move(item, to: .needs)
-        case "e": move(item, to: .closed, advance: true)
-        case "l" where shift: customSnooze = item
-        case "l": snooze(item, until: Snooze.tomorrow(), advance: true)
-        case "h" where item.bucket != .hidden: move(item, to: .hidden)
-        case "i" where shift:
+    private func performThreadKey(_ shortcut: Shortcut, on item: Item) -> Bool {
+        switch shortcut {
+        case .archiveOrReopen where item.bucket == .closed: move(item, to: .needs)
+        case .archiveOrReopen: move(item, to: .closed, advance: true)
+        case .customSnooze: customSnooze = item
+        case .snooze: snooze(item, until: Snooze.tomorrow(), advance: true)
+        case .hide where item.bucket != .hidden: move(item, to: .hidden)
+        case .markRead:
             if item.unread { toggleRead(item) }
-        case "i" where !item.inInbox || route.page.isMailSection:
+        case .moveToInbox where !item.inInbox || route.page.isMailSection:
             move(item, to: item.bucket.isFiltered || route.page.isMailSection ? .inbox : .needs)
-        case "u":
-            if !shift || !item.unread { toggleRead(item) }
-        case "p" where shift:
+        case .toggleRead: toggleRead(item)
+        case .markUnread:
+            if !item.unread { toggleRead(item) }
+        case .changePriority:
             guard let action = priorityAction(item) else { return false }
             correctPriority(item, to: action == .priority)
-        case "p" where item.inInbox: togglePin(item)
-        case "r", "t":
+        case .pin where item.inInbox: togglePin(item)
+        case .reply, .team:
             guard !item.isNotification else { return false }
-            focusComposer(for: item, team: key == "t")
-        case "a" where item.usesTimeline:
+            focusComposer(for: item, team: shortcut == .team)
+        case .replyAll where item.usesTimeline:
             focusComposer(for: item, team: false, reviewRecipients: true)
-        case "v" where item.source == .gmail && !item.sample:
+        case .fullEditor where item.source == .gmail && !item.sample:
             compose(reply: item)
-        case "f" where item.usesTimeline && !item.sample:
+        case .forwardEmail where item.usesTimeline && !item.sample:
             forwardEmail(item)
         default: return false
         }
