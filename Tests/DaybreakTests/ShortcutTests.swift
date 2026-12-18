@@ -1,0 +1,119 @@
+import AppKit
+import Testing
+
+@testable import Daybreak
+
+@Test func shortcutBindingsAreDistinctAndCoveredByHelp() {
+    let shortcuts = Shortcut.allCases
+    for group in Dictionary(grouping: shortcuts, by: \.binding).values {
+        #expect(group.count == 1, "Conflicting shortcuts: \(group)")
+    }
+    let documented = ShortcutSection.allCases.flatMap(\.rows).flatMap { $0.keys + $0.alternatives }
+    #expect(Set(documented) == Set(shortcuts))
+    // Return and Escape have different roles in a text field and in the list.
+    let shared = Dictionary(grouping: documented, by: { $0 }).filter { $0.value.count > 1 }
+    #expect(Set(shared.keys) == [.enter, .escape])
+}
+
+@Test func shortcutHelpPreservesTheExistingKeyEquivalents() {
+    #expect(
+        ShortcutSection.organize.rows.map(\.label) == [
+            "E", "⌘Z  or  Z", "U", "⇧I / ⇧U", "⇧P", "P", "L", "⇧L", "H", "I",
+        ])
+    #expect(
+        ShortcutSection.write.rows.map(\.label) == [
+            "C  or  ⌘N", "R", "A", "F", "V", "T", "⇧⌘A", "⇧⌘C", "↵", "Esc", "⌘↵", "⇧⌘↵",
+        ])
+    #expect(ShortcutSection.daybreak.rows.map(\.label) == ["⌘R", "⇧⌘N", "⌘,", "?  or  ⌘/"])
+    #expect(
+        ShortcutSection.navigate.rows.map(\.label) == [
+            "↑ ↓  or  K J", "O  or  ↵", "Esc", "⌘[ / ⌘]", "/  or  ⌘F", "⌘K / Tab", "⇧⌘F", "⌘G / ⇧⌘G", "⌃⌘S",
+        ])
+    #expect(ShortcutSection.mailboxes.rows.map(\.label) == ["⌘1 / ⌘2", "⌘3", "⌘4", "⌘5", "⌘7 / ⌘8", "⌘9"])
+}
+
+@MainActor private func keyDown(
+    _ text: String, code: UInt16, flags: NSEvent.ModifierFlags = [], unmodified: String? = nil,
+    repeating: Bool = false, window: NSWindow? = nil
+) -> NSEvent {
+    NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window?.windowNumber ?? 0,
+        context: nil, characters: text, charactersIgnoringModifiers: unmodified ?? text, isARepeat: repeating,
+        keyCode: code)!
+}
+
+@Test @MainActor func shortcutMatchingUsesTypedHelpAndKeepsMenuKeysOutOfTheInbox() async {
+    await withInbox { model in
+        let question = keyDown("?", code: 44, flags: .shift, unmodified: "/")
+        let search = keyDown("/", code: 44)
+        let menu = keyDown("/", code: 44, flags: .command)
+        #expect(!model.handleInboxKey(menu, editor: nil))
+        #expect(model.handleInboxKey(question, editor: nil))
+        #expect(model.showKeys && model.route.page == .inbox)
+        model.showKeys = false
+        #expect(model.handleInboxKey(search, editor: nil))
+        #expect(model.route.page == .search)
+    }
+}
+
+@Test @MainActor func shortcutRepeatsMoveTheListOnlyOutsideEditors() async throws {
+    try await withInbox { model in
+        let first = try #require(model.rows.first)
+        let second = try #require(model.rows.dropFirst().first)
+        let editor = NSTextView()
+        editor.isEditable = true
+        model.selection = first.id
+        let down = keyDown("\u{f701}", code: 125, flags: [.numericPad, .function], repeating: true)
+        let up = keyDown("\u{f700}", code: 126, repeating: true)
+        let next = keyDown("J", code: 38, flags: .shift, repeating: true)
+        let previous = keyDown("k", code: 40, repeating: true)
+        for event in [down, up, next, previous] {
+            #expect(!model.handleInboxKey(event, editor: editor))
+        }
+        #expect(model.selection == first.id)
+        for (event, reverse) in [(down, up), (next, previous)] {
+            #expect(model.handleInboxKey(event, editor: nil))
+            #expect(model.selection == second.id)
+            #expect(!model.handleInboxKey(keyDown("E", code: 14, flags: .shift, repeating: true), editor: nil))
+            #expect(model.lookup(second.id) == second)
+            #expect(model.handleInboxKey(reverse, editor: nil))
+            #expect(model.selection == first.id)
+        }
+    }
+}
+
+@Test @MainActor func shortcutCompositionKeepsReturnAndEscapeInTheEditor() async throws {
+    _ = NSApplication.shared
+    let window = NSWindow(
+        contentRect: NSRect(x: -5000, y: -5000, width: 300, height: 100),
+        styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let editor = NSTextView()
+    window.contentView = editor
+    window.makeFirstResponder(editor)
+    editor.setMarkedText(
+        "あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    try #require(window.firstResponder === editor && editor.hasMarkedText())
+
+    let escape = keyDown("\u{1b}", code: 53, window: window)
+    let enter = keyDown("\u{3}", code: 76, flags: .numericPad, window: window)
+    let archive = keyDown("\u{3}", code: 76, flags: [.command, .shift, .numericPad], window: window)
+    try #require(archive.window === window)
+    try await withInbox { model in
+        model.showMailboxPage(.search, query: "November invoice")
+        await model.runSearch()
+        let first = try #require(model.rows.first)
+        #expect(!model.handleInboxKey(enter, editor: editor))
+        #expect(!model.handleInboxKey(escape, editor: editor))
+        #expect(!archive.sendsAndArchives)
+        #expect(window.firstResponder === editor && model.item == nil)
+        editor.unmarkText()
+        #expect(archive.sendsAndArchives)
+        #expect(!model.handleInboxKey(archive, editor: editor))
+        #expect(!keyDown("\r", code: 36, flags: .command).sendsAndArchives)
+        #expect(!keyDown("\r", code: 0, flags: [.command, .shift]).sendsAndArchives)
+        #expect(model.handleInboxKey(enter, editor: editor))
+        #expect(model.item?.id == first.id && window.firstResponder !== editor)
+    }
+}
