@@ -240,12 +240,13 @@ struct LookupRow: Identifiable {
                 if related[id] != nil {
                     suggestions.append(
                         LookupRow(
-                            id: .chat(id), title: item.sender, subtitle: subtitle,
+                            id: .chat(id), title: m.conversationName(for: item), subtitle: subtitle,
                             location: place, group: "Related by meaning"))
                 } else {
                     rows.append(
                         LookupRow(
-                            id: .chat(id), title: item.matchingSender(key.query)?.author ?? item.sender,
+                            id: .chat(id),
+                            title: item.matchingSender(key.query)?.author ?? m.conversationName(for: item),
                             subtitle: subtitle,
                             location: place,
                             group: initial ? "Recent conversations" : "Conversations"))

@@ -80,7 +80,15 @@ struct ContactPhotoPermission {
 @Observable @MainActor final class Portraits {
     struct GoogleDirectory {
         var profile: PhotoContact?
-        var contacts: [PhotoContact] = []
+        var contacts: [PhotoContact] = [] {
+            didSet {
+                names = [:]
+                for contact in contacts where contact.name != contact.email {
+                    names[contact.email] = contact.name
+                }
+            }
+        }
+        private(set) var names: [String: String] = [:]
         // Other contacts must never become address suggestions or affect inbox triage.
         var otherPhotos: [String: URL] = [:]
         var hasOtherContactsAccess = false

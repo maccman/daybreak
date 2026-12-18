@@ -2,23 +2,25 @@ import DaybreakCore
 import SwiftUI
 
 extension Conversation {
-    @MainActor func replyName(for mode: Audience, names: Portraits) -> String {
+    @MainActor func replyName(for mode: Audience, model: Model) -> String {
         switch mode {
         case .followUp, .external:
             return displayedRecipients(for: mode)?.to.map { email in
-                names.name(email) ?? item.posts.last(where: { $0.mail?.from == email })?.author ?? email
+                model.toName(for: email, account: account, thread: item)
+                    ?? item.posts.last(where: { $0.mail?.from == email })?.author ?? email
             }.joined(separator: ", ") ?? "External recipients"
         case .customer(let id):
             guard let email = customer(for: mode) else { return "Recipient unavailable" }
-            return names.name(email) ?? item.posts.first(where: { $0.id == id })?.author ?? email
+            return model.toName(for: email, account: account, thread: item)
+                ?? item.posts.first(where: { $0.id == id })?.author ?? email
         case .team:
             return "Team"
         }
     }
 
-    @MainActor func placeholder(for mode: Audience, names: Portraits) -> String {
+    @MainActor func placeholder(for mode: Audience, model: Model) -> String {
         if mode == .team { return "Message the team…" }
-        return "Reply to \(replyName(for: mode, names: names))…"
+        return "Reply to \(replyName(for: mode, model: model))…"
     }
 }
 
@@ -55,7 +57,7 @@ struct ComposerHeader: View {
                 c.members.first(where: { $0.email == email })?.name ?? email
             }.joined(separator: ", ")
         }
-        return "To " + c.replyName(for: mode, names: m.photos)
+        return "To " + c.replyName(for: mode, model: m)
     }
 
     private var details: String {

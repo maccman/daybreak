@@ -93,6 +93,34 @@ private func temp() throws -> URL {
     #expect(ready.from == mailboxUser)
 }
 
+@Test func toNamesDecorateOnlyPreparedRecipientsAndPreserveHeaderBoundaries() throws {
+    var draft = MailDraft()
+    draft.to = "maya@example.org, ana@example.org, unknown@example.org"
+    draft.cc = "cc@example.org"
+    draft.subject = "Budget"
+    draft.text = "Please review"
+    let ready = try draft.prepared(people: [], account: mailboxUser)
+    func wire(_ names: [String: String]) throws -> String {
+        let data = try #require(Data(urlEncoded: ready.raw(toNames: names)))
+        return String(decoding: data, as: UTF8.self)
+    }
+    let name = #"Díaz, "Ana""#
+    let encoded = Data(name.utf8).base64EncodedString()
+    let raw = try wire([
+        "ana@example.org": name, "maya@example.org": "Maya Chen",
+        "cc@example.org": "CC name", "hidden@example.org": "Hidden",
+    ])
+    let original = try wire([:])
+    #expect(
+        raw
+            == original.replacingOccurrences(
+                of: "To: maya@example.org,\r\n ana@example.org,",
+                with: "To: Maya Chen <maya@example.org>,\r\n =?UTF-8?B?\(encoded)?= <ana@example.org>,"))
+    for invalid in ["Bad\r\nBcc: Test", "Not\u{202e}safe", "fake@example.org", "=?UTF-8?B?VGVzdA==?="] {
+        #expect(try wire(["maya@example.org": invalid]) == original)
+    }
+}
+
 private func fixture(_ id: String, sent: Bool = false) -> String {
     let labels = sent ? "SENT" : "INBOX"
     let from = sent ? mailboxUser : "person@example.org"

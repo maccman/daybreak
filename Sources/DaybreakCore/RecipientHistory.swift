@@ -1,5 +1,36 @@
 import Foundation
 
+extension Item {
+    /// The Gmail importer stores the latest sent message's To addresses as the sender. Resolve
+    /// the label at display time so saved threads follow edits to People.
+    package func conversationName(contact: (String) -> String?) -> String {
+        guard case .gmail = destination, let last = posts.last, let mail = last.mail,
+            mail.uncertainAudience != true
+        else { return sender }
+        if !last.mine {
+            guard mail.authenticated == true, sender.lowercased() == mail.from else { return sender }
+            return contact(mail.from) ?? sender
+        }
+        guard !mail.to.isEmpty, sender == mail.to.joined(separator: ", ") else { return sender }
+        return mail.to.map { email in
+            contact(email) ?? mail.recipientNames?[email] ?? authenticatedName(for: email) ?? email
+        }.joined(separator: ", ")
+    }
+
+    /// Only the address's own authenticated From name can label a reply.
+    package func authenticatedName(for email: String) -> String? {
+        for post in posts.reversed() {
+            if !post.mine, let mail = post.mail, mail.from == email, mail.authenticated == true,
+                mail.uncertainAudience != true,
+                let name = Address.contactName(post.author, for: email)
+            {
+                return name
+            }
+        }
+        return nil
+    }
+}
+
 /// A snapshot for one From account. Rebuild on mailbox sync, not on every keystroke.
 package struct RecipientHistory: Sendable {
     package let connection: Connection?

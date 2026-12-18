@@ -182,11 +182,11 @@ struct LookupPanel: View {
                     if let c = m.visibleItem(id) {
                         Group {
                             if lookup.related[id] != nil {
-                                ContactAvatar(name: c.sender, agent: c.source.agent, size: 32)
+                                ContactAvatar(name: row.title, agent: c.source.agent, size: 32)
                             } else if let match = c.matchingSender(lookup.query) {
                                 ContactAvatar(name: match.author, email: match.mail?.from, size: 32)
                             } else {
-                                ConversationAvatar(item: c, size: 32)
+                                ConversationAvatar(item: c, name: row.title, size: 32)
                             }
                         }.overlay(alignment: .topTrailing) {
                             if c.unread && row.location == .inbox(.priority) {

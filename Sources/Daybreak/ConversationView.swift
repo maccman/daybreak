@@ -419,7 +419,7 @@ struct ConversationView: View {
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     TextField(
-                        c.placeholder(for: mode, names: m.photos), text: value, selection: $caret, axis: .vertical
+                        c.placeholder(for: mode, model: m), text: value, selection: $caret, axis: .vertical
                     )
                     .id(mode.key).focused($writing, equals: mode).textFieldStyle(.plain)
                     .mentionColors(

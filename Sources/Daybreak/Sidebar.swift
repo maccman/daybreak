@@ -40,16 +40,19 @@ struct ReaderTitle: View {
 
     @ViewBuilder private var title: some View {
         if let first = m.firstMessage {
-            conversation(first.recipients, subject: first.message.subject) { size in
-                ContactAvatar(name: first.message.to, email: first.post.avatarEmail, size: size)
+            conversation(first.recipientTitle, subject: first.message.subject) { size in
+                ContactAvatar(name: first.recipientTitle, email: first.post.avatarEmail, size: size)
             }.help(first.recipients)
         } else if m.newMessage != nil {
             Text("New Message").font(.system(size: 15, weight: .semibold))
         } else if let item = m.item {
             let context = item.mailAccount ?? (item.context.isEmpty ? item.source.rawValue : item.context)
-            conversation(item.sender, subject: (item.sample ? "Sample · " : "") + item.title) { size in
-                ConversationAvatar(item: item, size: size)
-            }.help(item.title + "\n" + context)
+            let name = m.conversationName(for: item)
+            conversation(name, subject: (item.sample ? "Sample · " : "") + item.title) { size in
+                ConversationAvatar(item: item, name: name, size: size)
+            }.help(
+                [name == item.sender ? nil : item.sender, item.title, context].compactMap { $0 }.joined(separator: "\n")
+            )
         } else {
             Text(m.route.page.rawValue).font(.headline)
         }
@@ -198,7 +201,7 @@ struct Sidebar: View {
                             Image(systemName: "paperplane.circle.fill").font(.system(size: 40)).foregroundStyle(.tint)
                             if !compact {
                                 VStack(alignment: .leading) {
-                                    Text(verbatim: first.recipients).font(.headline)
+                                    Text(verbatim: first.recipientTitle).font(.headline).help(first.recipients)
                                     Text(verbatim: first.message.text).foregroundStyle(.secondary)
                                 }.lineLimit(1)
                                 Spacer(minLength: 0)

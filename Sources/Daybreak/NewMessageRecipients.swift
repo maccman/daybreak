@@ -2,6 +2,22 @@ import DaybreakCore
 import SwiftUI
 
 extension Model {
+    func savedName(for email: String, account: String) -> String? {
+        db.people.first { $0.email == email }?.name ?? photos.google[account]?.names[email]
+    }
+
+    func toName(for email: String, account: String, thread: Item?) -> String? {
+        if let saved = savedName(for: email, account: account) {
+            return Address.contactName(saved, for: email)
+        }
+        guard let thread, thread.mailAccount == account, !thread.sample else { return nil }
+        return thread.authenticatedName(for: email)
+    }
+
+    func conversationName(for item: Item) -> String {
+        item.conversationName { savedName(for: $0, account: item.mailAccount ?? "") }
+    }
+
     func recentRecipients(from account: String) -> [String] {
         recentContacts(from: account).map(\.email)
     }
@@ -41,8 +57,7 @@ struct NewMessageRecipients: View {
     }
 
     private func name(_ email: String) -> String {
-        m.db.people.first { $0.email == email }?.name ?? m.photos.google[from]?.contacts.first { $0.email == email }?
-            .name
+        m.savedName(for: email, account: from)
             ?? samples.first { $0.email == email }?.name ?? history.names[email] ?? email
     }
 

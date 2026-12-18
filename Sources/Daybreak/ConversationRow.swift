@@ -24,6 +24,7 @@ struct ConversationLayoutMenu: View {
 
 struct ConversationAvatar: View {
     let item: Item
+    let name: String
     let size: CGFloat
     @ViewBuilder var body: some View {
         if item.source.agent {
@@ -33,7 +34,7 @@ struct ConversationAvatar: View {
             // A private note at the end of a customer conversation does not change its identity.
             let sender = item.posts.last { !$0.mine && $0.author == item.sender && $0.mail != nil }
             ContactAvatar(
-                name: item.sender, email: sender?.mail?.from ?? item.avatarEmail,
+                name: name, email: sender?.mail?.from ?? item.avatarEmail,
                 brandDomain: item.brandDomain(for: sender ?? item.posts.last),
                 size: size
             )
@@ -122,7 +123,9 @@ struct ConversationRow: View {
     }
 
     private var match: Post? { m.route.page == .search && hit == nil ? item.matchingSender(m.route.query) : nil }
-    private var sender: String { hit?.author ?? match?.author ?? item.sender }
+    var sender: String {
+        hit?.author ?? match?.author ?? (previewOnly ? item.sender : m.conversationName(for: item))
+    }
     @ViewBuilder private var avatar: some View {
         if previewOnly {
             // No contact photo or brand lookup for undownloaded Gmail results.
@@ -134,7 +137,7 @@ struct ConversationRow: View {
         } else if let match {
             ContactAvatar(name: sender, email: match.mail?.from, size: avatarSize)
         } else {
-            ConversationAvatar(item: item, size: avatarSize)
+            ConversationAvatar(item: item, name: sender, size: avatarSize)
         }
     }
 
@@ -191,6 +194,7 @@ struct ConversationRow: View {
     private var details: String {
         if previewOnly { return "Open from Gmail and keep in local search" }
         var lines = [item.source.rawValue, "Attention \(item.priority) of 4"]
+        if hit == nil, match == nil, sender != item.sender { lines.append(item.sender) }
         if m.db.mailboxes.count > 1, let account = item.mailAccount { lines.append(account) }
         if let decision = item.decision {
             if decision.categorical == true {
