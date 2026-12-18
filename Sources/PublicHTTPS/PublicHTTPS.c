@@ -5,7 +5,7 @@
 #include <string.h>
 
 // Restrict actual connection destinations, not a separate DNS preflight that can go stale.
-bool DaybreakPublicIPv4(uint32_t ip) {
+bool RocketPublicIPv4(uint32_t ip) {
     uint32_t a = ip >> 24, b = ip >> 16 & 255, c = ip >> 8 & 255;
     if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
     if (a == 100 && b >= 64 && b <= 127) return false;
@@ -20,7 +20,7 @@ bool DaybreakPublicIPv4(uint32_t ip) {
 static curl_socket_t public_socket(void *context, curlsocktype purpose, struct curl_sockaddr *address) {
     if (purpose != CURLSOCKTYPE_IPCXN || address->family != AF_INET) return CURL_SOCKET_BAD;
     const struct sockaddr_in *peer = (const struct sockaddr_in *)&address->addr;
-    if (ntohs(peer->sin_port) != 443 || !DaybreakPublicIPv4(ntohl(peer->sin_addr.s_addr))) return CURL_SOCKET_BAD;
+    if (ntohs(peer->sin_port) != 443 || !RocketPublicIPv4(ntohl(peer->sin_addr.s_addr))) return CURL_SOCKET_BAD;
     return socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 }
 
@@ -37,7 +37,7 @@ static size_t receive_bytes(char *bytes, size_t size, size_t count, void *contex
 static CURLcode ready;
 static void initialize(void) { ready = curl_global_init(CURL_GLOBAL_DEFAULT); }
 
-size_t DaybreakPublicGET(const char *url, uint8_t *destination, size_t capacity) {
+size_t RocketPublicGET(const char *url, uint8_t *destination, size_t capacity) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, initialize);
     if (ready != CURLE_OK || !url || !destination || strncmp(url, "https://", 8)) return 0;

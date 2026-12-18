@@ -31,8 +31,8 @@ Search timings include one first query per term and the 95th percentile across 2
 ```sh
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 work="$(mktemp -d)"
-swiftc -parse-as-library -O -swift-version 6 -package-name Daybreak \
-  -module-name DaybreakCore Sources/DaybreakCore/*.swift \
+swiftc -parse-as-library -O -swift-version 6 -package-name Rocket \
+  -module-name RocketCore Sources/RocketCore/*.swift \
   scripts/benchmark-search.swift -o "$work/bench"
 "$work/bench" 20000
 ```

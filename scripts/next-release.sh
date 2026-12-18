@@ -2,7 +2,7 @@
 # Read-only. Print a tag only for an untagged PR merge at the tip of main.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-repo=maccman/daybreak
+repo=maccman/rocket
 commit=$(git rev-parse HEAD)
 skip() { echo "$*" >&2; exit 0; }
 main=$(gh api "repos/$repo/commits/main" --jq .sha)

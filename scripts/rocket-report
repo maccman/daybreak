@@ -1,0 +1,24 @@
+#!/bin/bash
+# Write a completion report atomically. Rocket reads it on the next poll.
+set -euo pipefail
+if [[ $# != 2 || ( "$1" != claude && "$1" != codex ) || -z "$2" || "$2" == *$'\n'* ]]; then
+    echo 'Usage: rocket-report claude|codex "Subject" < report.md' >&2
+    exit 2
+fi
+umask 077
+app="Rocket"
+plist="$(dirname "$(/bin/realpath "$0")")/../Info.plist"
+if [[ -f "$plist" && "$(plutil -extract CFBundleIdentifier raw "$plist" 2>/dev/null)" = app.rocket.preview ]]; then
+    app="Rocket Preview"
+fi
+dir="$HOME/Library/Application Support/$app/Reports"
+mkdir -p "$dir"
+file="$(mktemp "$dir/.incoming.XXXXXX")"
+trap 'rm -f "$file"' EXIT
+printf '%s\n' "$2" > "$file"
+cat >> "$file"
+if ! tail -n +2 "$file" | grep '[^[:space:]]' >/dev/null || [[ $(wc -c < "$file") -gt 1000000 ]]; then
+    echo 'Please provide a nonempty UTF-8 report under 1 MB.' >&2
+    exit 2
+fi
+mv "$file" "$dir/$1-$(uuidgen).txt"
