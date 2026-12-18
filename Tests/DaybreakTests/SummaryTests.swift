@@ -73,17 +73,58 @@ private struct SummaryPayload: Decodable {
     #expect(edited.text.utf8.count < 2000)
 }
 
+@Test func longLatestMessageKeepsTheClosingQuestionAndOmitsQuotedMail() throws {
+    var mail = Samples.support()
+    mail.posts = [mail.posts[0]]
+    let start = "The renewal offer expires tomorrow."
+    let end = "Can you confirm the new price?"
+    mail.posts[0].text =
+        start + String(repeating: "🌏", count: 600) + end
+        + "\n\nOn Monday, Lee wrote:\n> Old request"
+    let digest = try #require(input(mail))
+    let payload = try JSONDecoder().decode(SummaryPayload.self, from: Data(digest.text.utf8))
+    let excerpt = try #require(payload.latestMessage["text"])
+    #expect(excerpt.hasPrefix(start))
+    #expect(excerpt.hasSuffix(end))
+    #expect(excerpt.contains("[…]"))
+    #expect(!excerpt.contains("�"))
+    #expect(excerpt.utf8.count <= 1400)
+    mail.posts[0].text = mail.posts[0].text.replacingOccurrences(of: end, with: "Never mind.")
+    #expect(input(mail) != digest)
+}
+
+@Test func summaryIdentifiesYourReplyWithoutExposingYourAddress() throws {
+    var item = message("thread")
+    item.posts.append(Post("me@example.org", "I can check tomorrow.", mine: true))
+    let digest = try #require(input(item))
+    let payload = try JSONDecoder().decode(SummaryPayload.self, from: Data(digest.text.utf8))
+    #expect(payload.latestMessage["sender"] == "You")
+    #expect(!digest.text.contains("@"))
+}
+
+@Test func summaryPointsStayDistinctWhenDisplayedAndCopied() {
+    let digest = ThreadDigest([
+        "  • Lee asked for\nrenewal pricing. ", "", "- Pat offered 20% off through March 1.",
+        "Lee asked for renewal pricing.", "   ",
+    ])
+    #expect(digest.points == ["Lee asked for renewal pricing.", "Pat offered 20% off through March 1."])
+    #expect(digest.copyText == "• Lee asked for renewal pricing.\n• Pat offered 20% off through March 1.")
+    #expect(ThreadDigest(["* Got it."]).copyText == "Got it.")
+}
+
+private let sampleDigest = ThreadDigest(["Lee confirmed the price.", "You asked for a quote."])
+
 private actor Generator {
     var requests = [String]()
     var running = 0
     var peak = 0
-    func generate(_ text: String) async -> String {
+    func generate(_ text: String) async -> ThreadDigest {
         requests.append(text)
         running += 1
         peak = max(peak, running)
         defer { running -= 1 }
         try? await Task.sleep(for: .milliseconds(10))
-        return "Summary"
+        return sampleDigest
     }
 }
 
@@ -105,20 +146,26 @@ private actor Generator {
     let promoted = queue.request(third)
     let last = queue.request(second)
     #expect(queue.request(third) === promoted)
-    try await waitFor { last.state == .ready("Summary") }
+    try await waitFor { last.state == .ready(sampleDigest) }
     #expect(queue.request(first) === job)
     #expect(await generator.requests == [first.text, third.text, second.text])
     #expect(await generator.peak == 1)
 }
 
+@Test @MainActor func emptySummaryOffersRetry() async throws {
+    let queue = SummaryQueue(available: { true }, generate: { _ in ThreadDigest([" ", "\n", " • "]) })
+    let job = queue.request(try #require(input(message("empty-response"))))
+    try await waitFor { job.state == .failed }
+}
+
 @Test @MainActor func summaryEvictionPreservesTheOpenReader() async throws {
-    let queue = SummaryQueue(available: { true }, generate: { _ in "Summary" })
+    let queue = SummaryQueue(available: { true }, generate: { _ in sampleDigest })
     defer { queue.clear() }
     let original = try #require(input(message("open")))
     let reader = queue.request(original)
-    try await waitFor { reader.state == .ready("Summary") }
+    try await waitFor { reader.state == .ready(sampleDigest) }
     for i in 0..<200 { queue.request(try #require(input(message("arrival-\(i)")))) }
-    #expect(reader.state == .ready("Summary"))
+    #expect(reader.state == .ready(sampleDigest))
     #expect(queue.request(original) !== reader)
 }
 
@@ -130,16 +177,16 @@ private actor Generator {
     let queue = SummaryQueue(
         available: { true },
         generate: { text in
-            guard text == old.text else { return "Summary" }
+            guard text == old.text else { return sampleDigest }
             started.continuation.finish()
             for await _ in release.stream {}
-            return "Stale result"
+            return ThreadDigest(["Stale result"])
         })
     let job = queue.request(old)
     for await _ in started.stream {}
     let updated = queue.request(edited)
     release.continuation.finish()
-    try await waitFor { updated.state == .ready("Summary") }
+    try await waitFor { updated.state == .ready(sampleDigest) }
     #expect(job.state == .cancelled)
     queue.clear(source: .github)
     #expect(updated.state == .cancelled)
@@ -198,7 +245,7 @@ private actor Generator {
     #expect(availabilityChecks == 0)
     let request = try #require(input(incoming))
     let job = queue.request(request)
-    try await waitFor { job.state == .ready("Summary") }
+    try await waitFor { job.state == .ready(sampleDigest) }
     #expect(await generator.requests == [request.text])
     #expect(subtitle(arrived, in: model) == incoming.preview)
     #expect(model.lookup(incoming.id)?.markdown == incoming.markdown)

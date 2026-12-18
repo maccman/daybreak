@@ -20,6 +20,20 @@ package struct SummaryInput: Equatable, Sendable {
         let latestMessage: Excerpt
     }
 
+    private static func excerpt(_ body: String, latest: Bool, remaining: Int) -> String {
+        let limit = latest ? 1400 : min(1400, remaining)
+        guard body.utf8.count > limit else { return body }
+        // Long emails often put the question after the background. Mark the gap explicitly.
+        var opening = body.utf8.prefix(latest ? 800 : limit)
+        while opening.endIndex.samePosition(in: body.unicodeScalars) == nil { opening.removeLast() }
+        let start = String(decoding: opening, as: UTF8.self)
+        guard latest else { return start }
+        let gap = "\n[…]\n"
+        var closing = body.utf8.suffix(limit - opening.count - gap.utf8.count)
+        while closing.startIndex.samePosition(in: body.unicodeScalars) == nil { closing.removeFirst() }
+        return start + gap + String(decoding: closing, as: UTF8.self)
+    }
+
     package init?(_ conversation: Conversation) {
         let item = conversation.item
         // Older Gmail imports without audience metadata can't safely distinguish team mail.
@@ -39,8 +53,8 @@ package struct SummaryInput: Equatable, Sendable {
                 newest = post.id
                 longMessage = !body.dropFirst(60).isEmpty
             }
-            let sender = post.mine ? "Me" : post.author.contains("@") ? "Sender" : String(post.author.prefix(60))
-            let text = String(decoding: body.utf8.prefix(min(1400, remaining)), as: UTF8.self)
+            let sender = post.mine ? "You" : post.author.contains("@") ? "Sender" : String(post.author.prefix(60))
+            let text = Self.excerpt(body, latest: excerpts.isEmpty, remaining: remaining)
             excerpts.append(Excerpt(sender: sender, text: text))
             remaining -= text.utf8.count
             if remaining < 100 || excerpts.count == 10 { break }
