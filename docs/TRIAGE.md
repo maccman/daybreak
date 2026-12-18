@@ -6,11 +6,9 @@ Daybreak can classify incoming agent notifications and messages from Gmail and G
 
 **Priority** opens by default when you connect Gmail. Daybreak starts with the 20 newest Inbox conversations and every starred Inbox conversation, then fills in the last 30 days of Inbox and Sent. **All** shows every active conversation in time order. Search includes Promotions, Hidden and Archive.
 
-Priority shows up to 12 rows by default. An important reply can appear even when nobody needs to act. A routine reminder can stay in All even if it creates a follow-up. Completing a follow-up leaves Priority alone. Use **Not Priority** to remove a conversation from this view. Most Gmail conversations age out after seven days. Pins, stars, drafts, returned snoozes and manual choices can stay longer.
+Priority shows up to 12 conversations by default, each on its own row. An important reply can appear even when nobody needs to act. A routine reminder can stay in All even if it creates a follow-up. Completing a follow-up leaves Priority alone. Use **Not Priority** to remove a conversation from this view. Most Gmail conversations age out after seven days. Pins, stars, drafts, returned snoozes and manual choices can stay longer.
 
 Daybreak ranks recent reviewed mail, including imports, using the model’s relevance score when available. Sender history and previous replies inform ranking on your Mac. Apple’s general information label alone cannot promote an imported message. Imported mail stays local unless you explicitly review it with a cloud provider.
-
-In ranked Priority, repeated automated notices from the same authenticated sender in the same mailbox can share a row. The newest notice appears at the group’s highest position. Expand the row to see the rest. Reading, replying, archiving or correcting one conversation leaves the others separate. Unread counts include each conversation. Choose **Most recent** or **All** to see individual rows.
 
 New mail starts in **Following** unless a rule, a tracked request or your own activity takes precedence. Before AI review, Gmail categories, list headers and unsubscribe links help keep automated messages out of Priority. You can find these active messages in **All**. Words in the subject or body cannot move mail to Hidden or flag it as urgent. Your own phrase rules still apply.
 

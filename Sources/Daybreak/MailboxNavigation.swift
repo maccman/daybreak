@@ -34,7 +34,6 @@ extension Model {
                 if inbox.filters.mailAccount == next.filters.mailAccount {
                     next.filters = inbox.filters
                     next.expandedPriority = inbox.expandedPriority
-                    next.expandedNotices = inbox.expandedNotices
                 }
             }
         }
