@@ -22,6 +22,11 @@ enum MCPClient: String, Identifiable, CaseIterable {
         }
     }
 
+    static func inboxPrompt(in source: URL) throws -> String {
+        let instructions = try SkillLibrary.inboxInstructions(in: source)
+        return "Use the connected Daybreak MCP server for this task. Skip the CLI.\n\n" + instructions
+    }
+
     var app: URL? {
         let id: String
         switch self {
@@ -269,7 +274,7 @@ private struct MCPSetupSheet: View {
                     }
                 } else {
                     Button("Copy Instructions") {
-                        copy { try SkillLibrary.inboxInstructions(in: SkillLibrary.bundledSkills) }
+                        copy { try MCPClient.inboxPrompt(in: SkillLibrary.bundledSkills) }
                     }
                 }
             }
@@ -376,7 +381,7 @@ private struct MCPSetupSheet: View {
                 perform { try m.enableMCPSamples() }
             }.disabled(!m.writable)
         } else if accounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
-            let prompt = Model.samplePrompt
+            let prompt = "Use the connected Daybreak MCP server. " + Model.samplePrompt
             Text("Try in a new chat").font(.headline)
             Text(prompt).textSelection(.enabled)
             HStack {

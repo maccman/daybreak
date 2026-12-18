@@ -9,7 +9,7 @@ An agent running on your Mac can check customer conversations, add a private upd
 3. Start a new session. With all mailboxes off, choose **Try with Samples**. This gives local processes read-only access to fictional messages. Ask what should change on Anna’s November invoice and what should stay the same. Look for Pine Studio LLC and the original invoice number. **Help → Sample Inbox → Reset Samples** replaces sample threads and edits if the invoice is missing.
 4. Under **Agents → Mailbox access**, click a mailbox and choose **Read only** or **Read and update**. Choose **Off** to revoke access. Pausing sync suspends access. Disconnecting a mailbox clears its grant. CLI and MCP clients share these permissions. Any local process running as you can use them.
 
-Installation leaves mailbox grants, reporting skills, schedules and MCP registrations unchanged. Daybreak asks before replacing a skill and backs up the old copy. If the command already points to another copy of Daybreak, review **Manage Skills → Relink CLI…**. This link also handles notification delivery. Daybreak leaves unrelated files alone.
+Installation leaves mailbox grants, reporting skills, schedules and MCP registrations unchanged. Daybreak asks before replacing a skill and backs up the old copy. If the command already points to another copy of Daybreak, review **Manage Skills → Relink CLI…**. This link also handles notification delivery. Daybreak and Daybreak Preview have separate inboxes. If your MCP client points to a different copy, specify which connection to use before reviewing mail. Daybreak leaves unrelated files alone.
 
 ## Use the inbox CLI
 
@@ -59,7 +59,7 @@ This setup works with local apps. Claude and ChatGPT on the web require a separa
 The optional [daybreak-inbox](../Resources/Skills/daybreak-inbox/SKILL.md) skill explains how to review customer conversations, make approved local changes and track progress between runs. You can use MCP without installing a skill.
 
 - In the ChatGPT Desktop or Codex setup sheet, choose **Install Skill** for Codex (`~/.agents/skills`). In Claude Code setup, the same button uses `~/.claude/skills`. Start a new session after installing.
-- For Claude Desktop, Cursor, VS Code or manual setup, choose **Copy Instructions**. Paste the instructions into your chat with the task. For a client with its own skills folder, choose **Settings → Agents → Manage Skills → Other folder** and install `daybreak-inbox` there.
+- For Claude Desktop, Cursor, VS Code or manual setup, choose **Copy Instructions**. Paste the instructions into your chat with the task. They specify the connected MCP server even if the CLI points to another copy. For a client with its own skills folder, choose **Settings → Agents → Manage Skills → Other folder** and install `daybreak-inbox` there.
 - To update an existing copy, choose **Resync Skill…** in setup or **Resync…** next to `daybreak-inbox` in **Settings → Agents → Manage Skills**. Review the destination before replacing a local copy. Daybreak backs up the original under **Show Backups**.
 
 Installing a skill leaves MCP registration, mailbox access and schedules unchanged. **Sync Reports** manages [one-way notifications](AGENT-NOTIFICATIONS.md) separately. Use [daybreak-mail](AGENT-MAIL.md) only for an agent with its own dedicated mailbox.
