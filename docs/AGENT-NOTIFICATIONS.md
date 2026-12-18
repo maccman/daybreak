@@ -6,7 +6,7 @@ A scheduled check can leave a message in Daybreak even if the app is closed. Any
 
 1. Open the copy of Daybreak that should receive reports. Choose **Settings → Agents → Manage Skills → Install CLI**. The link at `~/.local/bin/daybreak` points to this app wherever you installed it. If you have both Daybreak and Preview, they have separate inboxes. Check the destination before choosing **Relink CLI…**. The link is shared by all local jobs.
 2. Choose **Agents → Advanced → Test Delivery**. Daybreak runs the linked command and checks for the exact test message in this inbox. Find it in **All** and press **E** to archive. **Copy Example** copies an absolute path for a shell or scheduler. When the link is unavailable, the copied example uses the current app’s bundled command directly.
-3. In **Manage Skills**, select **Claude Code**, **Codex**, or **Other folder**. Choose **Sync Reports** or install one skill. Repeat for each agent you use. The default folders are [`~/.claude/skills`](https://code.claude.com/docs/en/skills) and [`~/.agents/skills`](https://developers.openai.com/codex/skills/). For a custom location choose the parent directory that should contain each named skill folder. Install **daybreak-inbox** separately for MCP or **daybreak-mail** for an agent that operates its own mailbox.
+3. In **Manage Skills**, select **Claude Code**, **Codex**, or **Other folder**. Choose **Sync Reports** or install one skill. Repeat for each agent you use. The default folders are [`~/.claude/skills`](https://code.claude.com/docs/en/skills) and [`~/.agents/skills`](https://developers.openai.com/codex/skills/). For a custom location choose the parent directory that should contain each named skill folder. Install **daybreak-inbox** separately for inbox access or **daybreak-mail** for an agent that operates its own mailbox.
 
 ### Choose the appropriate skill
 
@@ -14,10 +14,10 @@ A scheduled check can leave a message in Daybreak even if the app is closed. Any
 | --- | --- |
 | [daybreak-notify](../Resources/Skills/daybreak-notify/SKILL.md) | One result, reminder, blocker or decision request |
 | [daybreak-scheduled-report](../Resources/Skills/daybreak-scheduled-report/SKILL.md) | Recurring checks and digests in a stable thread |
-| [daybreak-inbox](../Resources/Skills/daybreak-inbox/SKILL.md) | Review customer email and suggest replies through [local MCP](MCP.md) |
+| [daybreak-inbox](../Resources/Skills/daybreak-inbox/SKILL.md) | Review customer email and suggest replies through the [CLI or MCP](MCP.md) |
 | [daybreak-mail](../Resources/Skills/daybreak-mail/SKILL.md) | Receive and answer [email requests](AGENT-MAIL.md) in an agent’s own mailbox |
 
-A job that reviews mail and posts a digest can use both `daybreak-inbox` and `daybreak-scheduled-report`. Keep Daybreak’s inbox window open for MCP. If the mailbox is unavailable, the CLI can still queue a failure report. Keep private correspondence out of notifications.
+A job that reviews mail and posts a digest can use both `daybreak-inbox` and `daybreak-scheduled-report`. Keep Daybreak’s inbox window open for inbox access. If the mailbox is unavailable, the CLI can still queue a failure report. Keep private correspondence out of notifications.
 
 Example instruction for an existing [Claude Code Desktop scheduled task](https://code.claude.com/docs/en/desktop-scheduled-tasks)
 

@@ -47,6 +47,14 @@ test ! -e "$HOME/Library/Application Support/$name/inbox-v2.sqlite"
 import json, os, pathlib, re, shlex, subprocess, sys
 skills, reports = map(pathlib.Path, sys.argv[1:])
 cli = pathlib.Path(os.environ["HOME"]) / ".local/bin/daybreak"
+# Exercise the installed inbox entry point without contacting any open app or live mailbox.
+usage = subprocess.run([str(cli), "--help"], text=True, capture_output=True, timeout=10, check=True).stdout
+for cmd in ("accounts", "inbox", "read", "update", "note", "suggest", "archive", "notify", "mcp"):
+    assert f"daybreak {cmd}" in usage
+invalid = subprocess.run([str(cli), "update", "example", "--account", "samples", "--note", "-", "--json"],
+                         input="private", text=True, capture_output=True, timeout=10)
+assert invalid.returncode == 1 and not invalid.stdout and "--version" in invalid.stderr
+assert "private" not in invalid.stderr
 # Initialization and discovery are offline, even in a release build.
 requests = [
     {"id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25",

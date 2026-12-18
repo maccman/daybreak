@@ -1,7 +1,7 @@
 import DaybreakCore
 import Foundation
 
-/// The same signed executable handles local notifications without starting a GUI or loading accounts.
+/// The same signed executable handles local commands without starting a GUI or loading accounts.
 @main
 enum Entry {
     @MainActor static func main() {
@@ -11,7 +11,8 @@ enum Entry {
             return
         }
         if args.first == "--daybreak-cli" { args.removeFirst() }
-        if args.isEmpty || args == ["--help"] || args == ["notify", "--help"] || args == ["-h"] {
+        if args.isEmpty || (args.count <= 2 && (args.last == "--help" || args.last == "-h")) {
+            if args.first != "notify" { print(InboxCLI.help + "\n") }
             print(AgentNotice.help)
             return
         }
@@ -26,7 +27,7 @@ enum Entry {
                 }
                 return
             }
-            let notice = try AgentNotice.parse(args) {
+            func readInput() throws -> Data {
                 guard isatty(STDIN_FILENO) == 0 else { throw Problem("Supply a message or pipe UTF-8 text on stdin.") }
                 var data = Data()
                 while data.count <= 1_000_000,
@@ -36,6 +37,13 @@ enum Entry {
                 }
                 return data
             }
+            if args.first != "notify" {
+                let request = try InboxCLI.request(args, input: readInput)
+                let result = try MCPBridge.request(request, folder: LocalPaths.support)
+                try FileHandle.standardOutput.write(contentsOf: result + Data([10]))
+                return
+            }
+            let notice = try AgentNotice.parse(args, input: readInput)
             umask(0o077)
             let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
             guard home.hasPrefix("/") else { throw Problem("HOME must be an absolute path.") }
