@@ -1,0 +1,490 @@
+import AppKit
+import RocketCore
+import SwiftUI
+
+/// Both shortcuts use the same enabled state, recipient checks and confirmation flow.
+struct SendButton<Label: View>: View {
+    @Environment(\.isEnabled) private var enabled
+    var active = true
+    let help: String
+    let action: (_ archive: Bool) -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Button {
+            action(false)
+        } label: {
+            label()
+        }
+        .keyboardShortcut(active ? KeyboardShortcut(.return, modifiers: .command) : nil)
+        .help(help + "  ⌘↵\nSend & Archive in Rocket  ⇧⌘↵")
+        .background {
+            InboxKeyMonitor { event in
+                guard active, enabled, event.sendsAndArchives else { return false }
+                action(true)
+                return true
+            }
+        }
+    }
+}
+
+struct SendArrow: View {
+    let disabled: Bool
+
+    var body: some View {
+        Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+            .frame(width: 30, height: 30)
+            .foregroundStyle(disabled ? Color.secondary : .white)
+            .background(disabled ? Color.secondary.opacity(0.14) : Color.accentColor, in: .circle)
+    }
+}
+
+struct ComposeView: View {
+    let m: Model
+    @State var draft: MailDraft
+    @State private var editor = DraftEditor<Field>()
+    @State private var suggestions: RequestSuggestions?
+    @State private var showCc = false
+    @State private var showSubject = false
+    @State private var editRecipients: Field?
+    @State private var sent = RecipientHistory()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var mailbox: Mailbox? { m.db.mailbox(for: draft.from) }
+    private var history: RecipientHistory {
+        // Never show the previous account's results while the new snapshot is loading.
+        sent.connection == mailbox?.id ? sent : RecipientHistory()
+    }
+    private var addresses: DraftAddresses { DraftAddresses(to: draft.to, cc: draft.cc, people: m.db.people) }
+    private var recipients: [String] { addresses.to ?? [] }
+    private var people: [Identity] { draft.from.isEmpty ? Samples.members : m.db.people }
+
+    @Environment(\.dismiss) private var dismiss
+    @FocusState var focus: Field?
+    enum Field { case to, cc, subject, body }
+    var body: some View {
+        Group {
+            if draft.thread == nil {
+                newMessage
+            } else {
+                fullReply
+            }
+        }
+        .interactiveDismissDisabled()
+        .background {
+            // Commands inside a collapsed SwiftUI Menu don't receive key equivalents.
+            InboxKeyMonitor { event in
+                guard m.quickLookup == nil, m.composing?.id == draft.id else { return false }
+                if event.leaveEditor() {
+                    focus = nil
+                    return true
+                }
+                guard !event.isARepeat, event.shortcutModifiers == [.command, .shift]
+                else { return false }
+                switch event.charactersIgnoringModifiers?.lowercased() {
+                case "a": attach()
+                case "c" where draft.record.update == nil: focusCc()
+                default: return false
+                }
+                return true
+            }
+        }
+        .task(id: mailbox) {
+            guard let mailbox else {
+                sent = RecipientHistory()
+                return
+            }
+            let snapshot = await m.db.recipientHistory(for: mailbox)
+            if !Task.isCancelled { sent = snapshot }
+        }
+        .sheet(item: $suggestions) { snapshot in
+            SuggestionView(snapshot: snapshot) { proposed in
+                do { try draft.addRequests(proposed, from: snapshot, people: m.db.people) } catch {
+                    editor.issue = error.localizedDescription
+                }
+            }
+        }
+        .task {
+            if draft.from.isEmpty && draft.thread == nil { draft.from = m.db.mailboxes.first?.email ?? "" }
+            showSubject = !draft.subject.isEmpty
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            if draft.to.isEmpty {
+                focus = .to
+            } else {
+                editor.focus(.body, text: bodyText.wrappedValue, in: &focus)
+            }
+        }
+        .onChange(of: m.firstMessage?.nextDraftID) { editor.reset() }
+        .onChange(of: [draft.from, draft.to, draft.cc]) { editor.cleanup.reset() }
+        .onChange(of: draft) { _, value in
+            guard m.firstMessage?.message.id != value.id else { return }
+            m.db.keep(value)
+            if m.newMessage?.id == value.id { m.composing = value }
+            editor.issue = nil
+        }
+    }
+
+    private var newMessage: some View {
+        let first = m.firstMessage
+        return VStack(spacing: 12) {
+            if let first {
+                ScrollView {
+                    ChatBubble(
+                        post: first.post, name: "You", agent: false,
+                        mentions: Mention.sentHandles(in: first.post, people: m.db.people),
+                        outgoingStatus: OutgoingStatus(m: m, outgoing: first)
+                    )
+                    .frame(maxWidth: 750).padding(18).frame(maxWidth: .infinity)
+                }
+                .defaultScrollAnchor(.bottom)
+                .transition(.outgoingMessage)
+            } else {
+                addressing
+            }
+            editor.cleanup.issue
+            messageBar(first).fixedSize(horizontal: false, vertical: true)
+        }
+        .animation(reduceMotion || first == nil ? nil : .messageArrival, value: first?.post.id)
+        .modifier(SendTransition(post: first?.post))
+        .padding(.horizontal, 24).padding(.bottom, 20)
+    }
+
+    private var addressing: some View {
+        VStack(spacing: 12) {
+            NewMessageRecipients(
+                m: m, from: draft.from, history: history, to: $draft.to, cc: $draft.cc, showCc: $showCc,
+                edit: $editRecipients,
+                focus: $focus,
+                next: .body
+            )
+            .frame(minHeight: 135)
+            if !draft.record.asks.isEmpty || !draft.files.isEmpty { VStack(spacing: 0) { draftExtras } }
+            issue
+            if m.db.mailboxes.isEmpty {
+                HStack {
+                    Text("Saved on this Mac").foregroundStyle(.secondary)
+                    Spacer()
+                    connectGmail.buttonStyle(.link)
+                }.font(.callout)
+            } else if !showSubject && !draft.text.trimmed.isEmpty {
+                Button {
+                    showSubject = true
+                    focus = .subject
+                } label: {
+                    Text(verbatim: "Subject · " + draft.conversationSubject).lineLimit(1)
+                        .font(.callout).foregroundStyle(.secondary)
+                }.buttonStyle(.plain).help("Set a different email subject")
+            }
+            mentions
+        }
+        .transition(.identity)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if m.db.mailboxes.count > 1 {
+                    Picker("From", selection: $draft.from) {
+                        ForEach(m.db.mailboxes) { box in Text(verbatim: box.email).tag(box.email) }
+                    }.labelsHidden().pickerStyle(.menu).controlSize(.small).frame(maxWidth: 240).help(draft.from)
+                } else if let from = m.db.mailboxes.first?.email {
+                    Text(verbatim: from).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .truncationMode(.middle).frame(maxWidth: 180)
+                }
+            }.sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .primaryAction) {
+                Button(draft.isEmpty ? "Cancel" : "Save & Close", action: saveAndClose)
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+    }
+
+    @ViewBuilder private var mentions: some View {
+        if focus == .body, draft.record.update == nil {
+            let thread = m.db.threadID(for: draft).flatMap(m.lookup)
+            MentionPicker(
+                m: m, account: draft.from, recipients: addresses.all,
+                conversation: thread.map { m.db.conversation(for: $0) },
+                text: draft.text, selection: editor.selection.value
+            ) { completion in
+                editor.complete(completion, in: .body, focus: &focus) {
+                    try draft.apply(completion, people: m.db.people)
+                    return .body
+                }
+            }
+        }
+    }
+
+    private var bodyText: Binding<String> {
+        guard let first = m.firstMessage, first.message.id == draft.id else { return $draft.text }
+        return m.nextMessage(after: first)
+    }
+
+    private var cleanupButton: CleanupButton {
+        CleanupButton(
+            cleanup: editor.cleanup, preferences: m.db.preferences, text: bodyText, selection: $editor.selection.value)
+    }
+
+    private func messageBar(_ first: OutgoingMessage?) -> some View {
+        let text = bodyText
+        let disabled =
+            sending || editor.cleanup.running || recipients.isEmpty || text.wrappedValue.trimmed.isEmpty
+            || editRecipients != nil
+        return HStack(alignment: .bottom, spacing: 10) {
+            Menu {
+                Button("Attach Files…", systemImage: "paperclip", action: attach)
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+                if draft.subject.isEmpty {
+                    Button(showSubject ? "Hide Subject" : "Add Subject", systemImage: "textformat") {
+                        showSubject.toggle()
+                        focus = showSubject ? .subject : .body
+                    }
+                }
+                moreActions
+            } label: {
+                Image(systemName: "plus").font(.system(size: 16, weight: .medium))
+                    .frame(width: 36, height: 36).contentShape(.circle)
+            }.menuIndicator(.hidden).menuStyle(.button).buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle).padding(.bottom, 5)
+                .accessibilityLabel("Message options").help("Add a subject, Cc, attachments or requests")
+                .disabled(first != nil)
+            HStack(alignment: .bottom, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if first == nil && (showSubject || !draft.subject.isEmpty) {
+                        TextField(
+                            draft.text.trimmed.isEmpty ? "Subject" : draft.conversationSubject, text: $draft.subject
+                        )
+                        .accessibilityLabel("Subject").font(.callout.weight(.medium)).focused($focus, equals: .subject)
+                        .onSubmit { focus = .body }
+                        Divider()
+                    }
+                    MessageEditor(
+                        placeholder: "Message", text: text, selection: $editor.selection,
+                        lines: first != nil || draft.record.asks.isEmpty ? 1...6 : 1...3
+                    )
+                    .draftEditor(
+                        editor, focus: $focus, equals: .body, text: text.wrappedValue, recipients: addresses.all,
+                        people: people
+                    ).lineSpacing(3)
+                    .modifier(SendSource())
+                }.textFieldStyle(.plain).padding(.vertical, 4)
+                cleanupButton
+                    .padding(.bottom, 2)
+                SendButton(help: "Send with Gmail", action: send) {
+                    SendArrow(disabled: disabled)
+                }
+                .buttonStyle(.plain).disabled(disabled)
+                .accessibilityLabel("Send")
+            }
+            .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
+            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22).strokeBorder(
+                    focus == .body || focus == .subject ? Color.accentColor.opacity(0.6) : Color.rule
+                ).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var fullReply: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Reply").font(.title3.weight(.semibold))
+                Spacer()
+                Image(systemName: "envelope")
+                Text(draft.from).foregroundStyle(Color.dim)
+            }.padding(.bottom, 16)
+            pendingSend.padding(.bottom, 10)
+            Divider()
+            ReplyAddresses(m: m, draft: $draft, history: history, showCc: showCc, focus: $focus)
+            HStack {
+                Text("Subject").foregroundStyle(Color.dim).frame(width: 56, alignment: .leading)
+                TextField("Subject", text: $draft.subject).textFieldStyle(.plain).font(.body.weight(.medium))
+                    .focused($focus, equals: .subject).disabled(true)
+                    .onSubmit { focus = .body }
+            }.frame(height: 38)
+            Divider()
+            if let change = draft.record.update {
+                Text(change.action.label + " · " + change.ask.title).font(.callout.weight(.medium)).foregroundStyle(
+                    Color.sun
+                ).padding(.top, 10)
+            }
+            TextEditor(text: $draft.text, selection: $editor.selection.editor)
+                .draftEditor(
+                    editor, focus: $focus, equals: .body, text: draft.text, recipients: addresses.all, people: people
+                )
+                .scrollContentBackground(.hidden)
+                .font(.system(size: 15)).lineSpacing(4).padding(.vertical, 12)
+                .frame(minHeight: 88)
+            mentions
+            draftExtras
+            if let id = m.db.threadID(for: draft), let current = m.lookup(id),
+                current.revision != draft.revision
+            {
+                HStack {
+                    Text("A newer message arrived. Review the conversation first.").foregroundStyle(Color.sun)
+                    Button("View thread") {
+                        m.db.keep(draft)
+                        dismiss()
+                        m.open(current.id)
+                    }
+                    Button("Use latest reply") {
+                        do {
+                            try draft.useLatestReply(in: current)
+                        } catch { editor.issue = error.localizedDescription }
+                    }
+                }
+            }
+            issue
+            editor.cleanup.issue
+            Divider()
+            HStack {
+                let blank = draft.isBlankReply(to: m.db.threadID(for: draft).flatMap(m.lookup))
+                Button(blank ? "Cancel" : "Save & Close", action: saveAndClose).keyboardShortcut(.cancelAction)
+                Button("Attach", systemImage: "paperclip", action: attach)
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+                if draft.record.update == nil {
+                    Menu {
+                        moreActions
+                    } label: {
+                        Label("More", systemImage: "ellipsis.circle")
+                    }.fixedSize()
+                }
+                cleanupButton
+                Spacer()
+                if m.db.mailboxes.isEmpty { connectGmail }
+                SendButton(help: "Send with Gmail", action: send) { Text("Send") }
+                    .buttonStyle(.borderedProminent).disabled(sending || editor.cleanup.running)
+            }.padding(.top, 15)
+        }.padding(22).frame(width: 740, height: 536).background(Color.paper)
+    }
+
+    @ViewBuilder private var pendingSend: some View {
+        if let pending = m.pendingSend, pending.message.id != draft.id {
+            UndoSendBar(pending: pending) {
+                m.db.keep(draft)
+                m.composing = nil
+                m.undoSend(pending.id)
+            }
+        }
+    }
+
+    @ViewBuilder private var draftExtras: some View {
+        if !draft.record.asks.isEmpty {
+            Divider()
+            Text("Everyone on this email can read all requests.").font(.callout).foregroundStyle(.secondary)
+                .padding(.top, 6)
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach($draft.record.asks) { $ask in
+                        let id = ask.id
+                        AskField(ask: $ask, addresses: recipients) {
+                            draft.record.asks.removeAll { $0.id == id }
+                        }
+                    }
+                }
+            }.frame(height: min(draft.thread == nil ? 68 : 112, CGFloat(draft.record.asks.count) * 36)).padding(
+                .vertical, 8)
+        }
+        if !draft.files.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(draft.files) { file in
+                        Button {
+                            draft.files.removeAll { $0.id == file.id }
+                        } label: {
+                            Label(file.name, systemImage: "xmark.circle")
+                        }.help("Remove attachment")
+                    }
+                }
+            }.padding(.bottom, 10)
+        }
+    }
+
+    @ViewBuilder private var issue: some View {
+        if let warning = editor.issue {
+            ScrollView {
+                Text(warning).font(.callout).foregroundStyle(Color.sun).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxHeight: 48).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func focusCc() {
+        showCc = true
+        if draft.thread == nil { editRecipients = .cc } else { focus = .cc }
+    }
+
+    @ViewBuilder private var moreActions: some View {
+        if draft.cc.isEmpty {
+            Button(showCc ? "Hide Cc" : "Add Cc") {
+                if showCc {
+                    showCc = false
+                    if editRecipients == .cc { editRecipients = .to }
+                } else {
+                    focusCc()
+                }
+            }.keyboardShortcut("c", modifiers: [.command, .shift])
+        }
+        Button {
+            let selectedText = editor.selection.selectedText(in: draft.text)
+            draft.addRequest(selectedText: selectedText, recipients: recipients)
+        } label: {
+            Label("Add request", systemImage: "plus.circle")
+        }
+        .help("Select message text first to use it as the request")
+        .disabled(draft.record.asks.count >= 12)
+        Button {
+            do {
+                suggestions = try RequestSuggestions(
+                    draft: draft, people: m.db.people, preferences: m.db.preferences)
+            } catch { editor.issue = error.localizedDescription }
+        } label: {
+            Label("Suggest requests…", systemImage: "sparkles")
+        }.disabled(draft.record.asks.count >= 12)
+    }
+
+    private var connectGmail: some View {
+        Button("Connect Gmail") {
+            saveAndClose()
+            m.showSettings(.connections)
+        }
+    }
+
+    private func saveAndClose() {
+        m.db.keep(draft)
+        m.save()
+        if draft.thread == nil { m.leaveNewMessage() } else { dismiss() }
+    }
+
+    private var sending: Bool { m.delivery != nil }
+
+    private func send(archive: Bool) {
+        do {
+            var sending = draft
+            if draft.thread == nil { sending.subject = draft.conversationSubject }
+            try m.queueSend(sending, archive: archive)
+            if draft.thread == nil {
+                m.previewSendID = draft.id
+                editor.sent(archive: archive, next: .body, focus: &focus)
+            }
+            m.composing = nil
+        } catch { editor.issue = error.localizedDescription }
+    }
+
+    private func attach() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        do {
+            var total = draft.files.reduce(0, { $0 + $1.data.count })
+            let files = try panel.urls.map { url in
+                let attrs = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                guard attrs.isRegularFile == true, let size = attrs.fileSize, size <= 18_000_000 - total else {
+                    throw Problem("Choose regular files totaling at most 18 MB.")
+                }
+                total += size
+                return MailFile(name: url.lastPathComponent, data: try Data(contentsOf: url))
+            }
+            draft.files += files
+        } catch { editor.issue = error.localizedDescription }
+    }
+}

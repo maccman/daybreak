@@ -6,7 +6,7 @@
 // The caller serializes these reads. Never change item permissions or unlock a keychain.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-CFDataRef DaybreakCopyPassword(CFDictionaryRef query, OSStatus *status) {
+CFDataRef RocketCopyPassword(CFDictionaryRef query, OSStatus *status) {
     Boolean allowed = false;
     *status = SecKeychainGetUserInteractionAllowed(&allowed);
     if (*status != errSecSuccess) return NULL;

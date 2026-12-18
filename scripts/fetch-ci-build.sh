@@ -3,7 +3,7 @@
 # Print its CI build number, or nothing when a source rebuild is necessary.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-repo=maccman/daybreak
+repo=maccman/rocket
 [[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 2
 fail() { echo "$*" >&2; exit 1; }
 rebuild() { echo "$* Rebuilding from the tag." >&2; exit 0; }
@@ -20,7 +20,7 @@ read -r run number attempt <<< "$ci"
 [[ "$attempt" == 1 ]] || rebuild "Main CI was rerun."
 
 lookup_build() {
-  artifacts=$(gh api "repos/$repo/actions/runs/$run/artifacts?name=Daybreak-macOS-$GITHUB_SHA")
+  artifacts=$(gh api "repos/$repo/actions/runs/$run/artifacts?name=Rocket-macOS-$GITHUB_SHA")
   if jq -e '.total_count == 0 or (.total_count == 1 and .artifacts[0].expired == true)' <<< "$artifacts" >/dev/null; then
     rebuild "The main build is no longer available."
   fi
@@ -28,7 +28,7 @@ lookup_build() {
 lookup_build
 artifact=$(jq -er --arg sha "$GITHUB_SHA" --argjson run "$run" '
   select(.total_count == 1) | .artifacts[0] |
-  select(.name == "Daybreak-macOS-" + $sha and .expired == false and
+  select(.name == "Rocket-macOS-" + $sha and .expired == false and
     .workflow_run.id == $run and .workflow_run.head_branch == "main" and .workflow_run.head_sha == $sha) |
   [.id, .digest] | @tsv' <<< "$artifacts") || fail "Unexpected CI artifact for run $run."
 read -r id digest <<< "$artifact"
@@ -42,7 +42,7 @@ if ! gh api "repos/$repo/actions/artifacts/$id/zip" > build/ci.zip; then
 fi
 actual=$(shasum -a 256 build/ci.zip)
 [[ "sha256:${actual%% *}" == "$digest" ]] || fail "CI artifact digest mismatch."
-unzip -p build/ci.zip 'Daybreak-*-macOS.zip' > build/input.zip
+unzip -p build/ci.zip 'Rocket-*-macOS.zip' > build/input.zip
 expected=$(unzip -p build/ci.zip SHA256SUMS.txt)
 actual=$(shasum -a 256 build/input.zip)
 [[ "${actual%% *}" == "${expected%% *}" ]] || fail "App archive digest mismatch."

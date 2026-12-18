@@ -40,7 +40,7 @@ jobs:
           test "$(uname -m)" = arm64
           ./scripts/build-app.sh release --build-number "$GITHUB_RUN_NUMBER" --zip --checksums
           (cd build && shasum -a 256 -c SHA256SUMS.txt)
-          test -f build/Daybreak.app/Contents/Frameworks/Sparkle.framework/Sparkle
+          test -f build/Rocket.app/Contents/Frameworks/Sparkle.framework/Sparkle
       - name: Exercise the bundled CLI and check all agent skills
         run: ./scripts/test-notifications.sh
       - name: Rehearse release scheduling, app preparation and publication offline
@@ -48,7 +48,7 @@ jobs:
       - name: Save test build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Daybreak-macOS-${{ github.sha }}
+          name: Rocket-macOS-${{ github.sha }}
           path: |
             build/*-macOS.zip
             build/SHA256SUMS.txt

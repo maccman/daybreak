@@ -1,5 +1,0 @@
-#!/bin/bash
-# Keep the CLI inside the app so Sparkle upgrades it along with the inbox.
-set -euo pipefail
-dir="$(dirname "$(/bin/realpath "$0")")"
-exec "$dir/../MacOS/Daybreak" --daybreak-cli "$@"

@@ -4,14 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 2
 : "${VERSION:?}" "${BUILD_NUMBER:?}" "${UPDATE_REPOSITORY:?}"
-if [[ "$GITHUB_REPOSITORY" == maccman/daybreak ]]; then
+if [[ "$GITHUB_REPOSITORY" == maccman/rocket ]]; then
   REQUIRE_NOTARIZATION=true
   : "${APPLE_TEAM_ID:?Missing release environment variable}"
   [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ && "${APPLE_SIGNING_IDENTITY:-}" == *" ($APPLE_TEAM_ID)" ]] || {
-    echo "Expected the Daybreak Developer ID identity for $APPLE_TEAM_ID." >&2
+    echo "Expected the Rocket Developer ID identity for $APPLE_TEAM_ID." >&2
     exit 1
   }
-  test "$(plutil -extract DaybreakSourceRevision raw build/Daybreak.app/Contents/Info.plist)" = "$GITHUB_SHA"
+  test "$(plutil -extract RocketSourceRevision raw build/Rocket.app/Contents/Info.plist)" = "$GITHUB_SHA"
 fi
 apple="${APPLE_CERTIFICATE_P12_BASE64:-}${APPLE_SIGNING_IDENTITY:-}${APPLE_CERTIFICATE_PASSWORD:-}${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}${ASC_PRIVATE_KEY_BASE64:-}"
 if [[ -n "$apple" || "${REQUIRE_NOTARIZATION:-}" == true ]]; then
@@ -33,26 +33,26 @@ if [[ -n "$apple" || "${REQUIRE_NOTARIZATION:-}" == true ]]; then
   security import "$cert" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$keychain" >/dev/null
   security list-keychains -d user -s "$keychain" login.keychain-db
-  export SIGN_IDENTITY="$APPLE_SIGNING_IDENTITY" NOTARY_PROFILE=daybreak-release NOTARY_KEYCHAIN="$keychain"
+  export SIGN_IDENTITY="$APPLE_SIGNING_IDENTITY" NOTARY_PROFILE=rocket-release NOTARY_KEYCHAIN="$keychain"
   xcrun notarytool store-credentials "$NOTARY_PROFILE" --keychain "$keychain" \
     --key "$asc" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID"
   rm -f "$cert" "$asc"
   unset APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD ASC_PRIVATE_KEY_BASE64 apple pass
   umask 022
 else
-  echo '::notice::Building an ad hoc signed app. Updates still require the Daybreak Ed25519 key.'
+  echo '::notice::Building an ad hoc signed app. Updates still require the Rocket Ed25519 key.'
 fi
-if [[ "$GITHUB_REPOSITORY" == maccman/daybreak ]]; then
+if [[ "$GITHUB_REPOSITORY" == maccman/rocket ]]; then
   ./scripts/package-app.sh "$VERSION" 1 1 0
 else
   ./scripts/build-app.sh release --version "$VERSION" --build-number "$BUILD_NUMBER" --zip --dmg
 fi
 if [[ -n "${NOTARY_PROFILE:-}" ]]; then
-  xcrun stapler validate build/Daybreak.app
-  xcrun stapler validate "build/Daybreak-$VERSION-macOS.dmg"
+  xcrun stapler validate build/Rocket.app
+  xcrun stapler validate "build/Rocket-$VERSION-macOS.dmg"
   echo 'Developer ID signed and notarized by Apple.' >build/installation.md
 else
   echo '**Ad hoc signed build.** This release has no Apple notarization. Gatekeeper may block the download. You can build the tagged source with Xcode 26 and ./scripts/build-app.sh release.' >build/installation.md
 fi
 echo >>build/installation.md
-echo 'For Apple Silicon running macOS 26+. Drag Daybreak into Applications. The app verifies future updates using a dedicated Ed25519 key.' >>build/installation.md
+echo 'For Apple Silicon running macOS 26+. Drag Rocket into Applications. The app verifies future updates using a dedicated Ed25519 key.' >>build/installation.md

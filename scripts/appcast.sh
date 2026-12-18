@@ -6,7 +6,7 @@ repo="${UPDATE_REPOSITORY:?Set UPDATE_REPOSITORY to owner/repository}"
 version="${1:?Provide a release version}"
 [[ "$repo" =~ ^[a-zA-Z0-9_-]+/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
 tools=.build/artifacts/sparkle/Sparkle/bin
-zip="Daybreak-$version-macOS.zip"
+zip="Rocket-$version-macOS.zip"
 feed=$(mktemp -d build/feed.XXXXXX)
 trap 'rm -rf "$feed"' EXIT
 cp "build/$zip" "$feed/"
@@ -24,4 +24,4 @@ sign generate_appcast --maximum-deltas 0 --download-url-prefix "https://github.c
 sign sign_update --verify "$feed/appcast.xml"
 cp "$feed/appcast.xml" build/appcast.xml
 swift scripts/verify-update.swift build "$repo" "$version"
-(cd build && shasum -a 256 "$zip" "Daybreak-$version-macOS.dmg" appcast.xml > SHA256SUMS.txt)
+(cd build && shasum -a 256 "$zip" "Rocket-$version-macOS.dmg" appcast.xml > SHA256SUMS.txt)

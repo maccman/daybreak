@@ -13,12 +13,12 @@ from mcp.client.stdio import stdio_client
 
 
 async def main():
-    home = Path(os.environ["DAYBREAK_TEST_HOME"])
-    assert home.is_absolute() and (home / "Library/Application Support/Daybreak/inbox-v2.sqlite").is_file()
-    command = Path(__file__).resolve().parents[1] / "build/Daybreak.app/Contents/Resources/daybreak"
-    if b"DAYBREAK_TEST_HOME" not in (command.parents[1] / "MacOS/Daybreak").read_bytes():
+    home = Path(os.environ["ROCKET_TEST_HOME"])
+    assert home.is_absolute() and (home / "Library/Application Support/Rocket/inbox-v2.sqlite").is_file()
+    command = Path(__file__).resolve().parents[1] / "build/Rocket.app/Contents/Resources/rocket"
+    if b"ROCKET_TEST_HOME" not in (command.parents[1] / "MacOS/Rocket").read_bytes():
         raise RuntimeError("Build the debug app before running this script.")
-    server = StdioServerParameters(command=str(command), args=["mcp"], env={"DAYBREAK_TEST_HOME": str(home)})
+    server = StdioServerParameters(command=str(command), args=["mcp"], env={"ROCKET_TEST_HOME": str(home)})
     async with stdio_client(server) as streams, ClientSession(*streams) as client:
         hello = await client.initialize()
         print(hello.serverInfo.name, hello.protocolVersion)

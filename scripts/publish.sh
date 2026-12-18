@@ -1,11 +1,11 @@
 #!/bin/bash
-# Manual override for an explicit version. The tag starts Daybreak's release workflow.
+# Manual override for an explicit version. The tag starts Rocket's release workflow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $# == 1 ]] || { echo 'Usage: ./scripts/publish.sh vX.Y.Z' >&2; exit 2; }
 tag=$1
 version_info=$(./scripts/version.sh "$tag")
-repo=maccman/daybreak
+repo=maccman/rocket
 commit=$(git rev-parse HEAD)
 test -z "$(git status --porcelain)" || { echo 'Use a clean checkout.' >&2; exit 1; }
 test "$(gh api user --jq .id)" = 2142 || { echo 'Only the repository owner can request signing.' >&2; exit 1; }

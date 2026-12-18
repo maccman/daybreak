@@ -1,4 +1,4 @@
-// Verify the enclosure against the public key compiled into Daybreak.
+// Verify the enclosure against the public key compiled into Rocket.
 import CryptoKit
 import Foundation
 
@@ -11,9 +11,9 @@ do {
     let dir = URL(fileURLWithPath: CommandLine.arguments[1])
     let repo = CommandLine.arguments[2]
     let version = CommandLine.arguments[3]
-    let archive = "Daybreak-\(version)-macOS.zip"
+    let archive = "Rocket-\(version)-macOS.zip"
     let xml = try XMLDocument(contentsOf: dir.appendingPathComponent("appcast.xml"), options: [])
-    let expectedID = ProcessInfo.processInfo.environment["BUNDLE_ID"] ?? "org.daybreak.inbox"
+    let expectedID = ProcessInfo.processInfo.environment["BUNDLE_ID"] ?? "app.rocket"
     guard let channel = xml.rootElement()?.elements(forName: "channel").first,
         let item = channel.elements(forName: "item").first,
         let enclosure = item.elements(forName: "enclosure").first,
@@ -36,7 +36,7 @@ do {
     try require(enclosure.attribute(forName: "length")?.stringValue == String(bytes.count), "Unexpected size")
     let verifier = try Curve25519.Signing.PublicKey(rawRepresentation: key)
     try require(verifier.isValidSignature(signature, for: bytes), "Invalid update signature")
-    print("Verified \(archive) with the Daybreak public key")
+    print("Verified \(archive) with the Rocket public key")
 } catch {
     FileHandle.standardError.write(Data("Update verification failed. \(error)\n".utf8))
     exit(1)
