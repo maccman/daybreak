@@ -1,8 +1,36 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 
 @testable import Rocket
 @testable import RocketCore
+
+@Test @MainActor func firstSendTitleOutgrowsNewMessageLabel() async throws {
+    _ = NSApplication.shared
+    try await withInbox { model in
+        model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
+        model.compose(address: "drew@example.org, kelly@example.org")
+        var draft = try #require(model.newMessage)
+        draft.text = "Can we meet next week to discuss the plans for the new studio?"
+        draft.subject = draft.conversationSubject
+
+        @MainActor func titleWidth(proposed width: CGFloat) -> CGFloat {
+            let host = NSHostingController(rootView: ReaderTitle(m: model).environment(model.photos))
+            return host.sizeThatFits(in: CGSize(width: width, height: 52)).width
+        }
+
+        let label = titleWidth(proposed: 800)
+        try model.queueSend(draft, delay: .seconds(60)) { throw Problem("Offline fixture") }
+        defer { model.cancelPendingSend() }
+        model.previewSendID = draft.id
+        model.composing = nil
+
+        let preview = titleWidth(proposed: label)
+        #expect(preview > label)
+        #expect(preview == titleWidth(proposed: 800))
+        #expect(preview <= 327)  // 315-point conversation title plus its leading inset.
+    }
+}
 
 @Test @MainActor func confirmationsLeaveRoomForTheTitleAndReaderActions() async throws {
     try await withInbox { model in
