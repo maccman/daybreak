@@ -16,6 +16,12 @@ import SwiftUI
             scheduleIndex()
         }
     }
+    #if INBOX_BENCHMARK
+        @ObservationIgnored var conversationBuilds = 0
+        @ObservationIgnored var listBuilds = 0
+        @ObservationIgnored var overviewBuilds = 0
+        @ObservationIgnored var indexSchedules = 0
+    #endif
     private(set) var dbGeneration = 0
     let finder = InboxSearch()
     let searchFile: ModelFile
@@ -372,6 +378,9 @@ import SwiftUI
 
     var conversations: ConversationIndex {
         if let cachedIndex, cachedIndex.generation == dbGeneration { return cachedIndex.value }
+        #if INBOX_BENCHMARK
+            conversationBuilds += 1
+        #endif
         let index = ConversationIndex(items: db.items, team: db.team, reusing: cachedIndex?.value)
         cachedIndex = (dbGeneration, index)
         return index
@@ -389,6 +398,9 @@ import SwiftUI
         if let cachedOverview, cachedOverview.generation == dbGeneration, cachedOverview.clock == clock {
             return cachedOverview.value
         }
+        #if INBOX_BENCHMARK
+            overviewBuilds += 1
+        #endif
         let value = InboxOverview(inbox: db, index: conversations, now: clock)
         cachedOverview = (dbGeneration, clock, value)
         return value
@@ -430,6 +442,9 @@ import SwiftUI
     private var listing: [Item] {
         let key = ListRequest(route, newest: newest, scope: inboxScope, now: clock)
         if let cachedList, cachedList.generation == dbGeneration, cachedList.key == key { return cachedList.items }
+        #if INBOX_BENCHMARK
+            listBuilds += 1
+        #endif
         let items = db.filtered(
             bucket: key.page.bucket, filters: key.filters,
             newest: key.newest, index: conversations, priorityAt: key.scope == .priority ? clock : nil,

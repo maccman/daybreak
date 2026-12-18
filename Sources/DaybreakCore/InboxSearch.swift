@@ -28,6 +28,9 @@ package actor InboxSearch {
         }
     }
 
+    #if INBOX_BENCHMARK
+        package private(set) var rebuilds = 0
+    #endif
     private var generation: Int?
     private var rows: [Row] = []
     package init() {}
@@ -62,6 +65,9 @@ package actor InboxSearch {
         guard !terms.isEmpty || scope != nil, limit > 0 else { return [] }
         if self.generation != generation {
             rows = try rebuild(inbox: inbox, index: index)
+            #if INBOX_BENCHMARK
+                rebuilds += 1
+            #endif
             self.generation = generation
         }
 

@@ -74,6 +74,9 @@ extension Model {
 
     func scheduleIndex() {
         guard semantic != nil else { return }
+        #if INBOX_BENCHMARK
+            indexSchedules += 1
+        #endif
         let previous = indexJob
         previous?.cancel()
         indexJob = Task(priority: .utility) { [weak self] in
