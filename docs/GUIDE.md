@@ -38,7 +38,9 @@ Team discussions and shared requests travel by email. Each teammate sees the mes
 
 To find older mail, press **⌘K** with **All** selected or **⌘F** and type a sender’s address or a phrase. Typing searches this Mac. In **⌘F**, select an excerpt to jump to that message. Use **⌘G** and **⇧⌘G** to move between matching messages in the conversation. **J** and **K** move between conversations. Choose **Search Gmail** (⇧⌘F) to send the query to the indicated Gmail accounts. Open a result to keep that conversation in local search. To import another 30 days, use **Load Earlier Mail** in ⌘F. [How Gmail search works](CONNECTIONS.md#gmail-search)
 
-To search by meaning, choose **Settings → General → Semantic search → Download & Enable**. Rocket downloads and verifies MiniLM (25 MB). Keyword search works throughout. Turning semantic search off keeps the model and index. To delete both, click the info button and choose **Remove Model**.
+### Search by meaning
+
+Choose **Settings → General → Semantic search → Download & Enable**. Rocket downloads and verifies MiniLM (25 MB). Keyword search works throughout. Turning semantic search off keeps the model and index. To delete both, click the info button and choose **Remove Model**.
 
 Try **shipping status** in the sample inbox with **⌘F** or **⌘K**. Rocket can find Parcel Post’s delivery message even though those words don’t appear in it. Word matches come first. **Related** results use an English model that runs offline on this Mac. Open one to jump to the relevant message. Related results fill in as Rocket indexes your conversations in the background.
 

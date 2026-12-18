@@ -1,7 +1,4 @@
-<h1 align="center">
-  <img src="docs/icon.png" width="88" alt=""><br>
-  Rocket
-</h1>
+<h1 align="center"><img src="docs/icon.png" width="88" alt=""><br>Rocket</h1>
 
 <p align="center">
   <strong>Email that feels like chat.</strong> All your Gmail accounts in one native Mac app.
@@ -20,9 +17,9 @@
   <a href="https://github.com/maccman/rocket/releases/latest">Release notes</a>
 </p>
 
-Rocket opens a conversation at the latest message. Signatures and quoted replies fold away. Type your answer underneath and press **⌘Return**. Your reply appears in the thread. Spot a typo? Click **Undo** within five seconds.
+Conversations open at the latest message, with signatures and quoted replies folded away. Type your answer underneath and press **⌘Return**. Your reply appears in the thread with an **Undo** button for five seconds.
 
-**Priority** gives you a shortlist of conversations that need your attention. Press **⇧P** to add a thread to the list or take it off. [Rocket learns from your choices](docs/TRIAGE.md#priority-learning). **All** shows every active conversation, newest first.
+**Priority** picks out conversations that need your attention. Press **⇧P** to add or remove a thread. [Rocket learns from your choices](docs/TRIAGE.md#priority-learning). Switch to **All** to see every active conversation, newest first.
 
 ## Try it without an account
 
@@ -38,9 +35,11 @@ When you use Gmail, Rocket sends the [team discussion](docs/CONVERSATIONS.md) as
 2. If you see **Import Desktop Client**, [create a Google desktop client](docs/GOOGLE.md#create-a-gmail-test-client) and import its JSON file.
 3. Click **Sign In with Google** and choose your Gmail account.
 
-You can add more accounts in Connections. Hold **Option** in the inbox to see which account each conversation belongs to. Replies go out from that account.
+With multiple accounts, hold **Option** in the inbox to see which address received each message. Rocket replies from the same account.
 
-Rocket brings in starred Inbox conversations and the last 30 days of Inbox and Sent. Press **⌘F** to search the mail on your Mac. For older messages, enter your search and choose [Search Gmail](docs/CONNECTIONS.md#gmail-search).
+Rocket imports starred Inbox conversations and the last 30 days of Inbox and Sent. Press **⌘F** to search locally or choose [Search Gmail](docs/CONNECTIONS.md#gmail-search) for older mail.
+
+Can’t remember the exact words? Turn on [semantic search](docs/GUIDE.md#search-by-meaning) and try “shipping status” to find an email that says “out for delivery.”
 
 ## Where your mail goes
 
@@ -52,7 +51,7 @@ AI is optional. Apple Intelligence can summarize threads on your Mac. If you ask
 
 ## Build from source
 
-Run these commands from the repository root with Xcode 26 and Swift 6.2 or later.
+With Xcode 26 and Swift 6.2 or later, run these commands from the repository root.
 
 ```sh
 ./scripts/build-app.sh release
