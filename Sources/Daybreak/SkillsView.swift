@@ -46,7 +46,7 @@ extension InboxSkill {
         case .notify: "Send an FYI, ask for input or flag a blocker."
         case .scheduled: "Group checks, recoveries and digests by job."
         case .legacyDecision: "Keep older prompts working with daybreak-notify."
-        case .inbox: "Review email and suggest replies over MCP."
+        case .inbox: "Review email and suggest replies with the CLI or MCP."
         case .mail: "Answer requests from an agent’s own mailbox."
         }
     }
@@ -89,7 +89,7 @@ struct SkillsView: View {
                 Text("Daybreak inbox")
             } footer: {
                 Text(
-                    "Connect your app and choose MCP access in Settings → Agents. Installing a skill grants no access."
+                    "Choose Mailbox access in Settings → Agents. Installing a skill grants no access."
                 )
             }
             Section {
@@ -151,7 +151,7 @@ struct SkillsView: View {
             Button("Cancel", role: .cancel) {}
         } message: { target in
             Text(
-                "All agents using ~/.local/bin/daybreak will deliver to \(LocalPaths.folderName) instead.\n\nFrom \(target)\n\nTo \(delivery.command.path)"
+                "All agents using ~/.local/bin/daybreak for inbox access or reports will use \(LocalPaths.folderName) instead.\n\nFrom \(target)\n\nTo \(delivery.command.path)"
             )
         }
     }
@@ -240,11 +240,11 @@ struct SkillsView: View {
                 }
             }
         } header: {
-            Text("Report delivery")
+            Text("Daybreak command")
         } footer: {
             switch cli {
             case .missing:
-                Text("Install the CLI to let local agents deliver reports to this copy of Daybreak.")
+                Text("Install the CLI to use this copy of Daybreak for inbox access and reports.")
             case .other(let target):
                 Text("Check the current destination before relinking.\n\(target)").textSelection(.enabled)
             case .occupied:
@@ -256,7 +256,7 @@ struct SkillsView: View {
 
     private var deliveryTitle: String {
         switch cli {
-        case .installed: "Reports go to \(LocalPaths.folderName)"
+        case .installed: "CLI linked to \(LocalPaths.folderName)"
         case .missing: "Connect \(LocalPaths.folderName)"
         case .other: "CLI points to another copy"
         case .occupied: "Command path in use"
@@ -323,7 +323,7 @@ struct SkillsView: View {
     private func installLink(replacing previous: String? = nil) {
         do {
             try delivery.install(replacing: previous)
-            feedback = "Reports will go to \(LocalPaths.folderName)"
+            feedback = "CLI linked to \(LocalPaths.folderName)"
         } catch { failure = error.localizedDescription }
         refresh()
     }
@@ -345,6 +345,89 @@ extension View {
             Text(
                 "Daybreak will back up and replace SKILL.md for these skills in \(displayPath).\n\n\(names)\n\nOther files stay unchanged. You can find the originals in Settings → Agents → Manage Skills → Show Backups."
             )
+        }
+    }
+}
+
+/// Inbox setup never registers a server, changes mailbox grants or syncs the reporting skills.
+struct InboxSetup: View {
+    let showingPanel: Bool
+    @State private var folder: SkillFolder = .agents
+    @State private var cli: ReportCommand.Status = .unavailable
+    @State private var copy: SkillCopy?
+    @State private var pending = [SkillCopy]()
+    @State private var failure: String?
+
+    private var command: ReportCommand {
+        ReportCommand(home: LocalPaths.home, command: SkillLibrary.resources.appendingPathComponent("daybreak"))
+    }
+    private var path: String { folder.relativePath ?? "" }
+    private var library: SkillLibrary { .bundled(at: LocalPaths.home.appendingPathComponent(path)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Install for")
+                Picker("Install for", selection: $folder) {
+                    ForEach([SkillFolder.agents, .claude], id: \.self) { Text($0.rawValue).tag($0) }
+                }.labelsHidden().fixedSize()
+                Spacer()
+                if let copy, copy.issue == nil, cli == .missing || cli == .installed {
+                    if cli == .installed && copy.status == .current {
+                        Label("CLI & Skill Installed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            .fixedSize()
+                    } else {
+                        Button(copy.overwrites ? "Update CLI & Skill…" : "Install CLI & Skill") {
+                            if copy.overwrites { pending = [copy] } else { install(copy) }
+                        }.buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            Group {
+                switch cli {
+                case .other: Text("The CLI points to another copy. Review the link in Manage Skills.")
+                case .occupied: Text("Another file uses ~/.local/bin/daybreak. See Manage Skills for options.")
+                case .unavailable: Text("Open the packaged Daybreak app to install the CLI.")
+                case .installed, .missing:
+                    if let issue = copy?.issue {
+                        Text(issue)
+                    } else if cli == .installed && copy?.status == .current {
+                        Text(
+                            "Choose mailbox access below, then ask \(folder.rawValue) to check Daybreak in a new session."
+                        )
+                    } else {
+                        Text(
+                            "Link ~/.local/bin/daybreak and install daybreak-inbox in ~/\(path). Mailbox access stays unchanged."
+                        )
+                    }
+                }
+            }.font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let failure { Text(failure).foregroundStyle(.red) }
+        }
+        .onAppear { refresh() }
+        .onChange(of: folder) { refresh() }
+        .onChange(of: showingPanel) { refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if pending.isEmpty { refresh() }
+        }
+        .confirmSkillReplacement($pending, in: "~/\(path)") { selection in
+            if let first = selection.first { install(first, overwrite: true) }
+        }
+    }
+
+    private func refresh() {
+        cli = command.status
+        copy = library.inspect(.inbox)
+        failure = nil
+    }
+
+    private func install(_ item: SkillCopy, overwrite: Bool = false) {
+        do {
+            try command.installInbox(item, from: library, overwrite: overwrite)
+            refresh()
+        } catch {
+            refresh()
+            failure = error.localizedDescription
         }
     }
 }

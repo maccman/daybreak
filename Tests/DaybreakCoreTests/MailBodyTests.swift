@@ -3,11 +3,19 @@ import Testing
 
 @testable import DaybreakCore
 
-private func parsedMail(_ body: String, html: Bool = false, files: [[String: Any]] = []) throws -> Item {
-    let parts = [["mimeType": html ? "text/html" : "text/plain", "body": ["data": Data(body.utf8).base64URL]]] + files
+private func parsedMail(
+    _ body: String, html: Bool = false, alternative: String? = nil, files: [[String: Any]] = []
+) throws -> Item {
+    var parts: [[String: Any]] = [
+        ["mimeType": html ? "text/html" : "text/plain", "body": ["data": Data(body.utf8).base64URL]]
+    ]
+    if let alternative {
+        parts.append(["mimeType": "text/html", "body": ["data": Data(alternative.utf8).base64URL]])
+        parts = [["mimeType": "multipart/alternative", "parts": parts]]
+    }
     let message: [String: Any] = [
         "id": "incoming", "labelIds": ["INBOX"],
-        "payload": ["headers": [["name": "From", "value": "Taylor <taylor@example.com>"]], "parts": parts],
+        "payload": ["headers": [["name": "From", "value": "Taylor <taylor@example.com>"]], "parts": parts + files],
     ]
     let json = try JSON(data: JSONSerialization.data(withJSONObject: ["messages": [message]]))
     return try #require(Service.parseThread(json, id: "thread", account: "a@example.com"))
@@ -189,7 +197,131 @@ private func parsedMail(_ body: String, html: Bool = false, files: [[String: Any
     #expect(item.posts[0].text.contains("Signature"))
     #expect(item.searchText.contains("earlier"))
     #expect(try parsedMail("<blockquote>Only quote</blockquote>", html: true).preview == "Only quote")
-    #expect(MailBody.withoutContainers("<div class='gmail_quote'>Unbalanced") == nil)
+    #expect(MailBody.htmlParts("<div class='gmail_quote'>Unbalanced") == nil)
+}
+
+@Test func htmlSignatureFoldsInPlainMailWithoutReplacingTheBody() throws {
+    let body = "Please review the notes <https://example.org/notes>.\r\n\r\nCan you join?"
+    let text =
+        body
+        + "\r\n\r\n- Taylor\r\n\r\n-- \r\nTaylor Jones\r\nDesign & Research\r\nCurious? Our latest work\r\n<https://example.org/work?a=1&b=2>"
+    let html = """
+        <div>Please review the <a href="https://example.org/notes">notes</a>.</div><div>Can you join?</div>
+        <div>- Taylor</div><div>-- </div>
+        <div class="extra gmail_signature" data-smartmail="gmail_signature">
+          <div>Taylor&nbsp;Jones</div>Design &amp; Research<br>Curious? <a href="https://example.org/work?a=1&amp;b=2">Our latest work</a>
+        </div>
+        """
+    let item = try parsedMail(text, alternative: html)
+    let post = try #require(item.posts.first)
+    #expect(post.readableText == body)
+    #expect(item.preview == body.singleLine)
+    #expect(post.messageText == text)
+    #expect(item.searchText.contains("latest work"))
+    let summary = try #require(SummaryInput(Conversation(item: item, linked: [], team: [])))
+    #expect(summary.text.contains("Can you join?"))
+    #expect(!summary.text.contains("latest work"))
+    var db = Inbox()
+    db.preferences.selectTriage(.api)
+    db.preferences.triageSources = [.gmail]
+    db.merge([item])
+    let input = try #require(db.candidate(db.items[0]))
+    #expect(!input.evidence.message.contains("latest work"))
+}
+
+@Test func multipartSignatureKeepsPlainOnlyPostscriptsAndBottomReplies() throws {
+    let html = """
+        <div>Ready.</div><div class="gmail_signature">Taylor<br>Example Studio</div>
+        <blockquote>Previous question?</blockquote>
+        """
+    let text = "Ready.\n\nTaylor\nExample Studio\n\nP.S. Send it today.\n\n> Previous question?\nYes."
+    let post = try parsedMail(text, alternative: html).posts[0]
+    #expect(post.readableText == "Ready.\n\nP.S. Send it today.\n\nYes.")
+    #expect(post.text == text)
+}
+
+@Test func onlyMatchingLinkDestinationsCanFoldWithSignatureText() throws {
+    let html = """
+        <div>Keep this.</div>
+        <div class="gmail_signature">Taylor<br>See <a href="https://example.org/work">the work</a> and
+        <a href="https://example.org/bio">my bio</a>.</div>
+        """
+    let text = "Keep this.\n\nTaylor\nSee the work ( https://example.org/work ) and my bio <https://example.org/bio>."
+    let changed = text.replacingOccurrences(of: "/work", with: "/details")
+    #expect(try parsedMail(text, alternative: html).preview == "Keep this.")
+    #expect(try parsedMail(changed, alternative: html).posts[0].readableText == changed)
+}
+
+@Test func multipartSignaturesRequireUnambiguousCompleteLines() throws {
+    let text = "Here are the details.\n\nTaylor\nExample Studio"
+    for marker in [
+        "class='moz-signature'", "class=protonmail_signature", "data-smartmail='gmail_signature'",
+        "id='AppleMailSignature'", "id='Signature'",
+    ] {
+        let html = "<div>Here are the details.</div><div \(marker)>Taylor<br>Example Studio</div>"
+        #expect(try parsedMail(text, alternative: html).preview == "Here are the details.")
+    }
+    let marked = "<div class='gmail_signature'>Taylor<br>Example Studio</div>"
+    for (plain, html) in [
+        (text, "<blockquote>\(marked)</blockquote>"),
+        (text, "<div class='gmail_quote'>\(marked)</div>"),
+        (text, "<!-- \(marked) -->"),
+        (text, "<script>let demo = \"\(marked)\"</script>"),
+        (text, marked + marked),
+        (text, "<div class='gmail_signature'>Taylor<br>Example Studio"),
+        (text, "<div title='gmail_signature'>Taylor<br>Example Studio</div>"),
+        (text, "<div class='not-gmail_signature'>Taylor<br>Example Studio</div>"),
+        (text, "<div class='signature'>Taylor<br>Example Studio</div>"),
+        (text, "<div class='gmail_signature'>Different footer</div>"),
+        (text, "<div class='gmail_signature'><img src='cid:logo'></div>"),
+        (text + " is hiring.", marked),
+        (text + "\nTaylor\nExample Studio", marked),
+        ("Taylor\nExample Studio", marked),
+        ("Done.\nTaylor\nPS: Tomorrow.", "<div class='gmail_signature'>Taylor<br>PS: Tomorrow.</div>"),
+    ] {
+        #expect(try parsedMail(plain, alternative: html).posts[0].readableText == plain)
+    }
+}
+
+@Test func multipartSignatureBeforeAForwardKeepsTheForwardAvailable() throws {
+    let forward = "---------- Forwarded message ---------\nFrom: Jo <jo@example.org>\nSubject: Details\n\nEarlier text"
+    let text = "Take a look.\n\nTaylor\nExample Studio\n\n" + forward
+    let html = """
+        <div>Take a look.</div><div class="gmail_signature">Taylor<br>Example Studio</div>
+        <div class="gmail_quote"><div class="gmail_signature">Jo</div></div>
+        """
+    let item = try parsedMail(text, alternative: html)
+    let conversation = Conversation(item: item, linked: [], team: [])
+    let disclosure = try #require(conversation.forwardDisclosure(at: 0, startingAt: 0))
+    #expect(disclosure.introduction == "Take a look.")
+    #expect(disclosure.quotedText == forward)
+    #expect(item.posts[0].readableText == "Take a look.")
+    #expect(item.posts[0].text == text)
+}
+
+@Test func htmlHintsRespectValedictionsAndKeepTheOnlyReply() throws {
+    let html = "<div class='gmail_signature'>Taylor Jones<br>Example Studio</div>"
+    let footer = "\n\n-- \nTaylor Jones\nExample Studio"
+    for (body, expected) in [("Done.\n\nBest,", "Done."), ("Thanks!", "Thanks!")] {
+        #expect(try parsedMail(body + footer, alternative: html).preview == expected)
+    }
+}
+
+@Test func refetchAddsSignatureHintsToEarlierMessagesOnlyForMatchingBodies() throws {
+    let text = "Done.\n\nTaylor Jones\nExample Studio"
+    let html = "<div>Done.</div><div class='gmail_signature'>Taylor Jones<br>Example Studio</div>"
+    var old = try parsedMail(text)
+    var refreshed = try parsedMail(text, alternative: html)
+    let last = Post("You", "Great!", mine: true, id: "second")
+    old.posts.append(last)
+    refreshed.posts.append(last)
+    var edited = old
+    edited.posts[0].text += "\nKeep this."
+    edited.refreshMailMetadata(from: refreshed)
+    #expect(edited.posts[0].readableText == edited.posts[0].text)
+    old.refreshMailMetadata(from: refreshed)
+    #expect(old.posts[0].readableText == "Done.")
+    #expect(old.posts[0].text == text)
 }
 
 @Test func gmailFilesAreLazyAndDecorationsRequireInlineEvidence() async throws {

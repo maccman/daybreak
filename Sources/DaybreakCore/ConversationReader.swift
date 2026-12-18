@@ -1,5 +1,37 @@
 import Foundation
 
+/// Keep private notes and pending sends out of the mail history used for replies.
+package struct ReaderEntry: Identifiable {
+    package enum Kind: Equatable {
+        case message(Int)  // Index in Conversation.posts for audience and forward checks.
+        case note
+        case outgoing
+    }
+
+    package let post: Post
+    package let kind: Kind
+
+    package var id: MessageMatch.ID {
+        kind == .note ? .note(post.id) : .post(post.id)
+    }
+
+    package var messageIndex: Int? {
+        guard case .message(let index) = kind else { return nil }
+        return index
+    }
+}
+
+extension Conversation {
+    package func readerEntries(outgoing: Post? = nil) -> [ReaderEntry] {
+        var entries = posts.enumerated().map { ReaderEntry(post: $1, kind: .message($0)) }
+        guard !item.notes.isEmpty || outgoing != nil else { return entries }
+        entries += item.notes.map { ReaderEntry(post: $0, kind: .note) }
+        if let outgoing { entries.append(ReaderEntry(post: outgoing, kind: .outgoing)) }
+        entries.sort { $0.post.date < $1.post.date }
+        return entries
+    }
+}
+
 /// Capture the unread range before opening marks the thread read. The divider
 /// and history disclosure use its start independently of the scroll position.
 package struct UnreadRange {
@@ -46,6 +78,11 @@ package struct ReaderHistory {
     package func earlier(in posts: [Post]) -> Int {
         guard let first else { return 0 }
         return posts.firstIndex { $0.id == first } ?? 0
+    }
+
+    package func earlier(in entries: [ReaderEntry]) -> Int {
+        guard let first else { return 0 }
+        return entries.firstIndex { $0.id == .post(first) } ?? 0
     }
 }
 
@@ -111,12 +148,11 @@ extension Conversation {
         guard index >= start, let mail = post.mail, !internalPost(post), mail.record == nil,
             var forward = ForwardedEmail(post.messageText)
         else { return nil }
-        // A balanced HTML quote may have a fresh reply after it. Prefer that
-        // reading copy if the plain-text split would hide part of the reply.
-        if let cleaned = mail.unquotedHTMLText, !forward.introduction.contains(cleaned),
-            ForwardedEmail(cleaned) == nil
-        {
-            return nil
+        if let cleaned = mail.unquotedHTMLText, !forward.introduction.contains(cleaned) {
+            // A reply below an HTML quote must stay visible. Only use a cleaned
+            // introduction when the entire forwarded section is unchanged.
+            guard let copy = ForwardedEmail(cleaned) else { return nil }
+            if copy.quotedText == forward.quotedText { forward = copy }
         }
         var edited = false
         for earlier in posts[start..<index].reversed() {

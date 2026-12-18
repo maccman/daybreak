@@ -8,6 +8,56 @@ import Testing
 // Exercise the window-scoped key monitors without taking keyboard focus from the user.
 private final class ComposerWindow: NSWindow {
     override var isKeyWindow: Bool { true }
+
+    convenience init(hosting view: some View) {
+        self.init(
+            contentRect: NSRect(x: -5000, y: -5000, width: 760, height: 540),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        contentView = NSHostingView(rootView: view)
+        orderBack(nil)
+    }
+
+    func focusedEditor() async throws -> NSTextView {
+        for _ in 0..<40 where !(firstResponder is NSTextView) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return try #require(firstResponder as? NSTextView)
+    }
+
+    func pressReturn() throws {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: windowNumber,
+                context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        // Route typing to this offscreen window without making it the app's key window.
+        sendEvent(event)
+    }
+}
+
+@Test @MainActor func returnInAnInlineReplyInsertsBlankLinesWithoutSending() async throws {
+    _ = NSApplication.shared
+    try await withInbox { model in
+        var item = Samples.support()
+        let audience = try #require(model.db.conversation(for: item).replyAudience)
+        item.write("Hi Anna,Thanks!", for: audience)
+        model.db.items = [item]
+        model.focusComposer(for: item, team: false)
+        let window = ComposerWindow(hosting: ConversationView(m: model, item: item).environment(model.photos))
+        defer { window.close() }
+
+        let editor = try await window.focusedEditor()
+        try #require(editor.string == item.text(for: audience))
+        editor.setSelectedRange(NSRange(location: 8, length: 0))
+        try window.pressReturn()
+        try window.pressReturn()
+        #expect(editor.selectedRange().location == 10)
+        #expect(window.firstResponder === editor)
+        #expect(model.pendingSend == nil)
+        let updated = try #require(model.item)
+        let reply = try model.db.conversation(for: updated).draft(for: audience)
+        #expect(reply.text == "Hi Anna,\n\nThanks!")
+    }
 }
 
 @Test @MainActor func escapeKeepsNewMessageOpenAndSendAndArchiveCanBeUndone() async throws {
@@ -15,14 +65,9 @@ private final class ComposerWindow: NSWindow {
     try await withInbox { model in
         model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
         model.compose(address: "sam@example.org")
-        model.composing?.text = "Checking in"
-        let draft = try #require(model.composing)
-        let window = ComposerWindow(
-            contentRect: NSRect(x: -5000, y: -5000, width: 760, height: 540),
-            styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: ComposeView(m: model, draft: draft).environment(model.photos))
-        window.orderBack(nil)
+        model.composing?.text = "Hi Sam,Checking in"
+        var draft = try #require(model.composing)
+        let window = ComposerWindow(hosting: ComposeView(m: model, draft: draft).environment(model.photos))
         defer { window.close() }
 
         @MainActor func press(_ key: String, _ flags: NSEvent.ModifierFlags = [], repeating: Bool = false) throws {
@@ -35,10 +80,13 @@ private final class ComposerWindow: NSWindow {
             NSApp.sendEvent(event)
         }
 
-        for _ in 0..<40 where !(window.firstResponder is NSText) {
+        let editor = try await window.focusedEditor()
+        editor.setSelectedRange(NSRange(location: 7, length: 0))
+        try window.pressReturn()
+        draft.text = "Hi Sam,\nChecking in"
+        for _ in 0..<40 where model.composing != draft {
             try await Task.sleep(for: .milliseconds(50))
         }
-        try #require(window.firstResponder is NSText)
         try press("\u{1b}")
         #expect(!(window.firstResponder is NSText))
         #expect(model.composing == draft)
@@ -47,6 +95,7 @@ private final class ComposerWindow: NSWindow {
         #expect(model.pendingSend == nil)
         try press("\r", [.command, .shift])
         let pending = try #require(model.pendingSend)
+        #expect(pending.message.subject == "Hi Sam,")
         #expect(pending.outgoing.archive && pending.message.text == draft.text)
         model.undoSend(pending.id)
         #expect(model.composing?.text == draft.text && model.composing?.archiveAfterSend == nil)

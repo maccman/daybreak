@@ -44,6 +44,23 @@ struct ReportCommand: Sendable {
         guard status == .installed else { throw changed }
     }
 
+    func installInbox(_ copy: SkillCopy, from library: SkillLibrary, overwrite: Bool = false) throws {
+        guard copy.skill == .inbox, copy == library.inspect(.inbox), copy.status != .blocked,
+            !copy.overwrites || overwrite
+        else { throw Problem("Check the inbox skill and confirm any replacement before installing.") }
+        switch status {
+        case .installed: break
+        case .missing: try install()
+        default: throw Problem("Check the CLI link in Manage Skills before installing.")
+        }
+        do {
+            try library.sync([copy], overwrite: overwrite)
+        } catch {
+            throw Problem(
+                "The CLI is linked. Couldn’t finish installing the inbox skill. \(error.localizedDescription)")
+        }
+    }
+
     func sendTest() async throws -> Item {
         guard status == .installed else { throw Problem("Install or relink the CLI in this copy of Daybreak first.") }
         let arguments = [

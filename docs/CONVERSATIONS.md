@@ -12,6 +12,8 @@ In **People**, add a colleague or agent, verify the exact email address and sele
 
 Conversations open at the bottom with the latest message above the composer. Scroll up to the **New messages** divider to see where unread messages start. If another message arrives while you’re reading further up, Daybreak keeps your place. Use the new-message button to catch up. When you search for a sender’s email address, Daybreak takes you to their last matching message.
 
+Private agent notes appear in chronological order alongside emails and team messages. If you reply after a note marked **Only you**, your reply appears below it as soon as the **Undo** countdown starts. The note stays private.
+
 Each email starts with the sender, recipients and time. Daybreak highlights changes to the audience. Click the recipient names to check the full addresses. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Hover over the reply arrow beside the timestamp to see the recipient’s name.
 
 After a group exchange, a colleague on your work domain may reply or forward a note just to you. Daybreak highlights that email in green and labels it **Direct to you** when Gmail authenticates the sender and your mailbox is the only visible recipient. Click the label to check the addresses. Normal email reply rules still apply. Only approved teammates can participate in a locked **Team only** discussion.
@@ -19,6 +21,8 @@ After a group exchange, a colleague on your work domain may reply or forward a n
 Daybreak shortens long links next to descriptive text to show the destination domain. Hover over a link to see its full address or right-click and choose **Copy Link**. Search still finds text inside the full address. To copy the original email with all its links, right-click the message and choose **Copy Full Message**.
 
 Use **earlier messages** to expand long threads. Click **Show forwarded message** below the sender’s note to read the full forward in place, even when the original email is in another thread. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
+
+When Gmail provides both plain text and HTML, Daybreak keeps the plain text and checks the HTML for a marked signature. It folds the matching lines in the reading copy. Search and **Copy Full Message** still include the signature. Older messages can pick up this change the next time Gmail supplies the full thread.
 
 The sidebar shows a snippet of the latest message, including team posts and your own replies. To hide snippets, turn off **Show Previews** in the **View** menu.
 

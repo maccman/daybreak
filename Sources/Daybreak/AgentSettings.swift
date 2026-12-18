@@ -5,7 +5,6 @@ import SwiftUI
 struct AgentSettings: View {
     @Bindable var m: Model
     private enum Panel: String, Identifiable {
-        case apps = "Connected Apps"
         case skills = "Manage Skills"
         case advanced = "Advanced"
         var id: Self { self }
@@ -14,6 +13,14 @@ struct AgentSettings: View {
 
     var body: some View {
         Form {
+            Section("Inbox agents") {
+                InboxSetup(showingPanel: panel != nil)
+                HStack {
+                    Button("Manage Skills…") { panel = .skills }
+                    Spacer()
+                    Button("Advanced…") { panel = .advanced }
+                }
+            }
             MailboxSettings(m: m)
 
             Section("Writing preferences") {
@@ -59,20 +66,10 @@ struct AgentSettings: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.padding(.vertical, 3)
             }
-
-            Section {
-                HStack {
-                    Button("Connected Apps…") { panel = .apps }
-                    Button("Manage Skills…") { panel = .skills }
-                    Spacer()
-                    Button("Advanced…") { panel = .advanced }
-                }
-            }
         }
         .sheet(item: $panel) { panel in
             SettingsSheet(title: panel.rawValue) {
                 switch panel {
-                case .apps: Form { MCPSettings(advanced: false, m: m) }
                 case .skills: SkillsView(m: m)
                 case .advanced: advanced
                 }
@@ -82,7 +79,7 @@ struct AgentSettings: View {
 
     private var advanced: some View {
         Form {
-            MCPSettings(advanced: true, m: m)
+            MCPSettings(m: m)
             ReportDiagnostics(m: m)
             Section {
                 ForEach(MessageHook.Harness.allCases, id: \.self) { agent in
@@ -166,17 +163,38 @@ private struct AgentExecutable: View {
 
 private struct MailboxSettings: View {
     let m: Model
+    @State private var failure: String?
     var body: some View {
-        Section("MCP access") {
+        Section {
             ForEach(m.db.mailboxes) { box in
                 AgentMailbox(m: m, box: box)
             }
             if m.db.preferences.showSample {
                 AgentMailbox(m: m, box: nil)
             }
+            if m.db.mcpAccounts.isEmpty {
+                HStack {
+                    Text("Allow read-only access to fictional email.").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Try with Samples") {
+                        failure = nil
+                        do { try m.enableMCPSamples() } catch { failure = error.localizedDescription }
+                    }.disabled(!m.writable)
+                }
+                if let failure { Text(failure).foregroundStyle(.red) }
+            } else if m.db.mcpAccounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
+                Text("Try asking your agent in a new chat. \(Model.samplePrompt)")
+                    .foregroundStyle(.secondary).textSelection(.enabled)
+            }
             if m.db.mailboxes.isEmpty {
                 Button("Connect Gmail…") { m.settingsSection = .connections }
             }
+        } header: {
+            Text("Mailbox access")
+        } footer: {
+            Text(
+                "Any process running as you can use enabled mailboxes while the inbox is open. Agents may share mail with their providers. Only you can send."
+            )
         }
     }
 }
@@ -240,9 +258,9 @@ private struct AgentMailbox: View {
             if !paused || access != .off {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(paused ? "Saved MCP access" : "MCP access")
+                        Text(paused ? "Saved mailbox access" : "Mailbox access")
                         Spacer()
-                        MailboxAccess(m: m, label: "MCP access", account: account, available: !paused)
+                        MailboxAccess(m: m, label: "Mailbox access", account: account, available: !paused)
                             .labelsHidden().fixedSize()
                     }
                     Text(

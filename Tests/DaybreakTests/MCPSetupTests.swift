@@ -195,7 +195,11 @@ private struct SetupFixture {
     defer { fixture.cleanup() }
     let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appendingPathComponent("Resources/Skills")
-    let instructions = try SkillLibrary.inboxInstructions(in: source)
+    let instructions = try MCPClient.inboxPrompt(in: source)
+    #expect(instructions.hasPrefix("Use the connected Daybreak MCP server for this task. Skip the CLI."))
+    let skill = try SkillLibrary.inboxInstructions(in: source)
+    #expect(instructions.hasSuffix(skill))
+    #expect(skill.contains("daybreak_incoming") && skill.contains("$HOME/.local/bin/daybreak"))
     for tool in MCPTool.allCases {
         #expect(instructions.contains(tool.rawValue))
     }

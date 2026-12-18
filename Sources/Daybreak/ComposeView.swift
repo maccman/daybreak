@@ -39,6 +39,32 @@ struct SendArrow: View {
     }
 }
 
+/// Use a text editor so Return inserts a newline. Measure the trailing empty line
+/// too, then let the editor scroll once the composer reaches its line limit.
+struct MessageEditor: View {
+    let placeholder: String
+    let text: Binding<String>
+    var selection: Binding<TextSelection?>?
+    var lines = 1...6
+
+    var body: some View {
+        let editor = selection.map { TextEditor(text: text, selection: $0) } ?? TextEditor(text: text)
+        Text(verbatim: text.wrappedValue + "\u{200B}")
+            .lineLimit(lines).hidden().accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                editor.scrollContentBackground(.hidden)
+                    .padding(.horizontal, -5).accessibilityLabel(placeholder)
+                if text.wrappedValue.isEmpty {
+                    Text(verbatim: placeholder).lineLimit(1).foregroundStyle(Color.dim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .font(.system(size: 15))
+    }
+}
+
 struct ComposeView: View {
     let m: Model
     @State var draft: MailDraft
@@ -265,24 +291,15 @@ struct ComposeView: View {
                         .onSubmit { focus = .body }
                         Divider()
                     }
-                    // Measure up to six lines while keeping TextEditor's selection and Return behavior.
-                    Text(verbatim: text.wrappedValue + "\u{200B}")
-                        .lineLimit(first != nil || draft.record.asks.isEmpty ? 6 : 3).hidden().accessibilityHidden(true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .topLeading) {
-                            TextEditor(text: text, selection: $selection)
-                                .mentionColors(
-                                    text: text.wrappedValue, recipients: messageRecipients,
-                                    people: draft.from.isEmpty ? Samples.members : m.db.people, focused: focus == .body
-                                )
-                                .focused($focus, equals: .body).scrollContentBackground(.hidden)
-                                .padding(.horizontal, -5).accessibilityLabel("Message")
-                            if text.wrappedValue.isEmpty {
-                                Text("Message").foregroundStyle(.secondary).allowsHitTesting(false)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                        .font(.system(size: 15)).lineSpacing(3)
+                    MessageEditor(
+                        placeholder: "Message", text: text, selection: $selection,
+                        lines: first != nil || draft.record.asks.isEmpty ? 1...6 : 1...3
+                    )
+                    .mentionColors(
+                        text: text.wrappedValue, recipients: messageRecipients,
+                        people: draft.from.isEmpty ? Samples.members : m.db.people, focused: focus == .body
+                    )
+                    .focused($focus, equals: .body).lineSpacing(3)
                 }.textFieldStyle(.plain).padding(.vertical, 4)
                 CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: text, selection: $selection)
                     .padding(.bottom, 2)

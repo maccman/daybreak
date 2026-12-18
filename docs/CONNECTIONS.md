@@ -16,7 +16,7 @@ With **Settings → General → Check for messages → Automatically**, Daybreak
 
 Choose **Manually** to check only on request. On upgrade, manual sync stays manual and fixed intervals become **Automatically**.
 
-Each mailbox starts with [MCP access and new mail agents](MCP.md#run-an-agent-on-new-mail) off. Set permissions for each address in **Settings → Agents → MCP access**.
+Each mailbox starts with [mailbox access and new mail agents](MCP.md#run-an-agent-on-new-mail) off. Set permissions for each address in **Settings → Agents → Mailbox access**.
 
 The **Gmail** choice in **Settings → Triage** applies to all syncing accounts. If you already use a cloud or CLI provider for Gmail, it will receive excerpts of new incoming mail from any account you add.
 
