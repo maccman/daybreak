@@ -48,6 +48,8 @@ struct NewMessageRecipients: View {
     @Binding var edit: Field?
     var focus: FocusState<Field?>.Binding
     let next: Field
+    // Only the last token in the active field can be both valid and still being typed.
+    @State private var typing: Field?
     @State private var highlighted: String?
     @State private var recent: [String] = []
     @State private var histories: [Connection: RecipientHistory] = [:]
@@ -94,30 +96,38 @@ struct NewMessageRecipients: View {
     }
 
     var body: some View {
-        let addresses = self.addresses
-        Group {
-            if edit == nil, focus.wrappedValue != .to, focus.wrappedValue != .cc,
-                let targets = addresses.to, !targets.isEmpty, let copies = addresses.cc
-            {
-                addressed(to: targets, cc: copies)
+        let targets = RecipientEntry(to, people: m.db.people, editingLast: typing == .to)
+        let copies = RecipientEntry(cc, people: m.db.people, editingLast: typing == .cc)
+        let picking =
+            edit != nil || focus.wrappedValue == .to || focus.wrappedValue == .cc
+            || targets.addresses.isEmpty || !targets.input.isEmpty || !copies.input.isEmpty
+        let search = picking ? search(for: editing == .cc ? copies : targets) : nil
+        VStack(spacing: 0) {
+            address("To", text: $to, field: .to, entry: targets, search: search)
+            if includesCc { address("Cc", text: $cc, field: .cc, entry: copies, search: search) }
+            if let search {
+                picker(search)
             } else {
-                picker
-                    // The field has to be mounted before SwiftUI can give it focus.
-                    .task(id: edit) {
-                        if let edit { focus.wrappedValue = edit }
-                    }
-                    .onChange(of: focus.wrappedValue) { _, field in
-                        switch field {
-                        case .to, .cc: edit = field
-                        case .subject, .body:
-                            edit = nil
-                            showCc = false
-                        case nil: break
-                        }
-                    }
+                addressed(to: targets.addresses, cc: copies.addresses)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Cc may need to mount before it can take focus.
+        .task(id: edit) {
+            guard let edit, focus.wrappedValue != edit else { return }
+            await Task.yield()
+            if !Task.isCancelled { focus.wrappedValue = edit }
+        }
+        .onChange(of: focus.wrappedValue) { _, field in
+            if let field, field != typing { typing = nil }
+            switch field {
+            case .to, .cc: edit = field
+            case .subject, .body:
+                edit = nil
+                showCc = false
+            case nil: break
+            }
+        }
         .task(id: from) {
             highlighted = nil
             recent = m.recentRecipients(from: from)
@@ -134,20 +144,33 @@ struct NewMessageRecipients: View {
         }
     }
 
-    private var picker: some View {
-        let field = editing == .cc ? $cc : $to
-        let search = RecipientSearch(
-            field.wrappedValue, people: m.db.people, contacts: (m.photos.google[from]?.contacts ?? []) + samples,
+    private func search(for entry: RecipientEntry) -> RecipientSearch {
+        RecipientSearch(
+            entry.searchText, people: m.db.people, contacts: (m.photos.google[from]?.contacts ?? []) + samples,
             history: history, otherField: editing == .cc ? to : cc,
             otherHistories: otherMailboxes.compactMap { histories[$0.id] })
+    }
+
+    private func accept(_ completed: String, in field: Field) {
+        let entry = RecipientEntry(completed, people: m.db.people)
+        if field == .cc { cc = entry.text } else { to = entry.text }
+        typing = nil
+        highlighted = nil
+        focus.wrappedValue = field
+    }
+
+    private func picker(_ search: RecipientSearch) -> some View {
+        let field = editing
         let suggestions = search.query.isEmpty ? search.recent(recent) : []
         let showAgents = editing == .to && to.isEmpty && cc.isEmpty
         let others = search.matches.filter { person in !suggestions.contains { $0.id == person.id } }
         return VStack(spacing: 8) {
-            address("To", text: $to, field: .to, search: search)
-            if includesCc { address("Cc", text: $cc, field: .cc, search: search) }
             if search.matches.isEmpty && !showAgents {
-                emptySearch(search)
+                if search.query.isEmpty, let targets = addresses.to, !targets.isEmpty, let copies = addresses.cc {
+                    addressed(to: targets, cc: copies)
+                } else {
+                    emptySearch(search)
+                }
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -157,8 +180,7 @@ struct NewMessageRecipients: View {
                                 HStack(alignment: .top, spacing: 6) {
                                     ForEach(suggestions) { person in
                                         Button {
-                                            field.wrappedValue = search.completing(person)
-                                            finishAddress()
+                                            accept(search.completing(person), in: field)
                                         } label: {
                                             VStack(spacing: 8) {
                                                 ContactAvatar(
@@ -203,8 +225,7 @@ struct NewMessageRecipients: View {
                             if !others.isEmpty { heading(search.query.isEmpty ? "Contacts" : "Matches") }
                             ForEach(others) { person in
                                 Button {
-                                    field.wrappedValue = search.completing(person)
-                                    finishAddress()
+                                    accept(search.completing(person), in: field)
                                 } label: {
                                     contact(person.name, person.email, kind: person.kind) {
                                         if let handle = person.handle {
@@ -226,7 +247,7 @@ struct NewMessageRecipients: View {
             }
         }
         .padding(.top, 6)
-        .onChange(of: field.wrappedValue) { highlighted = nil }
+        .onChange(of: [to, cc]) { highlighted = nil }
         .onChange(of: editing) { highlighted = nil }
         .onDisappear { highlighted = nil }
     }
@@ -236,46 +257,45 @@ struct NewMessageRecipients: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10).padding(.top, 16).padding(.bottom, 6)
     }
 
-    private func address(_ title: String, text: Binding<String>, field: Field, search: RecipientSearch) -> some View {
-        HStack(spacing: 10) {
-            Text(title).foregroundStyle(.secondary).fontWeight(.medium)
-            TextField("Name, email or @handle", text: text)
-                .textFieldStyle(.plain).font(.system(size: 14)).accessibilityLabel(title)
-                .focused(focus, equals: field)
-                .onKeyPress(keys: [.upArrow, .downArrow]) { key in
+    private func address(
+        _ title: String, text: Binding<String>, field: Field, entry: RecipientEntry, search: RecipientSearch?
+    ) -> some View {
+        let binding = Binding(
+            get: { entry },
+            set: { changed in
+                typing = changed.input.isEmpty ? nil : field
+                text.wrappedValue = changed.text
+            })
+        return HStack(alignment: .top, spacing: 10) {
+            RecipientRow(
+                title: title, entry: binding, people: m.db.people, name: name, focus: focus, field: field,
+                submit: {
+                    guard let search else { return }
+                    if entry.input.isEmpty && highlighted == nil {
+                        finishAddress()
+                    } else if let completed = search.submitting(highlighted: highlighted) {
+                        accept(completed, in: field)
+                    } else {
+                        highlighted = search.matches.first?.id
+                    }
+                },
+                step: { offset in
+                    guard let search, !search.matches.isEmpty else { return false }
                     let preferred = search.query.isEmpty ? search.recent(recent) : []
                     let matches =
                         preferred + search.matches.filter { person in !preferred.contains { $0.id == person.id } }
-                    guard !matches.isEmpty else { return .ignored }
                     let index = matches.firstIndex { $0.id == highlighted } ?? -1
-                    let offset = key.key == .upArrow ? -1 : 1
                     highlighted = matches[min(matches.count - 1, max(0, index + offset))].id
-                    return .handled
-                }
-                .onSubmit {
-                    guard let completed = search.submitting(highlighted: highlighted) else {
-                        highlighted = search.matches.first?.id
-                        return
-                    }
-                    text.wrappedValue = completed
-                    finishAddress()
-                }
-            if let last = text.wrappedValue.last, !last.isWhitespace, last != ",", last != ";",
-                let resolved = try? Address.resolve(text.wrappedValue, people: m.db.people), !resolved.isEmpty
-            {
-                Button("Add another recipient", systemImage: "plus.circle") {
-                    text.wrappedValue += ", "
-                    focus.wrappedValue = field
-                }.labelStyle(.iconOnly).buttonStyle(.link).help("Add another recipient")
-            }
+                    return true
+                })
             if !includesCc && field == .to {
                 Button("Cc") {
                     showCc = true
                     edit = .cc
-                }.buttonStyle(.link).help("Add Cc")
+                }.buttonStyle(.link).help("Add Cc").frame(height: 30)
             }
         }
-        .padding(.horizontal, 14).frame(height: 38)
+        .padding(.horizontal, 4).padding(.vertical, 10)
         .overlay(alignment: .bottom) { Divider() }
     }
 
@@ -283,7 +303,9 @@ struct NewMessageRecipients: View {
         let query = search.query
         return VStack(spacing: 8) {
             if let valid = search.typedAddress {
-                Button(action: finishAddress) {
+                Button {
+                    if let completed = search.submitting(highlighted: nil) { accept(completed, in: editing) }
+                } label: {
                     contact(valid, valid) { Image(systemName: "return").foregroundStyle(.secondary) }
                 }.buttonStyle(Hover())
                 Spacer()
@@ -307,11 +329,9 @@ struct NewMessageRecipients: View {
     private func addressed(to: [String], cc: [String]) -> some View {
         let all = to + cc.filter { !to.contains($0) }
         return VStack(spacing: 0) {
-            chips("To", addresses: to, field: .to)
-            if !cc.isEmpty { chips("Cc", addresses: cc, field: .cc) }
             Spacer(minLength: 12)
             Button {
-                edit = .to
+                focus.wrappedValue = .to
             } label: {
                 VStack(spacing: 8) {
                     HStack(spacing: -14) {
@@ -330,39 +350,6 @@ struct NewMessageRecipients: View {
             }.buttonStyle(.plain).help("Edit recipients")
             Spacer(minLength: 12)
         }
-    }
-
-    private func chips(_ label: String, addresses: [String], field: Field) -> some View {
-        let text = field == .cc ? $cc : $to
-        return HStack(spacing: 10) {
-            Text(label).font(.system(size: 15, weight: .medium)).foregroundStyle(.secondary)
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(addresses, id: \.self) { email in
-                        HStack(spacing: 6) {
-                            Button {
-                                edit = field
-                            } label: {
-                                HStack(spacing: 6) {
-                                    ContactAvatar(name: name(email), email: email, size: 22)
-                                    Text(verbatim: name(email)).fontWeight(.medium)
-                                }
-                            }
-                            Button("Remove " + email, systemImage: "xmark") {
-                                text.wrappedValue = addresses.filter { $0 != email }.joined(separator: ", ")
-                                if to.isEmpty { edit = .to }
-                            }.labelStyle(.iconOnly).font(.system(size: 10, weight: .semibold))
-                        }.buttonStyle(.plain).foregroundStyle(Color.accentColor)
-                            .padding(.leading, 4).padding(.trailing, 9).frame(height: 30)
-                            .background(Color.accentColor.opacity(0.1), in: .capsule).help(email)
-                    }
-                }
-            }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
-            Button("Add recipient", systemImage: "plus.circle") {
-                text.wrappedValue = addresses.joined(separator: ", ") + ", "
-                edit = field
-            }.labelStyle(.iconOnly).buttonStyle(.link).font(.system(size: 20))
-        }.padding(.horizontal, 4).frame(height: 54).overlay(alignment: .bottom) { Divider() }
     }
 
     private func contact<Accessory: View>(

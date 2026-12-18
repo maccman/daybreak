@@ -72,7 +72,11 @@ Rocket holds the message on this Mac for five seconds. Click **Undo** to resume 
 
 ## Write a new message
 
-Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top. Click a recipient to edit the address or add someone else. Start typing at the bottom. Rocket previews a subject from your first line. Click it to change it, or use **+** to add a subject, Cc or attachments. Check the recipients and files, then click the up arrow or press **⌘Return**.
+Press **⌘N** or click the rightmost sidebar button to start a fresh message. Earlier drafts stay in **Drafts** (⌘5). Choose a recent contact, type an email address or search by @handle. With multiple Gmail accounts, check the sending address at the top.
+
+In **To** or **Cc**, press **Return** after an address or choose a suggestion, then keep typing to add more people. You can also type or paste addresses separated by commas, semicolons, spaces or line breaks. Click an address to edit it or **×** to remove it. When the field after the last address is empty, press **Delete** to edit that address or **Return** to start writing.
+
+Type your message at the bottom. Rocket previews a subject from your first line. Click it to change it, or use **+** to add a subject, Cc or attachments. Check the recipients and files, then click the up arrow or press **⌘Return**.
 
 ### Attach files
 

@@ -251,3 +251,53 @@ extension ComposerWindow {
         #expect(model.db.drafts.first == draft && model.pendingSend == nil)
     }
 }
+
+@Test @MainActor func newMessageKeepsTheRecipientFieldReadyForMoreAddresses() async throws {
+    _ = NSApplication.shared
+    try await withInbox { model in
+        model.compose()
+        let draft = try #require(model.composing)
+        let window = ComposerWindow(hosting: ComposeView(m: model, draft: draft).environment(model.photos))
+        defer { window.close() }
+        let editor = try await window.focusedEditor()
+        try #require(editor.isFieldEditor)
+
+        @MainActor func insert(_ input: String) async throws {
+            let field = try await window.focusedEditor()
+            field.insertText(input, replacementRange: field.selectedRange())
+            try await Task.sleep(for: .milliseconds(80))
+        }
+
+        try await insert("first@example.org")
+        try window.pressReturn()
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(editor.string.isEmpty)
+        try await insert("second@example.org, ")
+        try window.typeKey("\u{7f}", code: 51)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(editor.string == "second@example.org")
+        try window.pressReturn()
+        try await Task.sleep(for: .milliseconds(80))
+        try await insert("third@example.org")
+        let targets = "first@example.org, second@example.org, third@example.org"
+        #expect(model.composing?.to == targets)
+        #expect(editor.string == "third@example.org")
+
+        let cc = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "C",
+                charactersIgnoringModifiers: "C", isARepeat: false, keyCode: 8))
+        NSApp.sendEvent(cc)
+        try await Task.sleep(for: .milliseconds(100))
+        try await insert("copy@example.org; another@example.org")
+        #expect(model.composing?.to == targets)
+        #expect(model.composing?.cc == "copy@example.org, another@example.org")
+        #expect(model.composing?.text == "")
+        try window.pressReturn()
+        try await Task.sleep(for: .milliseconds(80))
+        try await insert("Message body")
+        #expect(model.composing?.text == "Message body")
+        #expect(model.pendingSend == nil)
+    }
+}
