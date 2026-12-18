@@ -45,7 +45,10 @@ private struct GeneralSettings: View {
     @Bindable var m: Model
     var body: some View {
         Form {
-            Section { AppearancePicker(selection: $m.db.preferences.appearance) }
+            Section {
+                AppearancePicker(selection: $m.db.preferences.appearance)
+                SidebarBackgroundPicker()
+            }
             Section("Inbox") {
                 Picker("Check for messages", selection: $m.db.preferences.refreshSchedule) {
                     Text("Automatically").tag(RefreshSchedule.automatic)

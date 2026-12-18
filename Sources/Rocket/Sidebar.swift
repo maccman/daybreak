@@ -169,6 +169,19 @@ extension EnvironmentValues {
     @Entry var revealMailboxes = false
 }
 
+private struct SidebarGradient: View {
+    private var appearance = SidebarAppearance()
+
+    var body: some View {
+        if appearance.usesGradient {
+            let tint = appearance.tint.color
+            LinearGradient(
+                colors: [tint.opacity(0.08), tint.opacity(0.24), tint.opacity(0.02)],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+}
+
 struct Sidebar: View {
     let m: Model
     var compact = false
@@ -219,13 +232,7 @@ struct Sidebar: View {
             MailActivity(m: m, compact: compact)
         }
         .background {
-            if !compact {
-                // Let the split view's native material show through the tint.
-                LinearGradient(
-                    colors: [.paired(0xe7ecff, 0x202036), .paired(0xd7d0ff, 0x393456), .paired(0xfbf9ff, 0x222231)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                ).opacity(0.56).ignoresSafeArea()
-            }
+            SidebarGradient().ignoresSafeArea()
             InboxKeyMonitor(matching: .flagsChanged) { event in
                 optionHeld = event.modifierFlags.contains(.option)
                 return false
@@ -263,7 +270,7 @@ struct Sidebar: View {
                     destination(.workspace, "doc.text")
                     destination(.people, "person.2")
                 } label: {
-                    Text(m.route.page.rawValue).font(.system(size: m.route.page == .inbox ? 21 : 19, weight: .bold))
+                    Text(m.route.page.rawValue).font(.system(size: 19, weight: .bold))
                 }.menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
                     .help("Mailboxes").accessibilityLabel("Mailboxes, " + m.route.page.rawValue)
                 Spacer(minLength: 4)
@@ -466,7 +473,7 @@ private struct InboxScopePicker: View {
             if selection != scope { selection = scope }
         } label: {
             Text(scope.rawValue)
-                .font(.system(size: 13.5, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .frame(width: scope == .priority ? priorityWidth : allWidth, height: 25).contentShape(.rect)
         }
         .buttonStyle(.plain)
