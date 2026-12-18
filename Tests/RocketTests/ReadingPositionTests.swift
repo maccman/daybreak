@@ -288,6 +288,86 @@ func sidebarPreparesOnlyVisiblePrioritySummariesAndRefreshesNewReplies(compact: 
     #expect(queue.cached(bottom) == nil)
 }
 
+@Test(arguments: [InboxScope.priority, .all], [false, true]) @MainActor
+func sidebarFollowsArrivalsNearTheTopAndPreservesScrollFartherDown(scope: InboxScope, compact: Bool) async throws {
+    _ = NSApplication.shared
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let model = Model(folder: folder, contactPermission: nil, summaries: SummaryQueue(available: { false }))
+    defer {
+        model.stop()
+        try? FileManager.default.removeItem(at: folder)
+    }
+    let box = Mailbox(email: "me@example.org", cursor: "1")
+    let start = model.clock.addingTimeInterval(-3600)
+    func mail(_ n: Int) -> Item {
+        let id = "thread-\(n)"
+        let sender = "friend@example.org"
+        let post = Post(sender, "Review invoice \(n)", at: start.addingTimeInterval(Double(n * 60)))
+        var item = Item(
+            id: box.threadID(id), source: .gmail, sender: sender, title: "Invoice \(n)", posts: [post],
+            destination: .gmail(thread: id, to: sender, messageID: post.id, subject: "Invoice \(n)"),
+            revision: post.id)
+        item.mailAccount = box.email
+        return item
+    }
+    func receive(_ items: [Item]) {
+        model.integrate(MailBatch(mailbox: box, items: items, initial: false, arrivals: Set(items.map(\.id))))
+    }
+    model.db = Inbox()
+    model.db.mailboxes = [box]
+    model.chooseScope(scope)
+    receive((1...8).map(mail))
+    let selected = try #require(model.rows.first)
+    model.open(selected.id)
+
+    let frame = NSRect(x: -5000, y: -5000, width: compact ? 86 : 340, height: 340)
+    let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: Sidebar(m: model, compact: compact).environment(model.photos))
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    func layout() async throws {
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+    }
+    try await layout()
+    let scroll = try #require(timeline(in: host))
+    let document = try #require(scroll.documentView)
+    var top: CGFloat { scroll.documentVisibleRect.minY }
+    func scrollTo(_ y: CGFloat) async throws {
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await layout()
+        try #require(abs(top - y) <= 1)
+    }
+
+    // A small trackpad offset used to put every arrival just outside the visible area.
+    try await scrollTo(3)
+    let first = mail(9)
+    let height = document.frame.height
+    receive([first])
+    try await layout()
+    #expect(model.rows.first?.id == first.id)
+    #expect(document.frame.height > height)
+    #expect(top <= 4)
+
+    // Farther down the list, keep the same conversations in view as a batch arrives above them.
+    try await scrollTo(120)
+    let gap = document.frame.height - top
+    receive([mail(10), mail(11)])
+    try await layout()
+    #expect(top > 120)
+    #expect(abs(document.frame.height - top - gap) <= 1)
+
+    model.chooseScope(scope == .priority ? .all : .priority)
+    try await layout()
+    #expect(abs(top) <= 1)
+    #expect(model.item?.id == selected.id)
+    #expect(model.rows.first?.unread == true)
+}
+
 @Test @MainActor func movingReplyTargetsTheSameLineThroughoutTheScroll() {
     let body = CGRect(x: 82, y: 320, width: 270, height: 63)
     for distance: CGFloat in [0, 30, 2_500, 18_000] {
