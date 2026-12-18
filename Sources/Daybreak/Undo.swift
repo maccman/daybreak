@@ -15,8 +15,7 @@ extension Model {
     func forgetUndo(where matches: (Reversal) -> Bool) {
         undoHistory.removeAll(where: matches)
         if let reversal, matches(reversal) {
-            self.reversal = nil
-            message = nil
+            dismissNotice()
         }
     }
 
@@ -27,8 +26,7 @@ extension Model {
             return
         }
         guard let previous = undoHistory.popLast() else { return }
-        reversal = nil
-        message = nil
+        dismissNotice()
         guard previous.restore(self) else { return }
         route = previous.route
         selection = previous.selection

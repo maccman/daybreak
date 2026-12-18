@@ -3,6 +3,13 @@ import DaybreakCore
 import DaybreakMetal
 import SwiftUI
 
+struct ActionNotice: Identifiable {
+    let id = UUID()
+    let text: String
+    let symbol: String
+    let undo: Reversal?
+}
+
 @MainActor @Observable final class Model {
     var db: Inbox {
         didSet {
@@ -153,10 +160,12 @@ import SwiftUI
     let summaries: SummaryQueue
     let deviceModel: DeviceModel
     let decisions: DecisionQueue
-    var message: String?
+    private(set) var notice: ActionNotice?
+    var toolbarNotice: ActionNotice? { pendingSend == nil ? notice : nil }
+    var message: String? { notice?.text }
     var error: String?
     // Only the current notice offers a button. Keyboard undo survives notices and their timers.
-    var reversal: Reversal?
+    var reversal: Reversal? { notice?.undo }
     var undoHistory: [Reversal] = []
     var showKeys = false
     var showSamples = false
@@ -249,6 +258,8 @@ import SwiftUI
     var writable = true
     @ObservationIgnored private var saveJob: Task<Void, Never>?
     @ObservationIgnored private var noticeJob: Task<Void, Never>?
+    @ObservationIgnored private(set) var noticeDeadline: SuspendingClock.Instant?
+    @ObservationIgnored private var noticeRemaining: Duration = .zero
 
     var reportIssue = false
 
@@ -363,6 +374,7 @@ import SwiftUI
         do { try writer.save(db) } catch { self.error = "Couldn’t save changes. \(error.localizedDescription)" }
     }
     func stop() {
+        dismissNotice()
         syncTokens.removeAll()
         gmailSearch = nil
         messageHooks.stop()
@@ -544,21 +556,46 @@ import SwiftUI
         return ids.compactMap { positions[$0] }.sorted().map { items[$0] }
     }
 
-    func notify(_ text: String, undo: Reversal? = nil) {
-        noticeJob?.cancel()
+    func notify(_ text: String, symbol: String = "info.circle.fill", undo: Reversal? = nil) {
+        dismissNotice()
         if let undo, undoHistory.last?.id != undo.id {
             undoHistory.append(undo)
             if undoHistory.count > 30 { undoHistory.removeFirst() }
         }
-        reversal = undo
-        message = text
-        noticeJob = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .seconds(5))
-                self?.message = nil
-            } catch {}
+        let next = ActionNotice(text: text, symbol: symbol, undo: undo)
+        notice = next
+        noticeRemaining = .seconds(5)
+        setNoticePaused(false, id: next.id)
+    }
+
+    func dismissNotice() {
+        noticeJob?.cancel()
+        noticeJob = nil
+        noticeDeadline = nil
+        notice = nil
+    }
+
+    func setNoticePaused(_ paused: Bool, id: UUID, now: SuspendingClock.Instant = .now) {
+        // A previous badge can disappear after another action has replaced it.
+        guard notice?.id == id else { return }
+        if paused {
+            guard let deadline = noticeDeadline else { return }
+            noticeRemaining = now.duration(to: deadline)
+            noticeDeadline = nil
+            noticeJob?.cancel()
+        } else if noticeDeadline == nil {
+            let deadline = now.advanced(by: noticeRemaining)
+            noticeDeadline = deadline
+            noticeJob = Task { [weak self] in
+                do {
+                    try await Task.sleep(until: deadline, clock: .suspending)
+                    guard !Task.isCancelled, self?.notice?.id == id else { return }
+                    self?.dismissNotice()
+                } catch {}
+            }
         }
     }
+
     func write(_ text: String, for id: String) {
         edit(id) {
             $0.draft = text
