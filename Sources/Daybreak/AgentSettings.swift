@@ -34,6 +34,32 @@ struct AgentSettings: View {
                 }
             }
 
+            Section("Clean Up") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Cleanup prompt").fontWeight(.medium)
+                        Spacer()
+                        Button("Restore Default") { m.db.preferences.cleanupPrompt = nil }
+                            .buttonStyle(.link).controlSize(.small)
+                            .disabled(m.db.preferences.cleanupPrompt == nil)
+                    }
+                    TextField(
+                        "Cleanup prompt",
+                        text: Binding(
+                            get: { m.db.preferences.cleanupPrompt ?? DraftCleanup.defaultPrompt },
+                            set: { m.db.preferences.cleanupPrompt = $0 == DraftCleanup.defaultPrompt ? nil : $0 }
+                        ),
+                        prompt: Text("Uses the default prompt when empty"), axis: .vertical
+                    )
+                    .labelsHidden().lineLimit(3...8).textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
+                    Text(
+                        "Clean Up uses Codex CLI on this Mac. Codex may send your draft text and this prompt to the cloud."
+                    )
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.padding(.vertical, 3)
+            }
+
             Section {
                 HStack {
                     Button("Connected Apps…") { panel = .apps }

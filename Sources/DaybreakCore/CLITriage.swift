@@ -98,7 +98,8 @@ package struct CLITriage: Sendable {
         let reply: String
         do {
             reply = try await Agent.invoke(
-                agent, path: binary, prompt: prompt, timeout: 45, mode: .triage(schema: try Self.schema(mail: mail)))
+                agent, path: binary, prompt: prompt, timeout: 45,
+                mode: .structured(schema: try Self.schema(mail: mail), model: "gpt-6-luna"))
         } catch {
             try Task.checkCancellation()
             throw Problem(

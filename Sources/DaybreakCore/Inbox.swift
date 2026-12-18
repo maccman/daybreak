@@ -210,6 +210,7 @@ package struct Preferences: Codable, Sendable {
     // Older builds require this key to decode preferences.
     private var welcomeDismissed = true
     package var voice = ""
+    package var cleanupPrompt: String?
     // Older builds require this key. It is cleared on load and never enables a hook.
     var autoDraft: Bool? = false
     package var learnVoice = false
