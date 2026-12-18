@@ -67,8 +67,14 @@ process = subprocess.run([str(cli), "mcp"], input=wire, capture_output=True, tex
 hello, listing = map(json.loads, process.stdout.splitlines())
 assert hello["id"] == 0 and hello["result"]["protocolVersion"] == "2025-11-25"
 assert listing["id"] == "list" and {tool["name"] for tool in listing["result"]["tools"]} == {
-    "list_accounts", "list_conversations", "read_conversation", "update_conversation"
+    "list_accounts", "list_conversations", "read_conversation", "update_conversation",
+    "list_contacts", "search_contacts", "upsert_contact", "delete_contact"
 }
+help_text = subprocess.check_output([cli, "contacts", "--help"], text=True)
+for verb in ("list", "search", "upsert", "delete"):
+    assert "daybreak contacts " + verb in help_text
+bad = subprocess.run([cli, "contacts", "delete", "fixture"], capture_output=True, text=True, timeout=10)
+assert bad.returncode != 0 and not bad.stdout and "--version" in bad.stderr
 blocks = re.compile(r"^\x60{3}sh\n(.+?) <<'(\w+)'\n(.+?)\n\2\n\x60{3}$", re.M | re.S)
 checks = []
 for name, flag, expected in [

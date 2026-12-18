@@ -54,9 +54,11 @@ extension Inbox {
         return NewMessage(account: account, id: item.id, revision: item.revision, hook: hook)
     }
 
-    /// The server checks this policy even for direct local IPC requests. Writes return an updated
-    /// item only. The app commits it with the rest of the live inbox in a single writer checkpoint.
-    package func mcpCall(_ call: MCPCall, index: ConversationIndex, feed: inout MCPFeed, generation: Int) throws
+    /// The server checks this policy even for direct local IPC requests. The app commits any
+    /// change with the rest of the live inbox in a single writer checkpoint.
+    package func mcpCall(
+        _ call: MCPCall, index: @autoclosure () -> ConversationIndex, feed: inout MCPFeed, generation: Int
+    ) throws
         -> MCPResult
     {
         let accounts = mcpAccounts
@@ -67,11 +69,16 @@ extension Inbox {
                     "mailbox": mailboxes.first { $0.id.key == key }?.email ?? "Samples",
                 ]
             }
-            return try MCPResult(["accounts": rows])
+            return try MCPResult(["accounts": rows, "contacts_access": contactAccess.rawValue])
+        }
+        switch call.tool {
+        case .listContacts, .searchContacts, .upsertContact, .deleteContact: return try contactCall(call)
+        default: break
         }
         let account = call["account"]
         let unavailable = Problem("Conversation or account unavailable. Check access in Settings → Agents.")
         guard let permission = accounts[account] else { throw unavailable }
+        let index = index()
         let members = team
         if call.tool == .list {
             return try feed.page(account: account, generation: generation, cursor: call["cursor"]) {
@@ -105,6 +112,7 @@ struct AgentUpdates: Codable, Equatable, Sendable {
         let digest: String
     }
     var receipts = [Receipt]()
+    // One offer per customer-visible message, including our own sent replies.
     var offeredFor: String?
 }
 
@@ -159,9 +167,11 @@ private struct Exchange {
     }
 
     func canOffer(fullDraft: Bool) -> Bool {
-        !fullDraft && item.draft.isEmpty && item.agentUpdates?.offeredFor != target
-            && conversation.suggestion == nil && conversation.replyContext != nil
-            && messages.last?.id == target && item.inInbox && messages.last.flatMap(excerpt) != nil
+        guard !fullDraft, item.draft.isEmpty, item.inInbox, conversation.suggestion == nil,
+            let last = messages.last, item.agentUpdates?.offeredFor != last.id,
+            conversation.replyContext?.posts.last?.id == last.id, excerpt(last) != nil
+        else { return false }
+        return last.id == target || last.mine
     }
 
     func read(before: String, version: String, canSuggest: Bool, style: ReplyStyle?) throws -> MCPResult {
@@ -225,18 +235,22 @@ private struct Exchange {
                 let proposal = ReplyProposal(in: conversation, author: "Local agent", text: call["suggested_reply"])
             else { throw Problem("A suggestion is unavailable for this message. Leave it for the user.") }
             updated.replyProposal = proposal
-            history.offeredFor = target
+            history.offeredFor = messages.last?.id
         }
         history.receipts = Array(history.receipts.suffix(63)) + [.init(key: key, digest: digest)]
         updated.agentUpdates = history
-        return try MCPResult(["id": item.id, "status": "applied"], change: updated)
+        return try MCPResult(["id": item.id, "status": "applied"], change: .conversation(updated))
     }
 }
 
 package struct MCPResult {
+    package enum Change {
+        case conversation(Item)
+        case people([Identity])
+    }
     package let json: Data
-    package let change: Item?
-    init(_ result: [String: Any], change: Item? = nil) throws {
+    package let change: Change?
+    init(_ result: [String: Any], change: Change? = nil) throws {
         json = try JSONSerialization.data(withJSONObject: result)
         self.change = change
     }

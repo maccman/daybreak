@@ -189,7 +189,7 @@ struct MCPInstaller: Sendable {
             "manifest_version": "0.3", "name": "daybreak", "display_name": "Daybreak",
             "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0",
             "author": ["name": "Daybreak"],
-            "description": "Read enabled conversations and suggest replies in Daybreak on this Mac. Only you can send.",
+            "description": "Review mail, suggest replies and manage local contacts in Daybreak. Only you can send.",
             "compatibility": ["platforms": ["darwin"]],
             "server": [
                 "type": "binary", "entry_point": "daybreak.sh",
@@ -208,7 +208,7 @@ struct MCPInstaller: Sendable {
     }
 
     /// Discovery alone succeeds even when the inbox is closed. Exercise the actual socket as well.
-    func test(accounts: [String: MCPAccess]) async throws {
+    func test(accounts: [String: MCPAccess], contacts: MCPAccess = .off) async throws {
         let input = """
             {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"Daybreak","version":"1"}}}
             {"jsonrpc":"2.0","method":"notifications/initialized"}
@@ -222,18 +222,27 @@ struct MCPInstaller: Sendable {
         }
         struct Response: Decodable {
             struct Result: Decodable {
-                struct Accounts: Decodable { let accounts: [Row] }
+                struct Accounts: Decodable {
+                    let accounts: [Row]
+                    let contactsAccess: MCPAccess
+
+                    enum CodingKeys: String, CodingKey {
+                        case accounts
+                        case contactsAccess = "contacts_access"
+                    }
+                }
                 let structuredContent: Accounts
                 let isError: Bool?
             }
             let id: Int
             let result: Result
         }
-        guard !accounts.isEmpty, let last = data.split(separator: 10).last,
+        guard !accounts.isEmpty || contacts != .off, let last = data.split(separator: 10).last,
             let response = try? JSONDecoder().decode(Response.self, from: Data(last)), response.id == 2,
             response.result.isError != true,
+            response.result.structuredContent.contactsAccess == contacts,
             Set(response.result.structuredContent.accounts.map(\.account)) == Set(accounts.keys),
             response.result.structuredContent.accounts.allSatisfy({ accounts[$0.account] == $0.access })
-        else { throw Problem("Open the Daybreak inbox window, check mailbox access and try again.") }
+        else { throw Problem("Open the Daybreak inbox window, check MCP access and try again.") }
     }
 }

@@ -55,15 +55,12 @@ package struct ReplyProposal: Codable, Equatable, Sendable {
     private let discussions: [String: String]
 
     package init?(in conversation: Conversation, author: String, text: String) {
-        guard let target = conversation.latestReply, conversation.replyOwner == nil,
-            let recipients = conversation.displayedRecipients(for: target),
-            !conversation.recipientsChanged(for: target), conversation.item.text(for: target).isEmpty,
-            !text.trimmed.isEmpty, text.utf8.count <= 1_000_000
+        guard let target = conversation.suggestionTarget, !text.trimmed.isEmpty, text.utf8.count <= 1_000_000
         else { return nil }
         self.author = author
         self.text = text.trimmed
-        self.audience = target
-        self.recipients = recipients
+        audience = target.audience
+        recipients = target.recipients
         root = conversation.item.id
         account = conversation.account
         revision = conversation.item.revision
@@ -76,6 +73,21 @@ package struct ReplyProposal: Codable, Equatable, Sendable {
 }
 
 extension Conversation {
+    /// Keep the composer's incoming reply target even when we've since written to that person.
+    fileprivate var suggestionTarget: (audience: Audience, customer: String, recipients: ConversationRecipients)? {
+        guard let target = latestReply, let customer = customer(for: target), replyOwner == nil,
+            item.text(for: target).isEmpty, let list = displayedRecipients(for: target), !recipientsChanged(for: target)
+        else { return nil }
+        if let last = item.posts.last(where: { !internalPost($0) }), last.mine {
+            // Don't resume an older exchange or restore people omitted from the sent message.
+            guard let mail = last.mail, mail.hasPasscodeHeader != true,
+                let sent = recipients(for: .followUp(postID: last.id)), sent.to.contains(customer),
+                Set(list.cc).isSubset(of: mail.participants)
+            else { return nil }
+        }
+        return (target, customer, list)
+    }
+
     package var suggestion: ReplyProposal? {
         guard let proposal = item.replyProposal, proposal.matches(self) else { return nil }
         return proposal
@@ -83,12 +95,9 @@ extension Conversation {
 
     /// Never send linked discussions, internal messages, notes or drafts as prompt context.
     package var replyContext: Item? {
-        guard let target = latestReply, let customer = customer(for: target), replyOwner == nil,
-            item.text(for: target).isEmpty, displayedRecipients(for: target) != nil, !recipientsChanged(for: target)
-        else { return nil }
+        guard let target = suggestionTarget else { return nil }
         var context = item
-        context.posts = visible(to: customer)
-        guard context.posts.last?.mine == false else { return nil }
+        context.posts = visible(to: target.customer)
         context.notes = []
         context.tags = nil
         context.agentUpdates = nil

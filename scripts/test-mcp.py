@@ -25,7 +25,8 @@ async def main():
         await client.send_ping()
         tools = await client.list_tools()
         assert {t.name for t in tools.tools} == {
-            "list_accounts", "list_conversations", "read_conversation", "update_conversation"
+            "list_accounts", "list_conversations", "read_conversation", "update_conversation",
+            "list_contacts", "search_contacts", "upsert_contact", "delete_contact"
         }
 
         async def call(name, **params):
@@ -33,9 +34,11 @@ async def main():
             assert not result.isError, result.content[0].text
             return result.structuredContent
 
-        accounts = (await call("list_accounts"))["accounts"]
-        if accounts != [{"account": "samples", "mailbox": "Samples", "access": "Read and update"}]:
+        grants = await call("list_accounts")
+        samples = [{"account": "samples", "mailbox": "Samples", "access": "Read and update"}]
+        if grants["contacts_access"] != "Off" or grants["accounts"] != samples:
             raise RuntimeError("Use a samples-only debug home with Read and update enabled.")
+        assert (await client.call_tool("list_contacts", {})).isError
         page = await call("list_conversations", account="samples")
         rows = {row["subject"]: row["id"] for row in page["conversations"]}
         assert "Marketing budget" not in rows

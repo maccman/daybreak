@@ -637,8 +637,8 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
         let original = m.db.directory
         let team = m.db.teammates
         let contact = try #require(Samples.members.first)
-        m.updatePeople([contact], teammates: [contact.email], notice: "Contact saved")
-        m.updatePeople([], teammates: [], notice: "Contact removed")
+        try m.updatePeople([contact], teammates: [contact.email], notice: "Contact saved")
+        try m.updatePeople([], teammates: [], notice: "Contact removed")
         #expect(m.press("z", flags: .command))
         #expect(m.db.people == [contact] && m.db.teammates == [contact.email])
         #expect(m.press("z", flags: .command))

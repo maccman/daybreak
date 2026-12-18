@@ -175,6 +175,7 @@ struct ConversationView: View {
                         if entry.messageIndex != nil && unread?.first == post.id { UnreadDivider() }
                         if entry.kind == .note {
                             AgentNote(note: post, current: current)
+                                .padding(.top, newDay || previous?.kind == .note ? 0 : 20)
                         } else if team && !c.internalOnly {
                             TeamMessage(m: m, c: c, post: post, status: preview ? status : nil) {
                                 switchTo(.team)

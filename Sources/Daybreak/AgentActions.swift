@@ -49,8 +49,9 @@ extension Model {
         let prefs = db.preferences
         let source = prefs.agent
         let style = db.replyStyle(for: conversation)
+        let instruction = context.posts.last?.mine == true ? "Draft a follow-up to my last message." : "Draft a reply."
         let prompt = Agent.prompt(
-            item: context, instruction: "Draft a reply.", purpose: .draft, voice: style.preferences,
+            item: context, instruction: instruction, purpose: .draft, voice: style.preferences,
             examples: style.examples)
         jobs[id] = Task {
             defer { jobs[id] = nil }
