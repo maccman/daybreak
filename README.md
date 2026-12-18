@@ -120,7 +120,7 @@ Installation leaves mailbox access unchanged. For apps that require MCP, open **
 
 Every mailbox starts off. Select **Read only** or **Read and update** for each mailbox you want to share. All processes running as your Mac user share this access while the inbox window is open. Updates allow searchable tags, private notes, local archive and editable reply suggestions. Only you can send.
 
-To [run an agent on new mail](docs/MCP.md#run-an-agent-on-new-mail), choose **Read and update** for a Gmail mailbox, then select Codex, Claude Code or Antigravity in the same settings. Add instructions for that mailbox, such as “Use my billing skill and leave a private note if an invoice needs review.” Each sync groups new mail by mailbox and starts one agent run per batch of up to 10 conversations. Each run uses a temporary MCP connection, even if you skip CLI and MCP setup. It stays off until you choose an agent.
+To [run an agent on new mail](docs/MCP.md#run-an-agent-on-new-mail), choose **Read and update** for a Gmail mailbox, then select Codex, Claude Code or Antigravity in the same settings. Add instructions for that mailbox, such as “Use my billing skill and leave a private note if an invoice needs review.” Each sync groups new mail by mailbox and starts one agent run per batch of up to 10 conversations. Each run uses a temporary MCP connection, even if you skip CLI and MCP setup. It stays off until you choose an agent. To let your agent check a knowledge base before suggesting replies, [choose additional MCP servers for that mailbox](docs/MCP.md#give-a-mailbox-access-to-other-mcp-servers). Each selection starts with read-only tools.
 
 [Connect a client and try the sample inbox](docs/MCP.md)
 

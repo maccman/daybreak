@@ -203,6 +203,7 @@ private struct AgentMailbox: View {
     let m: Model
     let box: Mailbox?
     @State private var editing = false
+    @State private var choosingServers = false
 
     private var name: String { box?.email ?? "Sample inbox" }
     private var account: String { box?.id.key ?? Inbox.sampleAccount }
@@ -295,6 +296,7 @@ private struct AgentMailbox: View {
                         selection: Binding(
                             get: { m.db.preferences.messageHooks?[account]?.agent },
                             set: { agent in
+                                guard agent != hook?.agent else { return }
                                 var hooks = m.db.preferences.messageHooks ?? [:]
                                 hooks[account] = agent.map {
                                     MessageHook(agent: $0, instructions: hooks[account]?.instructions ?? "")
@@ -336,6 +338,26 @@ private struct AgentMailbox: View {
                     ), prompt: Text("Suggest replies to billing questions and skip receipts"), axis: .vertical
                 )
                 .labelsHidden().lineLimit(3...6).textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                HStack {
+                    Text("Additional MCP servers")
+                    Spacer()
+                    if let servers = hook.servers, !servers.isEmpty {
+                        Text(servers.keys.sorted().joined(separator: ", ")).lineLimit(1)
+                            .truncationMode(.tail).foregroundStyle(.secondary)
+                    }
+                    Button("Choose…") { choosingServers = true }
+                        .accessibilityLabel("Choose MCP servers").disabled(!enabled)
+                }.padding(.top, 6)
+                    .sheet(isPresented: $choosingServers) {
+                        HookServerPicker(
+                            hook: hook, mailbox: name, installer: m.messageHooks.installer,
+                            executable: hook.agent.executable(in: m.db.preferences)
+                        ) { selection in
+                            guard m.db.preferences.messageHooks?[account] == hook else { return }
+                            m.db.preferences.messageHooks?[account]?.servers = selection.isEmpty ? nil : selection
+                            m.save()
+                        }
+                    }
                 if hook.agent.executable(in: m.db.preferences) == nil {
                     Text("Check the executable path in Advanced.").font(.callout).foregroundStyle(.secondary)
                 } else if let status = m.messageHooks.status[account] {

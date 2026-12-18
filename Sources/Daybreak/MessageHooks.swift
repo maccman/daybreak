@@ -7,11 +7,34 @@ extension MCPInstaller {
     func run(_ batch: MessageBatch, executable: String) async throws {
         let args = ["mcp", "--new-message", batch.token.uuidString]
         let server: [String: Any] = ["command": config.command, "args": args]
-        let json = try JSONSerialization.data(withJSONObject: ["mcpServers": ["daybreak_incoming": server]])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(
+            at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let extras = try await checkTools(batch.hook, executable: executable)
+        let workspace = folder.appendingPathComponent("workspace")
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false)
+        var runner = process
+        func json() throws -> Data {
+            var servers = ["daybreak_incoming": server]
+            for extra in extras {
+                guard var entry = try JSONSerialization.jsonObject(with: extra.data) as? [String: Any] else {
+                    throw HookServerError()
+                }
+                if batch.hook.agent == .antigravity {
+                    entry["enabledTools"] = extra.tools
+                    if entry["command"] != nil {
+                        var env = entry["env"] as? [String: String] ?? [:]
+                        env["HOME"] = env["HOME"] ?? process.home.path
+                        entry["env"] = env
+                    }
+                }
+                servers[extra.name] = entry
+            }
+            return try JSONSerialization.data(withJSONObject: ["mcpServers": servers])
+        }
         var arguments: [String]
         var input = batch.prompt
-        var workspace: URL?
-        defer { if let workspace { try? FileManager.default.removeItem(at: workspace) } }
         switch batch.hook.agent {
         case .codex:
             let encoder = JSONEncoder()
@@ -27,6 +50,9 @@ extension MCPInstaller {
                 "-c", "mcp_servers.daybreak_incoming.args=\(parameters)",
                 "-c", "mcp_servers.daybreak_incoming.default_tools_approval_mode=\"approve\"",
             ]
+            for extra in extras {
+                arguments += try extra.codexArguments(in: folder, environment: &runner.environment)
+            }
             // Recent Codex builds can read a skill without giving the model a shell.
             if let features = try? await process.run(executable, ["features", "list"]),
                 String(decoding: features, as: UTF8.self).split(separator: "\n").contains(where: {
@@ -37,25 +63,51 @@ extension MCPInstaller {
             }
             arguments.append("-")
         case .claude:
-            arguments = [
-                "-p", "--no-session-persistence", "--setting-sources", "user", "--settings",
-                #"{"disableAllHooks":true}"#, "--strict-mcp-config",
-                "--mcp-config", String(decoding: json, as: UTF8.self), "--permission-mode", "dontAsk",
-                "--tools", "Skill", "--allowedTools",
-                "Skill,mcp__daybreak_incoming__read_conversation,mcp__daybreak_incoming__update_conversation",
+            var allow = [
+                "Skill", "mcp__daybreak_incoming__read_conversation", "mcp__daybreak_incoming__update_conversation",
             ]
+            var deny = [String]()
+            let source: String
+            if extras.isEmpty {
+                source = String(decoding: try json(), as: UTF8.self)
+            } else {
+                let file = folder.appendingPathComponent("mcp.json")
+                try json().write(to: file)
+                source = file.path
+                for extra in extras {
+                    allow += extra.tools.map { "mcp__\(extra.name)__\($0)" }
+                    deny += extra.denied.filter(HookServer.valid).map { "mcp__\(extra.name)__\($0)" }
+                }
+            }
+            arguments = [
+                "-p", "--no-session-persistence", "--setting-sources", extras.isEmpty ? "user" : "", "--settings",
+                #"{"disableAllHooks":true}"#, "--strict-mcp-config",
+                "--mcp-config", source, "--permission-mode", "dontAsk",
+                "--tools", "Skill", "--allowedTools", allow.joined(separator: ","),
+            ]
+            if !deny.isEmpty { arguments += ["--disallowedTools", deny.joined(separator: ",")] }
         case .antigravity:
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(
-                at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            workspace = folder
-            let agents = folder.appendingPathComponent(".agents")
+            let agents = workspace.appendingPathComponent(".agents")
             try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: false)
-            try json.write(to: agents.appendingPathComponent("mcp_config.json"))
-            let settings = """
-                {"permissions":{"allow":["mcp(daybreak_incoming/read_conversation)","mcp(daybreak_incoming/update_conversation)"],
-                "deny":["command(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)"]}}
-                """
+            try json().write(to: agents.appendingPathComponent("mcp_config.json"))
+            var allow = ["mcp(daybreak_incoming/read_conversation)", "mcp(daybreak_incoming/update_conversation)"]
+            for extra in extras { allow += extra.tools.map { "mcp(\(extra.name)/\($0))" } }
+            let deny = ["command(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)"]
+            let settings = String(
+                decoding: try JSONEncoder().encode(["permissions": ["allow": allow, "deny": deny]]), as: UTF8.self)
+            // agy merges the workspace with global servers and plugins. Keep its
+            // CLI sign-in and skills, but give it an empty global MCP directory.
+            let home = folder.appendingPathComponent("home")
+            for path in [".gemini/antigravity-cli", ".gemini/config/skills", ".agents/skills"] {
+                let target = process.home.appendingPathComponent(path)
+                guard FileManager.default.fileExists(atPath: target.path) else { continue }
+                let link = home.appendingPathComponent(path)
+                try FileManager.default.createDirectory(
+                    at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+            }
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            runner = MCPProcess(home: home, environment: process.environment)
             arguments = [
                 "--no-server", "--input-format", "stream-json", "--output-format", "stream-json",
                 "--sandbox", "--settings", settings,
@@ -64,7 +116,7 @@ extension MCPInstaller {
             input = String(decoding: event, as: UTF8.self) + "\n"
         }
         let seconds = 180 + 30 * (batch.messages.count - 1)
-        _ = try await process.run(
+        _ = try await runner.run(
             executable, arguments, input: input, directory: workspace, timeout: .seconds(seconds), captureOutput: false)
     }
 }
@@ -189,6 +241,8 @@ extension MCPInstaller {
                 status[account] =
                     count == 1 ? "Last message reviewed." : "Reviewed \(read.count) of \(count) conversations."
             }
+        } catch let error as HookServerError {
+            if !Task.isCancelled { status[account] = error.message }
         } catch {
             guard !Task.isCancelled else { return }
             status[account] = "\(agent.rawValue) couldn’t finish. Check the CLI version, login and mailbox access."

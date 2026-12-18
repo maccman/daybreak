@@ -41,7 +41,7 @@ private final class HookFixture {
 private let harness = #"""
     #!/usr/bin/python3
     import json, os, pathlib, re, subprocess, sys
-    home = pathlib.Path(os.environ["HOME"])
+    home = pathlib.Path(__file__).parent
     args = sys.argv[1:]
     prompt = sys.stdin.read()
     if args == ["features", "list"]:

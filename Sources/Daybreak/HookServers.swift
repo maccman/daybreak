@@ -1,0 +1,190 @@
+import DaybreakCore
+import Foundation
+
+/// The picker gets identities only. Resolve the transport again before every launch,
+/// so a removed, disabled or replaced entry never inherits an unattended grant.
+struct HookServer: Identifiable, Sendable {
+    let id: String
+    let fingerprint: String
+
+    // Names are also used in CLI permission rules and TOML keys. Never interpolate
+    // wildcards, delimiters, or ambiguous Claude tool namespaces.
+    static func valid(_ name: String) -> Bool {
+        !name.isEmpty && name.utf8.count <= 128 && !name.contains("__")
+            && name.utf8.allSatisfy {
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+            }
+    }
+}
+
+struct HookServerError: Error {
+    let message: String
+    init(_ message: String = "Check the MCP servers in your agent settings.") { self.message = message }
+}
+
+extension MCPInstaller {
+    private struct RegistrationData: Sendable {
+        let server: HookServer
+        let data: Data
+    }
+
+    func availableServers(_ agent: MessageHook.Harness, executable: String) async throws -> [HookServer] {
+        try await registrations(agent, executable: executable).map(\.server).sorted {
+            $0.id.localizedStandardCompare($1.id) == .orderedAscending
+        }
+    }
+
+    private func registrations(_ agent: MessageHook.Harness, executable: String) async throws -> [RegistrationData] {
+        var entries = [String: [String: Any]]()
+        if agent == .codex {
+            let result = try await process.run(executable, ["mcp", "list", "--json"])
+            guard let rows = try JSONSerialization.jsonObject(with: result) as? [[String: Any]] else {
+                throw HookServerError()
+            }
+            for row in rows {
+                guard let name = row["name"] as? String, row["enabled"] as? Bool == true,
+                    let transport = row["transport"] as? [String: Any]
+                else { continue }
+                entries[name] = transport
+            }
+        } else {
+            let file =
+                agent == .claude
+                ? process.claudeConfig : process.home.appendingPathComponent(".gemini/config/mcp_config.json")
+            let data: Data
+            do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return [] }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                let servers = (root["mcpServers"] ?? [:]) as? [String: Any]
+            else { throw HookServerError() }
+            let disabled = root["disabledMcpServers"] as? [String] ?? []
+            for (name, value) in servers where !disabled.contains(name) {
+                if let entry = value as? [String: Any], entry["disabled"] as? Bool != true,
+                    entry["enabled"] as? Bool != false
+                {
+                    entries[name] = entry
+                }
+            }
+        }
+        return try entries.compactMap { name, entry in
+            guard HookServer.valid(name), !["daybreak", "daybreak_incoming", "codex_apps"].contains(name.lowercased())
+            else { return nil }
+            if let command = entry["command"] as? String {
+                // Also exclude the regular, mailbox-wide helper registered under an alias.
+                guard !command.isEmpty, command != config.command,
+                    !(URL(fileURLWithPath: command).lastPathComponent.lowercased() == "daybreak"
+                        && (entry["args"] as? [String] ?? []).contains("mcp"))
+                else { return nil }
+            } else if (entry["url"] ?? entry["serverUrl"]) as? String == nil {
+                return nil
+            }
+            let data = try JSONSerialization.data(withJSONObject: entry, options: .sortedKeys)
+            return RegistrationData(server: .init(id: name, fingerprint: data.sha256Hex), data: data)
+        }
+    }
+
+    struct SelectedServer: Sendable {
+        let name: String
+        let data: Data
+        let tools: [String]
+        let denied: [String]
+    }
+
+    func checkTools(_ hook: MessageHook, executable: String) async throws -> [SelectedServer] {
+        guard let grants = hook.servers, !grants.isEmpty else { return [] }
+        let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(
+            at: workspace, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let entries = try await registrations(hook.agent, executable: executable)
+        var result = [SelectedServer]()
+        for name in grants.keys.sorted() {
+            guard let grant = grants[name], let entry = entries.first(where: { $0.server.id == name }),
+                entry.server.fingerprint == grant.fingerprint
+            else { throw HookServerError("An MCP server changed or is unavailable. Review your selection.") }
+            let catalog: [HookTool]
+            do {
+                catalog = try await process.tools(
+                    for: name, agent: hook.agent, executable: executable, data: entry.data, workspace: workspace)
+            } catch {
+                throw HookServerError("Couldn’t check tools on \(name). Check the server and sign-in.")
+            }
+            guard Set(catalog.map(\.name)).count == catalog.count else { throw HookServerError() }
+            let allowed = catalog.filter {
+                (grant.allTools || $0.readOnly(for: hook.agent)) && HookServer.valid($0.name)
+            }.map(\.name).sorted()
+            guard !allowed.isEmpty else {
+                throw HookServerError(
+                    grant.allTools
+                        ? "No available tools on \(name)."
+                        : "No tools marked read-only on \(name). Review your selection.")
+            }
+            let denied = catalog.map(\.name).filter { !allowed.contains($0) }
+            let server = SelectedServer(name: name, data: entry.data, tools: allowed, denied: denied)
+            result.append(server)
+        }
+        return result
+    }
+}
+
+extension MCPInstaller.SelectedServer {
+    /// Keep --ignore-user-config. Forward only this transport and the nonempty
+    /// allowlist, never the user's global grants, hooks or plugin configuration.
+    func codexArguments(in directory: URL, environment: inout [String: String]) throws -> [String] {
+        struct Transport: Decodable {
+            let command: String?, args: [String]?, env: [String: String]?, env_vars: [String]?, cwd: String?
+            let url: String?, bearer_token_env_var: String?, http_headers: [String: String]?,
+                env_http_headers: [String: String]?
+            let http_headers_helper: String?
+        }
+        let entry = try JSONDecoder().decode(Transport.self, from: data)
+        var result = [String]()
+        func literal<T: Encodable>(_ value: T) throws -> String {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            return String(decoding: try encoder.encode(value), as: UTF8.self)
+        }
+        func set(_ key: String, _ value: String) {
+            result += ["-c", "mcp_servers.\(name).\(key)=\(value)"]
+        }
+        if let command = entry.command {
+            // Keep literal arguments and environment values out of Codex's argv.
+            // This private launcher has no dynamic inputs from the model.
+            func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+            var script = "#!/bin/sh\n"
+            for (key, value) in entry.env ?? [:] {
+                guard key.wholeMatch(of: /[a-zA-Z_][a-zA-Z_0-9]*/) != nil else { throw HookServerError() }
+                script += "export \(key)=\(quote(value))\n"
+            }
+            guard !command.hasPrefix("-") else { throw HookServerError() }
+            script += "exec " + ([command] + (entry.args ?? [])).map(quote).joined(separator: " ") + "\n"
+            let launcher = directory.appendingPathComponent(UUID().uuidString)
+            try Data(script.utf8).write(to: launcher)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: launcher.path)
+            set("command", try literal(launcher.path))
+            if let cwd = entry.cwd { set("cwd", try literal(cwd)) }
+            if let keys = entry.env_vars { set("env_vars", try literal(keys)) }
+        } else {
+            guard let url = entry.url, let parts = URLComponents(string: url),
+                ["http", "https"].contains(parts.scheme),
+                parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+                entry.http_headers_helper == nil
+            else { throw HookServerError("Check the URL and authentication settings for \(name).") }
+            set("url", try literal(url))
+            if let key = entry.bearer_token_env_var { set("bearer_token_env_var", try literal(key)) }
+            var headers = entry.env_http_headers ?? [:]
+            for (key, value) in entry.http_headers ?? [:] {
+                let variable = "DAYBREAK_HEADER_" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+                environment[variable] = value
+                headers[key] = variable
+            }
+            if !headers.isEmpty {
+                let fields = try headers.map { try literal($0.key) + "=" + literal($0.value) }
+                set("env_http_headers", "{" + fields.joined(separator: ",") + "}")
+            }
+        }
+        set("enabled_tools", try literal(tools))
+        set("default_tools_approval_mode", "\"approve\"")
+        set("required", "true")
+        return result
+    }
+}
