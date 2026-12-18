@@ -175,7 +175,10 @@ struct Sidebar: View {
     @State private var optionHeld = false
     @AppStorage(ConversationLayout.preference) private var layout: ConversationLayout = .sender
     @AppStorage(ConversationLayout.previews) private var showPreviews = true
+    @State private var nearTop = true
     @State private var visibleIDs = Set<String>()
+
+    private enum Anchor { case top }
 
     private struct SummaryTarget: Equatable {
         let id: String
@@ -288,6 +291,7 @@ struct Sidebar: View {
 
     private var conversations: some View {
         let list = m.rows
+        let scope = m.route.page == .inbox ? m.inboxScope : nil
         let summaries = summaryTargets
         let localStart = m.gmailSearch.map { $0.rows(in: m).count }
         let index = m.conversations
@@ -350,7 +354,24 @@ struct Sidebar: View {
                     }
                 }.scrollTargetLayout(isEnabled: preparesSummaries)
                     .padding(.horizontal, compact ? 0 : 10).padding(.vertical, compact ? 7 : 0)
+                    .id(Anchor.top)
             }.scrollIndicators(.hidden)
+                .onChange(of: scope) { old, new in
+                    guard old != nil, new != nil else { return }
+                    proxy.scrollTo(Anchor.top, anchor: .top)
+                }
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    // Treat a slight scroll (less than half a compact row) as still viewing the top.
+                    geometry.contentOffset.y + geometry.contentInsets.top < 28
+                } action: { _, value in
+                    nearTop = value
+                }
+                .transaction { transaction in
+                    // SwiftUI otherwise keeps the previous first row in place, hiding new mail just above it.
+                    if nearTop && scope != nil {
+                        transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+                    }
+                }
                 .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.1) { visibleIDs = Set($0) }
                 .onChange(of: summaries) { old, new in
                     for row in old where !new.contains(row) { m.summaries.cancelPrefetch(id: row.id) }
