@@ -205,13 +205,9 @@ struct RootView: View {
                         MailHistoryBar(m: model, mailbox: mailbox, selection: $historyAccount).id(mailbox.id)
                     }
                 }.background(Color.paper)
+                    .modifier(ReaderToolbar(model: model, compact: compact))
             }
             .navigationTitle("")
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    ReaderTitle(m: model)
-                }.sharedBackgroundVisibility(.hidden)
-            }
         }
         .frame(minWidth: 880, minHeight: 560)
         .onGeometryChange(for: Bool.self) {
@@ -246,31 +242,6 @@ struct RootView: View {
             .onChange(of: model.settingsRequest) { openSettings() }
             .onChange(of: model.db.preferences.showSample) { _, visible in
                 if !visible { model.clearSampleNavigation() }
-            }
-            .overlay(alignment: .bottom) {
-                if model.pendingSend == nil, let message = model.message {
-                    HStack(spacing: 16) {
-                        Text(message).lineLimit(1)
-                        if let undo = model.reversal, let id = undo.priorityID, let item = model.visibleItem(id),
-                            let example = model.db.priorityCorrections?.last, example.canEmphasize
-                        {
-                            Button(example.priority ? "Show more like this" : "Show fewer like this") {
-                                model.db.emphasizePriority(item)
-                                model.notify("Preference strengthened", undo: undo)
-                            }.buttonStyle(.plain)
-                        }
-                        if model.reversal != nil {
-                            Button("Undo") { model.undo() }.fontWeight(.semibold).buttonStyle(.plain).help(
-                                "Undo  " + Shortcut.undo.label)
-                        }
-                        Button {
-                            model.message = nil
-                        } label: {
-                            Image(systemName: "xmark").font(.caption)
-                        }.buttonStyle(.plain)
-                    }.padding(.horizontal, 16).padding(.vertical, 11).glassEffect(.regular, in: .capsule).padding(
-                        .bottom, 44)
-                }
             }
             .sheet(item: replySheet) { draft in ComposeView(m: model, draft: draft) }
             .sheet(item: $model.customSnooze) { item in SnoozeSheet(m: model, item: item) }
