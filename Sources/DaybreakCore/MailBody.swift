@@ -43,39 +43,132 @@ enum MailBody {
         pattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
     }
 
-    private static let tags = regex(#"(?s)<(/?)(div|span|blockquote)\b[^>]*>"#)
-    private static let container = regex(
-        #"\b(?:gmail_quote|gmail_signature|yahoo_quoted|moz-signature|protonmail_signature|protonmail_quote)\b"#)
+    private static let tags = regex(
+        #"(?s)<!--.*?-->|<(?:script|style)\b[^>]*>.*?</(?:script|style)\s*>|<(/?)(div|span|blockquote|pre|p|table|section)\b(?:[^<>"']|"[^"]*"|'[^']*')*>"#
+    )
+    private static let attributes = regex(#"\s([\w:-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)"#)
+    private static let quotes: Set<String> = ["gmail_quote", "yahoo_quoted", "protonmail_quote"]
+    private static let signatures: Set<String> = [
+        "gmail_signature", "moz-signature", "protonmail_signature", "applemailsignature",
+    ]
+
+    private static func htmlAttributes(in tag: String) -> [(key: String, value: String)] {
+        let text = tag as NSString
+        return attributes.matches(in: tag, range: NSRange(location: 0, length: text.length)).map { attribute in
+            let key = text.substring(with: attribute.range(at: 1)).lowercased()
+            let value = text.substring(with: attribute.range(at: 2)).trimmingCharacters(in: .init(charactersIn: "\"'"))
+            return (key, value)
+        }
+    }
 
     /// Remove only balanced quote and signature containers from a display copy.
     /// Nested divs must not swallow a new reply after a quote.
-    static func withoutContainers(_ html: String) -> String? {
+    static func htmlParts(_ html: String) -> (unquoted: String, signature: String?)? {
         let source = html as NSString
         var tag = ""
+        var isSignature = false
+        var signatureBlocks = [NSRange]()
         var depth = 0
         var start = 0
         var cursor = 0
         var result = ""
         for match in tags.matches(in: html, range: NSRange(location: 0, length: source.length)) {
+            guard match.range(at: 2).location != NSNotFound else { continue }
             let name = source.substring(with: match.range(at: 2)).lowercased()
             let closing = match.range(at: 1).length != 0
             if depth == 0 {
-                guard !closing, name == "blockquote" || matches(container, source.substring(with: match.range)) else {
+                guard !closing else { continue }
+                let opening = source.substring(with: match.range).lowercased()
+                guard name == "blockquote" || opening.contains("quote") || opening.contains("signature") else {
                     continue
                 }
+                let labels = htmlAttributes(in: opening).filter { ["class", "id", "data-smartmail"].contains($0.key) }
+                let outlook = labels.contains { $0.key == "id" && $0.value == "signature" }
+                let tokens = labels.flatMap { $0.value.split(whereSeparator: \.isWhitespace).map(String.init) }
+                let quote = name == "blockquote" || !quotes.isDisjoint(with: tokens)
+                isSignature = !quote && (outlook || !signatures.isDisjoint(with: tokens))
+                guard quote || isSignature else { continue }
                 start = match.range.location
                 tag = name
                 depth = 1
             } else if name == tag {
                 depth += closing ? -1 : 1
                 if depth == 0 {
+                    if isSignature {
+                        signatureBlocks.append(NSRange(location: start, length: NSMaxRange(match.range) - start))
+                    }
                     result += source.substring(with: NSRange(location: cursor, length: start - cursor)) + "\n"
                     cursor = NSMaxRange(match.range)
                 }
             }
         }
         guard depth == 0, cursor > 0 else { return nil }
-        return result + source.substring(from: cursor)
+        let signature = signatureBlocks.count == 1 ? source.substring(with: signatureBlocks[0]) : nil
+        return (result + source.substring(from: cursor), signature)
+    }
+
+    // For multipart mail use HTML only as evidence about the original plain text.
+    // Match a unique block of complete lines, allowing for hard wrapping and the
+    // link destinations Gmail adds in plain text. Never copy HTML-only text into the message.
+    static func removingHTMLSignature(_ markup: String, from text: String) -> String? {
+        let signature = Service.htmlText(markup)
+        let key = signature.singleLine
+        guard !key.isEmpty else { return nil }
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let links = Set(htmlAttributes(in: markup).filter { $0.key == "href" }.map { Service.htmlText($0.value) })
+        let normalized = lines.map { String($0).singleLine }
+        let comparable = links.isEmpty ? normalized : normalized.map { withoutLinkAnnotations($0, links: links) }
+        let starts = normalized.indices.filter { i in
+            let line = comparable[i]
+            return !line.isEmpty && (key == line || key.hasPrefix(line + " "))
+        }
+        guard starts.count == 1, var start = starts.first, start > 0 else { return nil }
+        var end = start
+        var candidate = ""
+        while end < lines.count && candidate.utf8.count < key.utf8.count {
+            let line = comparable[end]
+            if !line.isEmpty { candidate += (candidate.isEmpty ? "" : " ") + line }
+            end += 1
+        }
+        guard candidate == key, !normalized[start..<end].contains(where: { matches(postscript, $0) }) else {
+            return nil
+        }
+        // A destination for the last linked word may occupy its own line.
+        if end < lines.count, !normalized[end].isEmpty, comparable[end].isEmpty { end += 1 }
+
+        // Gmail may place the separator just outside the marked container.
+        if let prior = normalized[..<start].lastIndex(where: { !$0.isEmpty }), normalized[prior] == "--" {
+            start = prior
+        }
+        let names = signature.split(whereSeparator: \.isNewline).map { String($0).trimmed }
+        if let first = names.first(where: { !$0.isEmpty && $0 != "--" }),
+            let signed = signOffIndex(in: normalized[..<start], matching: first)
+        {
+            start = signed
+        }
+        if let prior = normalized[..<start].lastIndex(where: { !$0.isEmpty }), prior > 0,
+            matches(signOff, normalized[prior])
+        {
+            start = prior
+        }
+        let before = String(text[..<lines[start].startIndex]).trimmed
+        guard !before.isEmpty, ForwardedEmail.dividerRange(in: before) == nil else { return nil }
+        let after = String(text[lines[end - 1].endIndex...]).trimmed
+        return after.isEmpty ? before : before + "\n\n" + after
+    }
+
+    private static let annotation = regex(#" ?(?:<(https?://[^<>\s]+)>|\(\s*(https?://[^()\s]+)\s*\))"#)
+
+    private static func withoutLinkAnnotations(_ line: String, links: Set<String>) -> String {
+        guard matches(webLink, line) else { return line }
+        let result = NSMutableString(string: line)
+        for match in annotation.matches(in: line, range: NSRange(line.startIndex..., in: line)).reversed() {
+            let group = match.range(at: 1).location == NSNotFound ? 2 : 1
+            if links.contains(result.substring(with: match.range(at: group))) {
+                result.deleteCharacters(in: match.range)
+            }
+        }
+        return (result as String).singleLine
     }
 
     static func visible(_ text: String, includingForward: Bool = false) -> String {

@@ -85,6 +85,11 @@ extension Item {
                 continue
             }
             if post.mine, let names = mail.recipientNames { posts[i].mail?.recipientNames = names }
+            // An older import may have discarded the HTML alternative. Only reuse
+            // its new reading copy when it describes the exact same stored body.
+            if let cleaned = mail.unquotedHTMLText, posts[i].text == post.text {
+                posts[i].mail?.unquotedHTMLText = cleaned
+            }
             if let hints = mail.hints { posts[i].mail?.hints = hints }
             if mail.hasPasscodeHeader == true { posts[i].mail?.hasPasscodeHeader = true }
         }

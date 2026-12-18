@@ -20,6 +20,8 @@ Daybreak shortens long links next to descriptive text to show the destination do
 
 Use **earlier messages** to expand long threads. Click **Show forwarded message** below the sender’s note to read the full forward in place, even when the original email is in another thread. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
 
+When Gmail provides both plain text and HTML, Daybreak keeps the plain text and checks the HTML for a marked signature. It folds the matching lines in the reading copy. Search and **Copy Full Message** still include the signature. Older messages can pick up this change the next time Gmail supplies the full thread.
+
 The sidebar shows a snippet of the latest message, including team posts and your own replies. To hide snippets, turn off **Show Previews** in the **View** menu.
 
 When you open a conversation, Apple Intelligence can summarize the latest email on this Mac. It uses excerpts from up to nine earlier emails for context and skips team discussions. The heading reads **Email summary** in conversations with a **Direct to you** note and **External email summary** otherwise. Check the original messages before acting. Summaries never become part of a reply.
