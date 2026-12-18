@@ -210,7 +210,11 @@ struct ConversationView: View {
                         }
                     }
                     .animation(reduceMotion || outgoing == nil ? nil : .messageArrival, value: outgoing?.post.id)
-                    AgentNotes(notes: item.notes, current: current)
+                    if !item.notes.isEmpty {
+                        VStack(spacing: 0) {
+                            AgentNotes(notes: item.notes, current: current)
+                        }.padding(.top, 20)
+                    }
                     if let draft = m.db.replyDraft(for: item), draft.id != m.posting {
                         Button("Continue saved email…") { m.compose(reply: item) }.padding(.top, 16)
                     }
