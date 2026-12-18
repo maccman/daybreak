@@ -27,6 +27,11 @@ extension Model {
         // Only send the query in the focused search field. In particular, a
         // command in Quick Lookup must never submit a conversation search behind it.
         let modifiers = event.shortcutModifiers
+        if messageDetailsID != nil {
+            guard event.keyCode == 53, modifiers.isEmpty else { return false }
+            messageDetailsID = nil
+            return true
+        }
         if modifiers == [.command, .shift],
             event.charactersIgnoringModifiers?.lowercased() == "f"
         {

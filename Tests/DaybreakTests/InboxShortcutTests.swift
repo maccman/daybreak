@@ -369,6 +369,23 @@ func archiveAndSnoozeAdvanceEvenWhenSearchStillMatchesTheThread(_ key: String) a
     }
 }
 
+@Test @MainActor func messageDetailsProtectTheThreadFromInboxShortcuts() async {
+    await withInbox { m in
+        let item = Samples.support()
+        m.db.items = [item]
+        m.open(item.id)
+        m.messageDetailsID = item.posts[0].id
+        #expect(!m.press("e") && !m.press("c"))
+        #expect(m.item?.bucket == item.bucket && m.composing == nil)
+        #expect(m.press("\u{1b}"))
+        #expect(m.messageDetailsID == nil && m.item?.id == item.id)
+
+        m.messageDetailsID = item.posts[3].id
+        m.back()
+        #expect(m.messageDetailsID == nil)
+    }
+}
+
 @Test @MainActor func replyKeysPreserveSenderOnlyAndFocusTheCorrectAudience() async throws {
     try await withInbox { m in
         var item = Samples.support()

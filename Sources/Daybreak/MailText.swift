@@ -4,7 +4,13 @@ import SwiftUI
 /// One selectable text view keeps a drag selection across paragraphs and list
 /// items. AppKit also gives wrapped lines a real hanging indent.
 struct MailText: NSViewRepresentable {
+    enum Style: Equatable {
+        case email
+        case bubble(mine: Bool)
+    }
+
     let content: AttributedString
+    var style: Style = .email
     let showOriginal: () -> Void
     let copyFull: () -> Void
 
@@ -25,9 +31,10 @@ struct MailText: NSViewRepresentable {
     func updateNSView(_ view: Reader, context: Context) {
         view.showOriginal = showOriginal
         view.copyFull = copyFull
-        guard view.content != content else { return }
+        guard view.content != content || view.style != style else { return }
         view.content = content
-        view.textStorage?.setAttributedString(Self.typeset(content))
+        view.style = style
+        view.textStorage?.setAttributedString(Self.typeset(content, style: style))
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: Reader, context: Context) -> CGSize? {
@@ -37,11 +44,13 @@ struct MailText: NSViewRepresentable {
         let bounds = storage.boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return CGSize(width: width, height: ceil(bounds.height))
+        let fitted = style == .email ? width : min(width, ceil(bounds.width))
+        return CGSize(width: fitted, height: ceil(bounds.height))
     }
 
     final class Reader: NSTextView {
         var content: AttributedString?
+        var style: Style = .email
         var showOriginal: (() -> Void)?
         var copyFull: (() -> Void)?
 
@@ -58,16 +67,17 @@ struct MailText: NSViewRepresentable {
         @objc private func copyMessage() { copyFull?() }
     }
 
-    static func typeset(_ content: AttributedString) -> NSAttributedString {
-        let body = NSFont.systemFont(ofSize: 16)
+    static func typeset(_ content: AttributedString, style: Style = .email) -> NSAttributedString {
+        let body = NSFont.systemFont(ofSize: style == .email ? 16 : 15)
+        let ink = style == .bubble(mine: true) ? NSColor.white : .labelColor
         let strong = NSFont.systemFont(ofSize: body.pointSize, weight: .semibold)
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 6
+        paragraph.lineSpacing = style == .email ? 6 : 1
         let text = NSMutableAttributedString()
         for run in content.runs {
             var attrs: [NSAttributedString.Key: Any] = [
                 .font: run.inlinePresentationIntent == .stronglyEmphasized ? strong : body,
-                .foregroundColor: run.foregroundColor.map(NSColor.init) ?? NSColor.labelColor,
+                .foregroundColor: run.foregroundColor.map(NSColor.init) ?? ink,
                 .paragraphStyle: paragraph,
             ]
             if let color = run.backgroundColor { attrs[.backgroundColor] = NSColor(color) }
@@ -81,7 +91,7 @@ struct MailText: NSViewRepresentable {
             text.append(NSAttributedString(string: String(content[run.range].characters), attributes: attrs))
         }
 
-        guard text.string.utf8.count <= MailTypography.stylingLimit else { return text }
+        guard style == .email, text.string.utf8.count <= MailTypography.stylingLimit else { return text }
         let source = text.string as NSString
         var previousItem = false
         source.enumerateSubstrings(in: NSRange(location: 0, length: source.length), options: .byLines) {

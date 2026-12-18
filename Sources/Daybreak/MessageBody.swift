@@ -21,66 +21,45 @@ struct MessageBody: View, Equatable {
             && lhs.content == rhs.content
     }
 
-    private var readingCopy: (text: String, showOriginal: Bool) {
+    private var readingCopy: String {
         switch content {
-        case .forwardSection(let text):
-            return (text, false)
-        case .compact, .includingForward:
-            let text = post.readableText(includingForward: content == .includingForward)
-            return (text, post.messageText != text)
+        case .forwardSection(let text): text
+        case .compact, .includingForward: post.readableText(includingForward: content == .includingForward)
         }
     }
 
     var body: some View {
-        let (compact, showOriginal) = readingCopy
+        let compact = readingCopy
         let styled = speaker == nil && post.mail != nil
         let text = displayText(compact, styled: styled)
-        let rich = styled && MailTypography.needsTextKit(text)
-        VStack(alignment: .leading, spacing: 6) {
-            Group {
-                if rich {
-                    MailText(content: text, showOriginal: { original = true }, copyFull: copy)
-                } else {
-                    Text(text)
-                        .font(.system(size: styled ? 16 : 15)).lineSpacing(styled ? 5 : 1)
-                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(speaker.map { "\($0), \(compact)" } ?? compact, isEnabled: speaker != nil)
-                }
-            }
-            .frame(maxWidth: styled ? 600 : nil, alignment: .leading)
-            if showOriginal {
-                let title = "Show original with signature and quoted text"
-                Button {
-                    original = true
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 28, height: 16).background(.primary.opacity(0.07), in: Capsule())
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain).help(title).accessibilityLabel(title)
+        // A selectable SwiftUI Text can show its own system menu instead of ours.
+        // Keep the message actions on the text itself when the reading copy omits content.
+        let folded = post.mail != nil && compact != post.messageText
+        let native = folded || (styled && MailTypography.needsTextKit(text))
+        Group {
+            if native {
+                MailText(
+                    content: text, style: styled ? .email : .bubble(mine: post.mine),
+                    showOriginal: { original = true }, copyFull: { post.copyFullMessage() })
+            } else {
+                Text(text)
+                    .font(.system(size: styled ? 16 : 15)).lineSpacing(styled ? 5 : 1)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(maxWidth: styled ? 600 : nil, alignment: .leading)
+        .accessibilityLabel(speaker.map { "\($0), \(compact)" } ?? compact, isEnabled: speaker != nil)
         .contextMenu {
-            if post.mail != nil && !rich {
-                Button("Show Original", systemImage: "doc.plaintext") { original = true }
-                Button("Copy Full Message", systemImage: "doc.on.doc") { copy() }
-            }
+            if !native { actions }
         }
-        .sheet(isPresented: $original) {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Original message").font(.headline)
-                    Spacer()
-                    Button("Copy Full Message") { copy() }
-                    Button("Done") { original = false }.keyboardShortcut(.defaultAction)
-                }.padding()
-                Divider()
-                ScrollView {
-                    Text(verbatim: post.text).textSelection(.enabled).lineSpacing(3)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
-                }
-            }.frame(minWidth: 420, idealWidth: 620, minHeight: 260, idealHeight: 450)
+        .accessibilityActions { actions }
+        .sheet(isPresented: $original) { OriginalMessage(post: post) }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if post.mail != nil {
+            Button("Show Original", systemImage: "doc.plaintext") { original = true }
+            Button("Copy Full Message", systemImage: "doc.on.doc") { post.copyFullMessage() }
         }
     }
 
@@ -98,9 +77,32 @@ struct MessageBody: View, Equatable {
         }
         return phrase.highlighted(displayed)
     }
+}
 
-    private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(post.text, forType: .string)
+extension Post {
+    @MainActor func copyFullMessage(to pasteboard: NSPasteboard = .general) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+}
+
+struct OriginalMessage: View {
+    let post: Post
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Original message").font(.headline)
+                Spacer()
+                Button("Copy Full Message") { post.copyFullMessage() }
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }.padding()
+            Divider()
+            ScrollView {
+                Text(verbatim: post.text).textSelection(.enabled).lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            }
+        }.frame(minWidth: 420, idealWidth: 620, minHeight: 260, idealHeight: 450)
     }
 }
