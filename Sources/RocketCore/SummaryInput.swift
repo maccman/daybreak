@@ -20,7 +20,7 @@ package struct SummaryInput: Equatable, Sendable {
         let latestMessage: Excerpt
     }
 
-    private static func excerpt(_ body: String, latest: Bool, remaining: Int) -> String {
+    static func excerpt(_ body: String, latest: Bool = true, remaining: Int = 1400) -> String {
         let limit = latest ? 1400 : min(1400, remaining)
         guard body.utf8.count > limit else { return body }
         // Long emails often put the question after the background. Mark the gap explicitly.

@@ -59,6 +59,7 @@ struct ComposeView: View {
     @State private var suggestions: RequestSuggestions?
     @State private var showCc = false
     @State private var showSubject = false
+    @State private var failedSubject: SubjectInput?
     @State private var editRecipients: Field?
     @State private var sent = RecipientHistory()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -133,15 +134,24 @@ struct ComposeView: View {
         }
         .onChange(of: m.firstMessage?.nextDraftID) { editor.reset() }
         .onChange(of: [draft.from, draft.to, draft.cc]) { editor.cleanup.reset() }
-        .onChange(of: draft) { _, value in
+        .onChange(of: draft) { previous, value in
             guard m.composing?.id == value.id else { return }
             m.db.keep(value)
-            editor.issue = nil
+            // A background suggestion shouldn't dismiss a recipient or delivery error.
+            if value.suggestedSubject == nil || value.suggestedSubject == previous.suggestedSubject {
+                editor.issue = nil
+            }
         }
+    }
+
+    private var pendingSubject: SubjectInput? {
+        guard let draft = m.newMessage, let input = SubjectInput(draft), input != failedSubject else { return nil }
+        return input
     }
 
     private var newMessage: some View {
         let first = m.firstMessage
+        let input = pendingSubject
         return VStack(spacing: 12) {
             if let first {
                 ScrollView {
@@ -155,18 +165,35 @@ struct ComposeView: View {
                 .defaultScrollAnchor(.bottom)
                 .transition(.outgoingMessage)
             } else {
-                addressing
+                addressing(suggesting: input != nil)
             }
             editor.cleanup.issue
             attachments
-            messageBar(first).fixedSize(horizontal: false, vertical: true)
+            messageBar(first, suggesting: input != nil).fixedSize(horizontal: false, vertical: true)
+        }
+        .task(id: input) {
+            guard let input else { return }
+            let suggestion = await input.suggestion()
+            guard !Task.isCancelled, pendingSubject == input else { return }
+            if let suggestion {
+                input.apply(suggestion, to: &draft)
+            } else {
+                failedSubject = input
+            }
+        }
+        // Stop showing progress even if the system model stalls.
+        .task(id: input) {
+            guard let input else { return }
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, pendingSubject == input else { return }
+            failedSubject = input
         }
         .animation(reduceMotion || first == nil ? nil : .messageArrival, value: first?.post.id)
         .modifier(SendTransition(post: first?.post))
         .padding(.horizontal, 24).padding(.bottom, 20)
     }
 
-    private var addressing: some View {
+    private func addressing(suggesting: Bool) -> some View {
         VStack(spacing: 12) {
             NewMessageRecipients(
                 m: m, from: draft.from, history: history, to: $draft.to, cc: $draft.cc, showCc: $showCc,
@@ -179,10 +206,12 @@ struct ComposeView: View {
             issue
             if !showSubject && draft.hasContent {
                 Button {
+                    if let suggestion = draft.suggestedSubject { draft.subject = suggestion }
                     showSubject = true
                     focus = .subject
                 } label: {
-                    Text(verbatim: "Subject · " + draft.conversationSubject).lineLimit(1)
+                    Text(verbatim: suggesting ? "Suggesting subject…" : "Subject · " + draft.conversationSubject)
+                        .lineLimit(1)
                         .font(.callout).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).help("Set a different email subject")
             }
@@ -240,8 +269,9 @@ struct ComposeView: View {
             cleanup: editor.cleanup, preferences: m.db.preferences, text: bodyText, selection: $editor.selection.value)
     }
 
-    private func messageBar(_ first: OutgoingMessage?) -> some View {
+    private func messageBar(_ first: OutgoingMessage?, suggesting: Bool) -> some View {
         let text = bodyText
+        let sendHelp = suggesting ? "Send with Gmail · " + draft.conversationSubject : "Send with Gmail"
         let disabled =
             sending || editor.cleanup.running || recipients.isEmpty || !draft.hasContent
             || editRecipients != nil
@@ -266,7 +296,8 @@ struct ComposeView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if first == nil && (showSubject || !draft.subject.isEmpty) {
                         TextField(
-                            draft.hasContent ? draft.conversationSubject : "Subject", text: $draft.subject
+                            suggesting ? "Suggesting subject…" : draft.conversationSubject.fallback("Subject"),
+                            text: $draft.subject
                         )
                         .accessibilityLabel("Subject").font(.callout.weight(.medium)).focused($focus, equals: .subject)
                         .onSubmit { focus = .body }
@@ -285,7 +316,7 @@ struct ComposeView: View {
                 AttachButton(attach: attach)
                 cleanupButton
                     .padding(.bottom, 2)
-                SendButton(help: "Send with Gmail", action: send) {
+                SendButton(help: sendHelp, action: send) {
                     SendArrow(disabled: disabled)
                 }
                 .buttonStyle(.plain).disabled(disabled)
@@ -481,7 +512,8 @@ struct ComposeView: View {
         guard !sending else { return }
         do {
             var sending = draft
-            if draft.thread == nil { sending.subject = draft.conversationSubject }
+            // A quick Send can beat generation. Freeze the fallback in that case.
+            if draft.thread == nil && draft.suggestedSubject == nil { sending.subject = draft.conversationSubject }
             try m.queueSend(sending, archive: archive)
             if draft.thread == nil {
                 m.previewSendID = draft.id
