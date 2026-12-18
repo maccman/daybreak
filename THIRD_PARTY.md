@@ -1,6 +1,6 @@
 # Credits
 
-The Rocket source code and sunrise icon are distributed under the MIT license. Third-party logos identify their respective services. Those names and marks belong to their respective owners and are excluded from the Rocket license. No endorsement or affiliation is implied.
+The Rocket source code and Liftoff icon are distributed under the MIT license. Third-party logos identify their respective services. Those names and marks belong to their respective owners and are excluded from the Rocket license. No endorsement or affiliation is implied.
 
 * The Claude and OpenAI SVG marks in Resources/Marks come from [Simple Icons v13](https://github.com/simple-icons/simple-icons/tree/13.0.0/icons). The collection uses [CC0 1.0](https://github.com/simple-icons/simple-icons/blob/13.0.0/LICENSE.md). See the [Simple Icons disclaimer](https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md) and each brand’s usage guidelines.
 * The [Google Gmail](https://github.com/gilbarbara/logos/blob/main/logos/google-gmail.svg) SVG mark comes from [SVG Logos](https://github.com/gilbarbara/logos). All rights in the mark remain with Google.

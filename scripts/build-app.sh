@@ -63,8 +63,12 @@ cp -R Resources/Skills "$app/Contents/Resources/"
 cp LICENSE THIRD_PARTY.md "$app/Contents/Resources/"
 ./scripts/write-info-plist.sh "$version" "$build"
 plist="$app/Contents/Info.plist"
-swift scripts/icon.swift
-iconutil --convert icns build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
+xcrun actool Resources/AppIcon.icon --app-icon AppIcon --platform macosx --target-device mac \
+  --minimum-deployment-target "$(plutil -extract LSMinimumSystemVersion raw "$plist")" \
+  --compile "$app/Contents/Resources" --output-partial-info-plist build/AppIcon.plist \
+  --output-format human-readable-text
+test -s "$app/Contents/Resources/Assets.car"
+test -s "$app/Contents/Resources/AppIcon.icns"
 if ((preview)); then
   plutil -replace CFBundleName -string "Rocket Preview" "$plist"
   plutil -replace CFBundleDisplayName -string "Rocket Preview" "$plist"
