@@ -194,6 +194,54 @@ func customer(_ mailbox: Mailbox, thread: String = "same", title: String = "Invo
     }
 }
 
+@Test @MainActor func mcpCanSuggestAfterMyReplyWithoutChangingTheReplyTarget() async throws {
+    try await withInbox { m in
+        let box = Mailbox(email: "support@example.org", cursor: "1")
+        var item = customer(box)
+        let incoming = item.revision
+        m.db.mailboxes = [box]
+        m.db.items = [item]
+        m.db.preferences.mcpAccess = [box.id.key: .update]
+        m.db.preferences.messageHooks = [box.id.key: MessageHook(agent: .codex)]
+        let read: Object = ["account": box.id.key, "id": item.id]
+        let before = try call(m, "read_conversation", read)
+        var args: Object = [
+            "account": box.id.key, "id": item.id, "version": try #require(before["version"] as? String),
+            "operation_id": "first", "suggested_reply": "I'll check.",
+        ]
+        _ = try call(m, "update_conversation", args)
+        m.edit(item.id) { $0.replyProposal = nil }
+        #expect(try call(m, "read_conversation", read)["can_suggest"] as? Bool == false)
+
+        var draft = try MailDraft(reply: item, from: box.email, all: false)
+        draft.text = "I'll send the revised invoice tomorrow."
+        let sent = try draft.outgoingPost()
+        item.posts.append(sent)
+        item.revision = sent.id
+        _ = m.db.merge([item], arrivals: [item.id])
+        let current = try #require(m.lookup(item.id))
+        #expect(m.db.newMessage(for: current, index: m.conversations) == nil)
+        let after = try call(m, "read_conversation", read)
+        #expect(after["can_suggest"] as? Bool == true)
+        #expect(after["reply_to_message"] as? String == incoming)
+        let messages = try #require(after["messages"] as? [Object])
+        #expect(messages.last?["mine"] as? Bool == true && messages.last?["id"] as? String == sent.id)
+        args["operation_id"] = "follow-up"
+        args["suggested_reply"] = "Here is the revised invoice."
+        #expect(throws: Problem.self) { try call(m, "update_conversation", args) }
+        args["version"] = after["version"]
+        _ = try call(m, "update_conversation", args)
+        let saved = try #require(m.lookup(item.id))
+        let conversation = m.db.conversation(for: saved)
+        let proposal = try #require(conversation.suggestion)
+        #expect(proposal.audience == conversation.defaultAudience && proposal.audience == .customer(postID: incoming))
+        #expect(proposal.recipients.to == ["anna@pine.example"] && proposal.text == "Here is the revised invoice.")
+        #expect(saved.notes.isEmpty && !saved.hasConversationDraft && m.pendingSend == nil)
+        m.edit(item.id) { $0.replyProposal = nil }
+        #expect(try call(m, "read_conversation", read)["can_suggest"] as? Bool == false)
+    }
+}
+
 @Test @MainActor func mcpPaginationAndLocalArchiveAreStableAcrossRuns() async throws {
     try await withInbox { m in
         let box = Mailbox(email: "support@example.org", cursor: "1")

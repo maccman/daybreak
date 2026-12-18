@@ -50,7 +50,7 @@ Clean Up always uses Codex, even when your default assistant is Claude. Install 
 
 For an eligible customer email, choose **Suggest Reply** from the conversation menu and confirm the assistant. Daybreak provides the assistant with the customer exchange and your writing preferences. Private team messages, local notes and unsent drafts stay out of that prompt. The assistant may use a cloud service. For automatic suggestions, [run an agent on new mail](MCP.md#run-an-agent-on-new-mail). Set the tone for both and optionally enable style matching in **Settings → Agents → Writing preferences**. With style matching on, the agent may also see excerpts from up to three recent replies you sent directly to this person from the same account.
 
-A suggested reply appears in the customer composer. From **Team**, click **Review suggested reply** to switch audiences. You can edit, dismiss or send the suggestion. A new message or a change in recipients invalidates the suggestion. Sending always requires your action.
+You can ask for a follow-up even when you wrote the last message to the customer. The suggestion appears in the same reply composer. From **Team**, click **Review suggested reply** to switch audiences. You can edit, dismiss or send the suggestion. A new message or a change in recipients invalidates the suggestion. Sending always requires your action.
 
 Daybreak saves drafts locally. Incoming mail cannot change the target while you write. If the recipient list changes, check the new addresses before sending. Daybreak verifies the message and addresses again before sending. An unclear recipient list or a different Reply-To address requires checking the original in Gmail. If delivery is uncertain, open **Drafts & Documents → Check Sent** before retrying.
 
