@@ -42,7 +42,10 @@ struct ReaderTitle: View {
         if let first = m.firstMessage {
             conversation(first.recipientTitle, subject: first.message.subject) { size in
                 ContactAvatar(name: first.recipientTitle, email: first.post.avatarEmail, size: size)
-            }.help(first.recipients)
+            }
+            // The toolbar can still propose the width of “New Message” during Send.
+            .fixedSize(horizontal: true, vertical: false)
+            .help(first.recipients)
         } else if m.newMessage != nil {
             Text("New Message").font(.system(size: 15, weight: .semibold))
         } else if let item = m.item {
