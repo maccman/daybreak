@@ -172,7 +172,7 @@ private struct MailboxSettings: View {
             if m.db.preferences.showSample {
                 AgentMailbox(m: m, box: nil)
             }
-            if m.db.mcpAccounts.isEmpty {
+            if !m.db.mcpEnabled {
                 HStack {
                     Text("Allow read-only access to fictional email.").foregroundStyle(.secondary)
                     Spacer()
@@ -182,7 +182,7 @@ private struct MailboxSettings: View {
                     }.disabled(!m.writable)
                 }
                 if let failure { Text(failure).foregroundStyle(.red) }
-            } else if m.db.mcpAccounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
+            } else if m.db.contactAccess == .off && m.db.mcpAccounts.keys.allSatisfy({ $0 == Inbox.sampleAccount }) {
                 Text("Try asking your agent in a new chat. \(Model.samplePrompt)")
                     .foregroundStyle(.secondary).textSelection(.enabled)
             }
@@ -194,6 +194,27 @@ private struct MailboxSettings: View {
         } footer: {
             Text(
                 "Any process running as you can use enabled mailboxes while the inbox is open. Agents may share mail with their providers. Only you can send."
+            )
+        }
+        Section {
+            Picker(
+                "People",
+                selection: Binding(
+                    get: { m.db.contactAccess },
+                    set: { level in
+                        m.db.preferences.mcpContacts = level == .off ? nil : level
+                        m.save()
+                    })
+            ) {
+                ForEach(MCPAccess.allCases, id: \.self) { level in
+                    Text(level.rawValue).tag(level)
+                }
+            }.disabled(!m.writable)
+        } header: {
+            Text("Contact access")
+        } footer: {
+            Text(
+                "People is shared across mailboxes. Any app running as you can use this access through the CLI or MCP while the inbox is open. Updates allow adding, editing and removing contacts. Team contacts stay read-only."
             )
         }
     }

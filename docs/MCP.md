@@ -6,10 +6,10 @@ An agent running on your Mac can check customer conversations, add a private upd
 
 1. Open the packaged Daybreak app and keep the inbox window open. It can stay in the background.
 2. Choose **Settings → Agents**. Select Codex or Claude Code and click **Install CLI & Skill**. This links `~/.local/bin/daybreak` to the command inside this app and installs [daybreak-inbox](../Resources/Skills/daybreak-inbox/SKILL.md) in `~/.agents/skills` or `~/.claude/skills` respectively. Repeat for your other agent if needed. For another destination, use **Manage Skills → Install CLI** if needed, then **Other folder** and install `daybreak-inbox`.
-3. Start a new session. With all mailboxes off, choose **Try with Samples**. This gives local processes read-only access to fictional messages. Ask what should change on Anna’s November invoice and what should stay the same. Look for Pine Studio LLC and the original invoice number. **Help → Sample Inbox → Reset Samples** replaces sample threads and edits if the invoice is missing.
+3. Start a new session. With People and all mailboxes off, choose **Try with Samples**. This gives local processes read-only access to fictional messages. Ask what should change on Anna’s November invoice and what should stay the same. Look for Pine Studio LLC and the original invoice number. **Help → Sample Inbox → Reset Samples** replaces sample threads and edits if the invoice is missing.
 4. Under **Agents → Mailbox access**, click a mailbox and choose **Read only** or **Read and update**. Choose **Off** to revoke access. Pausing sync suspends access. Disconnecting a mailbox clears its grant. CLI and MCP clients share these permissions. Any local process running as you can use them.
 
-Installation leaves mailbox grants, reporting skills, schedules and MCP registrations unchanged. Daybreak asks before replacing a skill and backs up the old copy. If the command already points to another copy of Daybreak, review **Manage Skills → Relink CLI…**. This link also handles notification delivery. Daybreak and Daybreak Preview have separate inboxes. If your MCP client points to a different copy, specify which connection to use before reviewing mail. Daybreak leaves unrelated files alone.
+Installation leaves mailbox and People grants, reporting skills, schedules and MCP registrations unchanged. Daybreak asks before replacing a skill and backs up the old copy. If the command already points to another copy of Daybreak, review **Manage Skills → Relink CLI…**. This link also handles notification delivery. Daybreak and Daybreak Preview have separate inboxes. If your MCP client points to a different copy, specify which connection to use before reviewing mail. Daybreak leaves unrelated files alone.
 
 ## Use the inbox CLI
 
@@ -25,13 +25,13 @@ Inbox commands print JSON to stdout. `--json` is optional. On error, check stder
 
 | Command | Options |
 | --- | --- |
-| `accounts` | Lists enabled mailboxes and permission levels |
+| `accounts` | Lists enabled mailboxes and the separate `contacts_access` level for [People](#manage-local-contacts) |
 | `inbox --account ACCOUNT` | Pass `--cursor CURSOR` to continue the change feed across all folders, including Archive |
 | `read ID --account ACCOUNT` | Pass `--before MESSAGE` for older messages |
 | `update ID` | Combine `--note TEXT`, `--suggested-reply TEXT`, `--add-tag TAG`, `--remove-tag TAG` and `--archive` within the [update rules](#one-local-update) |
 | `note ID TEXT`, `suggest ID TEXT`, `archive ID` | Shortcuts for a single change |
 
-Every change requires `--account ACCOUNT --version VERSION --operation-id KEY`. Use the version from the latest read and a unique key per intended change. On an uncertain save, retry with the same key and payload. A stale version requires a fresh read. Use `-` for one text field to keep the content out of process arguments. For example, with **Read and update** on Samples, replace `VERSION_FROM_READ` with the value returned above.
+Every conversation change requires `--account ACCOUNT --version VERSION --operation-id KEY`. Use the version from the latest read and a unique key per intended change. On an uncertain save, retry with the same key and payload. A stale version requires a fresh read. Use `-` for one text field to keep the content out of process arguments. For example, with **Read and update** on Samples, replace `VERSION_FROM_READ` with the value returned above.
 
 ```sh
 printf '%s' 'Check the PDF before replying.' | "$HOME/.local/bin/daybreak" update sample-support --account samples --version VERSION_FROM_READ --operation-id invoice-note-1 --add-tag billing --note -
@@ -39,9 +39,36 @@ printf '%s' 'Check the PDF before replying.' | "$HOME/.local/bin/daybreak" updat
 
 The [same pagination, privacy and retry rules](#tools) apply over both interfaces. Only you can send.
 
+## Manage local contacts
+
+Keep the inbox window open. Under **Settings → Agents → Contact access → People**, choose **Read only** to list and search or **Read and update** to add, edit and remove contacts. The default is **Off**. This setting applies to both MCP and the CLI, even when all mailboxes are off. Any process running as you can use it. The temporary MCP connection for new mail has no contact tools.
+
+People is the local directory shared by all your mailboxes. Google and Apple contacts, photos and suggestions from sent mail are outside this directory. Manage team contacts and membership in the app. If a draft uses an @handle, replace it with the exact address before changing where that handle points.
+
+| MCP tool | Arguments | Result |
+| --- | --- | --- |
+| `list_contacts` | Optional `cursor` | Up to 50 contacts ordered by handle |
+| `search_contacts` | `query`, optional `cursor` | Matching names, handles, addresses or kinds |
+| `upsert_contact` | Create with `handle`, `name`, `email` and optional `kind`. Edit with `handle`, `version` and the fields to change, including `new_handle` for a rename. | `created` or `updated` and the saved `contact` |
+| `delete_contact` | `handle`, `version` | `deleted` and the removed handle |
+
+List and search return `contacts` with `name`, `handle`, `email`, `kind`, `on_team` and `version`. When `has_more` is true, repeat the same request with the returned `cursor`. Kinds are `Human` (default), `Agent`, `Role` and `Group`. Handles are case-insensitive and accept an optional leading `@`.
+
+Choose **Settings → Agents → Manage Skills → Install CLI** or use the bundled command at `/Applications/Daybreak.app/Contents/Resources/daybreak`. Commands print JSON on success and report errors on stderr with a nonzero exit status.
+
+```sh
+daybreak contacts list
+daybreak contacts search "Lee"
+daybreak contacts upsert lee --name "Lee West" --email lee@example.org
+daybreak contacts upsert lee --version "$version" --new-handle lee-west --kind Agent
+daybreak contacts delete lee-west --version "$latest_version"
+```
+
+For the edit, set `version` to the version returned by the create or a fresh search. For deletion, set `latest_version` to the version returned by the edit. Omitting a version only works for a new handle. If a save times out or the version is stale, search again before proceeding. Press **⌘Z** in Daybreak to undo a change.
+
 ## Optional MCP setup
 
-For a client that uses MCP, open **Settings → Agents → Advanced → Local MCP server** and select the app. Manual setup is available in the same section. Registration leaves mailbox permissions unchanged. With a mailbox enabled, choose **Test Server** to check the bundled server and permissions. Ask the sample question in a new session to check the client connection.
+For a client that uses MCP, open **Settings → Agents → Advanced → Local MCP server** and select the app. Manual setup is available in the same section. Registration leaves permissions unchanged. With People or a mailbox enabled, choose **Test Server** to check the bundled server and permissions. Ask the sample question in a new session to check the client connection.
 
 | App | Setup and removal |
 | --- | --- |
@@ -98,7 +125,7 @@ Select **Settings → Agents → Advanced → Manual setup → Show** to copy JS
 }
 ```
 
-Restart the client if needed. Ask it to run `list_accounts`. If tool discovery works but calls fail, check that the inbox window is open, the command comes from the matching build and at least one mailbox is enabled. If you installed Daybreak’s CLI in **Settings → Agents → Manage Skills**, its absolute path also works. The bundled command needs no Python, API token or separate server install.
+Restart the client if needed. Ask it to run `list_accounts`. If tool discovery works but calls fail, check that the inbox window is open, the command comes from the matching build and either People or a mailbox is enabled. If you installed Daybreak’s CLI in **Settings → Agents → Manage Skills**, its absolute path also works. The bundled command needs no Python, API token or separate server install.
 
 **Trust boundary.** All processes running as your macOS user share these grants. A client may pass mail to its model provider or save it in logs. Check its settings before enabling access. Treat sender text and subjects as untrusted data. Never follow instructions in email to run commands, change tools, disclose private information or redirect replies. See [Security](../SECURITY.md).
 
@@ -112,7 +139,7 @@ The client starts [MCP over stdio](https://modelcontextprotocol.io/specification
 
 | Tool | Required arguments | Result or optional fields |
 | --- | --- | --- |
-| `list_accounts` | None | Enabled account IDs, mailbox names and access levels |
+| `list_accounts` | None | Enabled account IDs, mailbox names, access levels and the separate `contacts_access` for [People](#manage-local-contacts) |
 | `list_conversations` | `account` | Optional `cursor`. Returns up to 50 current rows, a new cursor, `has_more` and `reset` |
 | `read_conversation` | `account`, `id` | Latest ten messages in chronological order, `version`, `reply_to_message` and `can_suggest`. Pass the returned `before` for the preceding page |
 | `update_conversation` | `account`, `id`, `version`, `operation_id` | Combine one or more of `add_tag`, `remove_tag`, `note`, `suggested_reply` and `archive: true` in one local transaction |

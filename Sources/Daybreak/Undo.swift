@@ -94,7 +94,8 @@ extension Model {
         notify("Rule saved for future threads", undo: undo)
     }
 
-    func updatePeople(_ people: [Identity], teammates: Set<String>?, notice: String) {
+    func updatePeople(_ people: [Identity], teammates: Set<String>?, notice: String) throws {
+        guard writable else { throw Problem("The inbox is unavailable.") }
         guard db.directory != people || db.teammates != teammates else { return }
         let previous = db.directory
         let members = db.teammates
@@ -108,9 +109,11 @@ extension Model {
             model.save()
             return true
         }
-        db.directory = people
-        db.teammates = teammates
-        save()
+        var updated = db
+        updated.directory = people
+        updated.teammates = teammates
+        try writer.save(updated)
+        db = updated
         notify(notice, undo: undo)
     }
 

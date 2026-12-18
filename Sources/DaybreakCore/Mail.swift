@@ -18,17 +18,30 @@ package struct Identity: Codable, Equatable, Identifiable, Sendable {
         self.email = email
         self.kind = kind
     }
+    static func normalizedHandle(_ raw: String) throws -> String {
+        var handle = raw.trimmed.lowercased()
+        if handle.first == "@" { handle.removeFirst() }
+        guard handle.matches(#"^[a-z0-9][a-z0-9_.-]{0,47}$"#) else {
+            throw Problem("Use a short handle containing letters, numbers, dots, dashes or underscores.")
+        }
+        return handle
+    }
+
+    package func matches(_ query: String) -> Bool {
+        query.isEmpty
+            || [name, email, "@" + handle, kind.rawValue].joined(separator: " ")
+                .localizedCaseInsensitiveContains(query)
+    }
+
     package static func validated(_ contacts: [Self]) throws -> [Self] {
         var handles = Set<String>()
         return try contacts.map { contact in
             var result = contact
             result.name = contact.name.trimmed
-            result.handle = contact.handle.trimmed.lowercased()
-            if result.handle.first == "@" { result.handle.removeFirst() }
-            guard result.handle.matches(#"^[a-z0-9][a-z0-9_.-]{0,47}$"#),
-                !result.name.isEmpty, result.name.count <= 120, !result.name.contains(where: \.isNewline)
+            result.handle = try normalizedHandle(contact.handle)
+            guard !result.name.isEmpty, result.name.count <= 120, !result.name.contains(where: \.isNewline)
             else {
-                throw Problem("Use a name and a short handle containing letters, numbers, dots, dashes or underscores.")
+                throw Problem("Use a single-line name of up to 120 characters.")
             }
             guard handles.insert(result.handle).inserted else {
                 throw Problem("The handle @\(result.handle) is already in use.")
@@ -49,10 +62,13 @@ package enum Address {
         else { throw Problem("Check the email address \(String(value.prefix(80))).") }
         return value.lowercased()
     }
+    static func tokens(_ field: String) -> [Substring] {
+        field.split { $0 == "," || $0 == ";" || $0.isWhitespace }
+    }
     package static func resolve(_ field: String, people: [Identity]) throws -> [String] {
         guard !field.contains(where: \.isNewline) else { throw Problem("Use commas between recipients.") }
         var seen = Set<String>()
-        return try field.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isWhitespace }).compactMap { token in
+        return try tokens(field).compactMap { token in
             var address = String(token)
             if token.first == "@" {
                 guard let found = people.first(where: { $0.handle == token.dropFirst().lowercased() }) else {
