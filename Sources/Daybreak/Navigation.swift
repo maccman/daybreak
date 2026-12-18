@@ -66,6 +66,16 @@ struct ListRequest: Equatable {
         self.newest = newest || route.page != .inbox || scope == .all
     }
 
+    // Local edits preserve dates and links. Rebuild if membership or a sort key could have changed.
+    func canReplace(_ old: Item, with item: Item, focus: InboxFocus) -> Bool {
+        guard old.bucket == item.bucket, old.wake == item.wake,
+            filters.matches(old) == filters.matches(item), includes(old) == includes(item)
+        else { return false }
+        guard scope == .priority else { return true }
+        return old.pinned == item.pinned && old.priorityRank(at: now) == item.priorityRank(at: now)
+            && focus.assess(old, at: now) == focus.assess(item, at: now)
+    }
+
     func includes(_ item: Item) -> Bool {
         if item.historyOnly == true && page != .search && page != .workspace { return false }
         return switch page {

@@ -6,17 +6,34 @@ import SwiftUI
 @MainActor @Observable final class Model {
     var db: Inbox {
         didSet {
+            let previous = dbGeneration
             dbGeneration &+= 1
-            cachedMatches.removeAll()
-            cachedList = nil
-            cachedOverview = nil
+            if let edit = localEdit {
+                localEdit = nil
+                refresh(edit.old, at: edit.position, previous: previous)
+            } else {
+                cachedMatches.removeAll()
+                cachedList = nil
+                cachedOverview = nil
+                literalEdits = .init(since: dbGeneration)
+                scheduleIndex()
+            }
             invalidateGmailSearch()
             messageHooks.checkAccess(in: self)
             scheduleSave()
-            scheduleIndex()
         }
     }
+    #if INBOX_BENCHMARK
+        @ObservationIgnored var conversationBuilds = 0
+        @ObservationIgnored var listBuilds = 0
+        @ObservationIgnored var overviewBuilds = 0
+        @ObservationIgnored var indexSchedules = 0
+    #endif
+    // Requests and MCP cursors still see every write, even when their backing indexes can be reused.
     private(set) var dbGeneration = 0
+    @ObservationIgnored private var localEdit: (old: Item, position: Int)?
+    @ObservationIgnored var literalEdits = InboxSearch.Edits(since: 0)
+    @ObservationIgnored var semanticGeneration = 0
     let finder = InboxSearch()
     let searchFile: ModelFile
     var semantic: SemanticSearch?
@@ -240,7 +257,22 @@ import SwiftUI
     @ObservationIgnored private var positionsGeneration: Int?
     @ObservationIgnored private var cachedIndex: (generation: Int, value: ConversationIndex)?
     @ObservationIgnored private var cachedOverview: (generation: Int, clock: Date, value: InboxOverview)?
-    @ObservationIgnored private var cachedList: (generation: Int, key: ListRequest, items: [Item])?
+    @ObservationIgnored private var cachedList: CachedList?
+
+    private struct CachedList {
+        var generation: Int
+        let key: ListRequest
+        var items: [Item]
+        // Consecutive keystrokes update the same slot, including a miss in a filtered list.
+        var lastEdit: (id: String, row: Int?)?
+
+        mutating func replace(_ item: Item) {
+            if lastEdit?.id != item.id {
+                lastEdit = (item.id, items.indices.first { items[$0].id == item.id })
+            }
+            if let row = lastEdit?.row { items[row] = item }
+        }
+    }
 
     init(
         folder: URL = LocalPaths.support,
@@ -361,7 +393,51 @@ import SwiftUI
 
     func edit(_ id: String, _ change: (inout Item) -> Void) {
         guard let i = position(id) else { return }
-        change(&db.items[i])
+        let old = db.items[i]
+        var item = old
+        change(&item)
+        // Only this single-slot write can guarantee the order, directory and sample policy are unchanged.
+        // Revalidate all link and semantic inputs, including same-revision envelope updates.
+        if old.id == item.id, old.source == item.source, old.sample == item.sample,
+            old.mailAccount == item.mailAccount, old.title == item.title, old.posts == item.posts
+        {
+            localEdit = (old, i)
+        }
+        db.items[i] = item
+    }
+
+    private func refresh(_ old: Item, at position: Int, previous: Int) {
+        let item = db.items[position]
+        if positionsGeneration == previous { positionsGeneration = dbGeneration }
+        if cachedFocus?.generation == previous { cachedFocus?.generation = dbGeneration }
+        // Never promote an index left behind by a bulk change (e.g. disconnect followed by an edit).
+        guard cachedIndex?.generation == previous else {
+            literalEdits = .init(since: dbGeneration)
+            return
+        }
+        cachedIndex?.value.refreshDiscussion(item)
+        cachedIndex?.generation = dbGeneration
+        let parent = cachedIndex?.value.parent[item.id]
+        cachedMatches[item.id] = nil
+        if let parent { cachedMatches[parent] = nil }
+        literalEdits.positions.insert(parent.flatMap(self.position) ?? position)
+        guard parent == nil, !item.sample || db.preferences.showSample else {
+            cachedList?.generation = dbGeneration
+            cachedOverview?.generation = dbGeneration
+            return
+        }
+        if let now = cachedOverview?.clock {
+            cachedOverview?.value.replace(old, with: item, focus: inboxFocus, now: now)
+            cachedOverview?.generation = dbGeneration
+        }
+        if let key = cachedList?.key {
+            guard key.canReplace(old, with: item, focus: inboxFocus) else {
+                cachedList = nil
+                return
+            }
+            cachedList?.replace(item)
+            cachedList?.generation = dbGeneration
+        }
     }
 
     var item: Item? { route.thread.flatMap(lookup) }
@@ -375,6 +451,9 @@ import SwiftUI
 
     var conversations: ConversationIndex {
         if let cachedIndex, cachedIndex.generation == dbGeneration { return cachedIndex.value }
+        #if INBOX_BENCHMARK
+            conversationBuilds += 1
+        #endif
         let index = ConversationIndex(items: db.items, team: db.team, reusing: cachedIndex?.value)
         cachedIndex = (dbGeneration, index)
         return index
@@ -392,6 +471,9 @@ import SwiftUI
         if let cachedOverview, cachedOverview.generation == dbGeneration, cachedOverview.clock == clock {
             return cachedOverview.value
         }
+        #if INBOX_BENCHMARK
+            overviewBuilds += 1
+        #endif
         let value = InboxOverview(inbox: db, index: conversations, now: clock)
         cachedOverview = (dbGeneration, clock, value)
         return value
@@ -433,11 +515,14 @@ import SwiftUI
     private var listing: [Item] {
         let key = ListRequest(route, newest: newest, scope: inboxScope, now: clock)
         if let cachedList, cachedList.generation == dbGeneration, cachedList.key == key { return cachedList.items }
+        #if INBOX_BENCHMARK
+            listBuilds += 1
+        #endif
         let items = db.filtered(
             bucket: key.page.bucket, filters: key.filters,
             newest: key.newest, index: conversations, priorityAt: key.scope == .priority ? clock : nil,
             including: { key.includes($0) })
-        cachedList = (dbGeneration, key, items)
+        cachedList = CachedList(generation: dbGeneration, key: key, items: items)
         return items
     }
 

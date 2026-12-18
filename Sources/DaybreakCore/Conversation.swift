@@ -36,9 +36,11 @@ package struct ReplyCopies: Equatable {
 }
 
 extension Envelope {
-    static func reference(_ messageID: String) -> String? {
-        guard MailDraft.validID(messageID) else { return nil }
-        return Data(messageID.utf8).sha256Hex
+    static func reference(_ messageID: String, matching tags: Set<String>? = nil) -> String? {
+        guard messageID.utf8.count < 900 else { return nil }
+        let hash = Data(messageID.utf8).sha256Hex
+        guard tags?.contains(hash) != false, MailDraft.validID(messageID) else { return nil }
+        return hash
     }
     var participants: Set<String> {
         Set([from] + to + cc)
@@ -116,6 +118,14 @@ package struct ConversationIndex {
     package private(set) var parent = [String: String]()
     private var latestPost = [String: Post]()
 
+    /// Update local fields only after the caller verified that posts, owners and links are unchanged.
+    package mutating func refreshDiscussion(_ item: Item) {
+        guard let root = parent[item.id],
+            let i = discussions[root]?.firstIndex(where: { $0.id == item.id })
+        else { return }
+        discussions[root]?[i] = item
+    }
+
     func latestDate(in item: Item) -> Date {
         max(item.date, latestPost[item.id]?.date ?? .distantPast)
     }
@@ -154,13 +164,15 @@ package struct ConversationIndex {
     }
 
     private mutating func link(_ tagged: [Item]) {
+        // Only validate and retain candidate owners for references actually present in team mail.
+        let references = Set(tagged.flatMap { $0.posts.compactMap { $0.mail?.teamReference } })
         var owner = [String: Set<String>]()
         for item in transport where !item.tagged {
             let account = item.account
             let internalAddresses = teamAddresses.union([account])
             for post in item.posts {
-                guard let mail = post.mail, !mail.participants.isSubset(of: internalAddresses),
-                    let hash = Envelope.reference(mail.messageID)
+                guard let mail = post.mail, let hash = Envelope.reference(mail.messageID, matching: references),
+                    !mail.participants.isSubset(of: internalAddresses)
                 else { continue }
                 owner[account + hash, default: []].insert(item.id)
             }

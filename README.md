@@ -62,7 +62,7 @@ Try **shipping status** in the sample inbox with **⌘F** or **⌘K**. Daybreak 
 
 To find older mail, press **⌘K** with **All** selected or **⌘F** and type a sender’s address or a phrase. Typing searches this Mac. In **⌘F**, select an excerpt to jump to that message. Use **⌘G** and **⇧⌘G** to move between matching messages in the conversation. **J** and **K** move between conversations. Choose **Search Gmail** (⇧⌘F) to send the query to the indicated Gmail accounts. Open a result to keep that conversation in local search. To import another 30 days, use **Load Earlier Mail** in ⌘F. [How Gmail search works](docs/CONNECTIONS.md#gmail-search)
 
-In **To** and **Cc**, Daybreak suggests people you’ve emailed from the selected account. It ranks them by how often and how recently you wrote to them, using sent mail already on this Mac. Google Contacts supplies additional names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
+In **To** and **Cc**, Daybreak ranks people you’ve emailed from the selected account by how often and how recently you wrote to them. Type a name or address to find people who’ve emailed you, too. **New Message** also searches mail synced from your other Gmail accounts and shows which account each match came from. Choosing a recipient leaves **From** unchanged. Google Contacts supplies additional names, photos and address suggestions. Allow read-only **Other contacts** access for photos of people you’ve emailed but haven’t saved. If you’re already connected, choose **Gmail → Manage → Reconnect** to grant the new permission.
 
 Set a custom photo in **People**. Official releases ask macOS for permission to match Apple Contacts photos once you have a connected account. Daybreak respects earlier opt-outs. Local and Preview builds skip Apple Contacts. Daybreak automatically checks for [BIMI brand logos](docs/CONNECTIONS.md#conversation-photos) when a Gmail sender has no photo. The [Google setup guide](docs/GOOGLE.md) covers desktop clients for developers.
 
@@ -164,6 +164,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⌘Return | Send email or simulate a sample reply |
 | ⇧⌘Return | Send & Archive in Daybreak. Undo during the countdown cancels both actions. |
 | ↑ ↓ or K J | Move through the current list |
+| Hold ⌥ Option | Show Gmail accounts in place of dates in a combined inbox or search |
 | O or Return / Esc | Open / leave a thread or field, or clear list filters |
 | ⌘[ / ⌘] | Back / forward |
 | ⌘K / Tab | Open Quick Lookup / show actions for a conversation |
