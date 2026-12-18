@@ -473,8 +473,10 @@ extension Service {
         return (email, MailDraft.displayName(owner?.name, for: email))
     }
 
-    package func deliver(_ draft: MailDraft, senderName: String?) async throws -> (id: String, thread: String) {
-        var body = ["raw": try draft.raw(senderName: senderName)]
+    package func deliver(_ draft: MailDraft, senderName: String?, toNames: [String: String] = [:]) async throws
+        -> (id: String, thread: String)
+    {
+        var body = ["raw": try draft.raw(senderName: senderName, toNames: toNames)]
         if let thread = draft.thread { body["threadId"] = thread }
         let response = try await request(Self.google + "/messages/send", body: body)
         return (try response.required("id"), try response.required("threadId"))

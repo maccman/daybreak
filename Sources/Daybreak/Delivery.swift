@@ -6,6 +6,7 @@ import SwiftUI
 struct OutgoingMessage {
     let message: MailDraft
     let post: Post
+    let toNames: [String: String]
     let threadID: String?
     let archive: Bool
     let nextDraftID = UUID()
@@ -20,8 +21,15 @@ struct OutgoingMessage {
         return item.id == threadID
     }
 
-    var recipients: String {
-        var addresses = message.to
+    var recipientTitle: String {
+        let names = post.mail?.to.map { toNames[$0] ?? $0 }.joined(separator: ", ")
+        return includingCopies(names ?? message.to)
+    }
+
+    var recipients: String { includingCopies(message.to) }
+
+    private func includingCopies(_ to: String) -> String {
+        var addresses = to
         if !message.cc.isEmpty { addresses += " · Cc " + message.cc }
         if !message.bcc.isEmpty { addresses += " · Bcc " + message.bcc.joined(separator: ", ") }
         return addresses
@@ -243,9 +251,17 @@ extension Model {
         let sample = draft.intent.flatMap { lookup($0.root) }?.sample == true
         let message = sample ? draft : try prepare(draft)
         try checkDelivery(message)
-        _ = try message.raw()
+        let post = try message.outgoingPost()
+        let threadID = db.threadID(for: message)
+        let thread = threadID.flatMap(lookup)
+        // Freeze display names at Send, before the Undo countdown or a contact refresh.
+        var toNames = [String: String]()
+        for email in post.mail?.to ?? [] {
+            toNames[email] = toName(for: email, account: message.from, thread: thread)
+        }
+        _ = try message.raw(toNames: toNames)
         let outgoing = OutgoingMessage(
-            message: message, post: try message.outgoingPost(), threadID: db.threadID(for: message), archive: archive,
+            message: message, post: post, toNames: toNames, threadID: threadID, archive: archive,
             replyRecipients: message.intent.flatMap { intent in
                 lookup(intent.root).flatMap { db.conversation(for: $0).displayedRecipients(for: intent.audience) }
             })
@@ -344,7 +360,7 @@ extension Model {
         try writer.save(updated)
         db = updated
         do {
-            let sent = try await service.deliver(frozen, senderName: senderName)
+            let sent = try await service.deliver(frozen, senderName: senderName, toNames: outgoing.toNames)
             frozen.accepted = sent.id
             if db.drafts.contains(where: { $0.id == message.id }) { db.keep(frozen) }
             save()

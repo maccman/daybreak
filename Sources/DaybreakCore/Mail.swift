@@ -65,8 +65,11 @@ package enum Address {
         }
     }
 
-    static func contactName(_ raw: String, for email: String) -> String? {
-        let name = raw.trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"")).trimmed
+    package static func contactName(_ raw: String, for email: String) -> String? {
+        var name = raw.trimmed
+        if name.count >= 2, name.first == "\"", name.last == "\"" {
+            name = String(name.dropFirst().dropLast()).trimmed
+        }
         guard name.count <= 120, !name.contains("@"), !name.contains("=?"),
             !name.unicodeScalars.contains(where: { $0.properties.isBidiControl })
         else { return nil }
@@ -384,17 +387,22 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         return name.isEmpty || name.lowercased() == address ? nil : name
     }
 
-    private func fromHeader(_ senderName: String?) -> String {
-        guard let name = Self.displayName(senderName, for: from) else { return from }
+    private static func mailboxHeader(_ address: String, name: String?) -> String {
+        guard let name = displayName(name, for: address) else { return address }
         // Keep ordinary names readable. Encoded words protect punctuation and fold long names safely.
         let simple = name.utf8.count <= 60 && name.matches(#"^[a-zA-Z0-9 -]+$"#)
-        return "\(simple ? name : Self.encoded(name)) <\(from)>"
+        return "\(simple ? name : encoded(name)) <\(address)>"
     }
 
-    package func raw(senderName: String? = nil) throws -> String {
+    package func raw(senderName: String? = nil, toNames: [String: String] = [:]) throws -> String {
         guard try prepared(people: [], account: from) == self else { throw Problem("Review the updated draft.") }
         func wrap(_ field: String) -> String { field.replacingOccurrences(of: ", ", with: ",\r\n ") }
-        var headers = ["From: \(fromHeader(senderName))", "To: \(wrap(to))"]
+        // Only decorate the prepared addresses, in their reviewed order. Never parse names as recipients.
+        let recipients = to.components(separatedBy: ", ").map { email in
+            let name = toNames[email].flatMap { Address.contactName($0, for: email) }
+            return Self.mailboxHeader(email, name: name)
+        }.joined(separator: ",\r\n ")
+        var headers = ["From: \(Self.mailboxHeader(from, name: senderName))", "To: \(recipients)"]
         if !cc.isEmpty { headers.append("Cc: \(wrap(cc))") }
         if !bcc.isEmpty { headers.append("Bcc: " + wrap(bcc.joined(separator: ", "))) }
         headers += [

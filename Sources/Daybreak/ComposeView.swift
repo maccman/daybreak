@@ -521,6 +521,19 @@ struct ComposeView: View {
         } catch { warning = error.localizedDescription }
     }
 
+    private func addressPreview(_ text: String, field: Field) -> String? {
+        guard let addresses = try? Address.resolve(text, people: m.db.people) else { return nil }
+        let thread = m.db.threadID(for: draft).flatMap(m.lookup)
+        let labels = addresses.map { email in
+            guard field == .to, let name = m.toName(for: email, account: draft.from, thread: thread) else {
+                return email
+            }
+            return "\(name) <\(email)>"
+        }
+        guard labels != addresses || text.contains(/(?:^|[,;\s])@/) else { return nil }
+        return labels.joined(separator: ", ")
+    }
+
     private func addressRow(_ title: String, text: Binding<String>, field: Field) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -541,11 +554,10 @@ struct ComposeView: View {
                     Image(systemName: "person.crop.circle.badge.plus")
                 }.fixedSize()
             }.frame(height: 38)
-            if text.wrappedValue.contains(/(?:^|[,;\s])@/),
-                let emails = try? Address.resolve(text.wrappedValue, people: m.db.people).joined(separator: ", ")
-            {
+            if let emails = addressPreview(text.wrappedValue, field: field) {
                 Text(verbatim: emails).font(.callout).foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.middle).padding(.leading, 64).help(emails)
+                    .lineLimit(1).truncationMode(.middle).padding(.leading, 64)
+                    .padding(.bottom, 8).help(emails)
             }
             if focus == field, let last = text.wrappedValue.last, !last.isWhitespace, last != ",", last != ";" {
                 let search = RecipientSearch(

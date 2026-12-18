@@ -30,6 +30,7 @@ private func unexpectedService() async throws -> Service {
         let first = try #require(model.pendingSend)
         #expect(model.outgoing(in: Samples.support()) == nil)
         #expect(first.message.to == "maya@studio.example" && first.message.cc == "finance@studio.example")
+        #expect(first.outgoing.toNames == ["maya@studio.example": "Maya Chen"])
         #expect(first.message.record.asks.first?.owner == first.message.to)
         #expect(try model.store.load().drafts == [draft])
         #expect(throws: Problem.self) { try model.queueSend(draft, service: unexpectedService) }
@@ -176,6 +177,7 @@ func syncCanReplaceThePreviewBeforeTheSendRequestReturns(archive: Bool) async th
                 })
         }
         let pending = try #require(model.pendingSend)
+        #expect(pending.outgoing.toNames == ["anna@pine.example": "Anna Park"])
         await pending.job.value
         #expect(model.error == nil && model.posting == nil && model.db.drafts.isEmpty)
         #expect(model.lookup(item.id)?.posts == sent.posts)

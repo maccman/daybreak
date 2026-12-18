@@ -175,7 +175,9 @@ package struct Service: Sendable {
             var draft = try Self.mail(to: to, id: id, subject: subject, text: text)
             draft.thread = thread
             let sender = try await mailSender(account: item.mailAccount)
-            _ = try await deliver(draft.prepared(people: [], account: sender.email), senderName: sender.name)
+            let names = item.authenticatedName(for: draft.to).map { [draft.to: $0] } ?? [:]
+            _ = try await deliver(
+                draft.prepared(people: [], account: sender.email), senderName: sender.name, toNames: names)
         case (.github, .github(let repo, let number)):
             guard Self.validRepo(repo), number > 0 else { throw Problem("Invalid issue.") }
             let result = try await request(
