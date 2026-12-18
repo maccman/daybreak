@@ -14,13 +14,15 @@ Conversations open at the bottom with the latest message above the composer. Scr
 
 Each email starts with the sender, recipients and time. Daybreak highlights changes to the audience. Click the recipient names to check the full addresses and access private tracking. Teammates’ chat messages appear on the left and yours appear on the right. Consecutive messages from the same person can share a name and avatar when the audience stays the same. Hover over the reply arrow beside the timestamp to see the recipient’s name.
 
+After a group exchange, a colleague on your work domain may reply or forward a note just to you. Daybreak highlights that email in green and labels it **Direct to you** when Gmail authenticates the sender and your mailbox is the only visible recipient. Click the label to check the addresses. Normal email reply rules still apply. Only approved teammates can participate in a locked **Team only** discussion.
+
 Daybreak shortens long links next to descriptive text to show the destination domain. Hover over a link to see its full address or right-click and choose **Copy Link**. Search still finds text inside the full address. To copy the original email with all its links, right-click the message and choose **Copy Full Message**.
 
 Use **earlier messages** to expand long threads. Click **Show forwarded message** below the sender’s note to read the full forward in place, even when the original email is in another thread. To see a signature or quoted reply, click the **•••** beneath a message. Close the original to return to the same spot.
 
 The sidebar shows a snippet of the latest message, including team posts and your own replies. To hide snippets, turn off **Show Previews** in the **View** menu.
 
-When you open a conversation, Apple Intelligence can summarize the latest external email on this Mac. It uses excerpts from up to nine earlier external messages for context. The **External email summary** appears above the messages in the reader. Check the original messages before acting. Summaries never become part of a reply.
+When you open a conversation, Apple Intelligence can summarize the latest email on this Mac. It uses excerpts from up to nine earlier emails for context and skips team discussions. The heading reads **Email summary** in conversations with a **Direct to you** note and **External email summary** otherwise. Check the original messages before acting. Summaries never become part of a reply.
 
 Daybreak skips short standalone messages of 60 characters or fewer. Turn off **Summarize messages automatically** in **Settings → General** to return to manual summaries in email conversations with six or more messages.
 

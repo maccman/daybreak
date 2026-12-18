@@ -1,12 +1,28 @@
 import DaybreakCore
 import SwiftUI
 
+private let teamInk = Color.paired(0x136948, 0x75dbb3)
+
+extension View {
+    fileprivate func discussionCard(_ enabled: Bool = true) -> some View {
+        padding(enabled ? 14 : 0)
+            .background {
+                if enabled {
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(teamInk.opacity(0.065))
+                        .strokeBorder(teamInk.opacity(0.18))
+                }
+            }
+    }
+}
+
 struct EmailMessage: View {
     let m: Model
     let item: Item
     let post: Post
     let canReply: Bool
     let changedAudience: Bool
+    let directWorkNote: Bool
     let forward: ForwardDisclosure?
     let mentions: Set<String>
     var outgoingStatus: OutgoingStatus?
@@ -96,22 +112,28 @@ struct EmailMessage: View {
                     }
                 }
             }
-        }
+        }.discussionCard(directWorkNote)
     }
 
     private func audience(_ mail: Envelope) -> some View {
-        let label = recipients(mail)
+        let label = directWorkNote ? "Direct to you" : recipients(mail)
+        let color = changedAudience ? Color.letterBlue : Color.secondary
+        let weight: Font.Weight = changedAudience ? .medium : .regular
         return Button {
             details.toggle()
         } label: {
             HStack(spacing: 4) {
-                if changedAudience { Image(systemName: "person.2") }
+                if directWorkNote {
+                    Image(systemName: "person.fill")
+                } else if changedAudience {
+                    Image(systemName: "person.2")
+                }
                 Text(label).lineLimit(1).truncationMode(.tail)
                 Image(systemName: details ? "chevron.up" : "chevron.down")
                     .font(.system(size: 9, weight: .medium))
             }
-            .font(.callout.weight(changedAudience ? .medium : .regular))
-            .foregroundStyle(changedAudience ? Color.letterBlue : Color.secondary)
+            .font(.callout.weight(directWorkNote ? .semibold : weight))
+            .foregroundStyle(directWorkNote ? teamInk : color)
             .frame(minHeight: 24).contentShape(.rect)
         }.buttonStyle(.plain)
             .help(
@@ -143,7 +165,6 @@ struct TeamMessage: View {
     let status: OutgoingStatus?
     let reply: () -> Void
 
-    private let ink = Color.paired(0x136948, 0x75dbb3)
     private var audience: String {
         guard let mail = post.mail else { return "" }
         let participants = Set(mail.to + mail.cc + [mail.from]).subtracting([c.account])
@@ -161,7 +182,7 @@ struct TeamMessage: View {
                 Spacer()
                 Button("Reply to team", systemImage: "arrowshape.turn.up.left", action: reply)
                     .buttonStyle(.plain).labelStyle(.iconOnly).help("Reply to team")
-            }.font(.callout).foregroundStyle(ink)
+            }.font(.callout).foregroundStyle(teamInk)
             HStack(alignment: .top, spacing: 10) {
                 ContactAvatar(name: name, email: post.mail?.from, agent: c.contact(post)?.kind == .agent, size: 30)
                 VStack(alignment: .leading, spacing: 3) {
@@ -176,8 +197,7 @@ struct TeamMessage: View {
                     }
                 }
             }
-        }.padding(14).background(ink.opacity(0.065), in: .rect(cornerRadius: 16))
-            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(ink.opacity(0.18)) }
+        }.discussionCard()
     }
 }
 
