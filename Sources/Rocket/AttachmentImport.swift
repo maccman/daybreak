@@ -65,11 +65,7 @@ enum AttachmentSource {
             return [try await Self.pastedImage(bytes, type: type)]
         case .received(let file):
             try MailFile.checkSize(file.part.size, remaining: remaining, name: file.name)
-            let data = try await store.bytes(for: file)
-            guard file.part.size <= 0 || data.count == file.part.size else {
-                throw Problem("Couldn’t download all of “\(file.name)”. Try forwarding again.")
-            }
-            return [MailFile(name: file.name, data: data)]
+            return [MailFile(name: file.name, data: try await store.bytes(for: file))]
         case .drop(let provider):
             return [try await Self.dropped(provider, remaining: remaining)]
         }

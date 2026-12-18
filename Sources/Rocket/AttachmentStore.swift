@@ -24,11 +24,19 @@ struct MailAttachment: Identifiable, Sendable {
     var photo: Bool { type.conforms(to: .image) && !type.conforms(to: .svg) }
     var automatic: Bool { (photo || type == .pdf) && (1...8_000_000).contains(part.size) && part.decoration != true }
     var size: String { ByteCountFormatter.string(fromByteCount: Int64(part.size), countStyle: .file) }
+
+    func checked(_ data: Data) throws -> Data {
+        guard part.size == 0 || data.count == part.size else {
+            throw Problem("Couldn’t download all of “\(name)”. Try again.")
+        }
+        return data
+    }
 }
 
 /// Private, session-only LRU. A thumbnail, a preview and a drag share one download.
 @MainActor final class AttachmentStore {
     typealias Loader = @Sendable (MailAttachment) async throws -> Data
+    static let defaultLimit = 100_000_000
     private let limit: Int
     private let load: Loader
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("Rocket-" + UUID().uuidString)
@@ -37,8 +45,8 @@ struct MailAttachment: Identifiable, Sendable {
     private var generations = [String: UUID]()
     private var thumbnails = 0
 
-    convenience init(access: AccountAccess) {
-        self.init { attachment in
+    convenience init(access: AccountAccess, limit: Int = AttachmentStore.defaultLimit) {
+        self.init(limit: limit) { attachment in
             if let bytes = attachment.part.bytes { return bytes }
             guard let connection = attachment.connection else { throw Problem("Account disconnected.") }
             let api = try await access.service(for: connection)
@@ -46,7 +54,7 @@ struct MailAttachment: Identifiable, Sendable {
         }
     }
 
-    init(limit: Int = 100_000_000, load: @escaping Loader) {
+    init(limit: Int = AttachmentStore.defaultLimit, load: @escaping Loader) {
         self.limit = limit
         self.load = load
     }
@@ -100,7 +108,7 @@ struct MailAttachment: Identifiable, Sendable {
         if automatic { thumbnails += 1 }
         let folder = root.appendingPathComponent(UUID().uuidString)
         let task = Task {
-            let bytes = try await load(file)
+            let bytes = try await file.checked(load(file))
             try Task.checkCancellation()
             guard bytes.count <= limit else { throw Problem("This file is too large to preview.") }
             let url = folder.appendingPathComponent(file.name)
@@ -157,7 +165,7 @@ struct MailAttachment: Identifiable, Sendable {
     }
 
     func bytes(for file: MailAttachment) async throws -> Data {
-        if let bytes = file.part.bytes { return bytes }
+        if let bytes = file.part.bytes { return try file.checked(bytes) }
         let version = generation(for: file.account)
         let data: Data
         if file.part.size > limit {
@@ -167,7 +175,7 @@ struct MailAttachment: Identifiable, Sendable {
             data = try await Self.read(url)
         }
         guard version == generations[file.account] else { throw CancellationError() }
-        return data
+        return try file.checked(data)
     }
 
     func save(_ file: MailAttachment, to destination: URL) async throws {

@@ -57,6 +57,21 @@ private actor Downloads {
     await #expect(throws: CancellationError.self) { try await task.value }
 }
 
+@Test @MainActor func incompleteDownloadsNeverReachQuickLookOrSavedCopies() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    let store = AttachmentStore(limit: 5) { _ in Data([1]) }
+    defer {
+        store.clear()
+        try? FileManager.default.removeItem(at: root)
+    }
+    let truncated = file("small")
+    await #expect(throws: Problem.self) { try await store.url(for: truncated) }
+    await #expect(throws: Problem.self) { try await store.saveAll([truncated], to: root) }
+    await #expect(throws: Problem.self) { try await store.saveAll([file("large", size: 10)], to: root) }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+}
+
 @Test @MainActor func bulkSaveNeverOverwritesExistingDownloadsOrSameNamedParts() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
