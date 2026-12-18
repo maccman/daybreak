@@ -90,13 +90,7 @@ struct InlineComposer: View {
                 writing = .team
             }
             editor.cleanup.issue
-            if m.jobs[item.id] != nil {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text("Preparing reply…").foregroundStyle(.secondary)
-                    Button("Stop") { m.jobs[item.id]?.cancel() }.buttonStyle(.link)
-                }
-            } else if let proposal = reply.proposal {
+            if let proposal = reply.proposal {
                 HStack {
                     Label("Suggested reply · \(proposal.author)", systemImage: "sparkles")
                     Spacer()

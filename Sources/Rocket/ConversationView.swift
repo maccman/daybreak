@@ -12,7 +12,6 @@ struct ConversationView: View {
     let item: Item
     @State private var replyTarget: Audience?
     @State private var document = false
-    @State private var reviewingAgent = false
     @State private var expanded = false
     @State private var history: ReaderHistory?
     @State private var showingEarlier = false
@@ -43,13 +42,6 @@ struct ConversationView: View {
                         if item.inInbox {
                             Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) }
                         }
-                        if m.jobs[item.id] != nil {
-                            Button("Stop drafting") { m.jobs[item.id]?.cancel() }
-                        } else if conversation.replyContext != nil, m.db.replyDraft(for: item) == nil,
-                            conversation.suggestion == nil
-                        {
-                            Button("Suggest Reply with \(m.db.preferences.agent.rawValue)…") { reviewingAgent = true }
-                        }
                         Button(item.document == nil ? "New Workspace Document…" : "Edit Workspace Document…") {
                             document = true
                         }
@@ -79,16 +71,6 @@ struct ConversationView: View {
                         .accessibilityLabel("More actions")
 
                 }
-            }
-            .confirmationDialog(
-                "Suggest a reply with \(m.db.preferences.agent.rawValue)?", isPresented: $reviewingAgent,
-                titleVisibility: .visible
-            ) {
-                Button("Suggest Reply") { m.suggestReply(in: conversation) }
-            } message: {
-                Text(
-                    "The agent receives the subject, messages visible to this customer and your writing preferences. If style matching is on, it also receives up to three recent replies to this person from this account. Team discussions and private notes stay out. You review the reply before sending."
-                )
             }
             .sheet(isPresented: $document) { DocumentEditor(m: m, item: item) }
     }

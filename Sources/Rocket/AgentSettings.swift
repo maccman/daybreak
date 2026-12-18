@@ -27,14 +27,16 @@ struct AgentSettings: View {
                 Picker("Default assistant", selection: $m.db.preferences.agent) {
                     ForEach(Source.agents) { src in Text(src.rawValue).tag(src) }
                 }
-                .help("Used for manual replies and new agent conversations.")
+                .help(
+                    "Used for writing tools and new agent conversations. Choose an agent for new mail in Mailbox access."
+                )
                 TextField(
                     "Writing instructions", text: $m.db.preferences.voice,
                     prompt: Text("Keep replies brief and skip the sign-off"), axis: .vertical
                 )
                 .labelsHidden().lineLimit(2...5).textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.leading).padding(.vertical, 3)
-                .help("These instructions apply to manual replies and agents on new mail.")
+                .help("These instructions apply to writing tools and automatic reply suggestions.")
                 Toggle(isOn: $m.db.preferences.learnVoice) {
                     Text("Match my writing style")
                     Text("Share up to three recent replies to the same person with your provider.")
