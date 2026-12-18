@@ -24,7 +24,7 @@ private func parsedMail(_ body: String, html: Bool = false, files: [[String: Any
     db.preferences.selectTriage(.api)
     db.preferences.triageSources = [.gmail]
     db.merge([item])
-    #expect(db.items[0].bucket == .seeing)
+    #expect(db.items[0].bucket == .inbox)
     let input = try #require(db.candidate(db.items[0]))
     #expect(input.evidence.message == "All set.")
 }

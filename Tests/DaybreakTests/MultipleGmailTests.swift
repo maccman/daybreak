@@ -445,7 +445,7 @@ private final class FakeGmail: Sendable {
         await model.runSearch()
         #expect(Set(model.rows.compactMap(\.mailAccount)) == Set([home, work]))
         model.closeSearch()
-        model.showMailboxPage(.followUps)
+        model.showMailboxPage(.updates)
         #expect(model.route.filters.mailAccount == work)
         model.showMailboxPage(.inbox)
         #expect(model.route.filters.mailAccount == work && model.inboxScope == .priority)
@@ -610,11 +610,9 @@ private final class FakeGmail: Sendable {
     }
     m.db.preferences.selectTriage(.api)
     m.db.preferences.triageSources = [.gmail, .local]
-    m.db.preferences.reviewSentMail = true
     try await m.connect(.gmail, credential: Credential(token: home))
     try await waitForSync(m)
     #expect(m.db.preferences.triageSources == [.local])
-    #expect(!m.db.preferences.reviewSentMail)
     m.db.preferences.triageSources = [.gmail, .local]
     try await m.connect(.gmail, credential: Credential(token: work))
     try await waitForSync(m)

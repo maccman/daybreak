@@ -391,22 +391,6 @@ import SwiftUI
         return max(0, listing.rows.count - priorityPageSize)
     }
 
-    // The detail list can include multiple assigned requests per thread.
-    // Keep the sidebar and keyboard order identical, with one stop per thread.
-    var followUpEntries: [FollowUp] {
-        let query = route.followUpQuery.trimmed
-        let entries = overview.followUps.filter { entry in
-            guard (entry.section == .history) == route.history,
-                let item = lookup(entry.itemID), route.filters.matches(item)
-            else { return false }
-            guard !query.isEmpty else { return true }
-            return [entry.title, entry.detail, entry.person, item.title, item.sender, entry.request?.ask.owner ?? ""]
-                .contains { $0.localizedCaseInsensitiveContains(query) }
-        }
-        if route.history { return entries }
-        return entries.filter { $0.section == .yourTurn } + entries.filter { $0.section == .waiting }
-    }
-
     var priorityNotices: [String: [Item]] {
         guard inboxScope == .priority else { return [:] }
         return listing.related
@@ -429,10 +413,6 @@ import SwiftUI
             return gmail + local.filter { !seen.contains($0.id) }
         }
         if route.page == .people { return [] }
-        if route.page == .followUps {
-            var seen = Set<String>()
-            return followUpEntries.compactMap { seen.insert($0.itemID).inserted ? lookup($0.itemID) : nil }
-        }
         let result = listing
         guard inboxScope == .priority else { return result.rows }
         let limit = route.expandedPriority || route.filters != .init() ? result.rows.count : priorityPageSize

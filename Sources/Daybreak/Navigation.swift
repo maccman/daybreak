@@ -7,8 +7,6 @@ enum Page: String, Hashable {
     case people = "People"
     case later = "Later"
     case hidden = "Hidden"
-    case seeing = "Following"
-    case followUps = "Follow-ups"
     case newsletters = "Newsletters"
     case updates = "Updates"
     case promotions = "Promotions"
@@ -21,7 +19,6 @@ enum Page: String, Hashable {
         switch self {
         case .later: .later
         case .hidden: .hidden
-        case .seeing: .seeing
         case .archive: .closed
         default: nil
         }
@@ -39,8 +36,6 @@ struct Route: Equatable {
     var scope: InboxScope?
     var expandedPriority = false
     var expandedNotices = Set<String>()
-    var history = false
-    var followUpQuery = ""
     var thread: String?
     var query = ""
     var filters = InboxFilters()
@@ -80,7 +75,7 @@ struct ListRequest: Equatable {
         case .newsletters: item.mailKind == .newsletter
         case .updates: item.mailKind == .update
         case .promotions: item.mailKind == .promotion
-        case .people, .followUps: false
+        case .people: false
         default: true
         }
     }
@@ -248,25 +243,6 @@ extension Model {
             notice: current.pinned == true ? "Unpinned" : "Pinned to Priority")
     }
 
-    func setFollowUp(_ item: Item, to section: FollowUp.Section?) {
-        guard let current = lookup(item.id), current.revision == item.revision, current.canSetFollowUp,
-            section != .history, section != current.conversationFollowUp
-        else { return }
-        let undo = undoableEdit(current, fields: \.manualFollowUp, \.ignoredSuggestion) {
-            $0.manualFollowUp = section
-            $0.ignoredSuggestion = section == nil ? current.revision : nil
-        }
-        if section == nil, route.page == .followUps {
-            if route.thread == item.id { back() }
-            if selection == item.id { selection = nil }
-        }
-        notify(section.map { "Follow-ups · " + $0.rawValue } ?? "Removed from Follow-ups", undo: undo)
-    }
-
-    func dismissFollowUp(_ item: Item) {
-        setFollowUp(item, to: nil)
-    }
-
     func snooze(_ item: Item, until date: Date?, advance: Bool = false) {
         guard let date, date > .now else {
             notify("Choose a future time to snooze.")
@@ -305,9 +281,8 @@ extension Model {
             let remaining = rows
             selection = remaining.isEmpty ? nil : remaining[min(pos, remaining.count - 1)].id
         }
-        let restored = bucket == .seeing && (item.bucket.isFiltered || undo.route.page.isMailSection) && rule == nil
         let unsnoozed = item.bucket == .later && bucket == .needs
-        let destination = restored || unsnoozed ? "Inbox" : bucket.label
+        let destination = unsnoozed ? "Inbox" : bucket.label
         notify(until.map { "Snoozed until " + $0.formatted() } ?? "Moved to \(destination)", undo: undo)
     }
 }

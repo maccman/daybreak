@@ -150,8 +150,6 @@ struct Sidebar: View {
                     destination(.later, "clock")
                     destination(.hidden, "eye.slash")
                     Divider()
-                    destination(.followUps, "checklist")
-                    destination(.seeing, "eye")
                     destination(.newsletters, "newspaper")
                     destination(.updates, "bell")
                     destination(.promotions, "tag")
@@ -184,25 +182,10 @@ struct Sidebar: View {
             .disabled(m.route.page == page)
     }
 
-    // A thread may have requests in both sections. Show it once, at
-    // its first matching follow-up, in the same order as keyboard navigation.
-    private var followUpHeadings: [String: String] {
-        guard m.route.page == .followUps, !compact else { return [:] }
-        var seen = Set<String>()
-        var headings = [String: String]()
-        var last: FollowUp.Section?
-        for entry in m.followUpEntries where seen.insert(entry.itemID).inserted {
-            if last != entry.section { headings[entry.itemID] = entry.section.rawValue }
-            last = entry.section
-        }
-        return headings
-    }
-
     private var conversations: some View {
         let list = m.rows
         let notices = m.priorityNotices
         let localStart = m.gmailSearch.map { $0.rows(in: m).count }
-        let headings = followUpHeadings
         let index = m.conversations
         let selected = m.newMessage?.id.uuidString ?? m.gmailSearch?.openingID ?? m.route.thread ?? m.selection
         let target = m.readerSearch.flatMap { search in
@@ -227,8 +210,8 @@ struct Sidebar: View {
                         DraftRow(m: m, draft: draft, compact: compact).id(draft.id.uuidString)
                     }
                     ForEach(list.enumerated(), id: \.element.id) { offset, item in
-                        if let heading = headings[item.id] ?? (offset == localStart && !compact ? "On This Mac" : nil) {
-                            Text(heading).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                        if offset == localStart && !compact {
+                            Text("On This Mac").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.leading, 13).padding(.top, 10).padding(.bottom, 4)
                         }

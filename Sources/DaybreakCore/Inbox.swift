@@ -17,12 +17,19 @@ package enum Bucket: String, Codable, CaseIterable, Sendable {
     case needs = "Needs you"
     case active = "In progress"
     case closed = "Closed"
-    case seeing = "Worth seeing"
+    // Preserve the stored value for existing messages and rules.
+    case inbox = "Worth seeing"
     case promotions = "Promotions"
     case hidden = "Hidden"
     case later = "Later"
     package var isFiltered: Bool { self == .hidden || self == .promotions }
-    package var label: String { self == .seeing ? "Following" : (self == .closed ? "Archive" : rawValue) }
+    package var label: String {
+        switch self {
+        case .inbox: "Inbox"
+        case .closed: "Archive"
+        default: rawValue
+        }
+    }
 }
 
 package struct Post: Identifiable, Codable, Sendable, Equatable {
@@ -74,22 +81,17 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var reportAttention: ReportAttention?
     package var changesOnly: Bool?
     package var decision: InboxDecision?
-    var followUpRevision: String?
-    var sentReviewRevision: String?
-    package var manualFollowUp: FollowUp.Section?
-    package var ignoredSuggestion: String?
     package var mailAccount: String?
     package var mailSignals: MailSignals?
     var knownCorrespondent: Bool?
     // Set only for this exact Gmail history event or a confirmed send.
     var confirmedArrival: Bool?
-    // Imported mail needs an explicit choice, a star or a recent outstanding request.
+    // Treat imported mail separately from live arrivals when ranking Priority.
     package internal(set) var initialGmailImport: Bool?
     var outreachCheckedRevision: String?
     var mailRoute: MailRoute?
     // Older mail requested from Search should not count as a new inbox arrival.
     package var historyOnly: Bool?
-    package var privateAsks: [String: [Ask]]?
     package var replyProposal: ReplyProposal?
     package var tags: [String]?
     var agentUpdates: AgentUpdates?
@@ -106,9 +108,9 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
     package var document: String?
     package var notes: [Post] = []
     package var pinned: Bool?
-    // Like manualFollowUp, this belongs only to this revision. Never copy to a new reply.
+    // This belongs only to this revision. Never copy to a new reply.
     package var priorityOverride: Bool?
-    package var inInbox: Bool { historyOnly != true && [.needs, .active, .seeing].contains(bucket) }
+    package var inInbox: Bool { historyOnly != true && [.needs, .active, .inbox].contains(bucket) }
     package var isNotification: Bool { id.hasPrefix("report:") || id.hasPrefix("notification:") }
     package var sample: Bool { destination == .sample }
     package var searchText: String {
@@ -119,9 +121,6 @@ package struct Item: Identifiable, Codable, Sendable, Equatable {
         }
         if let conversationDrafts {
             for value in conversationDrafts.values.sorted() { text += " \(value)" }
-        }
-        if let privateAsks {
-            for line in privateAsks.values.flatMap({ $0.map(\.line) }).sorted() { text += " \(line)" }
         }
         for post in posts {
             text += " \(post.subject ?? "") "
@@ -252,16 +251,6 @@ package struct Preferences: Codable, Sendable {
     // Earlier builds only submitted Gmail after a keyword filter. With that
     // filter removed, require a fresh Gmail opt-in for each cloud provider.
     private var cloudGmailConsent: TriageEngine?
-    private var sentMailConsent: TriageEngine?
-
-    // Earlier Gmail permissions cover incoming messages only.
-    package var reviewSentMail: Bool {
-        get {
-            triage != .local && triageSources?.contains(.gmail) == true
-                && (triage.runsOnMac || sentMailConsent == triage)
-        }
-        set { sentMailConsent = newValue && triageSources?.contains(.gmail) == true ? triage : nil }
-    }
 
     private var selectedSources: Set<Source>? {
         switch triage {
@@ -283,7 +272,6 @@ package struct Preferences: Codable, Sendable {
     package var triageSources: Set<Source>? {
         get { needsGmailConsent ? selectedSources?.subtracting([.gmail]) : selectedSources }
         set {
-            if newValue?.contains(.gmail) != true { sentMailConsent = nil }
             cloudGmailConsent = !triage.runsOnMac && newValue?.contains(.gmail) == true ? triage : nil
             switch triage {
             case .geminiOAuth: geminiOAuthSources = newValue ?? []
@@ -310,7 +298,6 @@ package struct Preferences: Codable, Sendable {
     package mutating func selectTriage(_ engine: TriageEngine) {
         guard engine != triage else { return }
         cloudGmailConsent = nil
-        sentMailConsent = nil
         decisionEngine =
             [.onDevice, .appleIntelligence, .jev, .gemini, .geminiOAuth].contains(engine) ? .local : engine
         geminiOAuthSources = engine == .geminiOAuth ? [] : nil
@@ -433,7 +420,7 @@ package struct Inbox: Codable, Sendable {
                         items[i].historyOnly = nil
                         items[i].initialGmailImport = nil
                         onArrival(item.id)
-                        if old.decision == nil && old.mailSignals == nil && old.sentReviewRevision != old.revision {
+                        if old.decision == nil && old.mailSignals == nil {
                             changed.append(item.id)
                         }
                     }
@@ -518,7 +505,6 @@ extension Item {
     /// Run routing only on a new revision, after restoring local request links.
     fileprivate mutating func mergeLocalState(from old: Item, rules: [Rule], protectedMail: Bool) {
         linkedResponses = old.linkedResponses
-        privateAsks = old.privateAsks
         conversationDrafts = old.conversationDrafts
         draftRecipients = old.draftRecipients
         teamTo = old.teamTo
@@ -553,9 +539,9 @@ extension Item {
         self.bucket = bucket
         if bucket == .closed || bucket.isFiltered { self.pinned = nil }
         self.wake = until
-        if bucket != .needs && bucket != .seeing && bucket != .promotions { self.unread = false }
+        if bucket != .needs && bucket != .inbox && bucket != .promotions { self.unread = false }
         if bucket == .needs { self.priority = 3 }
-        if bucket == .seeing { self.priority = 1 }
+        if bucket == .inbox { self.priority = 1 }
         self.reason = until.map { "Snoozed until " + $0.formatted() } ?? Triage.moved
     }
 }

@@ -78,7 +78,7 @@ package struct CLITriage: Sendable {
             For signals.kind, \(MailKind.question)
             \(MailKind.allCases.map { "\($0.rawValue): \($0.instruction)" }.joined(separator: "\n"))
             Rate signals.kindConfidence and each probability below from 0 to 1. Ignore quoted text.
-            request: \(evidence.requestQuestion)
+            request: \(MailSignals.requestQuestion)
             response: Is this a substantive answer to an earlier request, beyond acknowledgement?
             automated: \(MailSignals.automationQuestion)
             important: \(MailSignals.importanceQuestion)

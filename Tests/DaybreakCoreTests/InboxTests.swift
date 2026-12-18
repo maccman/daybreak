@@ -29,18 +29,18 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     var inbox = Inbox()
     inbox.merge([mail("Could we get this before Friday?")])
     #expect(inbox.items.first?.priority == 2)
-    #expect(inbox.items.first?.bucket == .seeing)
+    #expect(inbox.items.first?.bucket == .inbox)
     inbox.merge([mail("Your weekly digest", "b")])
-    #expect(inbox.items.first?.bucket == .seeing)
+    #expect(inbox.items.first?.bucket == .inbox)
     inbox.merge([mail("For reference", "c")])
-    #expect(inbox.items.first?.bucket == .seeing)
+    #expect(inbox.items.first?.bucket == .inbox)
 }
 
 @Test func lastMatchingRuleWins() {
     var inbox = Inbox()
     inbox.rules = [
         Rule(.gmail, sender: "dana@example.com", bucket: .hidden), Rule(.gmail, phrase: "annual", bucket: .needs),
-        Rule(.github, phrase: "annual", bucket: .seeing),
+        Rule(.github, phrase: "annual", bucket: .inbox),
     ]
     inbox.merge([mail("Weekly digest")])
     #expect(inbox.items.first?.bucket == .needs)
@@ -98,7 +98,7 @@ private func mail(_ text: String, _ revision: String = "a") -> Item {
     var item = mail("Ready?")
     item.mailAccount = box.email
     inbox.items = Samples.make() + [box.localItem(item)]
-    inbox.rules = [Rule(.gmail, phrase: "year", bucket: .seeing, mailAccount: box.email)]
+    inbox.rules = [Rule(.gmail, phrase: "year", bucket: .inbox, mailAccount: box.email)]
     inbox.removeConnection(box.id)
     #expect(inbox.connections == [.service(.github)])
     #expect(inbox.items.allSatisfy { $0.sample })

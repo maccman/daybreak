@@ -340,33 +340,11 @@ struct TriageSettings: View {
                 if source == .gmail && !gmailAvailable {
                     Button("Manage mailboxes in Connections…") { m.settingsSection = .connections }
                 }
-                if source == .gmail, enabled.contains(.gmail), gmailAvailable || m.db.preferences.reviewSentMail {
-                    if !engine.runsOnMac {
-                        Toggle(
-                            isOn: Binding(
-                                get: { m.db.preferences.reviewSentMail },
-                                set: { enabled in
-                                    m.db.preferences.reviewSentMail = enabled
-                                    if !enabled { m.decisions.cancelSentMail() }
-                                    m.save()
-                                }
-                            )
-                        ) {
-                            Text("Find follow-ups in sent mail")
-                            Text(
-                                "Share subjects and excerpts of new sent mail with \(recipient). Older mail requires confirmation."
-                            )
-                        }
+                if source == .gmail, enabled.contains(.gmail), gmailAvailable {
+                    ExistingMailTriage(m: m)
                         .disabled(
-                            test != nil || replacing
-                                || (!m.db.preferences.reviewSentMail && (!ready || !gmailAvailable)))
-                    }
-                    if gmailAvailable {
-                        ExistingMailTriage(m: m)
-                            .disabled(
-                                m.decisions.existingMail?.running != true
-                                    && (test != nil || replacing || !m.writable || !ready))
-                    }
+                            m.decisions.existingMail?.running != true
+                                && (test != nil || replacing || !m.writable || !ready))
                 }
             }
         } header: {
@@ -385,7 +363,7 @@ struct TriageSettings: View {
                 if !m.db.mailboxes.isEmpty {
                     if engine.runsOnMac {
                         Text(
-                            "For Gmail, \(engine.localModelName) reviews incoming and sent mail on this Mac, including the last 30 days as they sync."
+                            "For Gmail, \(engine.localModelName) reviews incoming mail on this Mac, including the last 30 days as they sync."
                         )
                     } else {
                         if m.db.preferences.needsGmailConsent {

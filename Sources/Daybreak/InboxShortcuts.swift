@@ -131,16 +131,13 @@ extension Model {
         case "i" where shift:
             if item.unread { toggleRead(item) }
         case "i" where !item.inInbox || route.page.isMailSection:
-            move(item, to: item.bucket.isFiltered || route.page.isMailSection ? .seeing : .needs)
+            move(item, to: item.bucket.isFiltered || route.page.isMailSection ? .inbox : .needs)
         case "u":
             if !shift || !item.unread { toggleRead(item) }
         case "p" where shift:
             guard let action = priorityAction(item) else { return false }
             correctPriority(item, to: action == .priority)
         case "p" where item.inInbox: togglePin(item)
-        case "y" where item.canSetFollowUp: setFollowUp(item, to: .yourTurn)
-        case "w" where item.canSetFollowUp: setFollowUp(item, to: .waiting)
-        case "d" where item.conversationFollowUp != nil: dismissFollowUp(item)
         case "r", "t":
             guard !item.isNotification else { return false }
             focusComposer(for: item, team: key == "t")

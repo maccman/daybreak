@@ -95,12 +95,12 @@ package enum Samples {
         add(
             .gmail, "The Type Foundry", "Studio notes · A new family of book faces",
             "This week we visit the print shop that tested our first proofs.", 96, 1,
-            bucket: .seeing, email: "notes@foundry.example",
+            bucket: .inbox, email: "notes@foundry.example",
             hints: MailHints(promoted: false, list: true, automated: false, important: false, unsubscribe: true))
         add(
             .gmail, "Parcel Post", "Your paper samples are out for delivery",
             "Your package should arrive at the studio by 4 PM today.", 38, 1,
-            bucket: .seeing, email: "tracking@parcel.example",
+            bucket: .inbox, email: "tracking@parcel.example",
             hints: MailHints(promoted: false, list: false, automated: true, important: false))
         add(
             .gmail, "Paper House", "Save 25% on custom stationery",
@@ -228,5 +228,24 @@ extension Item {
         posts.append(post)
         revision = post.id
         write("", for: intent.audience)
+    }
+}
+
+extension Item {
+    package mutating func resolveSample(_ request: TrackedRequest, text: String) throws {
+        guard sample, request.outgoing, !text.trimmed.isEmpty, let account = mailAccount,
+            requests.contains(where: { $0.id == request.id && $0.open && $0.outgoing })
+        else {
+            throw Problem("Open a current sample request and enter the outcome.")
+        }
+        var record = RequestRecord()
+        record.update = Update(ask: request.ask, action: .resolve)
+        var event = Post("You", text.trimmed + "\n\n" + record.footer, mine: true)
+        event.mail = Envelope(
+            from: account, to: request.origin.to, cc: request.origin.cc, replyTo: [account],
+            messageID: "<\(event.id)@daybreak.local>", references: [request.origin.messageID],
+            attachments: [], record: record)
+        posts.append(event)
+        revision = event.id
     }
 }

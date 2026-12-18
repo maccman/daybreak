@@ -36,10 +36,6 @@ struct ConversationView: View {
             }
             .toolbar {
                 ToolbarItemGroup(placement: .automatic) {
-                    if m.route.page == .followUps && item.conversationFollowUp != nil {
-                        Button("Done", systemImage: "checkmark.circle") { m.dismissFollowUp(item) }
-                            .help("Remove from Follow-ups without archiving")
-                    }
                     PriorityButton(m: m, item: item)
                     SnoozeMenu(m: m, item: item)
                     Button(
@@ -56,7 +52,6 @@ struct ConversationView: View {
                         if item.inInbox {
                             Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) }
                         }
-                        FollowUpMenu(m: m, item: item)
                         if m.jobs[item.id] != nil {
                             Button("Stop drafting") { m.jobs[item.id]?.cancel() }
                         } else if conversation.replyContext != nil, m.db.replyDraft(for: item) == nil,
@@ -106,7 +101,6 @@ struct ConversationView: View {
             }
             .sheet(isPresented: $document) { DocumentEditor(m: m, item: item) }
             .onAppear {
-                expanded = m.route.page == .followUps
                 if let mode = selection.current(in: conversation), !item.text(for: mode).isEmpty {
                     selection.select(mode)
                 }
@@ -120,7 +114,7 @@ struct ConversationView: View {
             history
             ?? ReaderHistory(
                 posts: posts, unread: m.unreadRange(for: item)?.first,
-                showAll: searching || m.route.page == .followUps || item.hasConversationDraft)
+                showAll: searching || item.hasConversationDraft)
         let earlier = searching ? 0 : window.earlier(in: posts)
         return VStack(spacing: 0) {
             ReaderBar(m: m, conversation: c, earlier: earlier, showingEarlier: $showingEarlier)

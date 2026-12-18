@@ -209,7 +209,7 @@ import Testing
     let db = Inbox()
     var report = Item(
         id: "report:example", source: .local, sender: "Local", title: "Completed", posts: [], destination: .agent)
-    report.bucket = .seeing
+    report.bucket = .inbox
     report.reportAttention = .fyi
     #expect(!InboxFocus(db).includes(report, at: .now) && report.inInbox)
     report.pinned = true

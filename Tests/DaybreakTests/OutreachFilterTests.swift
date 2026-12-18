@@ -43,7 +43,7 @@ import Testing
         #expect(model.rows.contains { $0.id == mail.id })
         model.chooseScope(.all)
         #expect(!model.rows.contains { $0.id == mail.id })
-        model.move(pitch, to: .seeing)
+        model.move(pitch, to: .inbox)
         await model.reviewOutreach(available: true) { _ in
             Issue.record("Already restored")
             return true

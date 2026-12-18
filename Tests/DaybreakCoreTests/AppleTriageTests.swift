@@ -74,7 +74,7 @@ private func appleInbox() -> Inbox {
     #expect(db.apply(result, for: input) == false)
 }
 
-@Test func appleLabelsKeepOptionalQuestionsAndRoutineUpdatesOutOfFollowUps() throws {
+@Test func appleLabelsKeepOptionalQuestionsAndRoutineUpdatesInformational() throws {
     for (purpose, kind) in [
         (AppleTriage.Purpose.newsletter, MailKind.newsletter), (.promotion, .promotion), (.automatedNotice, .update),
         (.substantiveAnswer, .other), (.unsolicitedPitch, .other),
@@ -89,7 +89,7 @@ private func appleInbox() -> Inbox {
         #expect(!result.canHide && result.categorical == true)
         #expect(db.apply(result, for: input) == true)
         let item = db.items[0]
-        #expect(item.inInbox && !item.awaitingMe && item.mailKind == kind)
+        #expect(item.inInbox && item.bucket != .needs && item.mailKind == kind)
         #expect(item.mailSignals?.possibleAnswer == (purpose == .substantiveAnswer))
     }
 }
@@ -99,13 +99,13 @@ private func appleInbox() -> Inbox {
     var db = appleInbox()
     let input = try #require(db.candidate(db.items[0]))
     #expect(db.apply(pitch.decision(mail: true, confirmedPitch: true), for: input) == true)
-    #expect(db.items[0].bucket == .promotions && !db.items[0].awaitingMe)
+    #expect(db.items[0].bucket == .promotions)
     db = appleInbox()
     let alert = AppleTriage.Review(
         purpose: .automatedNotice, outstanding: true, attention: .urgent, category: "Finance")
     let current = try #require(db.candidate(db.items[0]))
     #expect(db.apply(alert.decision(mail: true), for: current) == true)
-    #expect(db.items[0].awaitingMe && db.items[0].priority == 4)
+    #expect(db.items[0].bucket == .needs && db.items[0].priority == 4)
     #expect(db.items[0].decision?.category == .finance)
     #expect(db.items[0].reason == "Apple Intelligence · Time-sensitive")
     #expect(alert.decision(mail: false).signals == nil)
@@ -148,7 +148,7 @@ private func appleInbox() -> Inbox {
     #expect(queue.existingMail?.sorted == 1 && queue.existingMail?.remaining == 0)
     #expect(queue.existingMail?.refused == 1 && queue.wasRefused(inputs[0]))
     #expect(db.items[0].decision == nil && db.items[0].inInbox)
-    #expect(db.items[1].awaitingMe)
+    #expect(db.items[1].bucket == .needs)
     try queue.submitExistingMail(
         [inputs[0]], automatic: true, current: db.isCurrent, deliver: { _, _ in Issue.record("Unexpected retry") })
     #expect(queue.count == 0)
@@ -187,7 +187,7 @@ private func appleInbox() -> Inbox {
             #expect(!checked.actionable && checked.signals?.possibleAnswer == false)
             #expect(db.apply(checked, for: input) == true)
             let item = db.items[0]
-            #expect(item.inInbox && item.bucket == .seeing && !item.awaitingMe)
+            #expect(item.inInbox && item.bucket == .inbox)
             #expect(!InboxFocus(db).includes(item, at: item.date))
         }
     }
@@ -205,7 +205,7 @@ private func appleInbox() -> Inbox {
         ).decision(mail: true)
         #expect(db.apply(outcome.verifying(initial), for: input) == true)
         let item = db.items[0]
-        #expect(item.isPriority(at: item.date) && !item.awaitingMe)
+        #expect(item.isPriority(at: item.date) && item.bucket != .needs)
         #expect(item.mailSignals?.important == (outcome == .importantAlert ? 1 : nil))
         #expect(item.mailSignals?.possibleAnswer == (purpose == .substantiveAnswer))
         #expect(item.mailSignals?.kind == (purpose == .automatedNotice ? .update : .other))
@@ -234,10 +234,10 @@ private func appleInbox() -> Inbox {
         #expect(db.apply(outcome.verifying(initial), for: input) == true)
         db = try JSONDecoder().decode(Inbox.self, from: JSONEncoder().encode(db))
         let item = db.items[0]
-        #expect(item.awaitingMe == (outcome != .completed))
-        #expect(item.isPriority(at: item.date) == item.awaitingMe)
+        #expect((item.bucket == .needs) == (outcome != .completed))
+        #expect(item.isPriority(at: item.date) == (outcome != .completed))
         #expect(item.decision?.category == .finance && item.inInbox && item.unread)
-        if item.awaitingMe { #expect(item.priority == 4) }
+        if item.bucket == .needs { #expect(item.priority == 4) }
         #expect(!db.isCurrent(input))
         #expect(await db.existingMail(contacts: []).isEmpty)
     }
@@ -252,8 +252,8 @@ private func appleInbox() -> Inbox {
     #expect(db.apply(initial, for: fresh) == true)
     let input = try #require(await db.existingMail(contacts: []).first)
     let changes: [(inout Item) -> Void] = [
-        { $0.priorityOverride = false }, { $0.pinned = true }, { $0.manualFollowUp = .yourTurn },
-        { $0.ignoredSuggestion = $0.revision }, { $0.draft = "In progress" }, { $0.move(to: .closed) },
+        { $0.priorityOverride = false }, { $0.pinned = true },
+        { $0.draft = "In progress" }, { $0.move(to: .closed) },
         {
             $0.posts[0].mail?.hints = MailHints(
                 promoted: false, list: false, automated: true, important: false, starred: true)

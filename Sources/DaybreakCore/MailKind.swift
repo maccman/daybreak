@@ -31,7 +31,7 @@ extension Item {
         // the confidence or relationship checks.
         if bucket.isFiltered && reason == Triage.coldOutreach { return .promotion }
         if bucket == .promotions && !automaticallyFiltered { return .promotion }
-        guard bucket == .seeing || automaticallyFiltered,
+        guard bucket == .inbox || automaticallyFiltered,
             reason != Triage.moved, !reason.hasPrefix("Your rule for "),
             let last = posts.last, !posts.contains(where: \.mine),
             last.mail?.teamReference == nil, requestRouting == nil

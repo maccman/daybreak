@@ -175,7 +175,6 @@ struct ConversationRow: View {
             if !previewOnly {
                 PriorityButton(m: m, item: item)
                 if item.inInbox { Button(item.pinned == true ? "Unpin" : "Pin to Priority") { m.togglePin(item) } }
-                FollowUpMenu(m: m, item: item)
                 Button(readLabel) { m.toggleRead(item) }
                 Divider()
                 MoveOptions(m: m, item: item)
@@ -279,7 +278,7 @@ struct ConversationRow: View {
                 action("Archive", key: "E", icon: "archivebox") { m.move(item, to: .closed) }
             } else {
                 action("Move to Inbox", key: "I", icon: "tray") {
-                    m.move(item, to: item.bucket.isFiltered ? .seeing : .needs)
+                    m.move(item, to: item.bucket.isFiltered ? .inbox : .needs)
                 }
             }
         }.padding(2).glassEffect(.regular.interactive(), in: .capsule)

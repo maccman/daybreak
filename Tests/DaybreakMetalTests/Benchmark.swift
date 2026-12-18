@@ -133,7 +133,7 @@ func nativeMailWording() async throws {
         let result = try await classifier.classify(input.evidence)
         #expect(db.apply(result, for: input) == true)
         #expect(db.items[0].isPriority(at: .now) == actionable, "\(body)")
-        #expect(db.items[0].awaitingMe == actionable, "\(body)")
+        #expect((db.items[0].bucket == .needs) == actionable, "\(body)")
         #expect(db.items[0].inInbox)
     }
 }

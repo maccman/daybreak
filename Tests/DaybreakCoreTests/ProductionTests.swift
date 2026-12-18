@@ -203,7 +203,7 @@ private func rejectedRequest(_ body: String, host: String = "gmail.googleapis.co
         try AgentNotice.parse(["notify", "Title", "Body", "--status", "success"]) { Data() }
     }
     inbox.receive([try run("success", 1)])
-    #expect(inbox.items.first?.bucket == .seeing)
+    #expect(inbox.items.first?.bucket == .inbox)
     inbox.items[0].unread = false
     inbox.receive([try run("success", 2)])
     #expect(inbox.unreadNotifications == 0)
@@ -250,7 +250,7 @@ private func rejectedRequest(_ body: String, host: String = "gmail.googleapis.co
         db.items.append(report)
     }
     db.normalizeReportRouting()
-    #expect(db.items.map(\.bucket) == [.seeing, .needs])
+    #expect(db.items.map(\.bucket) == [.inbox, .needs])
     #expect(db.unreadNotifications == 2)
 }
 

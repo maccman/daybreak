@@ -7,6 +7,7 @@ package final class Persistence {
     package let url: URL
     private var previous: [String: Item] = [:]
     private var retiredIDs: [String] = []
+    private var rewriteIDs = Set<String>()
     private var hasBaseline = false
     private var discardLegacyEmbeddings = false
 
@@ -35,8 +36,13 @@ package final class Persistence {
                 if state.preferences.mcpAccess?[name] != nil { state.preferences.mcpAccess?[name] = nil }
             }
             var retired: [String] = []
+            var upgrades = Set<String>()
             state.items = try db.query("SELECT data FROM threads ORDER BY rowid").compactMap { data in
-                do { return try decoder.decode(Item.self, from: data) } catch {
+                do {
+                    let thread = try decoder.decode(StoredThread.self, from: data)
+                    if thread.needsRewrite { upgrades.insert(thread.item.id) }
+                    return thread.item
+                } catch {
                     guard let row = try? decoder.decode(RetiredServices.Thread.self, from: data),
                         RetiredServices.names.contains(row.source),
                         try !db.query("SELECT id FROM threads WHERE id=? AND data=?", [row.id], blob: data).isEmpty
@@ -50,6 +56,7 @@ package final class Persistence {
             }
             previous = try index(state.items)
             retiredIDs = retired
+            rewriteIDs = upgrades
             for i in state.items.indices where state.items[i].bucket == .hidden {
                 state.items[i].updateFilteredMailbox()
             }
@@ -92,7 +99,7 @@ package final class Persistence {
             throw Problem("Couldn’t initialize a private database.")
         }
         if !fresh && !hasBaseline { _ = try load() }
-        var changes = try Changes(items: state.items, previous: fresh ? [:] : previous)
+        var changes = try Changes(items: state.items, previous: fresh ? [:] : previous, rewrite: rewriteIDs)
         let db = try Database(target)
         try db.write("PRAGMA secure_delete=ON")
         try db.transaction {
@@ -121,6 +128,7 @@ package final class Persistence {
         // Publish the in-memory baseline only after the whole transaction succeeds.
         hasBaseline = true
         retiredIDs = []
+        rewriteIDs = []
         for id in changes.removed { previous[id] = nil }
         previous.reserveCapacity(state.items.count)
         for offset in changes.updated {
@@ -223,16 +231,16 @@ private struct Changes {
     var obsoleteIDs: [String] = []
     var searchable: [Int] = []
 
-    init(items: [Item], previous: [String: Item]) throws {
+    init(items: [Item], previous: [String: Item], rewrite: Set<String>) throws {
         var ids = Set<String>(minimumCapacity: items.count)
         var inserted = 0
         for (offset, item) in items.enumerated() {
             guard ids.insert(item.id).inserted else { throw Problem("Duplicate inbox ID.") }
             if let old = previous[item.id] {
-                guard old != item else { continue }
+                guard rewrite.contains(item.id) || old != item else { continue }
                 updated.append(offset)
                 if old.title != item.title || old.posts != item.posts { obsoleteVectors.append(item.id) }
-                guard old.searchText != item.searchText else { continue }
+                guard rewrite.contains(item.id) || old.searchText != item.searchText else { continue }
                 obsoleteIDs.append(item.id)
             } else {
                 inserted += 1
@@ -249,9 +257,40 @@ private struct Changes {
 
 // Earlier versions require a Boolean "saved" on every row or the entire inbox fails to load.
 // Keep the key on disk for downgrades, outside Item and its sorting logic.
-struct StoredThread: Encodable {
+struct StoredThread: Codable {
     let item: Item
-    private enum LegacyKey: String, CodingKey { case saved }
+    let needsRewrite: Bool
+    private enum LegacyKey: String, CodingKey {
+        case saved, privateAsks, manualFollowUp, ignoredSuggestion, followUpRevision, sentReviewRevision
+    }
+
+    init(item: Item) {
+        self.item = item
+        needsRewrite = false
+    }
+
+    init(from decoder: Decoder) throws {
+        var item = try Item(from: decoder)
+        let legacy = try decoder.container(keyedBy: LegacyKey.self)
+        // Preserve user-written text as local notes, separate from the email and any shared requests.
+        if let reminders = try legacy.decodeIfPresent([String: [Ask]].self, forKey: .privateAsks) {
+            for key in reminders.keys.sorted() {
+                let date = item.posts.first { $0.id == key }?.date ?? item.date
+                for ask in reminders[key] ?? [] {
+                    item.notes.append(Post("You", ask.line, at: date, id: ask.id.uuidString))
+                    item.linkedResponses = item.linkedResponses?.filter { $0.value != ask.id }
+                }
+            }
+        }
+        let oldReason = item.reason
+        if item.reason == "Following a team request" { item.reason = "Team request update" }
+        if item.reason == "Tracking on this Mac" { item.reason = "Incoming email" }
+        needsRewrite =
+            item.reason != oldReason || legacy.contains(.privateAsks) || legacy.contains(.manualFollowUp)
+            || legacy.contains(.ignoredSuggestion) || legacy.contains(.followUpRevision)
+            || legacy.contains(.sentReviewRevision)
+        self.item = item
+    }
 
     func encode(to encoder: Encoder) throws {
         try item.encode(to: encoder)

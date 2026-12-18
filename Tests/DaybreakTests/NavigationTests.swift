@@ -33,9 +33,6 @@ import Testing
         model.back()
         model.route.filters.unreadOnly = true
         #expect(model.rows.count == unread - 1)
-        model.navigate(Route(page: .followUps))
-        #expect(model.rows.map(\.id) == ["sample-budget"])
-        #expect(model.overview.awaitingMe == 1)
     }
 }
 
@@ -88,7 +85,7 @@ import Testing
         await model.runSearch()
         #expect(model.rows.isEmpty && !model.searching)
         model.db.preferences.showSample = false
-        #expect(model.overview.unread == 0 && model.overview.followUps.isEmpty)
+        #expect(model.overview.unread == 0)
         model.back()
         #expect(model.rows.isEmpty)
     }
@@ -112,7 +109,7 @@ import Testing
         model.navigate(Route(page: .hidden))
         let hidden = try #require(model.rows.first)
         #expect(hidden.id == offer.id && hidden.unread)
-        model.move(hidden, to: .seeing)
+        model.move(hidden, to: .inbox)
         #expect(model.rows.isEmpty && model.overview.unread == 1)
         model.navigate(Route(page: .inbox))
         #expect(model.rows.map(\.id) == [offer.id])
@@ -248,7 +245,7 @@ import Testing
         #expect(model.rows.count == 15 && model.selection == model.rows[12].id)
         model.chooseScope(.all)
         #expect(model.rows.count == 16)
-        model.navigate(Route(page: .followUps))
+        model.navigate(Route(page: .later))
         model.route = Route()
         #expect(model.inboxScope == .all)
         model.chooseScope(.priority)
@@ -328,70 +325,6 @@ import Testing
     model.refresh(manual: false)
     #expect(model.syncing.isEmpty)
     #expect(model.rows.map(\.id) == [mailbox.threadID("cached")])
-}
-
-@Test @MainActor func followUpsCombineAIAndAssignedRequestsAndSupportDoneAndUndo() async throws {
-    try await withInbox { model in
-        model.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "1")]
-        let item = Item(
-            id: model.db.mailboxes[0].threadID("q"), source: .gmail, sender: "Kim", title: "Proposal",
-            posts: [Post("Kim", "Could you review the proposal?")],
-            destination: .gmail(thread: "q", to: "kim@example.org", messageID: "q", subject: "Proposal"),
-            revision: "original")
-        var mail = item
-        mail.mailAccount = "me@example.org"
-        model.db.merge([mail])
-        model.chooseScope(.all)
-        model.navigate(Route(page: .followUps))
-        #expect(model.rows.map(\.id) == ["sample-budget"])
-        #expect(model.followUpEntries.map(\.section) == [.yourTurn, .waiting])
-        model.filterMailbox(mail.mailAccount)
-        #expect(model.rows.isEmpty)
-        model.db.preferences.selectTriage(.onDevice)
-        model.db.preferences.triageSources = [.gmail]
-        let incoming = try #require(model.lookup(mail.id))
-        let input = try #require(model.db.candidate(incoming))
-        let output = try Decisions.onDevice(.init(source: "Gmail", subject: mail.title, message: mail.preview)) {
-            question in
-            switch question.name {
-            case "attention": [0.05, 0.9, 0.05, 0]
-            case "kind": [0, 0, 1, 0, 0]
-            case "category": [0, 0, 1, 0, 0, 0, 0, 0]
-            case "response": [1, 0]
-            default: [0, 1]
-            }
-        }
-        #expect(model.db.apply(output, for: input) == true)
-        #expect(model.rows.map(\.id) == [mail.id] && model.overview.awaitingMe == 2)
-        model.filterMailbox(nil)
-        #expect(model.followUpEntries.map(\.section) == [.yourTurn, .yourTurn, .waiting])
-        #expect(model.rows.count == 2)
-        model.route.followUpQuery = "proposal"
-        #expect(model.rows.map(\.id) == [mail.id])
-        model.route.followUpQuery = ""
-        model.filterMailbox(mail.mailAccount)
-        model.open(mail.id)
-        model.back()
-        let row = try #require(model.rows.first)
-        #expect(!row.unread && row.awaitingMe)
-        model.dismissFollowUp(row)
-        #expect(model.rows.isEmpty && model.followUpEntries.isEmpty)
-        #expect(model.lookup(row.id)?.inInbox == true)
-        model.undo()
-        #expect(model.rows.map(\.id) == [mail.id])
-        model.move(row, to: .closed)
-        #expect(model.rows.isEmpty)
-        model.undo()
-        #expect(model.rows.count == 1)
-        mail.posts.append(Post("Me", "Approved", mine: true))
-        mail.revision = "sent"
-        model.db.merge([mail])
-        #expect(model.rows.isEmpty && model.followUpEntries.isEmpty)
-        model.filterMailbox(nil)
-        #expect(model.rows.contains { $0.id == "sample-budget" })
-        model.navigate(Route())
-        #expect(model.inboxScope == .all)
-    }
 }
 
 @Test @MainActor func automaticImportRespectsManualModeAndConnectionProblems() async {
@@ -495,7 +428,7 @@ import Testing
             #expect(model.rows.isEmpty && badge() == 0)
             model.undo()
             #expect(model.route.page == page && model.rows.first == current && badge() == 1)
-            model.move(current, to: .seeing)
+            model.move(current, to: .inbox)
             #expect(model.rows.isEmpty && badge() == 0)
             #expect(model.message == "Moved to Inbox" && model.lookup(row.id)?.inInbox == true)
             model.undo()
@@ -511,74 +444,6 @@ import Testing
         model.db.items = Samples.make()
         model.db.preferences.showSample = true
         #expect(model.rows.count == 1 && model.overview.newslettersUnread == 1)
-    }
-}
-
-@Test @MainActor func followUpCorrectionsStayLocalAndExpireWithTheMessage() async throws {
-    try await withInbox { model in
-        model.db.preferences.showSample = false
-        let mailbox = Mailbox(email: "me@example.org", cursor: "1")
-        model.db.mailboxes = [mailbox]
-        var post = Post("You", "Could you approve this?", mine: true, id: "s")
-        post.mail = Envelope(
-            from: mailbox.email, to: ["sam@example.org"], cc: [], replyTo: [],
-            messageID: "", references: [], attachments: [])
-        var item = Item(
-            id: mailbox.threadID("thread"), source: .gmail, sender: "Sam", title: "Proposal",
-            posts: [post], destination: .gmail(thread: "thread", to: "sam@example.org", messageID: "", subject: ""),
-            revision: post.id)
-        item.mailAccount = mailbox.email
-        model.db.preferences.selectTriage(.api)
-        model.db.preferences.triageSources = [.gmail]
-        model.db.preferences.reviewSentMail = true
-        model.merge([item], arrivals: [], initial: true)
-        #expect(model.decisions.count == 0)
-        model.merge([item], arrivals: [item.id])
-        #expect(model.decisions.count == 1)
-        model.db.preferences.reviewSentMail = false
-        model.decisions.cancelSentMail()
-        #expect(model.decisions.count == 0)
-        model.setFollowUp(item, to: .waiting)
-        model.showMailboxPage(.followUps)
-        #expect(model.followUpEntries.map(\.section) == [.waiting])
-        model.open(item.id)
-        model.setFollowUp(item, to: .yourTurn)
-        #expect(model.followUpEntries.map(\.section) == [.yourTurn])
-        model.undo()
-        #expect(model.followUpEntries.map(\.section) == [.waiting])
-        model.dismissFollowUp(item)
-        #expect(model.item == nil && model.rows.isEmpty)
-        model.undo()
-        #expect(model.item?.conversationFollowUp == .waiting)
-        #expect(model.item?.posts == [post] && model.item?.bucket == .active)
-        #expect(model.db.drafts.isEmpty && model.item?.privateAsks == nil)
-        model.save()
-        let restored = try model.store.load()
-        #expect(restored.items.first { $0.id == item.id }?.conversationFollowUp == .waiting)
-        item.posts.append(Post("Sam", "Approved.", id: "r"))
-        item.revision = "r"
-        model.db.merge([item])
-        #expect(model.followUpEntries.isEmpty)
-        model.setFollowUp(try #require(model.lookup(item.id)), to: .yourTurn)
-        #expect(model.rows.map(\.id) == [item.id])
-    }
-}
-
-@Test @MainActor func followUpHistoryAndLookupUseOneDestination() async throws {
-    try await withInbox { model in
-        model.showMailboxPage(.followUps)
-        let first = try #require(model.followUpEntries.first?.request)
-        let item = try #require(model.rows.first)
-        var updated = item
-        try updated.resolveSample(first, text: "Approved after review")
-        model.edit(item.id) { $0 = updated }
-        #expect(model.followUpEntries.map(\.section) == [.waiting])
-        model.route.history = true
-        model.route.followUpQuery = "approved after review"
-        #expect(model.followUpEntries.map(\.section) == [.history])
-        #expect(model.rows.map(\.id) == [item.id])
-        #expect(DestinationCommand.followUps.keys == ["⌘", "6"])
-        #expect(DestinationCommand.followUps.label(compact: true) == "Follow-ups")
     }
 }
 
@@ -653,5 +518,25 @@ import Testing
         #expect(m.inboxScope == .priority && m.rows.contains { $0.id == items[12].id })
         #expect(m.item?.id == items[12].id && m.item?.unread == false)
         #expect(m.lookup(items[11].id)?.unread == true)
+    }
+}
+
+@Test @MainActor func informationalMailStaysInAllWithoutSeparateTrackingDestinations() async throws {
+    try await withInbox { model in
+        for title in ["Following", "Follow-ups"] {
+            #expect(Page(rawValue: title) == nil)
+            #expect(!Bucket.allCases.contains { $0.label == title })
+        }
+        let lookup = Lookup()
+        lookup.scope = .commands
+        for term in ["follow", "your turn", "waiting on others"] {
+            lookup.query = term
+            #expect(lookup.rows(in: model, compact: false).isEmpty)
+        }
+        let mail = try #require(model.db.items.first { $0.bucket == .inbox })
+        model.chooseScope(.all)
+        #expect(model.rows.contains { $0.id == mail.id })
+        model.open(mail.id)
+        #expect(model.item?.id == mail.id)
     }
 }
