@@ -165,20 +165,25 @@ import Testing
     }
 }
 
-@Test @MainActor func draftPreviewAndUndoAreScopedToTheNewSend() async throws {
+@Test(arguments: [false, true]) @MainActor func draftPreviewAndUndoAreScopedToTheNewSend(suggested: Bool) async throws {
     try await withInbox { m in
         m.db.mailboxes = [Mailbox(email: "me@example.org", cursor: "0")]
         var draft = MailDraft()
         draft.from = "me@example.org"
         draft.to = "person@example.org"
         draft.text = "A new chat\nAnd a second line"
-        draft.subject = draft.conversationSubject
+        if suggested {
+            let input = try #require(SubjectInput(draft))
+            input.apply("Starting a conversation", to: &draft)
+        } else {
+            draft.subject = draft.conversationSubject
+        }
         try m.queueSend(draft, delay: .seconds(60)) {
             Issue.record("Unexpected live service request")
             throw Problem("Offline fixture")
         }
         m.previewSendID = draft.id
-        #expect(m.firstMessage?.message.subject == "A new chat")
+        #expect(m.firstMessage?.message.subject == (suggested ? "Starting a conversation" : "A new chat"))
         #expect(m.draftRow == nil)
         let pending = try #require(m.pendingSend)
         m.open("sample-support")

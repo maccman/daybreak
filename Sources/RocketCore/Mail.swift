@@ -283,8 +283,14 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     package var from = ""
     package var to = ""
     package var cc = ""
-    package var subject = ""
-    package var text = ""
+    package var subject = "" {
+        didSet { if !subject.isEmpty { suggestedSubject = nil } }
+    }
+    package var text = "" {
+        didSet { if text != oldValue { suggestedSubject = nil } }
+    }
+    // Keep the preview editable across Save & Close without treating it as a manual subject.
+    package internal(set) var suggestedSubject: String?
     package var intent: MailIntent?
     package var bcc: [String] { intent?.blindCopies ?? [] }
     package var requestRecord: RequestRecord?
@@ -372,6 +378,7 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
     /// Only new conversations use an implicit subject. Show this same value before Send.
     package var conversationSubject: String {
         guard thread == nil, subject.isEmpty else { return subject }
+        if let suggestedSubject { return suggestedSubject }
         let line = String(text.trimmed.prefix(while: { !$0.isNewline })).singleLine
         if line.isEmpty, let first = files.first {
             return files.count == 1 ? first.name : "\(first.name) and \(files.count - 1) more"
@@ -398,7 +405,11 @@ package struct MailDraft: Identifiable, Codable, Equatable, Sendable {
         copy.cc = copies.joined(separator: ", ")
         try copy.normalizeRequests(people, targets: targets)
         try MailFile.validate(files)
-        copy.subject = subject.isEmpty && !files.isEmpty ? conversationSubject.trimmed : subject.trimmed
+        if subject.isEmpty && (suggestedSubject != nil || !files.isEmpty) {
+            copy.subject = conversationSubject.trimmed
+        } else {
+            copy.subject = subject.trimmed
+        }
         guard !copy.subject.isEmpty, !copy.subject.contains(where: \.isNewline), !subject.contains(where: \.isNewline),
             hasContent
         else {
