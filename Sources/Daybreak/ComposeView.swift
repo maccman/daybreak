@@ -100,12 +100,19 @@ struct ComposeView: View {
     @State private var editRecipients: Field?
     @State private var selection = DraftSelection()
     @State private var cleanup = ComposerCleanup()
-    @State private var sent = RecipientHistory()
+    @State private var histories: [Connection: RecipientHistory] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var mailbox: Mailbox? { m.db.mailbox(for: draft.from) }
+    private var recipientMailboxes: [Mailbox] {
+        guard let mailbox else { return [] }
+        return draft.thread == nil ? m.db.mailboxes : [mailbox]
+    }
     private var history: RecipientHistory {
-        // Never show the previous account's results while the new snapshot is loading.
-        sent.connection == mailbox?.id ? sent : RecipientHistory()
+        mailbox.flatMap { histories[$0.id] } ?? RecipientHistory()
+    }
+    private var otherHistories: [RecipientHistory] {
+        // Resolve against live connections so a disconnect takes effect immediately.
+        recipientMailboxes.compactMap { $0.email == draft.from ? nil : histories[$0.id] }
     }
     private var recipients: [String] { (try? Address.resolve(draft.to, people: m.db.people)) ?? [] }
     private var messageRecipients: [String] {
@@ -152,13 +159,14 @@ struct ComposeView: View {
                 return true
             }
         }
-        .task(id: mailbox) {
-            guard let mailbox else {
-                sent = RecipientHistory()
-                return
+        .task(id: recipientMailboxes) {
+            let db = m.db
+            var snapshots: [Connection: RecipientHistory] = [:]
+            for box in recipientMailboxes {
+                snapshots[box.id] = await db.recipientHistory(for: box)
+                if Task.isCancelled { return }
             }
-            let snapshot = await m.db.recipientHistory(for: mailbox)
-            if !Task.isCancelled { sent = snapshot }
+            histories = snapshots
         }
         .sheet(item: $suggestions) { snapshot in
             SuggestionView(snapshot: snapshot) { proposed in
@@ -221,7 +229,8 @@ struct ComposeView: View {
     private var addressing: some View {
         VStack(spacing: 12) {
             NewMessageRecipients(
-                m: m, from: draft.from, history: history, to: $draft.to, cc: $draft.cc, showCc: $showCc,
+                m: m, from: draft.from, history: history, otherHistories: otherHistories,
+                to: $draft.to, cc: $draft.cc, showCc: $showCc,
                 edit: $editRecipients,
                 focus: $focus,
                 next: .body

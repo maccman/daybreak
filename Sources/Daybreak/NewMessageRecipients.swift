@@ -42,6 +42,7 @@ struct NewMessageRecipients: View {
     let m: Model
     let from: String
     let history: RecipientHistory
+    let otherHistories: [RecipientHistory]
     @Binding var to: String
     @Binding var cc: String
     @Binding var showCc: Bool
@@ -119,7 +120,7 @@ struct NewMessageRecipients: View {
         let field = editing == .cc ? $cc : $to
         let search = RecipientSearch(
             field.wrappedValue, people: m.db.people, contacts: (m.photos.google[from]?.contacts ?? []) + samples,
-            history: history, otherField: editing == .cc ? to : cc)
+            history: history, otherField: editing == .cc ? to : cc, otherHistories: otherHistories)
         let suggestions = search.query.isEmpty ? search.recent(recent) : []
         let showAgents = editing == .to && to.isEmpty && cc.isEmpty
         let others = search.matches.filter { person in !suggestions.contains { $0.id == person.id } }
@@ -189,6 +190,9 @@ struct NewMessageRecipients: View {
                                     contact(person.name, person.email, kind: person.kind) {
                                         if let handle = person.handle {
                                             Text(handle).foregroundStyle(.secondary).lineLimit(1)
+                                        } else if let account = person.otherAccount {
+                                            Text("In \(account)").font(.callout).foregroundStyle(.secondary)
+                                                .lineLimit(1).truncationMode(.middle).help(account)
                                         }
                                     }
                                 }.buttonStyle(Hover(active: highlighted == person.id))
