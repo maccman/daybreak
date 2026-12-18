@@ -45,7 +45,7 @@ extension Item {
 
     // Match recurring notices across order/build numbers. Keep the differing words in
     // "build failed" and "build passed". Never add raw subjects or bodies to history.
-    var subjectPattern: String? {
+    fileprivate var subjectPattern: String? {
         let subject = posts.last?.subject ?? title
         guard subject != "(No subject)", subject.contains(where: \.isLetter) else { return nil }
         let normalized = subject.lowercased().split(whereSeparator: \.isWhitespace)
