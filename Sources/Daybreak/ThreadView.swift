@@ -289,6 +289,7 @@ struct ThreadView: View {
             HStack(spacing: 9) {
                 Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Color.dim)
                 Text(replyTitle).fontWeight(.medium).lineLimit(1).help(replyTitle)
+                    .replyFrom(m.db.mailboxAddress(for: item))
                 if item.source == .gmail && !item.sample {
                     Button("Reply All") { m.compose(reply: item, all: true) }
                     Tool("paperclip", "Compose with attachments") { m.compose(reply: item) }
@@ -298,7 +299,7 @@ struct ThreadView: View {
                     .disabled(busy || sending)
                     .onChange(of: outgoing?.nextDraftID) { cleanup.reset() }
                 if !text.wrappedValue.isEmpty { Tool("doc.on.doc", "Copy draft") { copy(text.wrappedValue) } }
-            }.frame(height: 40).padding(.horizontal, 16)
+            }.frame(minHeight: 40).padding(.horizontal, 16)
             cleanup.issue.padding(.horizontal, 18)
             MessageEditor(placeholder: "Write a reply…", text: text, lines: 2...7)
                 .lineSpacing(2)

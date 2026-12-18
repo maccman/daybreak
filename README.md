@@ -164,6 +164,7 @@ Press **?** or **⌘/** for the shortcut guide. Use **J** or **K** to select a c
 | ⌘Return | Send email or simulate a sample reply |
 | ⇧⌘Return | Send & Archive in Daybreak. Undo during the countdown cancels both actions. |
 | ↑ ↓ or K J | Move through the current list |
+| Hold ⌥ Option | Show Gmail accounts in place of dates in a combined inbox or search |
 | O or Return / Esc | Open / leave a thread or field, or clear list filters |
 | ⌘[ / ⌘] | Back / forward |
 | ⌘K / Tab | Open Quick Lookup / show actions for a conversation |

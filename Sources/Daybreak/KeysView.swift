@@ -9,18 +9,24 @@ enum ShortcutSection: String, CaseIterable {
 
     struct Row {
         let title: String
-        let keys: [Shortcut]
-        let alternatives: [Shortcut]
+        let shortcuts: [Shortcut]
+        let label: String
 
         init(_ title: String, _ keys: Shortcut..., or alternatives: Shortcut...) {
             self.title = title
-            self.keys = keys
-            self.alternatives = alternatives
+            shortcuts = keys + alternatives
+            if alternatives.isEmpty {
+                label = keys.map(\.label).joined(separator: " / ")
+            } else {
+                label = [keys, alternatives].map { $0.map(\.label).joined(separator: " ") }.joined(separator: "  or  ")
+            }
         }
 
-        var label: String {
-            if alternatives.isEmpty { return keys.map(\.label).joined(separator: " / ") }
-            return [keys, alternatives].map { $0.map(\.label).joined(separator: " ") }.joined(separator: "  or  ")
+        // The sidebar observes modifier changes without a key-down equivalent.
+        init(_ title: String, gesture: String) {
+            self.title = title
+            shortcuts = []
+            label = gesture
         }
     }
 
@@ -81,6 +87,7 @@ enum ShortcutSection: String, CaseIterable {
                 Row(Page.workspace.rawValue, .workspace),
                 Row("Newsletters / Updates", .newsletters, .updates),
                 Row("Promotions", .promotions),
+                Row("Show Gmail accounts", gesture: "Hold ⌥"),
             ]
         }
     }

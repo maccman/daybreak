@@ -349,6 +349,7 @@ struct RootView: View {
 /// A separate Settings window can be key while the inbox remains onscreen.
 /// Only dispatch shortcuts to the window hosting this view.
 struct InboxKeyMonitor: NSViewRepresentable {
+    var matching: NSEvent.EventTypeMask = .keyDown
     let handle: (NSEvent) -> Bool
 
     final class Coordinator {
@@ -361,7 +362,7 @@ struct InboxKeyMonitor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         let coordinator = context.coordinator
-        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: matching) {
             [weak view, weak coordinator] event in
             guard let window = view?.window, event.window === window, window.isKeyWindow,
                 window.attachedSheet == nil

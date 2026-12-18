@@ -12,6 +12,8 @@ The multi-account version starts with a fresh local inbox. Reconnect your accoun
 
 Choose **Add Account → Gmail** to sign in with another address. Mail from both accounts appears together. Use **View → Filter → Gmail account** to narrow the list or search results. Press ⌘R to refresh all active accounts. Each account’s **Manage** menu lets you sync, pause, reconnect or disconnect that address independently. Reconnect requires the same Google account and preserves import progress.
 
+Hold **⌥ Option** in the combined list to see each Gmail account’s domain in place of the date. For accounts that share a domain, Daybreak shows the username or, if needed, the address. Hover over an avatar to check the full address. When you reply, **From** shows which account will send the message.
+
 With **Settings → General → Check for messages → Automatically**, Daybreak checks Gmail every 10 seconds while active and every minute while running in the background. It also checks when you open Daybreak, return to it or wake your Mac. GitHub refreshes every 10 minutes. A paused account, a retry delay or a scheduled import batch keeps its own timing.
 
 Choose **Manually** to check only on request. On upgrade, manual sync stays manual and fixed intervals become **Automatically**.

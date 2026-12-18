@@ -8,8 +8,10 @@ import Testing
     for group in Dictionary(grouping: shortcuts, by: \.binding).values {
         #expect(group.count == 1, "Conflicting shortcuts: \(group)")
     }
-    let documented = ShortcutSection.allCases.flatMap(\.rows).flatMap { $0.keys + $0.alternatives }
+    let rows = ShortcutSection.allCases.flatMap(\.rows)
+    let documented = rows.flatMap(\.shortcuts)
     #expect(Set(documented) == Set(shortcuts))
+    #expect(rows.filter { $0.shortcuts.isEmpty }.map(\.title) == ["Show Gmail accounts"])
     // Return and Escape have different roles in a text field and in the list.
     let shared = Dictionary(grouping: documented, by: { $0 }).filter { $0.value.count > 1 }
     #expect(Set(shared.keys) == [.enter, .escape])
@@ -29,7 +31,7 @@ import Testing
         ShortcutSection.navigate.rows.map(\.label) == [
             "↑ ↓  or  K J", "O  or  ↵", "Esc", "⌘[ / ⌘]", "/  or  ⌘F", "⌘K / Tab", "⇧⌘F", "⌘G / ⇧⌘G", "⌃⌘S",
         ])
-    #expect(ShortcutSection.mailboxes.rows.map(\.label) == ["⌘1 / ⌘2", "⌘3", "⌘4", "⌘5", "⌘7 / ⌘8", "⌘9"])
+    #expect(ShortcutSection.mailboxes.rows.map(\.label) == ["⌘1 / ⌘2", "⌘3", "⌘4", "⌘5", "⌘7 / ⌘8", "⌘9", "Hold ⌥"])
 }
 
 @MainActor private func keyDown(
