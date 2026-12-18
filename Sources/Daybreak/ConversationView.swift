@@ -489,7 +489,8 @@ struct ConversationView: View {
         let team = mode == .team
         let choose = changed || (team && c.teamRecipients.isEmpty)
         let label = choose ? "Recipients" : item.sample ? "Simulate send" : "Send"
-        let disabled = empty || cleanup.running || m.posting != nil || (!choose && m.checking != nil)
+        let busy = choose ? m.posting != nil : m.delivery != nil
+        let disabled = empty || cleanup.running || busy
         func submit(archive: Bool) {
             guard let current = m.item, current.id == item.id else { return }
             do {

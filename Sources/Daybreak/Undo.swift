@@ -109,11 +109,10 @@ extension Model {
             model.save()
             return true
         }
-        var updated = db
-        updated.directory = people
-        updated.teammates = teammates
-        try writer.save(updated)
-        db = updated
+        try persistChanges { inbox in
+            inbox.directory = people
+            inbox.teammates = teammates
+        }
         notify(notice, undo: undo)
     }
 

@@ -155,7 +155,7 @@ import SwiftUI
     }
     var previewSendID: UUID?
     var firstMessage: OutgoingMessage? {
-        guard let id = previewSendID, let outgoing = pendingSend?.outgoing ?? delivering,
+        guard let id = previewSendID, let outgoing = delivery?.outgoing,
             outgoing.message.id == id, outgoing.message.thread == nil, outgoing.message.intent == nil
         else { return nil }
         return outgoing
@@ -172,10 +172,7 @@ import SwiftUI
         previewSendID = nil
         if newMessage != nil { composing = nil }
     }
-    var pendingSend: PendingSend?
-    var delivering: OutgoingMessage?
-    var posting: UUID? { pendingSend?.message.id ?? delivering?.message.id }
-    var checking: UUID?
+    var delivery: MailDelivery?
     struct RecipientReview: Identifiable {
         let id: Audience
     }
@@ -308,6 +305,19 @@ import SwiftUI
             } catch {}
         }
     }
+
+    /// Publish an update only after the writer accepts the complete snapshot.
+    /// A failed write leaves both the visible inbox and its pending save intact.
+    func persistChanges<Result>(_ update: (inout Inbox) throws -> Result) throws -> Result {
+        guard writable else { throw Problem("The inbox is unavailable.") }
+        var snapshot = db
+        let result = try update(&snapshot)
+        try writer.save(snapshot)
+        db = snapshot
+        saveJob?.cancel()
+        return result
+    }
+
     func save() {
         guard writable else { return }
         saveJob?.cancel()

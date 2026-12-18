@@ -43,6 +43,21 @@ enum MailBody {
         pattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
     }
 
+    static func htmlText(_ html: String) -> String {
+        guard !html.isEmpty else { return "" }
+        var result = html.replacingOccurrences(
+            of: #"(?is)<(script|style|head)\b[^>]*>.*?</\1\s*>"#, with: "", options: .regularExpression
+        )
+        .replacingOccurrences(of: #"(?i)<(?:br\b[^>]*|/p|/div|/li)>"#, with: "\n", options: .regularExpression)
+        .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        for (key, value) in [
+            ("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&"),
+        ] {
+            result = result.replacingOccurrences(of: key, with: value)
+        }
+        return result.trimmed
+    }
+
     private static let tags = regex(
         #"(?s)<!--.*?-->|<(?:script|style)\b[^>]*>.*?</(?:script|style)\s*>|<(/?)(div|span|blockquote|pre|p|table|section)\b(?:[^<>"']|"[^"]*"|'[^']*')*>"#
     )
@@ -111,11 +126,11 @@ enum MailBody {
     // Match a unique block of complete lines, allowing for hard wrapping and the
     // link destinations Gmail adds in plain text. Never copy HTML-only text into the message.
     static func removingHTMLSignature(_ markup: String, from text: String) -> String? {
-        let signature = Service.htmlText(markup)
+        let signature = htmlText(markup)
         let key = signature.singleLine
         guard !key.isEmpty else { return nil }
         let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        let links = Set(htmlAttributes(in: markup).filter { $0.key == "href" }.map { Service.htmlText($0.value) })
+        let links = Set(htmlAttributes(in: markup).filter { $0.key == "href" }.map { htmlText($0.value) })
         let normalized = lines.map { String($0).singleLine }
         let comparable = links.isEmpty ? normalized : normalized.map { withoutLinkAnnotations($0, links: links) }
         let starts = normalized.indices.filter { i in

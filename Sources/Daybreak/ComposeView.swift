@@ -531,7 +531,7 @@ struct ComposeView: View {
         if draft.thread == nil { m.leaveNewMessage() } else { dismiss() }
     }
 
-    private var sending: Bool { m.posting != nil || m.checking != nil }
+    private var sending: Bool { m.delivery != nil }
 
     private func send(archive: Bool) {
         do {

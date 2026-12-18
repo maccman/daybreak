@@ -57,9 +57,10 @@ import Testing
     let box = try await Service(token: "fixture", transport: transport).verifiedMailbox(previous: nil)
     model.db.mailboxes = [other, box]
     func sync(_ model: Model) async throws {
-        let (items, batch) = try await model.collect(box.id, token: "fixture")
-        #expect(batch?.arrivals.isEmpty == true)
-        model.integrate(items, batch: batch)
+        let current = try #require(model.db.mailbox(for: box.id))
+        let batch = try await model.collectMail(current, using: Service(token: "fixture", transport: transport))
+        #expect(batch.arrivals.isEmpty)
+        model.integrate(batch)
     }
     try await sync(model)
     #expect(model.db.mailbox(for: account)?.importing == true)

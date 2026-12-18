@@ -69,9 +69,10 @@ func recentGmailResumesNewestFirstAndLetsLiveMailJumpTheQueue(triage: Bool) asyn
     model.db.mailboxes = [box]
     @discardableResult
     func sync(_ model: Model) async throws -> MailBatch {
-        let (items, batch) = try await model.collect(box.id, token: "fixture")
-        model.integrate(items, batch: batch)
-        return try #require(batch)
+        let current = try #require(model.db.mailbox(for: box.id))
+        let batch = try await model.collectMail(current, using: Service(token: "fixture", transport: transport))
+        model.integrate(batch)
+        return batch
     }
     let first = try await sync(model)
     #expect(first.items.count == 22 && first.mailbox.loadingRecent)
@@ -155,4 +156,42 @@ func recentGmailResumesNewestFirstAndLetsLiveMailJumpTheQueue(triage: Bool) asyn
         "after:\(Int(complete.earliest.timeIntervalSince1970)) before:\(second + 1)"
     #expect(listings.withLock { $0 == Array(repeating: "{in:inbox in:sent} " + dates, count: 3) })
     #expect(downloads.withLock { $0.count == total + 1 && Set($0).count == $0.count })
+}
+
+@Test @MainActor func partialGmailRefreshPersistsLiveMailAndSchedulesBackgroundRetry() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let access = AccountAccess(
+        read: { _, _ in Credential(token: "fixture") },
+        transport: Transport { request in
+            switch request.url?.lastPathComponent {
+            case "profile": return Data(#"{"emailAddress":"work@example.org","historyId":"11"}"#.utf8)
+            case "history":
+                return Data(
+                    """
+                    {"historyId":"11","history":[{"messagesAdded":[
+                        {"message":{"threadId":"live","id":"new","labelIds":["INBOX"]}}]}]}
+                    """.utf8)
+            case "live": return Data(#"{"messages":[{"id":"new","labelIds":["INBOX"],"snippet":"Hello"}]}"#.utf8)
+            case "background": throw SyncFailure.throttle(60)
+            default: throw Problem("Unexpected request")
+            }
+        })
+    let model = Model(folder: folder, access: access)
+    defer { model.stop() }
+    var box = Mailbox(email: "work@example.org", cursor: "10")
+    box.starredInboxListed = true
+    box.recentHistory = .init(window: box.earlierWindow, ids: ["background"], nextBatch: .now)
+    let previousSync = Date(timeIntervalSince1970: 1_700_000_000)
+    model.db = Inbox()
+    model.db.mailboxes = [box]
+    model.db.synced[box.id] = previousSync
+    model.refresh(manual: true)
+    try await waitForSync(model)
+    #expect(model.retries[box.id]?.blockedUntil != nil && model.issues[box.id] != nil)
+    model.save()
+    let saved = try model.store.load()
+    #expect(saved.synced[box.id] == previousSync)
+    #expect(saved.mailboxes.first?.cursor == "11" && saved.mailboxes.first?.recentHistory == box.recentHistory)
+    #expect(saved.items.first?.id == box.threadID("live") && saved.items.first?.confirmedArrival == true)
 }

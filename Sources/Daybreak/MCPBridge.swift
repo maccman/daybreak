@@ -208,13 +208,12 @@ extension Model {
                 composing.flatMap({ db.threadID(for: $0) }) != change.id,
                 let i = db.items.firstIndex(where: { $0.id == change.id })
             else { throw Problem("This conversation is busy. Read again later.") }
-            var updated = db
-            updated.items[i] = change
-            do { try writer.save(updated) } catch {
+            do {
+                try persistChanges { $0.items[i] = change }
+            } catch {
                 throw Problem("Couldn't save the inbox. Retry with the same operation ID.")
             }
             if call.archive { decisions.cancel(id: change.id) }
-            db = updated
         }
         return result.json
     }

@@ -143,10 +143,18 @@ extension MCPInstaller {
 }
 
 private struct CodexTransport: Decodable {
-    let command: String?, args: [String]?, env: [String: String]?, env_vars: [String]?, cwd: String?
-    let url: String?, bearer_token_env_var: String?, http_headers: [String: String]?,
-        env_http_headers: [String: String]?
-    let http_headers_helper: String?
+    let command: String?, args: [String]?, env: [String: String]?, envVars: [String]?, cwd: String?
+    let url: String?, bearerTokenEnvVar: String?
+    let httpHeaders: [String: String]?, envHTTPHeaders: [String: String]?, httpHeadersHelper: String?
+
+    enum CodingKeys: String, CodingKey {
+        case command, args, env, cwd, url
+        case envVars = "env_vars"
+        case bearerTokenEnvVar = "bearer_token_env_var"
+        case httpHeaders = "http_headers"
+        case envHTTPHeaders = "env_http_headers"
+        case httpHeadersHelper = "http_headers_helper"
+    }
 
     static func load(_ data: Data, name: String) throws -> Self {
         let invalid = HookServerError("Check the command, URL and authentication settings for \(name).")
@@ -160,7 +168,7 @@ private struct CodexTransport: Decodable {
         } else {
             guard let url = entry.url, let parts = URLComponents(string: url), parts.host != nil,
                 ["http", "https"].contains(parts.scheme), parts.user == nil, parts.password == nil,
-                parts.query == nil, parts.fragment == nil, entry.http_headers_helper == nil
+                parts.query == nil, parts.fragment == nil, entry.httpHeadersHelper == nil
             else { throw invalid }
         }
         return entry
@@ -171,8 +179,8 @@ private struct CodexTransport: Decodable {
         to environment: inout [String: String]
     ) throws {
         let available = ProcessInfo.processInfo.environment
-        let required = (bearer_token_env_var.map { [$0] } ?? []) + Array((env_http_headers ?? [:]).values)
-        for key in required + (env_vars ?? []) where environment[key] == nil {
+        let required = (bearerTokenEnvVar.map { [$0] } ?? []) + Array((envHTTPHeaders ?? [:]).values)
+        for key in required + (envVars ?? []) where environment[key] == nil {
             guard let value = available[key] else {
                 if required.contains(key) {
                     throw HookServerError("A required MCP credential is unavailable to Daybreak.")
@@ -213,12 +221,12 @@ extension MCPInstaller.SelectedServer {
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: launcher.path)
             set("command", try literal(launcher.path))
             if let cwd = entry.cwd { set("cwd", try literal(cwd)) }
-            if let keys = entry.env_vars { set("env_vars", try literal(keys)) }
+            if let keys = entry.envVars { set("env_vars", try literal(keys)) }
         } else if let url = entry.url {
             set("url", try literal(url))
-            if let key = entry.bearer_token_env_var { set("bearer_token_env_var", try literal(key)) }
-            var headers = entry.env_http_headers ?? [:]
-            for (key, value) in entry.http_headers ?? [:] {
+            if let key = entry.bearerTokenEnvVar { set("bearer_token_env_var", try literal(key)) }
+            var headers = entry.envHTTPHeaders ?? [:]
+            for (key, value) in entry.httpHeaders ?? [:] {
                 let variable = "DAYBREAK_HEADER_" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
                 environment[variable] = value
                 headers[key] = variable

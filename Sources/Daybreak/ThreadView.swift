@@ -359,7 +359,7 @@ struct ThreadView: View {
                 }.buttonStyle(.borderedProminent)
                     .disabled(
                         item.draft.trimmed.isEmpty || busy || sending || cleanup.running
-                            || (item.source == .gmail && (m.posting != nil || m.checking != nil))
+                            || (item.source == .gmail && m.delivery != nil)
                     )
             }.font(.callout).padding(.horizontal, 16).padding(.bottom, 12)
         }.frame(maxWidth: 750)

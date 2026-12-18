@@ -456,12 +456,11 @@ extension Model {
         guard lookup("sample-support")?.sample == true else {
             throw Problem("Use Reset Samples in Help → Sample Inbox to restore the November invoice first.")
         }
-        var updated = db
-        updated.preferences.showSample = true
-        var grants = updated.preferences.mcpAccess ?? [:]
-        grants[Inbox.sampleAccount] = .read
-        updated.preferences.mcpAccess = grants
-        try writer.save(updated)
-        db = updated
+        try persistChanges { inbox in
+            inbox.preferences.showSample = true
+            var grants = inbox.preferences.mcpAccess ?? [:]
+            grants[Inbox.sampleAccount] = .read
+            inbox.preferences.mcpAccess = grants
+        }
     }
 }
