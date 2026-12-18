@@ -111,12 +111,11 @@ extension Conversation {
         guard index >= start, let mail = post.mail, !internalPost(post), mail.record == nil,
             var forward = ForwardedEmail(post.messageText)
         else { return nil }
-        // A balanced HTML quote may have a fresh reply after it. Prefer that
-        // reading copy if the plain-text split would hide part of the reply.
-        if let cleaned = mail.unquotedHTMLText, !forward.introduction.contains(cleaned),
-            ForwardedEmail(cleaned) == nil
-        {
-            return nil
+        if let cleaned = mail.unquotedHTMLText, !forward.introduction.contains(cleaned) {
+            // A reply below an HTML quote must stay visible. Only use a cleaned
+            // introduction when the entire forwarded section is unchanged.
+            guard let copy = ForwardedEmail(cleaned) else { return nil }
+            if copy.quotedText == forward.quotedText { forward = copy }
         }
         var edited = false
         for earlier in posts[start..<index].reversed() {
