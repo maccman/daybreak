@@ -276,3 +276,36 @@ private func appleInbox() -> Inbox {
         #expect(!switched.isCurrent(input))
     }
 }
+
+@Test @MainActor func appleRefusalOnlySuppressesAutomaticReviewOfTheSameRevision() async throws {
+    var db = appleInbox()
+    let original = try #require(db.candidate(db.items[0]))
+    let queue = DecisionQueue(
+        appleIntelligence: { evidence in
+            if evidence.subject == original.evidence.subject { return nil }
+            return AppleTriage.Review(
+                purpose: .correspondence, outstanding: true, attention: .action, category: "Review"
+            ).decision(mail: true)
+        },
+        credential: { _ in throw DecisionError.noKey })
+    var delivered = [DecisionInput]()
+    func review(_ input: DecisionInput) throws {
+        try queue.submitExistingMail(
+            [input], automatic: true, current: db.isCurrent,
+            deliver: { input, _ in delivered.append(input) })
+    }
+    try review(original)
+    for _ in 0..<200 where queue.count > 0 { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(queue.wasRefused(original))
+    try review(original)
+    #expect(queue.count == 0)
+    db.items[0].revision = "r2"
+    db.items[0].title = "Updated proof"
+    let updated = try #require(db.candidate(db.items[0]))
+    #expect(!queue.wasRefused(updated))
+    try review(updated)
+    for _ in 0..<200 where queue.count > 0 { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(delivered == [updated])
+    #expect(!queue.wasRefused(original) && queue.existingMail?.refused == 0)
+    #expect(queue.issue == nil && queue.skippedCount == 0)
+}
