@@ -11,7 +11,7 @@ struct MentionPicker: View {
     var teamOnly = false
     let text: String
     let selection: TextSelection?
-    let choose: (Mention, String, String.Index) -> Void
+    let choose: (MentionCompletion) -> Void
     @State private var highlighted = 0
     @State private var dismissed: MentionQuery?
     @State private var completedText: String?
@@ -57,7 +57,7 @@ struct MentionPicker: View {
             dismissed = query
             let completion = query.completing(person)
             completedText = completion.text
-            choose(person, completion.text, completion.caret)
+            choose(completion)
         }
         return ScrollViewReader { reader in
             ScrollView {

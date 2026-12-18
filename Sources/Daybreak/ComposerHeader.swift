@@ -46,27 +46,29 @@ extension View {
 }
 
 struct ComposerHeader: View {
-    let m: Model
-    let c: Conversation
-    let mode: Audience
-    let reply: Audience?
-    let recipients: ConversationRecipients?
-    let sending: Bool
+    let draft: InlineReply
+    let replyAudience: Audience?
     let review: () -> Void
     let select: (Audience) -> Void
     let cleanup: CleanupButton?
     let claim: () -> Void
+
+    private var m: Model { draft.model }
+    private var c: Conversation { draft.conversation }
+    private var mode: Audience { draft.mode }
+    private var recipients: ConversationRecipients? { draft.recipients }
+    private var sending: Bool { draft.outgoing != nil }
 
     private var earlier: Bool {
         if case .customer = mode { return mode != c.latestReply }
         return false
     }
     private var replyLabel: String {
-        if case .external = reply { return "External" }
+        if case .external = replyAudience { return "External" }
         return replyAll ? "Reply All" : "Reply"
     }
     private var replyAll: Bool {
-        guard let reply, let list = c.displayedRecipients(for: reply) else { return false }
+        guard let replyAudience, let list = c.displayedRecipients(for: replyAudience) else { return false }
         return !list.cc.isEmpty || !list.bcc.isEmpty
     }
 
@@ -92,7 +94,7 @@ struct ComposerHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                if let reply, !c.members.isEmpty {
+                if let reply = replyAudience, !c.members.isEmpty {
                     Picker("Audience", selection: Binding(get: { mode }, set: { select($0) })) {
                         Text("\(replyLabel)\(draftMark(reply))").tag(reply)
                             .accessibilityLabel(replyLabel)
@@ -110,7 +112,7 @@ struct ComposerHeader: View {
                 }
                 Button(action: review) {
                     HStack(spacing: 6) {
-                        if mode == .team && reply != nil { Image(systemName: "lock.fill").font(.caption) }
+                        if mode == .team && replyAudience != nil { Image(systemName: "lock.fill").font(.caption) }
                         Text(caption).lineLimit(1).truncationMode(.middle)
                         if let recipients {
                             if !recipients.cc.isEmpty {
@@ -155,7 +157,7 @@ struct ComposerHeader: View {
                 }.font(.callout).padding(.horizontal, 4)
             }
             if let external = c.externalDraft, let latest = c.latestReply {
-                let other = reply == external ? latest : external
+                let other = replyAudience == external ? latest : external
                 Button(other == external ? "Continue external draft" : "Reply to latest" + draftMark(latest)) {
                     select(other)
                 }.buttonStyle(.link).font(.callout)
@@ -175,11 +177,9 @@ struct ComposerHeader: View {
     }
 
     private func remove(_ email: String) {
-        guard let current = m.lookup(c.item.id), current == c.item else { return }
         do {
-            let result = try m.db.conversation(for: current).removing(email, from: mode)
-            m.edit(current.id) { $0 = result.item }
-            if result.mode != mode { select(result.mode) }
+            let target = try draft.remove(email)
+            if target != mode { select(target) }
         } catch { m.error = error.localizedDescription }
     }
 
@@ -193,9 +193,7 @@ struct RecipientPicker: View {
     let c: Conversation
     let mode: Audience
     let done: () -> Void
-    @State private var selected: Set<String>
-    @State private var senderOnly: Bool
-    @State private var edited = false
+    @State private var review: ReplyRecipientReview
     @Environment(\.dismiss) private var dismiss
 
     init(m: Model, c: Conversation, mode: Audience, done: @escaping () -> Void) {
@@ -203,26 +201,14 @@ struct RecipientPicker: View {
         self.c = c
         self.mode = mode
         self.done = done
-        let choices = c.recipients(for: mode)
-        let copies = choices.map { $0.cc + $0.bcc } ?? []
-        let emails = mode == .team ? c.teamRecipients : copies
-        _selected = State(initialValue: Set(emails).intersection(c.members.map(\.email)))
-        _senderOnly = State(initialValue: c.displayedRecipients(for: mode)?.senderOnly == true)
-    }
-
-    private var candidate: Conversation {
-        guard edited && !senderOnly else { return c }
-        var item = c.item
-        item.teamTo = selected.sorted()
-        return Conversation(item: item, linked: c.linked, team: c.members)
+        _review = State(initialValue: ReplyRecipientReview(in: c, for: mode))
     }
 
     var body: some View {
-        let proposed = candidate.recipients(for: mode, senderOnly: senderOnly)
-        let all = candidate.recipients(for: mode)
+        let (all, proposed) = review.preview(in: c)
         VStack(alignment: .leading, spacing: 12) {
-            if case .customer = mode, let all, senderOnly || !all.cc.isEmpty || !all.bcc.isEmpty {
-                Picker("Reply recipients", selection: $senderOnly) {
+            if case .customer = mode, let all, review.senderOnly || !all.cc.isEmpty || !all.bcc.isEmpty {
+                Picker("Reply recipients", selection: $review.senderOnly) {
                     Text("Reply All").tag(false)
                     Text("Sender Only").tag(true)
                 }.pickerStyle(.segmented).labelsHidden()
@@ -245,7 +231,7 @@ struct RecipientPicker: View {
             } else {
                 Text("Couldn’t verify this reply. Check the original email in Gmail.")
             }
-            if !c.members.isEmpty && !senderOnly && !c.item.sample {
+            if !c.members.isEmpty && !review.senderOnly && !c.item.sample {
                 Divider()
                 Text("Conversation team").font(.headline)
                 Text(
@@ -257,15 +243,8 @@ struct RecipientPicker: View {
                         ForEach(c.members) { person in
                             Toggle(
                                 isOn: Binding(
-                                    get: { selected.contains(person.email) },
-                                    set: { include in
-                                        edited = true
-                                        if include {
-                                            selected.insert(person.email)
-                                        } else {
-                                            selected.remove(person.email)
-                                        }
-                                    })
+                                    get: { review.selected.contains(person.email) },
+                                    set: { review.include(person.email, $0) })
                             ) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(person.name + (person.kind == .agent ? " · Agent" : "")).fontWeight(.medium)
@@ -287,11 +266,7 @@ struct RecipientPicker: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Done") {
                     guard let proposed else { return }
-                    m.edit(c.item.id) { item in
-                        if edited && !senderOnly { item.teamTo = selected.sorted() }
-                        let keepRecipients = senderOnly || !item.text(for: mode).isEmpty
-                        item.setRecipients(keepRecipients ? proposed : nil, for: mode)
-                    }
+                    m.edit(c.item.id) { review.apply(proposed, to: &$0) }
                     done()
                 }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(proposed == nil)
             }
