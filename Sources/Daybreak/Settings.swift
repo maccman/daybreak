@@ -500,7 +500,7 @@ struct KeysView: View {
                             ("Reply All or Sender Only…", "A"), ("Forward latest email as text", "F"),
                             ("Full email editor", "V"), ("Team chat", "T"),
                             ("Attach files in editor", "⇧⌘A"), ("Focus Cc in editor", "⇧⌘C"),
-                            ("Leave the text field", "Esc"),
+                            ("New line in message", "↵"), ("Leave the text field", "Esc"),
                             ("Send", "⌘↵"), ("Send & Archive", "⇧⌘↵"),
                         ])
                     section(

@@ -418,15 +418,15 @@ struct ConversationView: View {
                     }
                 }
                 HStack(alignment: .bottom, spacing: 8) {
-                    TextField(
-                        c.placeholder(for: mode, names: m.photos), text: value, selection: $caret, axis: .vertical
+                    MessageEditor(
+                        placeholder: c.placeholder(for: mode, names: m.photos), text: value, selection: $caret
                     )
-                    .id(mode.key).focused($writing, equals: mode).textFieldStyle(.plain)
+                    .id(mode.key).focused($writing, equals: mode)
                     .mentionColors(
                         text: value.wrappedValue, recipients: recipients.to + recipients.cc + recipients.bcc,
                         people: item.sample ? Samples.members : m.db.people, focused: writing == mode
                     )
-                    .font(.system(size: 15)).lineLimit(1...6).lineSpacing(3)
+                    .lineSpacing(3)
                     .padding(.horizontal, 4).padding(.vertical, 6)
                     .task(id: mode.key) {
                         guard restoring == mode else { return }
