@@ -6,12 +6,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: daybreak-production
+  group: rocket-production
   cancel-in-progress: false
 
 env:
   UPDATE_REPOSITORY: ${{ github.repository }}
-  BUNDLE_ID: org.daybreak.inbox
+  BUNDLE_ID: app.rocket
 
 jobs:
   build:
@@ -37,7 +37,7 @@ jobs:
           ./scripts/version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - name: Require a newer version and fetch the passing main build
         id: ci
-        if: github.repository == 'maccman/daybreak'
+        if: github.repository == 'maccman/rocket'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -51,12 +51,12 @@ jobs:
         if: steps.ci.outputs.number == ''
         run: swift test --disable-keychain --force-resolved-versions -Xswiftc -warnings-as-errors
       - name: Rebuild the official app from source
-        if: github.repository == 'maccman/daybreak' && steps.ci.outputs.number == ''
+        if: github.repository == 'maccman/rocket' && steps.ci.outputs.number == ''
         run: |
           ./scripts/build-app.sh release --version "$VERSION" --build-number "$BUILD_NUMBER"
-          ditto -c -k --norsrc --keepParent build/Daybreak.app build/input.zip
+          ditto -c -k --norsrc --keepParent build/Rocket.app build/input.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.repository == 'maccman/daybreak'
+        if: github.repository == 'maccman/rocket'
         with:
           name: unsigned-${{ github.run_attempt }}
           path: build/input.zip
@@ -78,12 +78,12 @@ jobs:
           persist-credentials: false
       - run: ./scripts/version.sh "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: github.repository == 'maccman/daybreak'
+        if: github.repository == 'maccman/rocket'
         with:
           name: ${{ needs.build.outputs.archive }}
           path: incoming
       - name: Validate the app and stamp the release settings and source revision
-        if: github.repository == 'maccman/daybreak'
+        if: github.repository == 'maccman/rocket'
         env:
           CI_BUILD_NUMBER: ${{ needs.build.outputs.ci_number }}
         run: ./scripts/prepare-signing.sh
@@ -130,7 +130,7 @@ jobs:
           name: ${{ needs.sign.outputs.packages }}
           path: build
       - name: Require Developer ID, notarization, update key and exact source revision
-        if: github.repository == 'maccman/daybreak'
+        if: github.repository == 'maccman/rocket'
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: ./scripts/verify-apple.sh

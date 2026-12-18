@@ -1,6 +1,6 @@
 # Requests over email
 
-Send one message to a colleague and an agent. Each gets a clear question and can answer from any email client. There is no Daybreak workspace to join.
+Send one message to a colleague and an agent. Each gets a clear question and can answer from any email client. There is no Rocket workspace to join.
 
 ## Try a two-person decision
 
@@ -17,9 +17,9 @@ Archive, snooze, rules, notes, the workspace document and saved drafts are perso
 
 ## What travels with a message
 
-Ordinary plain-text mail carries the request list or update as a visible footer. A folded `X-Daybreak-Requests-V1` header contains unpadded base64url JSON. An initial message contains `asks`, each with a UUID `id`, `owner` email address, single-line `title` and optional calendar date `due` (YYYY-MM-DD). Updates carry an empty list and an `update` with the original `ask` and one `action` of `answer`, `resolve` or `cancel`. Daybreak also understands the `followUp` action in older messages and saved drafts. Updates reply to the original Message-ID. Changing a directory entry does not reassign existing requests.
+Ordinary plain-text mail carries the request list or update as a visible footer. A folded `X-Rocket-Requests-V1` header contains unpadded base64url JSON. An initial message contains `asks`, each with a UUID `id`, `owner` email address, single-line `title` and optional calendar date `due` (YYYY-MM-DD). Updates carry an empty list and an `update` with the original `ask` and one `action` of `answer`, `resolve` or `cancel`. Rocket also understands the `followUp` action in older messages and saved drafts. Updates reply to the original Message-ID. Changing a directory entry does not reassign existing requests.
 
-Daybreak reconstructs each mailbox's view from the messages it can see. The sender's private discussions may be absent from another person's mailbox. The header must agree with the visible text. Missing, changed or unrecognized metadata leaves readable mail. A provider may remove headers, rewrite IDs or signatures, split threads or withhold messages. An ordinary answer from the owner can move an item into review, never close it. Incoming shared resolutions require the original sender address, request, reference and a matching Gmail authentication result. These checks do not establish an individual’s identity. Confirm sensitive decisions independently.
+Rocket reconstructs each mailbox's view from the messages it can see. The sender's private discussions may be absent from another person's mailbox. The header must agree with the visible text. Missing, changed or unrecognized metadata leaves readable mail. A provider may remove headers, rewrite IDs or signatures, split threads or withhold messages. An ordinary answer from the owner can move an item into review, never close it. Incoming shared resolutions require the original sender address, request, reference and a matching Gmail authentication result. These checks do not establish an individual’s identity. Confirm sensitive decisions independently.
 
 ## Optional suggestions
 

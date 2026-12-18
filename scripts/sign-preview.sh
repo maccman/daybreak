@@ -2,13 +2,13 @@
 # Local Preview only. A changing ad hoc code hash cannot retain Keychain approvals.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app=build/Daybreak.app
+app=build/Rocket.app
 plist="$app/Contents/Info.plist"
-[[ $(plutil -extract CFBundleIdentifier raw "$plist") == org.daybreak.preview ]] || exit 2
+[[ $(plutil -extract CFBundleIdentifier raw "$plist") == app.rocket.preview ]] || exit 2
 if plutil -extract SUFeedURL raw "$plist" &>/dev/null; then exit 2; fi
 
 keychain="$HOME/Library/Keychains/login.keychain-db"
-name="Daybreak Preview Local Development"
+name="Rocket Preview Local Development"
 identity() {
   # Local self-signed identities intentionally aren't trusted for distribution.
   # Match the exact name, including quotes, then sign by fingerprint.

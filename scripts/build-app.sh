@@ -30,15 +30,15 @@ if ((preview)); then
     echo "--preview is for local development only. Distribution and update options are unavailable." >&2
     exit 2
   fi
-  export BUNDLE_ID=org.daybreak.preview
+  export BUNDLE_ID=app.rocket.preview
 fi
 if [[ -n "${NOTARY_PROFILE:-}" && "$identity" == '-' ]]; then echo "Signing identity is required for notarization" >&2; exit 2; fi
 swift build --disable-keychain --force-resolved-versions -c "$config" -Xswiftc -warnings-as-errors
 bin="$(swift build --disable-keychain --force-resolved-versions -c "$config" --show-bin-path)"
-app=build/Daybreak.app
+app=build/Rocket.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin/Daybreak" "$app/Contents/MacOS/"
+cp "$bin/Rocket" "$app/Contents/MacOS/"
 mkdir -p "$app/Contents/Frameworks"
 framework="$app/Contents/Frameworks/Sparkle.framework"
 ditto "$bin/Sparkle.framework" "$framework"
@@ -48,8 +48,8 @@ cp .build/artifacts/sparkle/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LIC
 cp -R Resources/Marks "$app/Contents/Resources/"
 cp Resources/Sidebar.png "$app/Contents/Resources/"
 # Optional public desktop client for an official distributor or a fork.
-if [[ -n "${DAYBREAK_GOOGLE_CLIENT:-}" ]]; then
-  python3 - "$DAYBREAK_GOOGLE_CLIENT" "$app/Contents/Resources/GoogleDesktopClient.json" <<'PYCLIENT'
+if [[ -n "${ROCKET_GOOGLE_CLIENT:-}" ]]; then
+  python3 - "$ROCKET_GOOGLE_CLIENT" "$app/Contents/Resources/GoogleDesktopClient.json" <<'PYCLIENT'
 import json, sys
 with open(sys.argv[1]) as handle:
     spec = json.load(handle)['installed']
@@ -58,7 +58,7 @@ with open(sys.argv[2], 'w') as handle:
     json.dump({'installed': {k: spec[k] for k in ('client_id', 'client_secret')}}, handle)
 PYCLIENT
 fi
-cp scripts/daybreak-report scripts/daybreak "$app/Contents/Resources/"
+cp scripts/rocket-report scripts/rocket "$app/Contents/Resources/"
 cp -R Resources/Skills "$app/Contents/Resources/"
 cp LICENSE THIRD_PARTY.md "$app/Contents/Resources/"
 ./scripts/write-info-plist.sh "$version" "$build"
@@ -70,8 +70,8 @@ xcrun actool Resources/AppIcon.icon --app-icon AppIcon --platform macosx --targe
 test -s "$app/Contents/Resources/Assets.car"
 test -s "$app/Contents/Resources/AppIcon.icns"
 if ((preview)); then
-  plutil -replace CFBundleName -string "Daybreak Preview" "$plist"
-  plutil -replace CFBundleDisplayName -string "Daybreak Preview" "$plist"
+  plutil -replace CFBundleName -string "Rocket Preview" "$plist"
+  plutil -replace CFBundleDisplayName -string "Rocket Preview" "$plist"
   codesign --force --sign - "$app/Contents/Frameworks/llama.framework"
   ./scripts/sign-preview.sh
   codesign --verify --strict --deep --verbose=2 "$app"

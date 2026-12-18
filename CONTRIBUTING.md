@@ -1,6 +1,6 @@
 # Contributing
 
-Open `Package.swift` in Xcode or build from Terminal. Keep provider logic and other testable behavior in DaybreakCore. SwiftUI views, Keychain and browser sign-in live in Daybreak.
+Open `Package.swift` in Xcode or build from Terminal. Keep provider logic and other testable behavior in RocketCore. SwiftUI views, Keychain and browser sign-in live in Rocket.
 
 Before submitting a change, run
 
@@ -8,7 +8,7 @@ Before submitting a change, run
 xcrun swift-format format --in-place --recursive Sources Tests
 swift test --disable-keychain -Xswiftc -warnings-as-errors
 ./scripts/build-app.sh debug
-open build/Daybreak.app
+open build/Rocket.app
 ```
 
 To include the offline MiniLM retrieval tests, run `./scripts/search-model.sh` before `swift test`. The script caches the verified test model under `.build/`. The Swift test job runs it automatically. App builds omit the model. To test related results in the app, choose **Settings → General → Semantic search → Download & Enable**. Once indexing finishes, search the sample inbox for **shipping status** and check for Parcel Post.
@@ -23,12 +23,12 @@ For development with a connected mailbox, use a trusted checkout and run
 
 ```sh
 ./scripts/build-app.sh debug --preview
-open build/Daybreak.app
+open build/Rocket.app
 ```
 
-Quit Preview before replacing it. Keep `--preview` for both debug and release configurations. It uses `org.daybreak.preview` and the existing Daybreak Preview data folder. Changing just the bundle ID or signing the finished app again with `codesign --sign -` loses the stable identity.
+Quit Preview before replacing it. Keep `--preview` for both debug and release configurations. It uses `app.rocket.preview` and the `~/Library/Application Support/Rocket Preview` data folder. Changing just the bundle ID or signing the finished app again with `codesign --sign -` loses the stable identity.
 
-On first use, the script creates **Daybreak Preview Local Development**, a self-signed, code-signing-only certificate with a non-extractable private key in the login keychain. The script grants signing access to `/usr/bin/codesign` and leaves system certificate trust and existing account permissions alone. Preview builds cannot be packaged for distribution by this option.
+On first use, the script creates **Rocket Preview Local Development**, a self-signed, code-signing-only certificate with a non-extractable private key in the login keychain. The script grants signing access to `/usr/bin/codesign` and leaves system certificate trust and existing account permissions alone. Preview builds cannot be packaged for distribution by this option.
 
 If Preview shows **Gmail needs Keychain access**, choose **Allow Access** to initiate a read. Automatic sync uses a noninteractive lookup. The small LoginKeychain compatibility target also covers the file-based login keychain. It restores the previous interaction policy immediately after the lookup and leaves the item's access list alone.
 

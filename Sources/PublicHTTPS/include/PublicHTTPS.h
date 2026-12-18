@@ -4,5 +4,5 @@
 #include <stdbool.h>
 
 // For public BIMI data only. Returns zero on failure.
-size_t DaybreakPublicGET(const char *url, uint8_t *destination, size_t capacity);
-bool DaybreakPublicIPv4(uint32_t address);
+size_t RocketPublicGET(const char *url, uint8_t *destination, size_t capacity);
+bool RocketPublicIPv4(uint32_t address);
