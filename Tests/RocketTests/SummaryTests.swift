@@ -243,8 +243,14 @@ private actor Generator {
         mail.posts[4].text = ""
         #expect(sidebarRow(mail, in: model).preview == nil)
         model.startSearch()
+        let recent = message("search", body: "Friday works.")
+        let beforeTyping = sidebarRow(recent, in: model)
+        #expect(beforeTyping.subtitle == recent.preview)
+        #expect(beforeTyping.preview == nil)
+        #expect(sidebarRow(recent, in: model, layout: .subject).subtitle == "Lee · Friday works.")
+        #expect(sidebarRow(recent, in: model, showPreviews: false).subtitle == recent.title)
         model.route.query = "Agreement"
-        let match = sidebarRow(message("search"), in: model)
+        let match = sidebarRow(recent, in: model)
         #expect(match.subtitle == "Agreement")
         #expect(match.preview == nil)
     }

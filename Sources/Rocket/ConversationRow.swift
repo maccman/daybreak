@@ -134,9 +134,10 @@ struct ConversationRow: View {
             }
             return item.title
         }
-        if compact && showPreviews && !previewOnly {
+        // Compact rows and the list before a search query still use the second line for the snippet.
+        if !expanded && showPreviews && !previewOnly {
             let text = excerpt
-            if !text.isEmpty { return text }
+            if !text.isEmpty { return layout == .subject ? sender + " · " + text : text }
         }
         return layout == .subject ? sender : item.title
     }
