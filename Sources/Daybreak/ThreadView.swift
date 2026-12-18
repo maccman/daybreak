@@ -5,6 +5,7 @@ struct ThreadView: View {
     @Bindable var m: Model
     let item: Item
     @State private var question = ""
+    @State private var cleanup = ComposerCleanup()
     private struct PendingReply: Identifiable {
         let item: Item
         let archive: Bool
@@ -288,8 +289,12 @@ struct ThreadView: View {
                     Tool("paperclip", "Compose with attachments") { m.compose(reply: item) }
                 }
                 Spacer()
+                CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: text)
+                    .disabled(busy || sending)
+                    .onChange(of: outgoing?.nextDraftID) { cleanup.reset() }
                 if !text.wrappedValue.isEmpty { Tool("doc.on.doc", "Copy draft") { copy(text.wrappedValue) } }
             }.frame(height: 40).padding(.horizontal, 16)
+            cleanup.issue.padding(.horizontal, 18)
             TextField("Write a reply…", text: text, axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(2...7).font(.system(size: 15)).lineSpacing(2)
                 .padding(.horizontal, 18).padding(.bottom, 16).focused($focus, equals: .reply).disabled(sending)
@@ -324,7 +329,7 @@ struct ThreadView: View {
                         Image(systemName: "chevron.down").font(.caption2)
                     }
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(Color.dim).fixedSize().disabled(
-                    busy || sending || outgoing != nil
+                    busy || sending || cleanup.running || outgoing != nil
                 )
                 .help("Send the thread and draft to \(agent.rawValue) for writing help")
                 Spacer()
@@ -348,7 +353,7 @@ struct ThreadView: View {
                     Label(sending ? "Sending…" : "Send", systemImage: "paperplane.fill")
                 }.buttonStyle(.borderedProminent)
                     .disabled(
-                        item.draft.trimmed.isEmpty || busy || sending
+                        item.draft.trimmed.isEmpty || busy || sending || cleanup.running
                             || (item.source == .gmail && (m.posting != nil || m.checking != nil))
                     )
             }.font(.callout).padding(.horizontal, 16).padding(.bottom, 12)

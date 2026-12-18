@@ -62,7 +62,7 @@ package enum Agent {
 
     enum Mode {
         case writing, loginStatus
-        case triage(schema: String)
+        case structured(schema: String, model: String? = nil)
     }
 
     static func invoke(
@@ -89,11 +89,11 @@ package enum Agent {
         process.executableURL = URL(fileURLWithPath: binary)
         process.currentDirectoryURL = temp
         var environment = ProcessInfo.processInfo.environment
-        // Triage must use the CLI's own login. Do not inherit API credentials,
+        // Structured requests use the CLI's own login. Do not inherit API credentials,
         // alternate endpoints, project configuration or executable search paths.
         switch mode {
         case .writing: break
-        case .loginStatus, .triage:
+        case .loginStatus, .structured:
             environment = environment.filter {
                 ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "CODEX_HOME", "CLAUDE_CONFIG_DIR"].contains(
                     $0.key)
@@ -124,7 +124,7 @@ package enum Agent {
                 source == .claude
                 ? ["--safe-mode", "--setting-sources", "", "auth", "status", "--json"]
                 : ["login", "status"]
-        case .triage(let schema):
+        case .structured(let schema, let model):
             if source == .claude {
                 claude += ["--safe-mode", "--output-format", "json", "--json-schema", schema]
                 process.arguments = claude
@@ -134,10 +134,8 @@ package enum Agent {
                 for feature in ["hooks", "plugins", "apps", "multi_agent", "image_generation"] {
                     codex += ["--disable", feature]
                 }
-                process.arguments =
-                    codex + [
-                        "-m", "gpt-6-luna", "-c", "model_reasoning_effort=\"low\"", "--output-schema", file.path, "-",
-                    ]
+                if let model { codex += ["-m", model] }
+                process.arguments = codex + ["-c", "model_reasoning_effort=\"low\"", "--output-schema", file.path, "-"]
             }
         }
         try Task.checkCancellation()

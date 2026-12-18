@@ -48,6 +48,7 @@ struct ComposeView: View {
     @State private var showSubject = false
     @State private var editRecipients: Field?
     @State private var selection: TextSelection?
+    @State private var cleanup = ComposerCleanup()
     @State private var sent = RecipientHistory()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var mailbox: Mailbox? { m.db.mailbox(for: draft.from) }
@@ -132,6 +133,8 @@ struct ComposeView: View {
                 selection = TextSelection(insertionPoint: draft.text.endIndex)
             }
         }
+        .onChange(of: m.firstMessage?.nextDraftID) { cleanup.reset() }
+        .onChange(of: [draft.from, draft.to, draft.cc]) { cleanup.reset() }
         .onChange(of: draft) { _, value in
             guard m.firstMessage?.message.id != value.id else { return }
             m.db.keep(value)
@@ -157,6 +160,7 @@ struct ComposeView: View {
             } else {
                 addressing
             }
+            cleanup.issue
             messageBar(first).fixedSize(horizontal: false, vertical: true)
         }
         .animation(reduceMotion || first == nil ? nil : .messageArrival, value: first?.post.id)
@@ -230,7 +234,9 @@ struct ComposeView: View {
 
     private func messageBar(_ first: OutgoingMessage?) -> some View {
         let text = first.map { m.nextMessage(after: $0) } ?? $draft.text
-        let disabled = sending || recipients.isEmpty || text.wrappedValue.trimmed.isEmpty || editRecipients != nil
+        let disabled =
+            sending || cleanup.running || recipients.isEmpty || text.wrappedValue.trimmed.isEmpty
+            || editRecipients != nil
         return HStack(alignment: .bottom, spacing: 10) {
             Menu {
                 Button("Attach Files…", systemImage: "paperclip", action: attach)
@@ -278,6 +284,8 @@ struct ComposeView: View {
                         }
                         .font(.system(size: 15)).lineSpacing(3)
                 }.textFieldStyle(.plain).padding(.vertical, 4)
+                CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: text, selection: $selection)
+                    .padding(.bottom, 2)
                 SendButton(help: "Send with Gmail", action: send) {
                     SendArrow(disabled: disabled)
                 }
@@ -354,6 +362,7 @@ struct ComposeView: View {
                 }
             }
             issue
+            cleanup.issue
             Divider()
             HStack {
                 let blank = draft.isBlankReply(to: m.db.threadID(for: draft).flatMap(m.lookup))
@@ -367,10 +376,11 @@ struct ComposeView: View {
                         Label("More", systemImage: "ellipsis.circle")
                     }.fixedSize()
                 }
+                CleanupButton(cleanup: cleanup, preferences: m.db.preferences, text: $draft.text, selection: $selection)
                 Spacer()
                 if m.db.mailboxes.isEmpty { connectGmail }
                 SendButton(help: "Send with Gmail", action: send) { Text("Send") }
-                    .buttonStyle(.borderedProminent).disabled(sending)
+                    .buttonStyle(.borderedProminent).disabled(sending || cleanup.running)
             }.padding(.top, 15)
         }.padding(22).frame(width: 740, height: 536).background(Color.paper)
     }

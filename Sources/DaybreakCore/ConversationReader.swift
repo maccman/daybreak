@@ -151,10 +151,13 @@ struct ForwardedEmail {
     private static let divider = try! NSRegularExpression(
         pattern: #"(?im)^\h*(?:-{2,}\h*forwarded\h+message\h*-{2,}|begin forwarded message:)\h*$"#)
 
+    static func dividerRange(in raw: String) -> Range<String.Index>? {
+        guard let match = divider.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)) else { return nil }
+        return Range(match.range, in: raw)
+    }
+
     init?(_ raw: String) {
-        guard let match = Self.divider.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)),
-            let marker = Range(match.range, in: raw)
-        else { return nil }
+        guard let marker = Self.dividerRange(in: raw) else { return nil }
         // Bound header parsing even for very long forwarded conversations.
         let lines = raw[marker.upperBound...].split(
             maxSplits: 40, omittingEmptySubsequences: false, whereSeparator: \.isNewline)

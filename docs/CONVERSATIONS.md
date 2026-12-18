@@ -40,6 +40,14 @@ The composer opens on the latest incoming email. If you started the conversation
 - Daybreak waits five seconds before sending. Click **Undo** beneath the reply or press **Z** outside a text field to restore the original draft and recipients. If you leave the thread, **Undo** moves to the bottom of the window. If you’ve started another message, Undo saves that text separately in **Drafts & Documents** without recipients.
 - For attachments or to type addresses directly, choose **Open Full Email Editor** in the conversation menu. That editor keeps a separate draft once you make changes. Press Escape to close an untouched reply without saving a draft.
 
+### Clean up a draft
+
+Hover over the sparkles in the composer to see **Clean Up**. Click once to edit the draft with Codex CLI. Click again while it runs to cancel, or keep typing to discard the pending edit. When the revised text appears, click **Undo Cleanup** before making further edits to restore your original wording. Review the message before sending.
+
+Clean Up always uses Codex, even when your default assistant is Claude. Install Codex CLI and sign in with `codex login` in Terminal. Change the prompt or choose **Restore Default** in **Settings → Agents → Clean Up**. An empty prompt uses the default. You can specify the Codex executable in **Agents → Advanced**.
+
+### Suggest a reply
+
 For an eligible customer email, choose **Suggest Reply** from the conversation menu and confirm the assistant. Daybreak provides the assistant with the customer exchange and your writing preferences. Private team messages, local notes and unsent drafts stay out of that prompt. The assistant may use a cloud service. For automatic suggestions, [run an agent on new mail](MCP.md#run-an-agent-on-new-mail). Set the tone for both and optionally enable style matching in **Settings → Agents → Writing preferences**. With style matching on, the agent may also see excerpts from up to three recent replies you sent directly to this person from the same account.
 
 A suggested reply appears in the customer composer. From **Team**, click **Review suggested reply** to switch audiences. You can edit, dismiss or send the suggestion. A new message or a change in recipients invalidates the suggestion. Sending always requires your action.
