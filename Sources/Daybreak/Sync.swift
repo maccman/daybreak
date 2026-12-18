@@ -184,12 +184,11 @@ extension Model {
         do {
             let files = try store.reports { [weak self] in self?.reportIssue = true }
             guard !files.isEmpty else { return false }
-            var updated = db
-            var changed = Set<String>()
-            _ = updated.receive(Array(files.values), changed: &changed)
             // Keep files in place on failure. Stable IDs make the next import idempotent.
-            try writer.save(updated)
-            db = updated
+            var changed = Set<String>()
+            try persistChanges { inbox in
+                _ = inbox.receive(Array(files.values), changed: &changed)
+            }
             let received = changed.count
             if received > 0 { classify(changed) }
             for file in files.keys { try FileManager.default.removeItem(at: file) }
