@@ -76,10 +76,11 @@ private func sent(
     }
 }
 
-@Test @MainActor func onlyEligibleHookReadsReceiveTheirOwnStyle() async throws {
+@Test @MainActor func onlyEligibleHookReadsReceiveTheirOwnDraftingContext() async throws {
     try await withInbox { model in
         let box = Mailbox(email: "support@example.org", cursor: "1")
-        let anna = customer(box)
+        var anna = customer(box)
+        anna.posts[0].text = "Hi Jamie, can you check the invoice?\n\nThanks,\nAnna"
         var sam = customer(box, thread: "sam")
         sam.posts[0].mail = Envelope(
             from: "sam@example.org", to: [box.email], cc: [], replyTo: ["sam@example.org"],
@@ -93,6 +94,10 @@ private func sent(
         model.db.preferences.messageHooks = [box.id.key: MessageHook(agent: .codex)]
         model.db.preferences.voice = "No sign-off."
         model.db.preferences.learnVoice = true
+        model.photos.refresh(
+            account: box.email, credential: Credential(token: "test", scopes: [GoogleAccess.profile]),
+            transport: Transport { _ in Data(#"{"names":[{"displayName":"Jamie Lee"}]}"#.utf8) })
+        while model.photos.loading { await Task.yield() }
         model.merge([anna, sam], arrivals: [anna.id, sam.id])
         let messages = try [anna, sam].map { item in
             let current = try #require(model.lookup(item.id))
@@ -105,18 +110,24 @@ private func sent(
             return try #require(JSONSerialization.jsonObject(with: result) as? [String: Any])
         }
         let normal = try read(["account": box.id.key, "id": anna.id])
+        #expect(normal["reply_as"] == nil)
         #expect(normal["style_examples"] == nil && normal["writing_preferences"] == nil)
         let first = try read(["conversation": "C1"], in: batch)
         let second = try read(["conversation": "C2"], in: batch)
+        let sender = ["email": box.email, "name": "Jamie Lee"]
+        #expect(first["reply_as"] as? [String: String] == sender)
+        #expect(second["reply_as"] as? [String: String] == sender)
         #expect(first["style_examples"] as? [String] == ["Hi Anna"])
         #expect(second["style_examples"] as? [String] == ["Hello Sam"])
         model.db.preferences.learnVoice = false
         let plain = try read(["conversation": "C1"], in: batch)
+        #expect(plain["reply_as"] as? [String: String] == sender)
         #expect(plain["style_examples"] == nil && plain["writing_preferences"] as? String == "No sign-off.")
         model.db.preferences.learnVoice = true
         model.edit(anna.id) { $0.write("In progress", for: .customer(postID: anna.revision)) }
         let blocked = try read(["conversation": "C1"], in: batch)
         #expect(blocked["can_suggest"] as? Bool == false)
+        #expect(blocked["reply_as"] == nil)
         #expect(blocked["style_examples"] == nil && blocked["writing_preferences"] == nil)
     }
 }

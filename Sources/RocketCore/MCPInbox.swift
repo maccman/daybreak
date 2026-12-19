@@ -66,7 +66,8 @@ extension Inbox {
     /// The server checks this policy even for direct local IPC requests. The app commits any
     /// change with the rest of the live inbox in a single writer checkpoint.
     package func mcpCall(
-        _ call: MCPCall, index: @autoclosure () -> ConversationIndex, feed: inout MCPFeed, generation: Int
+        _ call: MCPCall, index: @autoclosure () -> ConversationIndex, feed: inout MCPFeed, generation: Int,
+        ownerName: (String) -> String?
     ) throws
         -> MCPResult
     {
@@ -107,9 +108,10 @@ extension Inbox {
         let version = try exchange.version(fullDraft: fullDraft)
         if call.tool == .read {
             let canSuggest = exchange.canOffer(fullDraft: fullDraft)
-            // Only the temporary new-mail connection may request style context.
+            // Only eligible reads on the temporary new-mail connection get drafting context.
             let style = call.message != nil && canSuggest ? replyStyle(for: exchange.conversation) : nil
-            return try exchange.read(before: call["before"], version: version, canSuggest: canSuggest, style: style)
+            return try exchange.read(
+                before: call["before"], version: version, canSuggest: canSuggest, style: style, ownerName: ownerName)
         }
         guard call.tool == .update, permission == .update else { throw Problem("Account is read-only.") }
         return try exchange.apply(call, version: version, fullDraft: fullDraft)
@@ -184,7 +186,9 @@ private struct Exchange {
         return last.id == target || last.mine
     }
 
-    func read(before: String, version: String, canSuggest: Bool, style: ReplyStyle?) throws -> MCPResult {
+    func read(
+        before: String, version: String, canSuggest: Bool, style: ReplyStyle?, ownerName: (String) -> String?
+    ) throws -> MCPResult {
         let end: Int
         if before.isEmpty {
             end = messages.count
@@ -208,6 +212,9 @@ private struct Exchange {
         result["version"] = version
         result["can_suggest"] = canSuggest
         if let style {
+            var sender = ["email": conversation.account]
+            sender["name"] = ownerName(conversation.account)
+            result["reply_as"] = sender
             if !style.preferences.isEmpty { result["writing_preferences"] = style.preferences }
             if !style.examples.isEmpty { result["style_examples"] = style.examples }
         }

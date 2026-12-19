@@ -63,8 +63,11 @@ private let harness = #"""
         prompt = json.loads(prompt)["message"]["content"]
         server = json.load(open(".agents/mcp_config.json"))["mcpServers"]["rocket_incoming"]
     assert "Use my billing skill." in prompt and "read_conversation" in prompt
+    assert "reply_as.email" in prompt and "reply_as.name" in prompt and "reply_to_message" in prompt
+    assert "sign-off" in prompt and "unsigned" in prompt
     assert "writing_preferences" in prompt and "style_examples" in prompt
-    assert not any(s in prompt + repr(args) for s in ["Invoice", "Anna", "example.org", "same-message", "check the invoice", "No sign-off."])
+    private = ["Invoice", "Anna", "Jamie Lee", "example.org", "same-message", "check the invoice", "No sign-off."]
+    assert not any(s in prompt + repr(args) for s in private)
     assert server["args"][:2] == ["mcp", "--new-message"]
     with (home / "invocations").open("a") as log:
         print(server["args"][2], file=log)
@@ -97,9 +100,15 @@ private let harness = #"""
         row = call("read_conversation", conversation=ref)["structuredContent"]
         assert row["can_suggest"] and row["messages"][-1]["text"] == "Please check the invoice."
         if row["subject"] == "Invoice":
+            assert row["reply_as"] == {"email":"support@example.org"}
             assert row["writing_preferences"] == "No sign-off."
             assert row["style_examples"] == ["All sorted, Anna."]
         else:
+            email = row["subject"].split()[1]
+            expected = {"email":email}
+            if email == "support@example.org":
+                expected["name"] = "Jamie Lee"
+            assert row["reply_as"] == expected
             assert "style_examples" not in row and "writing_preferences" not in row
         rows.append(row)
     for forbidden in [{"archive":True}, {"add_tag":"bad"}, {"account":"samples"}, {"operation_id":"evil"}]:
@@ -313,6 +322,20 @@ private let harness = #"""
         m.db.preferences.mcpAccess?[other.id.key] = .update
         let hook = try #require(m.db.preferences.messageHooks?[box.id.key])
         m.db.preferences.messageHooks?[other.id.key] = hook
+        // The other mailbox appears in this account's contacts but has no profile of its own.
+        m.photos.refresh(
+            account: box.email,
+            credential: Credential(token: "test", scopes: [GoogleAccess.profile, GoogleAccess.contacts]),
+            transport: Transport { request in
+                if request.url?.lastPathComponent == "connections" {
+                    return Data(
+                        #"{"connections":[{"emailAddresses":[{"value":"other@example.org"}],"names":[{"displayName":"Taylor"}]}]}"#
+                            .utf8)
+                }
+                return Data(#"{"names":[{"displayName":"Jamie Lee"}]}"#.utf8)
+            })
+        while m.photos.loading { await Task.yield() }
+        #expect(m.photos.name(other.email) == "Taylor")
 
         func conversations(_ box: Mailbox, _ numbers: Range<Int>) -> [Item] {
             numbers.map { customer(box, thread: "thread-\($0)", title: "Invoice \(box.email) \($0)") }
