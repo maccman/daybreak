@@ -192,7 +192,11 @@ extension Model {
 
     func handleMCP(_ call: MCPCall) throws -> Data {
         guard writable else { throw Problem("The inbox is unavailable.") }
-        let result = try db.mcpCall(call, index: conversations, feed: &mcpFeed, generation: dbGeneration)
+        let result = try db.mcpCall(call, index: conversations, feed: &mcpFeed, generation: dbGeneration) { email in
+            // A contact in another address book may use this address. Only use the mailbox's own profile.
+            guard let profile = photos.google[email]?.profile, profile.email == email else { return nil }
+            return Address.contactName(profile.name, for: email)
+        }
         switch result.change {
         case nil: break
         case .people(let people, let teammates):
